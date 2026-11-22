@@ -38,6 +38,7 @@
 - On Mac, choosing Try Again after a wrong master password in AutoFill asks for the password again. Before, the AutoFill window stayed empty and could not be closed (#334).
 - On iPhone and iPad, leaving Encryption Settings without saving and opening it again shows the database's current settings. Before, it showed the choice you had left without saving (#355).
 - When a passkey can't sign in from AutoFill after you unlock, for example because its private key is damaged, AutoFill now says so and closes. Before, it offered Try Again, which only asked for the master password again, and on Mac left an empty AutoFill window that could not be closed.
+- A User Name, URL, or Notes field that the database marks protected is now concealed and needs Face ID, Touch ID, or your passcode to show or copy, like a protected custom field, on iPhone, iPad, and Mac, including entry history and Mac quick search (#308). Lists show it masked, search does not match it, and no website icon is fetched for a protected URL. A protected Title stays visible, since it names the entry.
 - On iPhone and iPad, a database in KeeForge's own folder in the Files app (On My iPhone or On My iPad ▸ KeeForge) that you remove from the list stays removed. Before, it came back the next time KeeForge opened. The file itself stays in the folder. It is listed again if you copy a changed version there or import it again.
 
 ## v1.23.0 (2026-11-22)
