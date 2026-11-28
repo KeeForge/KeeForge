@@ -311,6 +311,10 @@ final class BrowserBridgeRequestHandler {
     /// passes the device-owner gate; the entry then goes through the session's normal save.
     private func save(origin: String, username: String, password: String) async -> BrowserBridgeReply.Result {
         guard Self.validOrigin(origin) else { return .failure(.badOrigin) }
+        // The page chose these values, and a fill resolves references against the whole database.
+        guard !FieldReferenceResolver.containsReference(username), !FieldReferenceResolver.containsReference(password) else {
+            return .failure(.badRequest)
+        }
         if let refusal = destinationRefusal() { return .failure(refusal) }
         guard !hasLogin(for: origin, username: username) else { return .failure(.exists) }
         let candidates = sessionsProvider().filter(Self.canTakeNewLogin)

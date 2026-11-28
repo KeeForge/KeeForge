@@ -697,6 +697,26 @@ final class BrowserBridgeRequestHandlerTests: XCTestCase {
         XCTAssertEqual(asked, 2)
     }
 
+    func testSaveRefusesAFieldReferenceWithoutAskingOrWriting() async throws {
+        let bank = KPEntry(title: "Example Bank", username: "user", password: try .encrypt("bank-secret", using: key), url: "https://bank.example")
+        let session = try await makeSession([bank])
+        var asked = 0, authenticated = 0
+        var instant = ContinuousClock.now
+        let handler = handler(gate: { _, _ in authenticated += 1; return true },
+                              confirmSave: { asked += 1; return .save(db: $0.destinations[0].db) },
+                              now: { instant += .seconds(20); return instant })
+        let logins = [("new-user", "{REF:P@T:Example Bank}"), ("{ref:p@t:example bank}", "new-secret"),
+                      ("new-user", "x{Ref:N@I:\(bank.id.kdbxHexString)}")]
+        for (username, password) in logins {
+            let reply = await send(save(username: username, password: password), to: handler)
+            XCTAssertEqual(reply, .failure(.badRequest), "\(username) / \(password)")
+        }
+        XCTAssertEqual(asked, 0, "no alert for a login a page could aim at another entry")
+        XCTAssertEqual(authenticated, 0)
+        XCTAssertNil(session.draft)
+        XCTAssertEqual(session.currentRootGroup?.entries.map(\.title), ["Example Bank"])
+    }
+
     func testSaveRefusesWithoutAWritableParticipatingDatabase() async throws {
         var asked = 0
         var instant = ContinuousClock.now

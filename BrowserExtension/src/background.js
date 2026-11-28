@@ -1,7 +1,7 @@
 import { chooseFrame, probeFrame } from './frames.js';
 import { injectCredential, injectGenerated } from './fill.js';
 import { Connection } from './connection.js';
-import { ProtocolError, SAVED_FIELD_LIMIT, origin, requireThat, integer, object } from './protocol.js';
+import { ProtocolError, origin, requireThat, integer, object, savableValue } from './protocol.js';
 
 // Runs in the isolated world; neither result comes from a page-defined property.
 export function inspectDocument() {
@@ -247,7 +247,7 @@ export class Background {
   async loginSubmitted(message, sender) {
     requireThat(sender.id === this.api.runtime.id && integer(sender.tab?.id) && integer(sender.frameId), 'bad-origin');
     const { username, password, generated } = message;
-    requireThat(typeof username === 'string' && [...username].length <= SAVED_FIELD_LIMIT && typeof password === 'string' && password.length > 0 && [...password].length <= SAVED_FIELD_LIMIT && typeof generated === 'boolean');
+    requireThat(savableValue(username) && savableValue(password) && password.length > 0 && typeof generated === 'boolean');
     const tabId = sender.tab.id;
     const senderOrigin = deriveOrigin({ href: sender.url, origin: sender.origin ?? new URL(sender.url).origin });
     this.dropCapture(tabId);

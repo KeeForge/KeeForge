@@ -4,6 +4,8 @@ export const OUTER_ERRORS = Object.freeze(['unsupported-version', 'bad-request',
 export const INNER_ERRORS = Object.freeze(['bad-request', 'bad-origin', 'locked', 'not-offered', 'no-match', 'denied', 'unavailable', 'rate-limited', 'exists', 'declined', 'save-failed']);
 // A `save` request's user name and password are each at most this many characters (UTF-16 code units are not characters, so count code points).
 export const SAVED_FIELD_LIMIT = 1024;
+// A field reference in a saved login would resolve to another entry when that login is filled.
+export const savableValue = x => typeof x === 'string' && [...x].length <= SAVED_FIELD_LIMIT && !/\{REF:/i.test(x);
 export class ProtocolError extends Error {
   constructor(code = 'bad-request') { super(code); this.code = code; }
 }
@@ -82,8 +84,8 @@ export function validateRequest(request) {
     case 'generate': origin(request.origin); break;
     case 'save':
       origin(request.origin);
-      requireThat(string(request.username) && [...request.username].length <= SAVED_FIELD_LIMIT);
-      requireThat(string(request.password) && request.password.length > 0 && [...request.password].length <= SAVED_FIELD_LIMIT);
+      requireThat(savableValue(request.username));
+      requireThat(savableValue(request.password) && request.password.length > 0);
       break;
     default: throw new ProtocolError();
   }
