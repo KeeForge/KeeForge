@@ -10344,6 +10344,58 @@
         }
       }
     },
+    "Ask less after unlocking" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seltener gefragt nach dem Entsperren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menos preguntas tras desbloquear"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moins de demandes après le déverrouillage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meno richieste dopo lo sblocco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロック解除後の確認を減らす"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Меньше вопросов после разблокировки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁后减少询问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解鎖後減少詢問"
+          }
+        }
+      }
+    },
     "Asks macOS to keep KeeForge's windows out of screenshots and screen recordings." : {
       "localizations" : {
         "de" : {
@@ -34039,6 +34091,58 @@
         }
       }
     },
+    "Fewer prompts after you unlock" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weniger Abfragen nach dem Entsperren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menos solicitudes tras desbloquear"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moins de demandes après le déverrouillage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meno richieste dopo lo sblocco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロック解除後の確認が減ります"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Меньше запросов после разблокировки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁后更少询问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解鎖後更少詢問"
+          }
+        }
+      }
+    },
     "Field Name" : {
       "localizations" : {
         "de" : {
@@ -52722,6 +52826,58 @@
         }
       }
     },
+    "Once a database is unlocked, revealing and copying passwords no longer asks for Touch ID or your password again until the database locks. Change this in Settings → Security." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobald eine Datenbank entsperrt ist, fragen Anzeigen und Kopieren von Passwörtern nicht mehr erneut nach Touch ID oder deinem Passwort, bis die Datenbank gesperrt wird. Du kannst das unter Einstellungen → Sicherheit ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando una base de datos está desbloqueada, mostrar y copiar contraseñas ya no vuelve a pedir Touch ID ni tu contraseña hasta que la base de datos se bloquea. Cámbialo en Ajustes → Seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une fois une base de données déverrouillée, afficher et copier des mots de passe ne redemande plus Touch ID ni votre mot de passe jusqu'au verrouillage de la base. Modifiez ce comportement dans Réglages → Sécurité."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una volta sbloccato un database, mostrare e copiare le password non richiede più Touch ID o la password finché il database non si blocca. Puoi cambiarlo in Impostazioni → Sicurezza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースのロックを解除すると、ロックされるまでパスワードの表示やコピーで Touch ID やパスワードを再度求められなくなります。設定 → セキュリティで変更できます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После разблокировки базы данных просмотр и копирование паролей больше не требуют повторно Touch ID или пароль, пока база данных не заблокируется. Это можно изменить в Настройки → Безопасность."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库解锁后，在其锁定之前，显示和拷贝密码不再需要再次使用Touch ID 或输入密码。可在“设置”→“安全”中更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料庫解鎖後，在其鎖定之前，顯示和拷貝密碼不再需要再次使用 Touch ID 或輸入密碼。可在「設定」→「安全性」中更改。"
+          }
+        }
+      }
+    },
     "One-Time Password" : {
       "localizations" : {
         "de" : {
@@ -67717,6 +67873,58 @@
         }
       }
     },
+    "Show KeeForge in screen recordings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge in Bildschirmaufnahmen zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar KeeForge en las grabaciones de pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher KeeForge dans les enregistrements d'écran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra KeeForge nelle registrazioni dello schermo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面収録に KeeForge を表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показ KeeForge в записи экрана"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在录屏中显示 KeeForge"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在螢幕錄影中顯示 KeeForge"
+          }
+        }
+      }
+    },
     "Show KeeForge in the Menu Bar" : {
       "localizations" : {
         "de" : {
@@ -75495,6 +75703,110 @@
         }
       }
     },
+    "The new Never Ask option in Settings → Security lets you reveal and copy passwords without Face ID until the database locks or you leave KeeForge." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit der neuen Option „Nie fragen“ unter Einstellungen → Sicherheit kannst du Passwörter ohne Face ID anzeigen und kopieren, bis die Datenbank gesperrt wird oder du KeeForge verlässt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nueva opción «No preguntar nunca» de Ajustes → Seguridad te permite mostrar y copiar contraseñas sin Face ID hasta que la base de datos se bloquee o salgas de KeeForge."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nouvelle option « Ne jamais demander » dans Réglages → Sécurité vous permet d'afficher et de copier des mots de passe sans Face ID jusqu'au verrouillage de la base de données ou jusqu'à ce que vous quittiez KeeForge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nuova opzione “Non chiedere mai” in Impostazioni → Sicurezza ti permette di mostrare e copiare le password senza Face ID finché il database non si blocca o esci da KeeForge."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 → セキュリティの新しい「確認しない」オプションを使うと、データベースがロックされるか KeeForge を離れるまで、Face ID なしでパスワードを表示・コピーできます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новый вариант «Никогда не спрашивать» в Настройки → Безопасность позволяет показывать и копировать пароли без Face ID, пока база данных не заблокируется или вы не выйдете из KeeForge."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“设置”→“安全”中新增的“从不询问”选项，可让你在数据库锁定或离开 KeeForge 之前，无需 Face ID 即可显示和拷贝密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「設定」→「安全性」中新增的「永不詢問」選項，可讓你在資料庫鎖定或離開 KeeForge 之前，無需 Face ID 即可顯示和拷貝密碼。"
+          }
+        }
+      }
+    },
+    "The new Never Ask option in Settings → Security lets you reveal and copy passwords without Touch ID until the database locks or you leave KeeForge." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit der neuen Option „Nie fragen“ unter Einstellungen → Sicherheit kannst du Passwörter ohne Touch ID anzeigen und kopieren, bis die Datenbank gesperrt wird oder du KeeForge verlässt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nueva opción «No preguntar nunca» de Ajustes → Seguridad te permite mostrar y copiar contraseñas sin Touch ID hasta que la base de datos se bloquee o salgas de KeeForge."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nouvelle option « Ne jamais demander » dans Réglages → Sécurité vous permet d'afficher et de copier des mots de passe sans Touch ID jusqu'au verrouillage de la base de données ou jusqu'à ce que vous quittiez KeeForge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nuova opzione “Non chiedere mai” in Impostazioni → Sicurezza ti permette di mostrare e copiare le password senza Touch ID finché il database non si blocca o esci da KeeForge."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 → セキュリティの新しい「確認しない」オプションを使うと、データベースがロックされるか KeeForge を離れるまで、Touch ID なしでパスワードを表示・コピーできます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новый вариант «Никогда не спрашивать» в Настройки → Безопасность позволяет показывать и копировать пароли без Touch ID, пока база данных не заблокируется или вы не выйдете из KeeForge."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“设置”→“安全”中新增的“从不询问”选项，可让你在数据库锁定或离开 KeeForge 之前，无需 Touch ID 即可显示和拷贝密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「設定」→「安全性」中新增的「永不詢問」選項，可讓你在資料庫鎖定或離開 KeeForge 之前，無需 Touch ID 即可顯示和拷貝密碼。"
+          }
+        }
+      }
+    },
     "The other copy had no new changes to add. Your changes were saved." : {
       "localizations" : {
         "de" : {
@@ -82721,6 +83033,58 @@
         }
       }
     },
+    "To record, share, or mirror your screen with KeeForge visible, turn off Settings → Security → Hide During Screen Recording and Sharing. It's on by default, and KeeForge stays hidden in the app switcher either way." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um deinen Bildschirm mit sichtbarem KeeForge aufzunehmen, zu teilen oder zu spiegeln, schalte Einstellungen → Sicherheit → „Bei Bildschirmaufnahme und Teilen ausblenden“ aus. Die Option ist standardmäßig an, und im App-Umschalter bleibt KeeForge in jedem Fall verdeckt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para grabar, compartir o duplicar la pantalla con KeeForge visible, desactiva Ajustes → Seguridad → «Ocultar al grabar o compartir la pantalla». Está activado por omisión, y KeeForge sigue oculto en el selector de apps en cualquier caso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour enregistrer, partager ou recopier votre écran avec KeeForge visible, désactivez Réglages → Sécurité → « Masquer pendant l'enregistrement et le partage d'écran ». L'option est activée par défaut, et KeeForge reste masqué dans le sélecteur d'apps dans tous les cas."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per registrare, condividere o duplicare lo schermo con KeeForge visibile, disattiva Impostazioni → Sicurezza → “Nascondi durante registrazione e condivisione dello schermo”. È attivo per impostazione predefinita e KeeForge resta comunque nascosto nel selettore delle app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge を表示したまま画面を収録・共有・ミラーリングするには、設定 → セキュリティ →「画面収録・共有中は非表示」をオフにします。デフォルトではオンで、どちらの場合も App スイッチャーでは KeeForge は隠れたままです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы записывать, транслировать или дублировать экран с видимым KeeForge, выключите Настройки → Безопасность → «Скрывать при записи и трансляции экрана». По умолчанию параметр включён, а в переключателе приложений KeeForge скрыт в любом случае."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在录制、共享或镜像屏幕时显示 KeeForge，请关闭“设置”→“安全”→“录屏和屏幕共享时隐藏”。此选项默认开启，无论如何 KeeForge 在 App 切换器中都会保持隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若要在錄製、分享或鏡像輸出螢幕時顯示 KeeForge，請關閉「設定」→「安全性」→「螢幕錄影和分享時隱藏」。此選項預設為開啟，無論如何 KeeForge 在 App 切換器中都會保持隱藏。"
+          }
+        }
+      }
+    },
     "To save them, first fix this: %@" : {
       "localizations" : {
         "de" : {
@@ -84699,6 +85063,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解鎖資料庫以檢視群組和項目。"
+          }
+        }
+      }
+    },
+    "Unlock again right where you left off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genau dort wieder entsperren, wo du warst"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquea justo donde lo dejaste"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouillez là où vous vous étiez arrêté"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sblocca di nuovo proprio dove eri rimasto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中断したところからロック解除"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разблокировка там, где вы остановились"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在离开的地方再次解锁"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在離開的地方再次解鎖"
           }
         }
       }
@@ -89410,6 +89826,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "如果資料庫自上次開啟後沒有變更，使用 Touch ID 和 Apple Watch 解鎖會快得多，在 App 和自動填寫中皆是如此。"
+          }
+        }
+      }
+    },
+    "When a database locks by itself, it now stays on its unlock page, so Face ID opens it again right away." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn sich eine Datenbank von selbst sperrt, bleibt sie jetzt auf ihrer Entsperrseite, sodass Face ID sie sofort wieder öffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando una base de datos se bloquea sola, ahora permanece en su página de desbloqueo, así que Face ID la vuelve a abrir al instante."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand une base de données se verrouille d'elle-même, elle reste désormais sur sa page de déverrouillage, et Face ID la rouvre aussitôt."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando un database si blocca da solo, ora resta nella sua pagina di sblocco, così Face ID lo riapre subito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースが自動的にロックされると、ロック解除ページにとどまるようになったため、Face ID ですぐにもう一度開けます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда база данных блокируется сама, она теперь остаётся на своей странице разблокировки, и Face ID сразу открывает её снова."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库自动锁定后，现在会停留在其解锁页面，因此 Face ID 可以立即再次打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料庫自動鎖定後，現在會停留在其解鎖頁面，因此 Face ID 可以立即再次打開它。"
+          }
+        }
+      }
+    },
+    "When a database locks by itself, it now stays on its unlock page, so Touch ID opens it again right away." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn sich eine Datenbank von selbst sperrt, bleibt sie jetzt auf ihrer Entsperrseite, sodass Touch ID sie sofort wieder öffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando una base de datos se bloquea sola, ahora permanece en su página de desbloqueo, así que Touch ID la vuelve a abrir al instante."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand une base de données se verrouille d'elle-même, elle reste désormais sur sa page de déverrouillage, et Touch ID la rouvre aussitôt."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando un database si blocca da solo, ora resta nella sua pagina di sblocco, così Touch ID lo riapre subito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースが自動的にロックされると、ロック解除ページにとどまるようになったため、Touch ID ですぐにもう一度開けます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда база данных блокируется сама, она теперь остаётся на своей странице разблокировки, и Touch ID сразу открывает её снова."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库自动锁定后，现在会停留在其解锁页面，因此 Touch ID 可以立即再次打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料庫自動鎖定後，現在會停留在其解鎖頁面，因此 Touch ID 可以立即再次打開它。"
           }
         }
       }

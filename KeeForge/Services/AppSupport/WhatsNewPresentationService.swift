@@ -61,6 +61,41 @@ enum WhatsNewCatalog {
         let features: [WhatsNewFeature]
 
         switch version {
+        case "1.24.0":
+            features = [
+                WhatsNewFeature(
+                    id: "mac-grace-never-ask",
+                    title: "Fewer prompts after you unlock",
+                    detail: "Once a database is unlocked, revealing and copying passwords no longer asks for Touch ID or your password again until the database locks. Change this in Settings → Security.",
+                    systemImage: "lock.open",
+                    platforms: [.macOS]
+                ),
+                WhatsNewFeature(
+                    id: "grace-never-ask",
+                    title: "Ask less after unlocking",
+                    detail: deviceHasTouchID
+                        ? "The new Never Ask option in Settings → Security lets you reveal and copy passwords without Touch ID until the database locks or you leave KeeForge."
+                        : "The new Never Ask option in Settings → Security lets you reveal and copy passwords without Face ID until the database locks or you leave KeeForge.",
+                    systemImage: "lock.open",
+                    platforms: [.iOS]
+                ),
+                WhatsNewFeature(
+                    id: "screen-recording",
+                    title: "Show KeeForge in screen recordings",
+                    detail: "To record, share, or mirror your screen with KeeForge visible, turn off Settings → Security → Hide During Screen Recording and Sharing. It's on by default, and KeeForge stays hidden in the app switcher either way.",
+                    systemImage: "record.circle",
+                    platforms: [.iOS]
+                ),
+                WhatsNewFeature(
+                    id: "relock-stays-on-unlock",
+                    title: "Unlock again right where you left off",
+                    detail: deviceHasTouchID
+                        ? "When a database locks by itself, it now stays on its unlock page, so Touch ID opens it again right away."
+                        : "When a database locks by itself, it now stays on its unlock page, so Face ID opens it again right away.",
+                    systemImage: "arrow.uturn.backward",
+                    platforms: [.iOS]
+                ),
+            ]
         case "1.23.0":
             features = [
                 WhatsNewFeature(

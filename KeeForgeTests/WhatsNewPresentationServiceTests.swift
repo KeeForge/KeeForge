@@ -110,6 +110,28 @@ final class WhatsNewPresentationServiceTests: XCTestCase {
         )
     }
 
+    func testVersion124CatalogShowsEachPlatformItsOwnHighlightsAndNamesTheDeviceBiometry() throws {
+        let faceIDRelease = try XCTUnwrap(
+            WhatsNewCatalog.release(version: "1.24.0", platform: .iOS, deviceHasTouchID: false)
+        )
+        let touchIDRelease = try XCTUnwrap(
+            WhatsNewCatalog.release(version: "1.24.0", platform: .iOS, deviceHasTouchID: true)
+        )
+        let macOSRelease = try XCTUnwrap(
+            WhatsNewCatalog.release(version: "1.24.0", platform: .macOS)
+        )
+
+        XCTAssertEqual(
+            faceIDRelease.features.map(\.id),
+            ["grace-never-ask", "screen-recording", "relock-stays-on-unlock"]
+        )
+        XCTAssertEqual(macOSRelease.features.map(\.id), ["mac-grace-never-ask"])
+        for index in [0, 2] {
+            XCTAssertTrue(String(localized: faceIDRelease.features[index].detail).contains("Face ID"))
+            XCTAssertTrue(String(localized: touchIDRelease.features[index].detail).contains("Touch ID"))
+        }
+    }
+
     func testVersion123CatalogShowsEachPlatformItsOwnHighlightsAndNamesTheDeviceBiometry() throws {
         let iOSRelease = try XCTUnwrap(
             WhatsNewCatalog.release(version: "1.23.0", platform: .iOS, deviceHasTouchID: false)
