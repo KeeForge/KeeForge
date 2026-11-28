@@ -812,7 +812,9 @@ password or Fill verification code from the browser's own context menu on a
 field (`contextMenus`), the content script sends nothing to the
 extension's background or to the app, and the button looks the same on every
 site whatever the vault holds. The one exception is a trusted `submit` of a
-form with a filled password: the content script then reads that form's password
+form with a filled password within a second of the user's own click on one of
+its buttons or Enter in one of its fields (page script can raise a trusted
+`submit` itself): the content script then reads that form's password
 and user name, never those of another form or frame and never a form with both a
 current and a new password (a change of password, which would update an entry),
 and hands them to the background. The background keeps them in memory only, at
