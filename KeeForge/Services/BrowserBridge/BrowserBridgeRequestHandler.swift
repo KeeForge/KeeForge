@@ -174,6 +174,11 @@ final class BrowserBridgeRequestHandler {
         guard (0...9_007_199_254_740_991).contains(request.id), !activeIDs.contains(request.id) else {
             return reply(.failure(.badRequest))
         }
+        // The page chose these values, and a fill resolves references against the whole database.
+        if case .save(_, let username, let password) = request.operation,
+           FieldReferenceResolver.containsReference(username) || FieldReferenceResolver.containsReference(password) {
+            return reply(.failure(.badRequest))
+        }
         guard activeIDs.count < 16 else { return reply(.failure(.rateLimited)) }
         switch request.operation {
         case .reveal, .unlock: guard fronts.admit(at: now()) else { return reply(.failure(.rateLimited)) }
@@ -311,10 +316,6 @@ final class BrowserBridgeRequestHandler {
     /// passes the device-owner gate; the entry then goes through the session's normal save.
     private func save(origin: String, username: String, password: String) async -> BrowserBridgeReply.Result {
         guard Self.validOrigin(origin) else { return .failure(.badOrigin) }
-        // The page chose these values, and a fill resolves references against the whole database.
-        guard !FieldReferenceResolver.containsReference(username), !FieldReferenceResolver.containsReference(password) else {
-            return .failure(.badRequest)
-        }
         if let refusal = destinationRefusal() { return .failure(refusal) }
         guard !hasLogin(for: origin, username: username) else { return .failure(.exists) }
         let candidates = sessionsProvider().filter(Self.canTakeNewLogin)
