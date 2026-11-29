@@ -556,10 +556,11 @@ minimized.
 
 Closing the panel on a search keeps the query and the selected result's ID for
 60 seconds, so the next field of the same entry is one shortcut away. The next
-opening shows them only while the same session of the same database is still
-focused and has not locked since; otherwise, and after a close on an empty
-search or a locked database, the field starts empty. To check this the panel
-keeps that session's identity and lock cycle, never a reference to it. A kept
+opening shows them only while the same session of the same database has stayed
+focused and unlocked since; a switch to another database ends them even if the
+focus comes back before the panel reopens. Otherwise, and after a close on an
+empty search or a locked database, the field starts empty. To check this the
+panel keeps that session's identity and lock cycle, never a reference to it. A kept
 search lists its results as soon as the panel opens, which shows anyone at the
 Mac what typing the query again would show them.
 

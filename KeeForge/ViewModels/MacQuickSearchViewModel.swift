@@ -210,6 +210,14 @@ final class MacQuickSearchViewModel {
         )
     }
 
+    /// Any switch ends a kept search, even one back to its database before
+    /// the next opening. An open panel keeps its query and follows the focus.
+    func focusedDatabaseDidChange() {
+        guard retainedSearch != nil else { return }
+        retainedSearch = nil
+        query = ""
+    }
+
     func prepareForPresentation() {
         if isRetainedSearchCurrent == false {
             query = ""

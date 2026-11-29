@@ -387,6 +387,33 @@ final class MacQuickAccessControllerTests: XCTestCase {
         XCTAssertEqual(model.query, "", "A close on a locked database clears the field")
     }
 
+    /// The app reports every focus change; a round trip to another database
+    /// and back while the panel is closed still ends the kept search.
+    func testSwitchingAwayAndBackWhileClosedDropsTheKeptSearch() async throws {
+        let controller = makeStartedController(menuBarEnabled: true)
+        let store = DatabaseSessionStore()
+        let personal = store.adopt(try makeSession(nickname: "Personal"))
+        let work = store.adopt(try makeSession(nickname: "Work"))
+        defer {
+            personal.lockRequest(force: true)
+            work.lockRequest(force: true)
+        }
+        await personal.unlock(password: "testpassword123")
+        await work.unlock(password: "testpassword123")
+        controller.sessionForDatabase = { store.session(for: $0) }
+        controller.focusedDatabaseID = personal.databaseReference.id
+        controller.togglePanel()
+        controller.searchModel.query = "Twitter"
+        controller.togglePanel()
+        controller.searchModel.panelDidHide()
+
+        controller.focusedDatabaseID = work.databaseReference.id
+        controller.focusedDatabaseID = personal.databaseReference.id
+        controller.togglePanel()
+
+        XCTAssertEqual(controller.searchModel.query, "")
+    }
+
     /// A kept search comes back selected in the field, so typing replaces it
     /// instead of appending to it. Text goes in through the field editor:
     /// real key events need the app to be active.

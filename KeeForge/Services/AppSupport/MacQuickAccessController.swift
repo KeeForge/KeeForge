@@ -74,7 +74,11 @@ final class MacQuickAccessController {
     /// rather than a `Binding` to the app's state: the panel reads it from its
     /// own view update, where a captured binding returns the value it was
     /// created with. Only the ID is held, never the session.
-    var focusedDatabaseID: UUID?
+    var focusedDatabaseID: UUID? {
+        didSet {
+            if oldValue != focusedDatabaseID { searchModel.focusedDatabaseDidChange() }
+        }
+    }
 
     /// The open session of a database, if any; set by the app.
     @ObservationIgnored var sessionForDatabase: @MainActor (UUID) -> DatabaseViewModel? = { _ in nil }

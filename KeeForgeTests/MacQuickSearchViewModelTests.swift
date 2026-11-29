@@ -376,6 +376,29 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.query, "", "Going back to the first database does not bring its search back")
     }
 
+    func testAFocusChangeWhileClosedDropsTheKeptSearch() async throws {
+        open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = "Twitter"
+        model.panelDidHide()
+
+        model.focusedDatabaseDidChange()
+
+        XCTAssertEqual(model.query, "")
+        model.prepareForPresentation()
+        XCTAssertEqual(model.query, "")
+    }
+
+    func testAFocusChangeWhileOpenKeepsTheQuery() async throws {
+        open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = "Twitter"
+
+        model.focusedDatabaseDidChange()
+
+        XCTAssertEqual(model.query, "Twitter")
+    }
+
     func testReplacingTheSessionWhileClosedDropsTheKeptSearch() async throws {
         let original = open(try await makeUnlockedSession())
         let model = makeModel()
