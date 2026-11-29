@@ -54,6 +54,7 @@ final class MacQuickSearchViewModel {
     typealias ClipboardWriter = @MainActor (String) -> Void
 
     typealias Clock = @MainActor () -> ContinuousClock.Instant
+    typealias Sleeper = @MainActor (Duration) async throws -> Void
 
     /// Long lists belong in the main window; the panel is for picking one.
     static let resultLimit = 50
@@ -105,20 +106,24 @@ final class MacQuickSearchViewModel {
     @ObservationIgnored private let authenticateDeviceOwner: DeviceOwnerAuthenticator
     @ObservationIgnored private let copyToClipboard: ClipboardWriter
     @ObservationIgnored private let now: Clock
+    @ObservationIgnored private let sleep: Sleeper
     @ObservationIgnored private var retainedSearch: RetainedSearch?
+    @ObservationIgnored private var retentionExpiry: Task<Void, Never>?
 
     init(
         focusedDatabaseID: @escaping FocusedDatabaseProvider = { nil },
         sessionForDatabase: @escaping SessionResolver = { _ in nil },
         authenticateDeviceOwner: @escaping DeviceOwnerAuthenticator = MacQuickSearchViewModel.deviceOwnerGate,
         copyToClipboard: @escaping ClipboardWriter = { ClipboardService.copy($0) },
-        now: @escaping Clock = { .now }
+        now: @escaping Clock = { .now },
+        sleep: @escaping Sleeper = { try await Task.sleep(for: $0) }
     ) {
         self.focusedDatabaseID = focusedDatabaseID
         self.sessionForDatabase = sessionForDatabase
         self.authenticateDeviceOwner = authenticateDeviceOwner
         self.copyToClipboard = copyToClipboard
         self.now = now
+        self.sleep = sleep
     }
 
     /// Same gate as the entry detail view, the row context menus and ⇧⌘C:
@@ -195,6 +200,7 @@ final class MacQuickSearchViewModel {
     /// The search and selection survive a reopen within `searchRetention` of
     /// this, while the same database stays focused and unlocked in between.
     func panelDidHide() {
+        retentionExpiry?.cancel()
         guard let session = unlockedTargetSession,
               query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         else {
@@ -208,23 +214,38 @@ final class MacQuickSearchViewModel {
             lockCycleID: session.lockCycleID,
             hiddenAt: now()
         )
+        // A lock does not reach this model, so the kept query must not outlive its window in memory.
+        retentionExpiry = Task { [weak self, sleep] in
+            do { try await sleep(Self.searchRetention) } catch { return }
+            guard Task.isCancelled == false else { return }
+            self?.dropRetainedSearch()
+        }
     }
 
     /// Any switch ends a kept search, even one back to its database before
     /// the next opening. An open panel keeps its query and follows the focus.
     func focusedDatabaseDidChange() {
-        guard retainedSearch != nil else { return }
-        retainedSearch = nil
-        query = ""
+        dropRetainedSearch()
     }
 
     func prepareForPresentation() {
+        retentionExpiry?.cancel()
+        retentionExpiry = nil
         if isRetainedSearchCurrent == false {
             query = ""
             selectedResultID = nil
         }
         retainedSearch = nil
         presentationID += 1
+    }
+
+    private func dropRetainedSearch() {
+        retentionExpiry?.cancel()
+        retentionExpiry = nil
+        guard retainedSearch != nil else { return }
+        retainedSearch = nil
+        query = ""
+        selectedResultID = nil
     }
 
     func perform(_ command: Command) {

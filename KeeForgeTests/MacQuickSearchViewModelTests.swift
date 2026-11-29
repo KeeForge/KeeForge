@@ -423,6 +423,43 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.query, "")
     }
 
+    func testTheKeptSearchLeavesMemoryWhenTheRetentionEnds() async throws {
+        open(try await makeUnlockedSession())
+        let timer = RetentionTimer()
+        let model = makeModel(retentionTimer: timer)
+        model.query = ".com"
+        model.perform(.moveDown)
+
+        model.panelDidHide()
+        await timer.waitUntilStarted()
+        XCTAssertEqual(timer.durations, [MacQuickSearchViewModel.searchRetention])
+        XCTAssertEqual(model.query, ".com")
+        timer.end()
+        await settle { model.query.isEmpty }
+
+        XCTAssertEqual(model.query, "", "A closed panel that is never reopened still forgets its search")
+        XCTAssertNil(model.selectedResultID)
+    }
+
+    func testReopeningEndsTheRetentionTimer() async throws {
+        open(try await makeUnlockedSession())
+        let timer = RetentionTimer()
+        let model = makeModel(retentionTimer: timer)
+        model.query = ".com"
+
+        model.panelDidHide()
+        await timer.waitUntilStarted()
+        model.prepareForPresentation()
+        timer.end()
+        await settle { false }
+
+        XCTAssertEqual(model.query, ".com", "The search the panel reopened on stays while it is shown")
+    }
+
+    private func settle(until condition: () -> Bool) async {
+        for _ in 0..<50 where condition() == false { await Task.yield() }
+    }
+
     // MARK: - Copying
 
     func testCopyingAPasswordRequiresDeviceOwnerAuthentication() async throws {
@@ -916,7 +953,8 @@ final class MacQuickSearchViewModelTests: XCTestCase {
     }
 
     private func makeModel(
-        authenticateDeviceOwner: MacQuickSearchViewModel.DeviceOwnerAuthenticator? = nil
+        authenticateDeviceOwner: MacQuickSearchViewModel.DeviceOwnerAuthenticator? = nil,
+        retentionTimer: RetentionTimer? = nil
     ) -> MacQuickSearchViewModel {
         let model = MacQuickSearchViewModel(
             focusedDatabaseID: { [weak self] in self?.focusedDatabaseID },
@@ -928,7 +966,11 @@ final class MacQuickSearchViewModelTests: XCTestCase {
                 return self.authenticationResult
             },
             copyToClipboard: { [weak self] in self?.copied.append($0) },
-            now: { [weak self] in self?.clock ?? .now }
+            now: { [weak self] in self?.clock ?? .now },
+            sleep: { [retentionTimer] duration in
+                guard let retentionTimer else { return try await Task.sleep(for: duration) }
+                await retentionTimer.sleep(duration)
+            }
         )
         model.onCopied = { [weak self] in self?.copiedCallbacks += 1 }
         model.onCopyAborted = { [weak self] in self?.abortedCopies += 1 }
@@ -1016,6 +1058,28 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         await session.unlock(password: fixturePassword)
         try await session.reloadDiscardingDraft()
         return session
+    }
+}
+
+/// Stands in for the retention sleep: it ends only when the test says so.
+@MainActor
+private final class RetentionTimer {
+    private(set) var durations: [Duration] = []
+    private var sleepers: [CheckedContinuation<Void, Never>] = []
+
+    func sleep(_ duration: Duration) async {
+        durations.append(duration)
+        await withCheckedContinuation { sleepers.append($0) }
+    }
+
+    func waitUntilStarted() async {
+        for _ in 0..<50 where sleepers.isEmpty { await Task.yield() }
+    }
+
+    func end() {
+        let ending = sleepers
+        sleepers = []
+        ending.forEach { $0.resume() }
     }
 }
 #endif
