@@ -310,7 +310,7 @@ final class MacQuickSearchPanel: NSObject, MacQuickSearchPanelPresenting {
         }
         statusItem?.button?.highlight(false)
         removeKeyMonitor()
-        searchModel.query = ""
+        searchModel.panelDidHide()
 
         guard restoringPreviousApp else { return }
         if let previousApp, previousApp.isTerminated == false {
@@ -463,9 +463,10 @@ final class MacQuickSearchPanel: NSObject, MacQuickSearchPanelPresenting {
         keyMonitor = nil
     }
 
-    /// Arrow keys move the selection, Return copies (the password, or the user
-    /// name when there is none), ⌘Return opens the entry in KeeForge, Escape
-    /// closes, and the main window's ⇧⌘B / ⇧⌘C / ⇧⌘T copy one field.
+    /// Arrow keys and ⌃P / ⌃N move the selection, Return copies (the password,
+    /// or the user name when there is none), ⌘Return opens the entry in
+    /// KeeForge, Escape closes, and the main window's ⇧⌘B / ⇧⌘C / ⇧⌘T copy one
+    /// field.
     nonisolated static func command(for event: NSEvent) -> MacQuickSearchViewModel.Command? {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch Int(event.keyCode) {
@@ -481,11 +482,12 @@ final class MacQuickSearchPanel: NSObject, MacQuickSearchPanelPresenting {
         default:
             break
         }
-        guard flags == [.command, .shift] else { return nil }
-        switch event.charactersIgnoringModifiers?.lowercased() {
-        case "b": return .copy(.username)
-        case "c": return .copy(.password)
-        case "t": return .copy(.verificationCode)
+        switch (flags, event.charactersIgnoringModifiers?.lowercased()) {
+        case (.control, "p"): return .moveUp
+        case (.control, "n"): return .moveDown
+        case ([.command, .shift], "b"): return .copy(.username)
+        case ([.command, .shift], "c"): return .copy(.password)
+        case ([.command, .shift], "t"): return .copy(.verificationCode)
         default: return nil
         }
     }

@@ -342,6 +342,8 @@ final class MacQuickAccessControllerTests: XCTestCase {
     func testPanelKeysMapToCommands() throws {
         XCTAssertEqual(try command(keyCode: kVK_DownArrow), .moveDown)
         XCTAssertEqual(try command(keyCode: kVK_UpArrow), .moveUp)
+        XCTAssertEqual(try command(keyCode: kVK_ANSI_N, modifiers: .control, characters: "n"), .moveDown)
+        XCTAssertEqual(try command(keyCode: kVK_ANSI_P, modifiers: .control, characters: "p"), .moveUp)
         XCTAssertEqual(try command(keyCode: kVK_Return), .primaryAction)
         XCTAssertEqual(try command(keyCode: kVK_Return, modifiers: .command), .openInKeeForge)
         XCTAssertEqual(try command(keyCode: kVK_Escape), .dismiss)
@@ -355,6 +357,68 @@ final class MacQuickAccessControllerTests: XCTestCase {
         XCTAssertNil(try command(keyCode: kVK_ANSI_C, modifiers: .command, characters: "c"), "⌘C stays the field's copy")
         XCTAssertNil(try command(keyCode: kVK_ANSI_V, modifiers: .command, characters: "v"))
         XCTAssertNil(try command(keyCode: kVK_Return, modifiers: .shift))
+        XCTAssertNil(try command(keyCode: kVK_ANSI_N, characters: "n"))
+        XCTAssertNil(try command(keyCode: kVK_ANSI_P, modifiers: [.control, .shift], characters: "p"))
+        XCTAssertNil(try command(keyCode: kVK_ANSI_N, modifiers: .command, characters: "n"))
+        XCTAssertNil(try command(keyCode: kVK_ANSI_A, modifiers: .control, characters: "a"), "⌃A stays the field's line start")
+    }
+
+    // MARK: - Reopening
+
+    /// The real panel, not the fake presenter: its close is what keeps the
+    /// search for the next open.
+    func testClosingThePanelKeepsItsSearchForTheNextOpen() async throws {
+        let session = try makeSession()
+        defer { session.lockRequest(force: true) }
+        await session.unlock(password: "testpassword123")
+        let model = MacQuickSearchViewModel(
+            focusedDatabaseID: { session.databaseReference.id },
+            sessionForDatabase: { _ in session }
+        )
+        let panel = MacQuickSearchPanel(searchModel: model)
+        model.query = "Twitter"
+
+        panel.hidePanel(restoringPreviousApp: false)
+        model.prepareForPresentation()
+        XCTAssertEqual(model.query, "Twitter")
+
+        session.lockRequest(force: true)
+        panel.hidePanel(restoringPreviousApp: false)
+        XCTAssertEqual(model.query, "", "A close on a locked database clears the field")
+    }
+
+    /// A kept search comes back selected in the field, so typing replaces it
+    /// instead of appending to it. Text goes in through the field editor:
+    /// real key events need the app to be active.
+    func testAKeptSearchComesBackSelectedSoTypingReplacesIt() async throws {
+        let session = try makeSession()
+        defer { session.lockRequest(force: true) }
+        await session.unlock(password: "testpassword123")
+        let model = MacQuickSearchViewModel(
+            focusedDatabaseID: { session.databaseReference.id },
+            sessionForDatabase: { _ in session }
+        )
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: MacQuickSearchPanel.panelSize),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: MacQuickSearchView(model: model))
+        model.prepareForPresentation()
+        let fieldEditor = try await waitForFieldEditor(in: window)
+        fieldEditor.insertText("Twitter", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(model.query, "Twitter")
+
+        model.panelDidHide()
+        model.prepareForPresentation()
+
+        let reselected = await waitUntil { fieldEditor.selectedRange() == NSRange(location: 0, length: 7) }
+        XCTAssertTrue(reselected, "The kept search was not selected; selection is \(fieldEditor.selectedRange())")
+        fieldEditor.insertText("Git", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(model.query, "Git")
     }
 
     func testAnInputMethodKeepsItsKeysWhileItComposes() {
@@ -531,6 +595,25 @@ final class MacQuickAccessControllerTests: XCTestCase {
     private func render(_ hosting: NSView) async {
         await Task.yield()
         hosting.layoutSubtreeIfNeeded()
+    }
+
+    private func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while condition() == false {
+            guard ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
+    private func waitForFieldEditor(in window: NSWindow) async throws -> NSTextView {
+        var editor: NSTextView?
+        let found = await waitUntil {
+            editor = window.firstResponder as? NSTextView
+            return editor != nil
+        }
+        XCTAssertTrue(found, "The search field never took focus")
+        return try XCTUnwrap(editor)
     }
 
     private func makeStartedController(menuBarEnabled: Bool = false) -> MacQuickAccessController {

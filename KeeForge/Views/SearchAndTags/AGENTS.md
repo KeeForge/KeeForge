@@ -7,7 +7,7 @@
 - `SearchView` and `TagEntriesView` compile only on iOS and render `../Entry/EntryListView.swift`. On macOS search results and the tag browser are modes of the AppKit entry list (`../../../KeeForgeMac/App/MacEntryListViewController.swift`, over `MacEntryListSnapshot`).
 - Search never has a screen of its own: it is a branch of `GroupListView` on iOS and a mode of the entry list on macOS. The tag browser is a pushed screen on iOS and an entry-list mode on macOS.
 - `TagListRows` is drawn inside `GroupListView`'s own `List` on iOS; macOS lists tags in its AppKit sidebar (`MacSidebarSnapshot`). `TagAccessibility` is the shared per-tag identifier suffix for every tag control in the app.
-- `MacQuickSearchView` renders over `MacQuickSearchViewModel`. Arrow keys and Return are handled by the panel's key monitor in `../../Services/AppSupport/MacQuickAccessController.swift`, so the field keeps focus while the selection moves.
+- `MacQuickSearchView` renders over `MacQuickSearchViewModel`. Arrow keys, ⌃P / ⌃N and Return are handled by the panel's key monitor in `../../Services/AppSupport/MacQuickAccessController.swift`, so the field keeps focus while the selection moves. Each presentation selects the field's whole text, so a kept search is replaced by typing.
 
 ## Invariants
 
@@ -24,7 +24,7 @@
 ## Tests
 
 - `TagBrowserUITests`, `InheritedTagsUITests`; search-results row actions in `SearchResultsDeleteUITests` / `SearchResultsMoveUITests` (`EntryEditUITests.swift`).
-- `MacQuickSearchViewModelTests`; the Mac entry list's search and tag modes in `MacEntryListModelTests` and `MacEntryListViewControllerTests`, real keyboard selection in `MacListKeyboardNavigationUITests`.
+- `MacQuickSearchViewModelTests`, and in `MacQuickAccessControllerTests` the panel keys and a kept search coming back selected in a hosted field; the Mac entry list's search and tag modes in `MacEntryListModelTests` and `MacEntryListViewControllerTests`, real keyboard selection in `MacListKeyboardNavigationUITests`.
 
 ## See also
 

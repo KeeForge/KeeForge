@@ -23,6 +23,7 @@ final class MacQuickSearchViewModelTests: XCTestCase {
     private var showsDatabaseWindow = true
     private var databaseListRequests = 0
     private var dismissRequests = 0
+    private var clock = ContinuousClock.now
 
     override func setUp() async throws {
         try await super.setUp()
@@ -38,6 +39,7 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         showsDatabaseWindow = true
         databaseListRequests = 0
         dismissRequests = 0
+        clock = .now
     }
 
     override func tearDown() async throws {
@@ -250,7 +252,7 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.selectedResultID, results.first?.id)
     }
 
-    func testPresentingClearsTheLastSearch() async throws {
+    func testPresentingClearsASearchThePanelDidNotCloseOn() async throws {
         open(try await makeUnlockedSession())
         let model = makeModel()
         model.query = "Twitter"
@@ -262,6 +264,140 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.query, "")
         XCTAssertNil(model.selectedResultID)
         XCTAssertEqual(model.presentationID, presentationID + 1)
+    }
+
+    // MARK: - Reopening
+
+    func testReopeningWithinTheRetentionKeepsTheSearchAndSelection() async throws {
+        open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = ".com"
+        model.perform(.moveDown)
+        let selected = try XCTUnwrap(model.selectedResultID)
+        let presentationID = model.presentationID
+
+        model.panelDidHide()
+        clock += MacQuickSearchViewModel.searchRetention - .seconds(1)
+        model.prepareForPresentation()
+
+        XCTAssertEqual(model.query, ".com")
+        XCTAssertEqual(model.selectedResultID, selected)
+        XCTAssertEqual(model.selectedResult?.id, selected)
+        XCTAssertEqual(model.presentationID, presentationID + 1, "The view still refocuses its field")
+    }
+
+    func testEachFieldOfTheKeptEntryCopiesAfterItsOwnReopen() async throws {
+        open(try await makeUnlockedSession())
+        let model = makeModel()
+        let discord = try entry(titled: "Discord", in: model)
+
+        for field in [MacQuickSearchViewModel.CopyField.username, .password, .verificationCode] {
+            model.panelDidHide()
+            clock += .seconds(10)
+            model.prepareForPresentation()
+            let selected = try XCTUnwrap(model.selectedResult)
+            XCTAssertEqual(selected.id, discord.id)
+            await model.copy(field, from: selected)
+        }
+
+        XCTAssertEqual(copied.count, 3)
+        XCTAssertEqual(copiedCallbacks, 3)
+        XCTAssertEqual(authenticationRequests, 1, "Only the password takes the device-owner gate")
+    }
+
+    func testReopeningOnceTheRetentionHasPassedStartsAFreshSearch() async throws {
+        open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = ".com"
+        model.perform(.moveDown)
+
+        model.panelDidHide()
+        clock += MacQuickSearchViewModel.searchRetention
+        model.prepareForPresentation()
+
+        XCTAssertEqual(model.query, "")
+        XCTAssertNil(model.selectedResultID)
+    }
+
+    func testAKeptSearchIsShownOnlyOnce() async throws {
+        open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = "Twitter"
+        model.panelDidHide()
+        model.prepareForPresentation()
+        XCTAssertEqual(model.query, "Twitter")
+
+        model.prepareForPresentation()
+
+        XCTAssertEqual(model.query, "", "Only a close on that search keeps it again")
+    }
+
+    func testALockWhileClosedDropsTheKeptSearch() async throws {
+        let session = open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = "Twitter"
+        model.panelDidHide()
+
+        session.lockRequest(force: true)
+        await session.unlock(password: fixturePassword)
+        model.prepareForPresentation()
+
+        XCTAssertEqual(model.query, "")
+        XCTAssertNil(model.selectedResultID)
+    }
+
+    func testClosingOnALockedDatabaseKeepsNothing() async throws {
+        let session = open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = "Twitter"
+        session.lockRequest(force: true)
+
+        model.panelDidHide()
+
+        XCTAssertEqual(model.query, "", "A closed panel holds no search for a locked database")
+        await session.unlock(password: fixturePassword)
+        model.prepareForPresentation()
+        XCTAssertEqual(model.query, "")
+    }
+
+    func testFocusingAnotherDatabaseDropsTheKeptSearch() async throws {
+        let personal = open(try await makeUnlockedSession(nickname: "Personal"))
+        let model = makeModel()
+        model.query = "Twitter"
+        model.panelDidHide()
+
+        open(try await makeUnlockedSession(nickname: "Work"))
+        model.prepareForPresentation()
+        XCTAssertEqual(model.query, "")
+
+        model.panelDidHide()
+        focusedDatabaseID = personal.databaseReference.id
+        model.prepareForPresentation()
+        XCTAssertEqual(model.query, "", "Going back to the first database does not bring its search back")
+    }
+
+    func testReplacingTheSessionWhileClosedDropsTheKeptSearch() async throws {
+        let original = open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = "Twitter"
+        model.panelDidHide()
+
+        let replacement = DatabaseViewModel(databaseReference: original.databaseReference)
+        await replacement.unlock(password: fixturePassword)
+        sessions.insert(replacement, at: 0)
+        model.prepareForPresentation()
+
+        XCTAssertEqual(model.query, "")
+    }
+
+    func testClosingWithAnEmptySearchKeepsNothing() async throws {
+        open(try await makeUnlockedSession())
+        let model = makeModel()
+        model.query = "   "
+
+        model.panelDidHide()
+
+        XCTAssertEqual(model.query, "")
     }
 
     // MARK: - Copying
@@ -461,7 +597,6 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         let copy = Task { await model.copy(.password, from: twitter) }
         await authentication.waitUntilRequested()
 
-        // The native panel clears its query when authentication takes key focus.
         model.query = ""
         source.workspace.selectedEntryID = try XCTUnwrap(source.entries(matching: "GitHub").first).id
         authentication.complete()
@@ -769,7 +904,8 @@ final class MacQuickSearchViewModelTests: XCTestCase {
                 self.authenticationGates.append(gate)
                 return self.authenticationResult
             },
-            copyToClipboard: { [weak self] in self?.copied.append($0) }
+            copyToClipboard: { [weak self] in self?.copied.append($0) },
+            now: { [weak self] in self?.clock ?? .now }
         )
         model.onCopied = { [weak self] in self?.copiedCallbacks += 1 }
         model.onCopyAborted = { [weak self] in self?.abortedCopies += 1 }

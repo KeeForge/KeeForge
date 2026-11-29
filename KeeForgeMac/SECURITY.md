@@ -554,6 +554,15 @@ another unlocked database. Locking that database therefore empties it. Closing
 a database window locks its session, so quick search needs that window open or
 minimized.
 
+Closing the panel on a search keeps the query and the selected result's ID for
+60 seconds, so the next field of the same entry is one shortcut away. The next
+opening shows them only while the same session of the same database is still
+focused and has not locked since; otherwise, and after a close on an empty
+search or a locked database, the field starts empty. To check this the panel
+keeps that session's identity and lock cycle, never a reference to it. A kept
+search lists its results as soon as the panel opens, which shows anyone at the
+Mac what typing the query again would show them.
+
 Each result carries the ID of the database it came from. A copy is refused
 unless that database is still the focused one and unlocked. Open in KeeForge
 asks the app to front that database's window and selects the entry only there,
@@ -571,8 +580,8 @@ through `ClipboardService`, with its concealed marker, clear timer, and
 clear-on-lock.
 
 A new panel presentation invalidates an earlier pending password copy. Losing
-focus to the authentication prompt may hide the panel and clear its query without
-invalidating that copy; the focused database, its session, lock cycle, and
+focus to the authentication prompt may hide the panel without invalidating that
+copy; the focused database, its session, lock cycle, and
 content must still match, so a focus change while the prompt is up cancels it.
 
 The panel is a non-activating, borderless `NSPanel`. It cannot become a main

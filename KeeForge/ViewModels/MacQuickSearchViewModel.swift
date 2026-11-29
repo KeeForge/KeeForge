@@ -53,8 +53,22 @@ final class MacQuickSearchViewModel {
     typealias DeviceOwnerAuthenticator = @MainActor (_ gate: SecretAccessGate) async -> Bool
     typealias ClipboardWriter = @MainActor (String) -> Void
 
+    typealias Clock = @MainActor () -> ContinuousClock.Instant
+
     /// Long lists belong in the main window; the panel is for picking one.
     static let resultLimit = 50
+    /// How long a closed panel keeps its search, so the next field of the
+    /// same entry is a shortcut away rather than another search.
+    static let searchRetention: Duration = .seconds(60)
+
+    /// The session the panel last closed on with a search, by identity only,
+    /// so a retained search never keeps a closed database alive.
+    private struct RetainedSearch {
+        let databaseID: UUID
+        let session: ObjectIdentifier
+        let lockCycleID: Int
+        let hiddenAt: ContinuousClock.Instant
+    }
 
     var query = "" {
         didSet {
@@ -90,17 +104,21 @@ final class MacQuickSearchViewModel {
     @ObservationIgnored var sessionForDatabase: SessionResolver
     @ObservationIgnored private let authenticateDeviceOwner: DeviceOwnerAuthenticator
     @ObservationIgnored private let copyToClipboard: ClipboardWriter
+    @ObservationIgnored private let now: Clock
+    @ObservationIgnored private var retainedSearch: RetainedSearch?
 
     init(
         focusedDatabaseID: @escaping FocusedDatabaseProvider = { nil },
         sessionForDatabase: @escaping SessionResolver = { _ in nil },
         authenticateDeviceOwner: @escaping DeviceOwnerAuthenticator = MacQuickSearchViewModel.deviceOwnerGate,
-        copyToClipboard: @escaping ClipboardWriter = { ClipboardService.copy($0) }
+        copyToClipboard: @escaping ClipboardWriter = { ClipboardService.copy($0) },
+        now: @escaping Clock = { .now }
     ) {
         self.focusedDatabaseID = focusedDatabaseID
         self.sessionForDatabase = sessionForDatabase
         self.authenticateDeviceOwner = authenticateDeviceOwner
         self.copyToClipboard = copyToClipboard
+        self.now = now
     }
 
     /// Same gate as the entry detail view, the row context menus and ⇧⌘C:
@@ -174,9 +192,30 @@ final class MacQuickSearchViewModel {
         canCopy(.password, from: result) ? .password : .username
     }
 
+    /// The search and selection survive a reopen within `searchRetention` of
+    /// this, while the same database stays focused and unlocked in between.
+    func panelDidHide() {
+        guard let session = unlockedTargetSession,
+              query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        else {
+            retainedSearch = nil
+            query = ""
+            return
+        }
+        retainedSearch = RetainedSearch(
+            databaseID: session.databaseReference.id,
+            session: ObjectIdentifier(session),
+            lockCycleID: session.lockCycleID,
+            hiddenAt: now()
+        )
+    }
+
     func prepareForPresentation() {
-        query = ""
-        selectedResultID = nil
+        if isRetainedSearchCurrent == false {
+            query = ""
+            selectedResultID = nil
+        }
+        retainedSearch = nil
         presentationID += 1
     }
 
@@ -229,7 +268,7 @@ final class MacQuickSearchViewModel {
             let contentRevision = source.contentRevision
             let presentationID = presentationID
             let authenticated = await authenticateDeviceOwner(source.secretAccess)
-            // Authentication hides the panel and clears its query without ending the copy.
+            // Authentication hides the panel without ending the copy.
             guard self.presentationID == presentationID else { return false }
             let sourceIsCurrent = sourceSession(for: result) === source
                 && source.lockCycleID == lockCycleID
@@ -286,6 +325,14 @@ final class MacQuickSearchViewModel {
     private var unlockedTargetSession: DatabaseViewModel? {
         guard let session = targetSession, case .unlocked = session.state else { return nil }
         return session
+    }
+
+    private var isRetainedSearchCurrent: Bool {
+        guard let retainedSearch, let session = unlockedTargetSession else { return false }
+        return session.databaseReference.id == retainedSearch.databaseID
+            && ObjectIdentifier(session) == retainedSearch.session
+            && session.lockCycleID == retainedSearch.lockCycleID
+            && now() - retainedSearch.hiddenAt < Self.searchRetention
     }
 
     /// The host AutoFill matches the entry on, so the row never names a site the entry does not fill.
