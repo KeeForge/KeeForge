@@ -102,12 +102,12 @@ final class CloudSyncModelsTests: XCTestCase {
         XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
     }
 
-    func testDoesNotRequireDownloadWhenModifiedDateMatchesWithoutHash() {
+    func testRequiresDownloadWhenOnlyModifiedDateMatches() {
         let modifiedDate = Date(timeIntervalSince1970: 300)
         let remote = makeRemoteMetadata(contentHash: nil, modifiedDate: modifiedDate)
         let cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: modifiedDate)
 
-        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
     }
 
     func testWarningTextPrefersDisconnectedState() {

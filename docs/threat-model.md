@@ -266,6 +266,8 @@ New journal bindings capture the exact original cloud identity, operation, facto
 
 Delivery of an existing ordinary journal can tolerate a later read-only preference while retaining its bound cloud identity, factors and epoch; rekey authority remains strict. Legacy data without a known phase may be surfaced for recovery without gaining upload authority; a false-phase marker remains unchanged.
 
+After a download, cloud sync records the revision and hash reported by the transfer. After an upload, journal confirmation records the validators returned by the provider. Missing validators clear the corresponding stored values. Equal modification dates alone are insufficient to reuse cached bytes.
+
 Explicit remote reads during pending delivery use a temporary encrypted snapshot and cannot replace the pending cache. Merge binds the exact authenticated remote baseline and source snapshots into a durable output before conditional source retirement. Confirmed journals cannot be removed by discard; only confirmed reconciliation owns that retirement. Cloud-open metadata CAS does not overwrite a newer epoch/reference, and a queued cache commit defers optional express-key effects without repeating encryption.
 
 

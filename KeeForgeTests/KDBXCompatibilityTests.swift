@@ -1971,6 +1971,7 @@ extension KDBXCompatibilityTests {
         XCTAssertTrue(decoded.rootGroup.allEntries.contains { $0.title == title && $0.username == "fixture" })
         let synced = DatabaseListStore.databases.first { $0.id == reference.id }?.cloudSyncMetadata
         XCTAssertEqual(synced?.remoteRev, "our-write")
+        XCTAssertEqual(synced?.remoteContentHash, DriveTransport.md5(payload))
         XCTAssertNil(synced?.lastSyncIssue)
     }
 }
