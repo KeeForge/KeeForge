@@ -496,6 +496,11 @@ enum PendingUploadQueue {
             }
             guard (current.journalVersion == nil && current.binding == nil) || current.binding?.isRecognized == true else { return false }
             guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil else { return false }
+            let payload = queueDirectoryURL(for: current.databaseId, environment: environment)
+                .appendingPathComponent(storedMarker.id.uuidString + ".kdbx")
+            let ownsPayload = if let intendedPath = current.intendedPayloadPath {
+                intendedPath == (try makeRelativeAppGroupPath(for: payload, environment: environment))
+            } else { false }
             do {
                 try environment.removeItem(storedMarker.fileURL)
                 try environment.synchronizeRetirementDirectory(storedMarker.fileURL.deletingLastPathComponent())
@@ -503,9 +508,7 @@ enum PendingUploadQueue {
                 try? environment.writeMarkerAtomically(data, storedMarker.fileURL)
                 throw error
             }
-            let payload = queueDirectoryURL(for: current.databaseId, environment: environment)
-                .appendingPathComponent(storedMarker.id.uuidString + ".kdbx")
-            if current.intendedPayloadPath == (try makeRelativeAppGroupPath(for: payload, environment: environment)),
+            if ownsPayload,
                !listMarkers(for: current.databaseId, environment: environment).contains(where: { $0.marker.intendedPayloadPath == current.intendedPayloadPath }) {
                 try? environment.removeItem(payload)
             }
@@ -636,20 +639,11 @@ enum PendingUploadQueue {
     }
 
     static func makeRelativeAppGroupPath(for url: URL, environment: Environment) throws -> String {
-        let standardizedURL = url.standardizedFileURL
-        let containerURL = environment.appGroupContainerURL().standardizedFileURL
-        let containerPath = containerURL.path.hasSuffix("/") ? containerURL.path : "\(containerURL.path)/"
-        let candidatePath = standardizedURL.path
-
-        guard candidatePath == containerURL.path || candidatePath.hasPrefix(containerPath) else {
-            throw CocoaError(.fileReadInvalidFileName)
-        }
-
-        if candidatePath == containerURL.path {
-            return "."
-        }
-
-        return String(candidatePath.dropFirst(containerPath.count))
+        let container = sandboxPathComponents(of: environment.appGroupContainerURL().standardizedFileURL)
+        let candidate = sandboxPathComponents(of: url.standardizedFileURL)
+        guard candidate.starts(with: container) else { throw CocoaError(.fileReadInvalidFileName) }
+        let relative = candidate.dropFirst(container.count)
+        return relative.isEmpty ? "." : relative.joined(separator: "/")
     }
 
     static func resolveAppGroupURL(for relativePath: String) -> URL {

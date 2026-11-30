@@ -52,7 +52,7 @@
 
 ### Saves, backups, creation
 
-- Durable directory creation checks resolved path components against the granted root. On iOS, the comparison treats `/var` and `/private/var` as aliases because a new descendant can resolve differently from its existing root.
+- Durable directory creation and pending-source observation check resolved path components against the granted root. On iOS, the comparison treats `/var` and `/private/var` as aliases because a new descendant can resolve differently from its existing root.
 - After replacing a local database file, a failed refresh of its separate AutoFill cache does not undo the save. `LocalDatabaseSaver` removes the older copy so AutoFill cannot fill stale credentials; if both refresh and removal fail, the saved file remains authoritative and a later unlock or save can refresh the cache.
 - `PendingLocalSaveStore` retains each Mac AutoFill save to a bookmarked local database under `pending-local-saves/<database UUID>/`. The extension records the encrypted result before replacing its shared copy; the app merges pending changes into the unlocked session, saves the original file under its baseline check, and removes each pending save only after success. Admit exact receipts durably before invoking the merge saver. Only idle eligible sources can merge after unlock, save, app activation or before rekey; interrupted admission and uncertain outcomes require explicit recovery. A file conflict during rekey must ask for reload; an unmergeable save moves to a retained backup that pruning cannot remove. While pending, cache refresh must not replace the copy AutoFill serves.
 

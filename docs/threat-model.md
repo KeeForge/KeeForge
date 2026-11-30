@@ -258,7 +258,7 @@ New cloud databases and remote conflict copies retain encrypted payloads and non
 
 FTP can prove a creation conflict before the target rename; the prepared payload remains recoverable, and a conflict copy can try a numbered name after rechecking session authority. A failure during or after rename remains uncertain. FTP cannot prevent another client from creating the destination between its final check and rename.
 
-On iOS, the durable directory writer treats `/var` and `/private/var` as aliases during the resolved path component check. Directory creation stays within the granted root.
+On iOS, durable directory creation, pending-local ownership observation and cloud journal path lookup treat `/var` and `/private/var` as sandbox path aliases. Directory creation and recovery paths remain bounded by their authorized root.
 
 ## Cloud replacement journal
 

@@ -20,7 +20,7 @@
 
 ### Fixes
 
-- Fix a permissions error on iPhone and iPad that could prevent KeeForge from creating folders for database saves and cloud caches.
+- Fix iPhone and iPad storage path errors that could prevent database saves, cloud cache creation, or recovery after a cloud sync conflict.
 
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 
