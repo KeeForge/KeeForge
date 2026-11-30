@@ -19,7 +19,7 @@
 - On iOS rows move only in Edit mode (`moveDisabled` plus the shared `EditMode` binding). Otherwise the reorder gesture competes with the long-press context menu and XCTest waits on animations.
 - `isSidebarColumn` is passed in by the host, not read from `horizontalSizeClass`, which a sidebar column reports as compact. It picks `.sidebar` over `.insetGrouped`; the grouped card renders darker than the column on iPadOS.
 - `DatabaseListView`, `DatabaseDetailsView` and `DatabaseCreationView` are iOS only. The Mac uses native sheets and alerts over this folder's view models (`../../../KeeForgeMac/App/`); of this folder's views it uses only the export presenter's `.databaseExporter` bridge, in the launcher and in `MacDatabaseSettingsSheet`.
-- On iOS, follow-ups to the pending-upload conflict alert and to a swipe action wait before presenting, because a dialog raised while the alert is dismissing or the cell is still open is dropped. Row dialogs stay attached to the row they act on. The Mac Databases window queues the same follow-ups natively (`MacDatabasesAlerts`).
+- On iOS, follow-ups to the pending-upload conflict alert, the database removal dialog, and a swipe action wait before presenting, because a dialog raised while the alert is dismissing or the cell is still open is dropped. Row dialogs stay attached to the row they act on. The Mac Databases window queues the same follow-ups natively (`MacDatabasesAlerts`).
 
 ### Details and the screens pushed from it
 

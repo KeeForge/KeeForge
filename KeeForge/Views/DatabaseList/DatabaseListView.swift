@@ -397,8 +397,12 @@ struct DatabaseListView: View {
             presenting: pendingRemoval
         ) { target in
             Button("Remove", role: .destructive) {
-                Task { await remove(target) }
                 pendingRemoval = nil
+                // Cloud Recovery can present another alert as soon as removal is checked.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(500))
+                    await remove(target)
+                }
             }
             Button("Cancel", role: .cancel) {
                 pendingRemoval = nil
