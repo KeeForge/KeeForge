@@ -255,8 +255,19 @@ func createDurableDirectory(
 ) throws {
     let root = anchor.standardizedFileURL.resolvingSymlinksInPath()
     let target = directory.standardizedFileURL.resolvingSymlinksInPath()
-    let rootParts = root.pathComponents
-    let parts = target.pathComponents
+    func comparisonComponents(of url: URL) -> [String] {
+        var components = url.pathComponents
+        #if os(iOS)
+        // An existing sandbox directory and its missing child can resolve to different /var spellings.
+        if components.starts(with: ["/", "private", "var"]) {
+            components.remove(at: 1)
+        }
+        #endif
+        return components
+    }
+
+    let rootParts = comparisonComponents(of: root)
+    let parts = comparisonComponents(of: target)
     guard parts.starts(with: rootParts),
           try FileManager.default.attributesOfItem(atPath: root.path)[.type] as? FileAttributeType == .typeDirectory else {
         throw CocoaError(.fileWriteNoPermission)

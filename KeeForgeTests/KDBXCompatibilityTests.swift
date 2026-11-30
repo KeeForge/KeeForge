@@ -1966,6 +1966,8 @@ extension KDBXCompatibilityTests {
         XCTAssertEqual(requests.filter { $0.httpMethod == "PATCH" }.count, 1)
         let request = try XCTUnwrap(requests.first { $0.httpMethod == "PATCH" })
         XCTAssertNotNil(request.httpBody?.range(of: payload))
+        let cached = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
+        XCTAssertEqual(try Data(contentsOf: cached), payload)
         let decoded = try KDBXParser.parseWithMetaAndHeader(data: payload, compositeKey: loaded.compositeKey,
             sessionKey: loaded.sessionKey, kdfPolicy: .mainApp)
         XCTAssertTrue(decoded.rootGroup.allEntries.contains { $0.title == title && $0.username == "fixture" })

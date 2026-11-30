@@ -20,6 +20,8 @@
 
 ### Fixes
 
+- Fix a permissions error on iPhone and iPad that could prevent KeeForge from creating folders for database saves and cloud caches.
+
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 
 - FTP creation name conflicts keep the encrypted draft recoverable; conflict copies can try a numbered name.
