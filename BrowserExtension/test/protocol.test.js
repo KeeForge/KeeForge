@@ -111,7 +111,9 @@ test('an app hello may list its optional features; an older app lists none', () 
 test('save requests bound their fields and need a password; generated and save replies carry only their own fields', () => {
   const save = fields => request(1, 'save', { origin: 'https://example.com', username: 'u', password: 'p', ...fields });
   assert.ok(save({ username: '😀'.repeat(1024), password: '😀'.repeat(1024) }), 'the limit counts characters');
-  for (const fields of [{ password: '' }, { password: 'p'.repeat(1025) }, { username: 'u'.repeat(1025) }, { origin: 'http://example.com' }]) assert.throws(() => save(fields), JSON.stringify(fields).slice(0, 40));
+  for (const fields of [{ password: '' }, { password: 'p'.repeat(1025) }, { username: 'u'.repeat(1025) }, { origin: 'http://example.com' },
+    { password: '{REF:P@T:Bank}' }, { username: 'a{ref:p@t:bank}' }]) assert.throws(() => save(fields), JSON.stringify(fields).slice(0, 40));
+  assert.ok(save({ username: '{user}', password: '{REF' }), 'only the reference marker is refused');
   assert.throws(() => request(1, 'generate', { origin: 'https://example.com/path' }));
   assert.throws(() => validateReply({ id: 1, ok: true, password: '' }, requests[6]));
   assert.deepEqual(validateReply({ id: 1, ok: true, password: 'generated', username: 'stray' }, requests[6]), { id: 1, ok: true, password: 'generated' });

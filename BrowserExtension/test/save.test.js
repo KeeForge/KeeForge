@@ -70,7 +70,8 @@ test('only the submitting document reports its outcome, and a submission must co
   }
 });
 test('malformed submissions are refused before anything is kept', async () => {
-  for (const fields of [{ password: '' }, { password: 'x'.repeat(1025) }, { username: 'u'.repeat(1025) }, { username: 7 }, { generated: 'yes' }, { password: undefined }]) {
+  for (const fields of [{ password: '' }, { password: 'x'.repeat(1025) }, { username: 'u'.repeat(1025) }, { username: 7 }, { generated: 'yes' }, { password: undefined },
+    { password: '{REF:P@T:Bank}' }, { password: 'x{ref:n@t:wallet}' }, { username: '{Ref:U@I:0123456789abcdef0123456789abcdef}' }]) {
     const s = setup(); await assert.rejects(s.submit(fields), { code: 'bad-request' }, JSON.stringify(fields));
     assert.equal(s.b.captures.size, 0); assert.equal(s.connection.pairedChecks, 0);
   }
