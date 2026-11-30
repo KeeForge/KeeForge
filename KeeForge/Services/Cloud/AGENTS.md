@@ -22,8 +22,8 @@
 
 - `createFile` is create-only on every provider and must never replace an existing file; database creation and conflict copies depend on it. It must not filter by extension either: a conflict copy keeps the database's own extension.
 - `listFiles` filters through `CloudFile.isListed`. Dropbox's server-side search filter must be dropped when `includesAllFiles` is set. FTP never lists its own scratch files (`isScratchName`): one opened as a database could later be swept.
-- `download` returns the metadata of the bytes it wrote, or nil when the transport cannot say. Record that in preference to the earlier `getMetadata` reading, which goes stale if someone writes mid-transfer.
-- An upload response may omit rev or hash. Never overwrite a recorded value with nil, or every later save falls into the weaker nil-rev gate.
+- `download` returns the metadata of the bytes it wrote, or nil when the transport cannot say. After a download, record only the metadata returned by the transfer. If it cannot identify the bytes, clear the recorded validators. A matching modification date alone cannot skip a download.
+- Journal confirmation publishes the rev and hash returned by the provider, clearing either field when the result omits it. If the remaining validators cannot establish the remote baseline, the next upload verifies the remote bytes.
 - A provider whose `getMetadata` must transfer the file sets `metadataProbeTransfersContent` (FTP), which exempts it from the open-probe deadline.
 
 ### Conflict verification
@@ -53,6 +53,7 @@
 - Marker generations are CAS protected. Confirmed delivery verifies the exact cache/head/epoch, reconfirms cache and registry durability, transfers predecessor ancestry and durably removes the marker before deleting its payload. Failure retains recovery evidence; confirmed reconciliation never uploads again.
 - Cache reads and credential filling remain available when recovery fails. Mutations use strict journal reads; unknown formats and unreadable owners fail closed. A pending journal prevents sync-down from overwriting the shared copy.
 - Cloud cache/key publication validates captured reference epoch/date and current ciphertext under cache coordination, immediate try-list, immediate try-commit and local revocation ownership. No provider calls or awaits occur under those locks. Keychain callbacks are keychain-only; legacy reference cleanup runs after release. App and AutoFill run coordination, full cache hashing and keychain-only publication off the main actor through the shared bounded worker and per-action permit. Cancellation/timeout closes an unclaimed permit; a claimed effect retains authority until completion and cannot be described as no-effect.
+- Resolve an owned payload’s relative path before retiring its marker. Legacy markers have no owned payload to resolve. App Group path comparisons treat the iOS sandbox path aliases as the same location.
 - Stable commit leases live outside the payload directory. Owner code never waits for a list lock while another path holds it and waits for the lease: reverse acquisition must be immediate try and release on contention.
 - Shipped marker decoding remains supported. Legacy finalized payloads are snapshotted before overwrite; unidentified provisional markers block mutation. There are no migrations for intermediate unshipped journal schemas.
 - Metadata can avoid a byte download only through a content-identifying revision declared by the adapter or a matching recorded content digest. WebDAV weak/Last-Modified validators do not identify bytes; FTP’s hash revision does and avoids a second probe transfer. Write guarantees remain separate from this metadata evidence.

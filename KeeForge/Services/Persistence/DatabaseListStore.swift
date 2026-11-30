@@ -1405,8 +1405,8 @@ enum DatabaseListStore {
                         rows[index].updateCloudSyncMetadata {
                             $0.localHeadOperationID = snapshot.id
                             $0.keyEpoch = rekey.epoch
-                            if let rev = snapshot.marker.confirmedRemoteRev { $0.remoteRev = rev }
-                            if let hash = snapshot.marker.confirmedRemoteHash { $0.remoteContentHash = hash }
+                            $0.remoteRev = snapshot.marker.confirmedRemoteRev
+                            $0.remoteContentHash = snapshot.marker.confirmedRemoteHash
                             $0.remoteModifiedAt = committedAt
                             $0.lastSyncedAt = remaining.isEmpty ? committedAt : nil
                             $0.lastSyncIssue = nil
