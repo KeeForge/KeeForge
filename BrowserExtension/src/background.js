@@ -253,8 +253,13 @@ export class Background {
     this.dropCapture(tabId);
     // An unpaired profile never starts the native host for this.
     if (!(await this.connection.isPaired())) return { ok: true };
-    const target = await targetDocument(this.api, tabId, sender.frameId);
-    requireThat(target.origin === senderOrigin && target.documentId === sender.documentId, 'bad-origin');
+    // A page may navigate as soon as it submits, so an injection can race the commit once and then reach the next document.
+    const inspect = () => targetDocument(this.api, tabId, sender.frameId);
+    const target = await inspect().catch(inspect);
+    if (target.documentId === sender.documentId) requireThat(target.origin === senderOrigin, 'bad-origin');
+    // The frame already shows another document: the browser's own record of the sender (origin and document ID, set when
+    // it sent the submission) stands for the document that is gone. Firefox before 153 has no document IDs, so never gets here.
+    else requireThat(typeof sender.documentId === 'string' && typeof target.documentId === 'string' && typeof sender.origin === 'string', 'bad-origin');
     const capture = { frameId: sender.frameId, documentId: sender.documentId, origin: senderOrigin, username, password, generated };
     capture.timer = this.timers.setTimeout(() => this.dropCapture(tabId, capture), CAPTURE_MS);
     this.captures.set(tabId, capture);
