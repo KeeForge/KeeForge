@@ -434,6 +434,20 @@ const forget = () => { contextTarget = null; contextPoint = null; };
 // password field goes away (success), or the field is still there after 10 s (failed or abandoned). Only then may the
 // background offer the login to the app. The watch is bounded and stops at the first answer.
 const OUTCOME_MS = 10000;
+// Page script can raise a trusted submit too (requestSubmit(), or click() on a submit button), so a submit is the user's
+// only within a second of their own click on a button of that form or Enter in one of its fields.
+const GESTURE_MS = 1000;
+let gesture = null;
+const submitControl = node => node instanceof HTMLButtonElement || (node instanceof HTMLInputElement && ['submit', 'image', 'button'].includes(node.type));
+on('click', event => {
+  const path = event.composedPath(), control = event.isTrusted && path.find(submitControl);
+  if (control) gesture = { path, control, time: performance.now() };
+});
+on('keydown', event => {
+  const path = event.composedPath();
+  if (event.isTrusted && event.key === 'Enter' && path[0] instanceof HTMLInputElement) gesture = { path, control: path[0], time: performance.now() };
+});
+const userSubmitted = form => !!gesture && performance.now() - gesture.time <= GESTURE_MS && (gesture.path.includes(form) || gesture.control.form === form);
 let submitted = null;
 function outcome(succeeded) {
   const current = submitted; submitted = null;
@@ -443,7 +457,7 @@ function outcome(succeeded) {
 }
 on('submit', event => {
   const form = event.composedPath()[0];
-  if (!event.isTrusted || !(form instanceof HTMLFormElement)) return;
+  if (!event.isTrusted || !(form instanceof HTMLFormElement) || !userSubmitted(form)) return;
   const values = fillDocument(undefined, undefined, false, undefined, 'submitted', undefined, form);
   if (!values) return;
   if (submitted) { clearInterval(submitted.timer); submitted = null; }
