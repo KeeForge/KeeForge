@@ -1910,4 +1910,114 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.expires)
         XCTAssertEqual(viewModel.entryDraftPayload.expiry, .never)
     }
+
+    // MARK: - Templates
+
+    func testATemplateAddsItsFieldsWithProtectionAndOnlyABlankNewEntryOffersOne() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        XCTAssertEqual(form.template, .login)
+
+        form.applyTemplate(.creditCard)
+
+        XCTAssertEqual(form.template, .creditCard)
+        XCTAssertEqual(form.customFields.map(\.key), ["CardNumber", "CardHolderName", "Expiry", "CVV", "PIN"])
+        XCTAssertEqual(form.customFields.filter(\.isProtected).map(\.key), ["CardNumber", "CVV", "PIN"])
+        XCTAssertNil(form.saveBlockedMessage)
+
+        let plain = EntryEditViewModel(createIn: UUID())
+        plain.applyTemplate(.creditCard)
+        let duplicate = EntryEditViewModel(duplicating: KPEntry(title: "Card"), sessionKey: sessionKey, into: UUID())
+        duplicate.applyTemplate(.creditCard)
+        let edited = EntryEditViewModel(editing: KPEntry(title: "Card"), sessionKey: sessionKey)
+        edited.applyTemplate(.creditCard)
+        for form in [plain, duplicate, edited] {
+            XCTAssertFalse(form.offersTemplates)
+            XCTAssertEqual(form.template, .login)
+            XCTAssertTrue(form.customFields.isEmpty)
+        }
+    }
+
+    func testUnfilledTemplateFieldsAreNotAnEditAndAreNotWritten() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.applyTemplate(.bankAccount)
+
+        XCTAssertFalse(form.isDirty)
+        XCTAssertFalse(form.canSave)
+        XCTAssertTrue(form.entryDraftPayload.customFields.isEmpty)
+
+        form.title = "Checking"
+        let iban = try XCTUnwrap(form.customFields.firstIndex { $0.key == "IBAN" })
+        form.customFields[iban].value = "DE00 0000 0000 0000 0000 00"
+        let bank = try XCTUnwrap(form.customFields.firstIndex { $0.key == "BankName" })
+        form.customFields[bank].value = "Example Bank"
+
+        let payload = form.entryDraftPayload
+        XCTAssertTrue(form.canSave)
+        XCTAssertEqual(payload.customFields, ["BankName": "Example Bank", "IBAN": "DE00 0000 0000 0000 0000 00"])
+        XCTAssertEqual(payload.customFieldOrder, ["BankName", "IBAN"])
+        XCTAssertEqual(payload.protectedCustomFieldKeys, ["IBAN"])
+
+        form.customFields[iban].value = ""
+        XCTAssertEqual(form.entryDraftPayload.customFields, ["BankName": "Example Bank"])
+        XCTAssertEqual(form.entryDraftPayload.protectedCustomFieldKeys, [])
+    }
+
+    func testSwitchingTemplatesKeepsWhatTheUserFilledOrRenamed() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.applyTemplate(.creditCard)
+        let holder = try XCTUnwrap(form.customFields.firstIndex { $0.key == "CardHolderName" })
+        form.customFields[holder].value = "Jane Example"
+        let expiry = try XCTUnwrap(form.customFields.firstIndex { $0.key == "Expiry" })
+        form.customFields[expiry].key = "Valid Thru"
+        form.addCustomField()
+
+        form.applyTemplate(.identityDocument)
+
+        XCTAssertEqual(
+            form.customFields.map(\.key),
+            ["CardHolderName", "Valid Thru", "", "Name", "DocumentNumber", "IssuingAuthority", "IssueDate", "Expiry"]
+        )
+        XCTAssertEqual(form.customFields.first?.value, "Jane Example")
+
+        form.applyTemplate(.login)
+
+        XCTAssertEqual(form.customFields.map(\.key), ["CardHolderName", "Valid Thru", ""])
+        XCTAssertEqual(form.entryDraftPayload.customFields, ["CardHolderName": "Jane Example", "Valid Thru": ""])
+    }
+
+    func testATemplateDoesNotAddAFieldWhoseNameIsAlreadyInUse() {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.customFields = [.init(key: " PIN ", value: "0000")]
+
+        form.applyTemplate(.creditCard)
+
+        XCTAssertEqual(form.customFields.map(\.key), [" PIN ", "CardNumber", "CardHolderName", "Expiry", "CVV"])
+        XCTAssertNil(form.saveBlockedMessage)
+        XCTAssertEqual(form.entryDraftPayload.customFields, ["PIN": "0000"])
+        XCTAssertEqual(form.entryDraftPayload.protectedCustomFieldKeys, [])
+    }
+
+    func testTemplatesWithoutLoginFieldsHideThemUnlessOneHoldsAValue() {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        XCTAssertTrue(form.showsLoginFields)
+
+        for template in [EntryTemplate.secureNote, .creditCard, .bankAccount, .identityDocument] {
+            form.applyTemplate(template)
+            XCTAssertFalse(form.showsLoginFields, "\(template)")
+        }
+
+        form.username = "jane"
+        XCTAssertTrue(form.showsLoginFields)
+        form.username = ""
+        form.addAdditionalURL()
+        XCTAssertFalse(form.showsLoginFields, "An empty website row writes nothing")
+        form.additionalURLs[0].value = "https://example.com"
+        XCTAssertTrue(form.showsLoginFields)
+        form.additionalURLs[0].value = ""
+        form.totpSecret = "JBSWY3DPEHPK3PXP"
+        XCTAssertTrue(form.showsLoginFields)
+        form.totpSecret = ""
+        form.applyTemplate(.login)
+        XCTAssertTrue(form.showsLoginFields)
+    }
 }

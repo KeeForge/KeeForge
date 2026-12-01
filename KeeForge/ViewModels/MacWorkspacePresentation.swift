@@ -68,7 +68,8 @@ final class MacWorkspacePresentation {
         openEntryEditor(EntryEditViewModel(
             createIn: targetID,
             knownTags: database.tagsInDisplayOrder,
-            inheritedTags: database.inheritedTags(forGroupID: targetID)
+            inheritedTags: database.inheritedTags(forGroupID: targetID),
+            offersTemplates: true
         ), in: database)
     }
 
