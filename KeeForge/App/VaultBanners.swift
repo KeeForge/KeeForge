@@ -4,7 +4,9 @@ struct UnsavedChangesBanner: View {
     @Bindable var viewModel: DatabaseViewModel
 
     var body: some View {
-        if PlatformDesign.followsIOSDesign {
+        if viewModel.isSaveWaitingForUpload {
+            SaveWaitingForUploadBanner()
+        } else if PlatformDesign.followsIOSDesign {
             HStack(spacing: Theme.Spacing.iconText) {
                 Circle()
                     .fill(Theme.warning)
@@ -51,6 +53,36 @@ struct UnsavedChangesBanner: View {
             .background(Theme.State.warning.opacity(0.12), ignoresSafeAreaEdges: [])
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("database.unsaved-indicator")
+        }
+    }
+}
+
+/// The draft is saved as soon as this database's previous change finishes uploading.
+struct SaveWaitingForUploadBanner: View {
+    var body: some View {
+        if PlatformDesign.followsIOSDesign {
+            HStack(spacing: Theme.Spacing.iconText) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Saving…")
+                    .font(Theme.Font.subhead.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .vaultNoticeCard()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("database.save-pending-indicator")
+        } else {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Saving…")
+                    .font(.caption.weight(.medium))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("database.save-pending-indicator")
         }
     }
 }
