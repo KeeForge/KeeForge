@@ -5436,6 +5436,58 @@
         }
       }
     },
+    "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge lädt noch eine frühere Änderung dieser Datenbank hoch. Versuche es gleich noch einmal. Erscheint diese Meldung weiterhin, öffne KeeForge."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge todavía está cargando un cambio anterior de esta base de datos. Inténtalo de nuevo en un momento. Si este mensaje sigue apareciendo, abre KeeForge."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge est encore en train d'envoyer une modification précédente de cette base de données. Réessayez dans un instant. Si ce message continue de s'afficher, ouvrez KeeForge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge sta ancora caricando una modifica precedente di questo database. Riprova tra un momento. Se questo messaggio continua ad apparire, apri KeeForge."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge はまだこのデータベースの以前の変更をアップロードしています。しばらくしてからもう一度お試しください。このメッセージが繰り返し表示される場合は、KeeForge を開いてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge всё ещё отправляет предыдущее изменение этой базы данных. Повторите попытку через мгновение. Если это сообщение продолжает появляться, откройте KeeForge."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 仍在上传此数据库之前的一项更改。请稍后再试。如果此消息持续出现，请打开 KeeForge。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 仍在上傳此資料庫先前的一項變更。請稍後再試。如果此訊息持續出現，請開啟 KeeForge。"
+          }
+        }
+      }
+    },
     "Key file hash verification failed — file may be corrupted" : {
       "localizations" : {
         "de" : {

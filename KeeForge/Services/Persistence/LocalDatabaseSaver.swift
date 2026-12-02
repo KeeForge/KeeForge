@@ -30,6 +30,13 @@ struct LocalSaveBeforeReplacementFailure: Error, LocalizedError {
     var errorDescription: String? { underlying.localizedDescription }
 }
 
+/// Refused only by upload attempts this saver cannot tell live from uncertain; nothing was written.
+struct CloudUploadInProgress: Error, LocalizedError, Sendable {
+    var errorDescription: String? {
+        String(localized: "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge.")
+    }
+}
+
 struct SaveDurabilityWarning: Error, LocalizedError, Sendable {
     var scope: SaveEffectScope = .databaseFile
     var errorDescription: String? {
@@ -404,8 +411,10 @@ enum LocalDatabaseSaver {
             isMasterKeyChange: authorization.isMasterKeyChange, preparesSource: location.awaitsWriteBack)
 
         if reference.isCloudBacked {
-            let markers = try PendingUploadQueue.readJournal(for: reference.id)
-            guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: false) else { throw SaveError.saveContextUnavailable }
+            let markers = try PendingUploadQueue.readJournal(for: reference.id).map(\.marker)
+            guard CloudJournalDecision.permitsMutation(markers, changingKey: false) else {
+                throw CloudJournalDecision.mutationAwaitsUploadAttempts(markers) ? CloudUploadInProgress() : SaveError.saveContextUnavailable
+            }
         }
 
         let hasSecurityScope = location.usesSecurityScope
