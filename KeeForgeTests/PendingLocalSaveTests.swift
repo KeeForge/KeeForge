@@ -1731,7 +1731,7 @@ final class PendingLocalSaveTests: XCTestCase {
             XCTFail("The pending save is still under the old key")
         } catch {
             // Not `pendingUploadsExist`: its message tells the user to wait
-            // for syncing, and no amount of waiting moves this session's
+            // for the upload, and no amount of waiting moves this session's
             // baseline past the change another app made.
             XCTAssertEqual(error as? DatabaseViewModel.RekeyError, .conflict, trace.failure(error, at: "pending-conflict-rekey"))
             XCTAssertEqual(
