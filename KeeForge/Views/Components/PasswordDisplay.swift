@@ -105,7 +105,14 @@ struct PasswordStrengthIndicator: View {
     }
 
     private func color(for level: PasswordStrengthEstimate.Level) -> Color {
-        switch level {
+        level.color
+    }
+}
+
+extension PasswordStrengthEstimate.Level {
+    /// The meter color every strength display shares.
+    var color: Color {
+        switch self {
         case .veryWeak:
             Theme.State.danger
         case .weak:

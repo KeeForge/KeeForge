@@ -103,6 +103,12 @@ final class DatabaseSessionStore {
         }
     }
 
+    func setShowsPasswordStrengthInLists(_ shows: Bool) {
+        for session in openSessions {
+            session.showsPasswordStrengthInLists = shows
+        }
+    }
+
     func retireSessionsMissingFromDatabaseList(_ databaseIDs: [UUID]) {
         let retainedIDs = Set(databaseIDs)
         for id in openingOrder where !retainedIDs.contains(id) {

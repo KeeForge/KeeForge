@@ -589,6 +589,8 @@ final class DatabaseViewModel {
             updateSearchResults()
         }
     }
+    /// Settings fans this out to every session (`DatabaseSessionStore`).
+    var showsPasswordStrengthInLists = SettingsService.showPasswordStrengthInLists
 
     private(set) var failedAttempts = 0
     private(set) var lockoutUntil: Date?
@@ -1624,6 +1626,16 @@ final class DatabaseViewModel {
     func resolvedPassword(for entry: KPEntry) -> String {
         guard let sessionKey, let plaintext = try? entry.password.decrypt(using: sessionKey) else { return "" }
         return resolvingFieldReferencesIncludingProtectedValues(plaintext)
+    }
+
+    /// The rating an entry row shows: nil while the setting is off or the
+    /// session is locked, and for an empty password or one holding a field
+    /// reference, which a row never resolves.
+    func listPasswordStrength(for entry: KPEntry) -> PasswordStrengthEstimate.Level? {
+        guard showsPasswordStrengthInLists, let sessionKey,
+              let password = try? entry.password.decrypt(using: sessionKey),
+              FieldReferenceResolver.containsReference(password) == false else { return nil }
+        return PasswordStrengthEstimator.estimate(password)?.level
     }
 
     private func currentFieldReferenceResolver() -> FieldReferenceResolver {

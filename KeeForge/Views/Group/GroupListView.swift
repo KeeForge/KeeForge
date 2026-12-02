@@ -758,7 +758,9 @@ struct GroupListView: View {
             username: viewModel.resolvingFieldReferences(entry.username),
             customIconData: viewModel.customIconData(for: entry),
             folderPath: showsFolderPath ? viewModel.folderPath(forEntryID: entry.id) : nil,
-            recycleBinDetail: recycleBinDetail(for: .entry(entry.id))
+            recycleBinDetail: recycleBinDetail(for: .entry(entry.id)),
+            passwordStrength: showsVerificationCode && entry.totpConfig != nil
+                ? nil : viewModel.listPasswordStrength(for: entry)
         )
         HStack {
             if viewModel.workspace.entrySelection != nil {
@@ -1123,8 +1125,12 @@ struct EntryRow: View {
     var folderPath: String? = nil
     /// A recycled entry's origin and deletion date.
     var recycleBinDetail: String? = nil
+    /// Nil hides the meter: the setting is off or there is nothing to rate.
+    var passwordStrength: PasswordStrengthEstimate.Level? = nil
 
     @ScaledMetric(relativeTo: .body) private var iconSize = Theme.Size.entryIcon
+    /// At accessibility sizes the meter moves under the text, so the trailing badges keep their room.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var title: String {
         entry.title.isEmpty ? String(localized: "(untitled)") : entry.title
@@ -1154,6 +1160,9 @@ struct EntryRow: View {
                 if let recycleBinDetail, recycleBinDetail.isEmpty == false {
                     RecycleBinDetailText(text: recycleBinDetail)
                 }
+                if let passwordStrength, dynamicTypeSize.isAccessibilitySize {
+                    EntryRowStrengthMeter(level: passwordStrength)
+                }
             }
 
             Spacer(minLength: 0)
@@ -1174,6 +1183,10 @@ struct EntryRow: View {
                     .accessibilityLabel("Has a verification code")
                     .accessibilityIdentifier("entry-row.totp")
             }
+
+            if let passwordStrength, dynamicTypeSize.isAccessibilitySize == false {
+                EntryRowStrengthMeter(level: passwordStrength)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -1189,6 +1202,26 @@ private struct RecycleBinDetailText: View {
             .font(Theme.Font.footnote)
             .foregroundStyle(Theme.labelSecondary)
             .accessibilityIdentifier("recycle-bin.origin")
+    }
+}
+
+/// Four small segments for the password's rating; VoiceOver reads the word.
+private struct EntryRowStrengthMeter: View {
+    let level: PasswordStrengthEstimate.Level
+
+    @ScaledMetric(relativeTo: .caption) private var segmentWidth = Theme.Size.rowMeterSegment.width
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.meterSegment) {
+            ForEach(0..<PasswordVisualStyle.segmentCount, id: \.self) { index in
+                Capsule()
+                    .fill(index < level.filledSegments ? level.color : Theme.fill)
+                    .frame(width: segmentWidth, height: Theme.Size.rowMeterSegment.height)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Password strength: \(level.title)")
+        .accessibilityIdentifier("entry-row.strength")
     }
 }
 

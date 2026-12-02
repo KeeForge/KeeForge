@@ -408,11 +408,7 @@ struct MacStrengthMeter: View {
     }
 
     private var color: Color {
-        switch estimate.level {
-        case .veryWeak: Theme.State.danger
-        case .weak: Theme.State.warning
-        case .good, .veryGood: Theme.State.success
-        }
+        estimate.level.color
     }
 }
 
