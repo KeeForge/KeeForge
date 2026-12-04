@@ -33,8 +33,9 @@ struct DatabaseListView: View {
     @State private var renameText = ""
     @State private var detailsReference: DatabaseReference?
     @State private var showSettings = false
+    @State private var showPasswordGenerator = false
     @State private var showDatabaseUsageStats = SettingsService.showDatabaseUsageStats
-    @State private var activeCloudProvider: CloudProviderKind?
+    @State private var activeCloudSource: CloudImportSource?
     @State private var isDatabaseCreationPresented = false
     @State private var exportRequest: DatabaseExportRequest?
     @Environment(\.openURL) private var openURL
@@ -143,15 +144,17 @@ struct DatabaseListView: View {
                 .macSheetFrame()
         }
         .sheet(
-            item: $activeCloudProvider,
+            item: $activeCloudSource,
             onDismiss: cancelPendingCloudAuthentication
-        ) { provider in
+        ) { source in
+            let provider = source.providerKind
             CloudFileBrowserView(
                 providerID: provider.rawValue,
+                isNextcloud: source.isNextcloud,
                 onSelect: { selection in
                     do {
                         let reference = try viewModel.addCloudDatabase(selection: selection)
-                        activeCloudProvider = nil
+                        activeCloudSource = nil
                         onSelectDatabase(reference)
                     } catch {
                         selectionAlert = makeCloudSelectionAlert(error: error, provider: provider)
@@ -162,6 +165,9 @@ struct DatabaseListView: View {
                 }
             )
             .macSheetFrame()
+        }
+        .sheet(isPresented: $showPasswordGenerator) {
+            PasswordGeneratorSheet()
         }
         .sheet(isPresented: $isDatabaseCreationPresented) {
             DatabaseCreationView(
@@ -296,6 +302,14 @@ struct DatabaseListView: View {
                     Image(systemName: "gearshape")
                 }
                 .accessibilityIdentifier("database.settings.button")
+
+                Button {
+                    showPasswordGenerator = true
+                } label: {
+                    Image(systemName: "die.face.3")
+                }
+                .accessibilityLabel(Text("Password Generator"))
+                .accessibilityIdentifier("database.password-generator.button")
 
                 Menu {
                     addDatabaseMenuContent
@@ -509,17 +523,17 @@ struct DatabaseListView: View {
         }
         .accessibilityIdentifier("database.add.files")
 
-        ForEach(CloudProviderRegistry.availableProviders) { providerKind in
+        ForEach(CloudImportSource.sources(for: CloudProviderRegistry.availableProviders)) { source in
             Button {
-                activeCloudProvider = providerKind
+                activeCloudSource = source
             } label: {
                 Label {
-                    Text(providerKind.displayName)
+                    Text(verbatim: source.displayName)
                 } icon: {
-                    CloudProviderIcon(provider: providerKind)
+                    CloudProviderIcon(provider: source.providerKind, isNextcloud: source.isNextcloud)
                 }
             }
-            .accessibilityIdentifier("database.add.\(providerKind.rawValue)")
+            .accessibilityIdentifier("database.add.\(source.id)")
         }
     }
 

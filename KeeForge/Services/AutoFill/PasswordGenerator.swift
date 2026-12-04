@@ -38,6 +38,8 @@ enum PasswordGenerator {
         var includeDigits: Bool
         var includeSymbols: Bool
         var excludeAmbiguous: Bool
+        /// Typed by the user: never used, whichever set would supply them.
+        var excludedCharacters: String
 
         init(
             mode: Mode = .characters,
@@ -48,7 +50,8 @@ enum PasswordGenerator {
             includeLowercase: Bool = true,
             includeDigits: Bool = true,
             includeSymbols: Bool = true,
-            excludeAmbiguous: Bool = true
+            excludeAmbiguous: Bool = true,
+            excludedCharacters: String = ""
         ) {
             self.mode = mode
             self.wordCount = wordCount
@@ -59,6 +62,7 @@ enum PasswordGenerator {
             self.includeDigits = includeDigits
             self.includeSymbols = includeSymbols
             self.excludeAmbiguous = excludeAmbiguous
+            self.excludedCharacters = excludedCharacters
         }
 
         /// Decodes field by field so a stored value written before a new option
@@ -82,7 +86,9 @@ enum PasswordGenerator {
                 includeSymbols: try container.decodeIfPresent(Bool.self, forKey: .includeSymbols)
                     ?? defaults.includeSymbols,
                 excludeAmbiguous: try container.decodeIfPresent(Bool.self, forKey: .excludeAmbiguous)
-                    ?? defaults.excludeAmbiguous
+                    ?? defaults.excludeAmbiguous,
+                excludedCharacters: try container.decodeIfPresent(String.self, forKey: .excludedCharacters)
+                    ?? defaults.excludedCharacters
             )
         }
     }
@@ -119,8 +125,6 @@ enum PasswordGenerator {
         }
 
         let allCharacters = Array(characterSets.joined())
-        guard allCharacters.isEmpty == false else { return "" }
-
         var password = requiredCharacters
         while password.count < targetLength {
             if let next = allCharacters.randomElement(using: &generator) {
@@ -142,29 +146,49 @@ enum PasswordGenerator {
         return Double(max(normalizedOptions.length, 1)) * log2(poolSize)
     }
 
+    /// Whether character mode has anything left to draw from: excluded characters can empty
+    /// every enabled set. Passphrases always can.
+    static func hasCharacters(options: Options) -> Bool {
+        let normalizedOptions = normalized(options)
+        return normalizedOptions.mode == .passphrase || enabledCharacterSets(for: normalizedOptions).isEmpty == false
+    }
+
+    /// For callers with no generator UI to say the pool is empty (AutoFill): the options, or
+    /// without the exclusions when those leave nothing to draw from.
+    static func unattended(_ options: Options) -> Options {
+        guard hasCharacters(options: options) == false else { return options }
+        var options = options
+        options.excludedCharacters = ""
+        return options
+    }
+
+    /// The enabled sets after the ambiguous and excluded filters; a set that loses every character drops out.
     private static func enabledCharacterSets(for options: Options) -> [[Character]] {
+        let excluded = Set(options.excludedCharacters)
         var sets: [[Character]] = []
         if options.includeUppercase {
-            sets.append(filtered(uppercase, excludeAmbiguous: options.excludeAmbiguous))
+            sets.append(filtered(uppercase, excludeAmbiguous: options.excludeAmbiguous, excluded: excluded))
         }
         if options.includeLowercase {
-            sets.append(filtered(lowercase, excludeAmbiguous: options.excludeAmbiguous))
+            sets.append(filtered(lowercase, excludeAmbiguous: options.excludeAmbiguous, excluded: excluded))
         }
         if options.includeDigits {
-            sets.append(filtered(digits, excludeAmbiguous: options.excludeAmbiguous))
+            sets.append(filtered(digits, excludeAmbiguous: options.excludeAmbiguous, excluded: excluded))
         }
         if options.includeSymbols {
-            sets.append(filtered(symbols, excludeAmbiguous: options.excludeAmbiguous))
+            sets.append(filtered(symbols, excludeAmbiguous: options.excludeAmbiguous, excluded: excluded))
         }
         return sets.filter { $0.isEmpty == false }
     }
 
     private static func filtered(
         _ characters: [Character],
-        excludeAmbiguous: Bool
+        excludeAmbiguous: Bool,
+        excluded: Set<Character>
     ) -> [Character] {
-        guard excludeAmbiguous else { return characters }
-        return characters.filter { ambiguousCharacters.contains($0) == false }
+        characters.filter {
+            excluded.contains($0) == false && (excludeAmbiguous == false || ambiguousCharacters.contains($0) == false)
+        }
     }
 
     private static func normalized(_ options: Options) -> Options {

@@ -171,6 +171,23 @@ final class WebDAVAddFlowUITests: WebDAVSyncBaseUITests {
         ).firstMatch
         XCTAssertTrue(fileRow.waitForExistence(timeout: 15), "Mock kdbx file row did not appear after connecting")
     }
+
+    func testNextcloudEntryOpensNextcloudForm() {
+        let addButton = app.buttons["database.empty.add"]
+        XCTAssertTrue(addButton.waitForExistence(timeout: 15), "Empty-state add button did not appear")
+        addButton.tap()
+
+        let nextcloudButton = menuButton(identifier: "database.add.nextcloud", label: "Nextcloud")
+        XCTAssertTrue(nextcloudButton.waitForExistence(timeout: 10), "Nextcloud add-menu entry did not appear")
+        nextcloudButton.tap()
+
+        XCTAssertTrue(
+            app.navigationBars["Connect Nextcloud"].waitForExistence(timeout: 10),
+            "The Nextcloud entry should open the Connect Nextcloud form"
+        )
+        XCTAssertTrue(app.textFields["webdav.connect.server-field"].exists)
+        XCTAssertFalse(app.navigationBars["Connect WebDAV"].exists)
+    }
 }
 
 @MainActor

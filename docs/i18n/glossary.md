@@ -152,6 +152,7 @@ In French, write `Remplissage automatique` capitalized at the start of a label a
 | digits / symbols | Ziffern / Symbole | chiffres / symboles | dígitos / símbolos | cifre / simboli | цифры / символы | 数字 / 記号 | 数字 / 符号 | 數字 / 符號 |
 | separator | Trennzeichen | séparateur | separador | separatore | разделитель | 区切り文字 | 分隔符 | 分隔符號 |
 | suggest a strong password | starkes Passwort vorschlagen | suggérer un mot de passe fort | sugerir una contraseña segura | suggerisci una password complessa | предложить надёжный пароль | 強力なパスワードを提案 | 建议强密码 | 建議高強度密碼 |
+| exclude (characters) | ausschließen | exclure | excluir | escludere | исключить | 除外 | 排除 | 排除 |
 | strength | Stärke | robustesse | seguridad | robustezza | надёжность | 強度 | 强度 | 強度 |
 
 ## Common Actions
