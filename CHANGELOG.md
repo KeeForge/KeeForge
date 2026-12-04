@@ -13,6 +13,7 @@
 - Retain encrypted cloud saves for recovery, queue cached changes durably, and avoid automatically resending uncertain replacement requests.
 - On Mac, Quick Search remembers your search for a minute after it closes (#367). Copy the username, paste it, open Quick Search again and the same entry is still selected for the password or verification code; just type to start a new search. Locking the database or switching to another one clears it. Control-N and Control-P also move through the results.
 - On iPhone and iPad, you can let KeeForge stay visible while your screen is recorded, shared, mirrored, or shown with AirPlay, for example to record a bug with a test database (#352). Turn off Settings → Security → Hide During Screen Recording and Sharing; anything KeeForge shows can then be captured. It is on by default, and KeeForge stays covered in the app switcher either way.
+- Entries with a verification code show the current code and its countdown in a group's entry list on Mac, so you can copy it without opening the entry (#261). Recycle Bin rows stay unchanged.
 
 ### Changes
 
