@@ -124,6 +124,8 @@ export function startChrome(executable, args, { env } = {}) {
     let timer;
     await Promise.race([exited, new Promise(done => { timer = setTimeout(() => { child.kill('SIGKILL'); done(); }, 3000); })]);
     clearTimeout(timer);
+    // Chrome's crashpad handler and Google Updater inherit stderr and outlive Chrome; an open pipe would keep Node alive.
+    for (const stream of child.stdio) stream?.destroy();
   };
   return { child, send, stop, exited, stderr: () => stderr };
 }
