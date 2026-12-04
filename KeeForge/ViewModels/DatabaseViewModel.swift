@@ -594,6 +594,14 @@ final class DatabaseViewModel {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     let workspace = DatabaseWorkspaceState()
+    /// Search Protected Fields: whether search matches a User Name, URL or
+    /// Notes the database marks protected. Results show them concealed either way.
+    var searchesProtectedFields = SettingsService.searchProtectedFields {
+        didSet {
+            guard oldValue != searchesProtectedFields else { return }
+            rebuildDerivedState()
+        }
+    }
     var sortOrder: SortOrder {
         didSet {
             Self.persistSortOrder(sortOrder)
@@ -769,7 +777,7 @@ final class DatabaseViewModel {
     @ObservationIgnored private var fieldReferenceResolver: FieldReferenceResolver?
     private var groupIndex: [UUID: KPGroup] = [:]
     private var groupEntryCounts: [UUID: Int] = [:]
-    private var searchIndex = EntrySearchIndex()
+    private var searchIndex = EntrySearchIndex(includesProtectedFields: true)
     /// Every entry outside the recycle bin, in tree order. Unlike
     /// `searchIndex` it keeps entries in groups hidden from search.
     private var liveEntries: [KPEntry] = []
@@ -1646,6 +1654,20 @@ final class DatabaseViewModel {
     /// reaches a protected value shows as the concealed-field mask.
     func resolvingFieldReferences(_ raw: String) -> String {
         fieldReferenceResolution(of: raw).value ?? PasswordVisualStyle.concealedText
+    }
+
+    /// `fieldReferenceResolution(of:)` for a standard field: one the entry marks
+    /// protected needs the gate like a reference that reaches a protected value.
+    func fieldReferenceResolution(
+        of field: ProtectedStandardField, in entry: KPEntry
+    ) -> FieldReferenceResolver.Resolution {
+        entry.isProtected(field) ? .needsProtectedValue : fieldReferenceResolution(of: field.value(in: entry))
+    }
+
+    /// `resolvingFieldReferences(_:)` for a standard field; a protected one shows as the mask, an empty one as empty.
+    func resolvingFieldReferences(of field: ProtectedStandardField, in entry: KPEntry) -> String {
+        guard field.value(in: entry).isEmpty == false else { return "" }
+        return fieldReferenceResolution(of: field, in: entry).value ?? PasswordVisualStyle.concealedText
     }
 
     /// Resolves through protected values too. Only for a disclosure that has
@@ -5436,7 +5458,7 @@ final class DatabaseViewModel {
             entryIndex = [:]
             groupIndex = [:]
             groupEntryCounts = [:]
-            searchIndex = EntrySearchIndex()
+            searchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
             liveEntries = []
             liveGroupCount = 0
             tagEntryIDs = [:]
@@ -5455,7 +5477,7 @@ final class DatabaseViewModel {
         var nextEntryIndex: [UUID: KPEntry] = [:]
         var nextGroupIndex: [UUID: KPGroup] = [:]
         var nextGroupEntryCounts: [UUID: Int] = [:]
-        var nextSearchIndex = EntrySearchIndex()
+        var nextSearchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
         var nextLiveEntries: [KPEntry] = []
         var nextLiveGroupCount = 0
         var nextTagEntryIDs: [String: [UUID]] = [:]

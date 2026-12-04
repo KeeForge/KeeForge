@@ -6,11 +6,18 @@ import Foundation
 struct EntrySearchIndex: Sendable {
     private(set) var entries: [KPEntry] = []
     private var haystacks: [String] = []
+    /// Whether a User Name, URL or Notes the database marks protected is
+    /// searched. The app follows Search Protected Fields; the AutoFill picker
+    /// always searches them, since it must keep finding protected user names.
+    let includesProtectedFields: Bool
 
-    init() {}
+    init(includesProtectedFields: Bool) {
+        self.includesProtectedFields = includesProtectedFields
+    }
 
-    /// Indexes each entry with its own tags.
+    /// Indexes each entry with its own tags, protected fields included.
     init(entries: [KPEntry]) {
+        includesProtectedFields = true
         self.entries.reserveCapacity(entries.count)
         haystacks.reserveCapacity(entries.count)
         for entry in entries {
@@ -21,13 +28,16 @@ struct EntrySearchIndex: Sendable {
     /// `tags` are the entry's effective tags, including any its groups give it.
     mutating func append(_ entry: KPEntry, tags: [String]) {
         entries.append(entry)
-        haystacks.append(Self.fold(Self.searchableFields(of: entry, tags: tags).joined(separator: "\n")))
+        haystacks.append(Self.fold(searchableFields(of: entry, tags: tags).joined(separator: "\n")))
     }
 
-    /// The one place that decides which fields search sees. Protected fields
-    /// are included; the AutoFill picker must keep finding protected user names.
-    private static func searchableFields(of entry: KPEntry, tags: [String]) -> [String] {
-        [entry.title, entry.username, entry.url, entry.notes] + entry.additionalURLs + tags
+    /// The one place that decides which fields search sees. Title is always
+    /// searched: it names the entry even when the database marks it protected.
+    private func searchableFields(of entry: KPEntry, tags: [String]) -> [String] {
+        let standardFields = ProtectedStandardField.allCases.filter {
+            includesProtectedFields || entry.isProtected($0) == false
+        }
+        return [entry.title] + standardFields.map { $0.value(in: entry) } + entry.additionalURLs + tags
     }
 
     /// Entries whose text contains the trimmed query, ignoring case and

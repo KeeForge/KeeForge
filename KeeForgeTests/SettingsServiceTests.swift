@@ -19,6 +19,7 @@ final class SettingsServiceTests: XCTestCase {
     private let hasTippedKey = "KeeForge.hasTipped"
     private let macLockPolicyKey = "KeeForge.macLockPolicy"
     private let blockScreenCaptureKey = "KeeForge.blockScreenCapture"
+    private let searchProtectedFieldsKey = "KeeForge.searchProtectedFields"
     private let macMenuBarQuickAccessKey = "KeeForge.macMenuBarQuickAccess"
     private let macQuickSearchShortcutKey = "KeeForge.macQuickSearchShortcut"
     private let passwordGeneratorOptionsKey = "KeeForge.passwordGeneratorOptions"
@@ -52,6 +53,7 @@ final class SettingsServiceTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: hasTippedKey)
         UserDefaults.standard.removeObject(forKey: macLockPolicyKey)
         UserDefaults.standard.removeObject(forKey: blockScreenCaptureKey)
+        UserDefaults.standard.removeObject(forKey: searchProtectedFieldsKey)
         UserDefaults.standard.removeObject(forKey: macMenuBarQuickAccessKey)
         UserDefaults.standard.removeObject(forKey: macQuickSearchShortcutKey)
         sharedDefaults.removeObject(forKey: autoUnlockWithFaceIDKey)
@@ -149,6 +151,15 @@ final class SettingsServiceTests: XCTestCase {
     func testAutoUnlockWithFaceIDDefaultsToOff() {
         sharedDefaults.removeObject(forKey: autoUnlockWithFaceIDKey)
         XCTAssertFalse(SettingsService.autoUnlockWithFaceID)
+    }
+
+    func testSearchProtectedFieldsDefaultsToOnAndPersists() {
+        UserDefaults.standard.removeObject(forKey: searchProtectedFieldsKey)
+        XCTAssertTrue(SettingsService.searchProtectedFields)
+        SettingsService.searchProtectedFields = false
+        XCTAssertFalse(SettingsService.searchProtectedFields)
+        SettingsService.searchProtectedFields = true
+        XCTAssertTrue(SettingsService.searchProtectedFields)
     }
 
     func testShowDatabaseUsageStatsDefaultsToOn() {

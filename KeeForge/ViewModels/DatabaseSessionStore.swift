@@ -113,6 +113,12 @@ final class DatabaseSessionStore {
         }
     }
 
+    func setSearchesProtectedFields(_ searchesProtectedFields: Bool) {
+        for session in openSessions {
+            session.searchesProtectedFields = searchesProtectedFields
+        }
+    }
+
     func retireSessionsMissingFromDatabaseList(_ databaseIDs: [UUID]) {
         let retainedIDs = Set(databaseIDs)
         for id in openingOrder where !retainedIDs.contains(id) {
