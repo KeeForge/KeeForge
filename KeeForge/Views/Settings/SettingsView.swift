@@ -458,10 +458,10 @@ private struct DisplaySettingsView: View {
     var body: some View {
         Form {
             themeSection
+            sortSection
             privacySection
             displaySection
             whatsNewSection
-            sortSection
 
             if showWebsiteIcons {
                 Section {
@@ -549,6 +549,7 @@ private struct DisplaySettingsView: View {
                 Text("Ascending").tag(true)
                 Text("Descending").tag(false)
             }
+            .disabled(!sortOrder.usesDirection)
         }
     }
 }
