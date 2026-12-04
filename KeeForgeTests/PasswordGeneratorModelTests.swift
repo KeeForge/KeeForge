@@ -73,10 +73,9 @@ final class PasswordGeneratorModelTests: XCTestCase {
         model.copySuggestion()
         XCTAssertEqual(copied, [], "Nothing to copy from an empty pool")
 
-        model.options.includedCharacters = "x"
+        model.options.excludedCharacters = "012345678"
         XCTAssertTrue(model.hasCharacters)
-        XCTAssertTrue(model.suggestion.allSatisfy { $0 == "x" })
-        XCTAssertEqual(model.suggestion.count, model.options.length)
+        XCTAssertEqual(model.suggestion, String(repeating: "9", count: model.options.length))
     }
 
     func testStrengthIsCappedByHowTheSuggestionWasGenerated() {

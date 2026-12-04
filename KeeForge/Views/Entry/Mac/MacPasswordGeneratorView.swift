@@ -187,30 +187,21 @@ struct MacPasswordGeneratorControls: View {
             Toggle("Exclude Look-Alike Characters", isOn: $model.options.excludeAmbiguous)
                 .toggleStyle(.checkbox)
                 .accessibilityIdentifier("password-generator.charset-toggle.ambiguous")
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                customCharactersRow("Include", text: $model.options.includedCharacters,
-                                    id: "password-generator.included-characters")
-                customCharactersRow("Exclude", text: $model.options.excludedCharacters,
-                                    id: "password-generator.excluded-characters")
+            HStack(spacing: 10) {
+                Text("Exclude")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                TextField("Exclude", text: $model.options.excludedCharacters, prompt: Text("None"))
+                    .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
+                    .font(.body.monospaced())
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("password-generator.excluded-characters")
             }
-            Text("Each password contains at least one included character. Excluded characters never appear.")
+            Text("Excluded characters never appear in a password.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func customCharactersRow(_ title: LocalizedStringKey, text: Binding<String>, id: String) -> some View {
-        GridRow {
-            Text(title)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            TextField(title, text: text, prompt: Text("None"))
-                .textFieldStyle(.roundedBorder)
-                .labelsHidden()
-                .font(.body.monospaced())
-                .autocorrectionDisabled()
-                .accessibilityIdentifier(id)
         }
     }
 

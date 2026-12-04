@@ -507,7 +507,6 @@ final class SettingsServiceTests: XCTestCase {
             includeDigits: true,
             includeSymbols: false,
             excludeAmbiguous: false,
-            includedCharacters: "äß",
             excludedCharacters: "xyz"
         )
 
@@ -546,7 +545,6 @@ final class SettingsServiceTests: XCTestCase {
         XCTAssertEqual(options.mode, .characters)
         XCTAssertEqual(options.wordCount, 6)
         XCTAssertEqual(options.separator, "-")
-        XCTAssertEqual(options.includedCharacters, "")
         XCTAssertEqual(options.excludedCharacters, "")
     }
 

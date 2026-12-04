@@ -115,14 +115,16 @@ struct PasswordGeneratorSheet: View {
                     }
 
                     Section {
-                        customCharactersField("Include", text: $model.options.includedCharacters,
-                                              id: "password-generator.included-characters")
-                        customCharactersField("Exclude", text: $model.options.excludedCharacters,
-                                              id: "password-generator.excluded-characters")
-                    } header: {
-                        Text("Custom Characters")
+                        LabeledContent("Exclude") {
+                            TextField("Exclude", text: $model.options.excludedCharacters, prompt: Text("None"))
+                                .font(.body.monospaced())
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityIdentifier("password-generator.excluded-characters")
+                        }
                     } footer: {
-                        Text("Each password contains at least one included character. Excluded characters never appear.")
+                        Text("Excluded characters never appear in a password.")
                     }
                 }
             }
@@ -216,17 +218,6 @@ struct PasswordGeneratorSheet: View {
             }
         }
         .accessibilityIdentifier("password-generator.charset-toggle.\(id)")
-    }
-
-    private func customCharactersField(_ title: LocalizedStringKey, text: Binding<String>, id: String) -> some View {
-        LabeledContent(title) {
-            TextField(title, text: text, prompt: Text("None"))
-                .font(.body.monospaced())
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .multilineTextAlignment(.trailing)
-                .accessibilityIdentifier(id)
-        }
     }
 
     private func charsetBinding(_ keyPath: PasswordGeneratorModel.Charset) -> Binding<Bool> {

@@ -302,9 +302,9 @@ final class ViewRenderTests: XCTestCase {
         SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(mode: .passphrase)
         try renderScreens([("Passphrase", AnyView(PasswordGeneratorSheet(onUse: { _ in })))], named: "password-generator-passphrase")
 
-        SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(includedCharacters: "äß€", excludedCharacters: "xyz")
-        try renderScreens([("Standalone, custom characters", AnyView(PasswordGeneratorSheet()))],
-                          named: "password-generator-standalone-custom")
+        SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(excludedCharacters: "xyz")
+        try renderScreens([("Standalone, excluded characters", AnyView(PasswordGeneratorSheet()))],
+                          named: "password-generator-standalone-excluded")
         SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(
             includeUppercase: false, includeLowercase: false, includeDigits: true, includeSymbols: false,
             excludedCharacters: "0123456789"

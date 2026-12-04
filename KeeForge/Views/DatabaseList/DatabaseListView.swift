@@ -304,7 +304,7 @@ struct DatabaseListView: View {
                 Button {
                     showPasswordGenerator = true
                 } label: {
-                    Image(systemName: "wand.and.stars")
+                    Image(systemName: "die.face.3")
                 }
                 .accessibilityLabel(Text("Password Generator"))
                 .accessibilityIdentifier("database.password-generator.button")
