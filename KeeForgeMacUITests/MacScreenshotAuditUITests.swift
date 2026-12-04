@@ -830,6 +830,21 @@ final class MacScreenshotAuditUITests: MacUITestCase {
             settle(0.6)
             await snap("08i-new-entry")
             _ = await captureTOTPSetupLink()
+            let type = personalWindow.popUpButtons["entry-edit.template"].firstMatch
+            if type.waitForExistence(timeout: 5) {
+                type.click()
+                let creditCard = app.menuItems["Credit Card"].firstMatch
+                if creditCard.waitForExistence(timeout: 5) {
+                    creditCard.click()
+                    settle(0.6)
+                    await snap("08u-new-entry-credit-card")
+                } else {
+                    app.typeKey(.escape, modifierFlags: [])
+                    noteSkip("08u-new-entry-credit-card", reason: "Type listed no Credit Card")
+                }
+            } else {
+                noteSkip("08u-new-entry-credit-card", reason: "the new entry had no Type pop-up")
+            }
             titleField.click()
             app.typeText("Draft Entry")
             cancel.click()

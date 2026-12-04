@@ -333,7 +333,8 @@ struct GroupListView: View {
                 let editor = EntryEditViewModel(
                     createIn: group.id,
                     knownTags: viewModel.tagsInDisplayOrder,
-                    inheritedTags: viewModel.inheritedTags(forGroupID: group.id)
+                    inheritedTags: viewModel.inheritedTags(forGroupID: group.id),
+                    offersTemplates: true
                 )
                 viewModel.workspace.present(.entry(editor))
             }

@@ -112,11 +112,21 @@ struct MacEntryEditorView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("entry-edit.unavailable")
             }
-            MacDetailCard {
-                usernameRow
-                passwordRow
-                websiteRows
-                verificationCodeRows
+            if form.offersTemplates || form.showsLoginFields {
+                MacDetailCard {
+                    if form.offersTemplates {
+                        templateRow
+                    }
+                    if form.showsLoginFields {
+                        usernameRow
+                        passwordRow
+                        websiteRows
+                        verificationCodeRows
+                    }
+                }
+            }
+            if leadsWithTemplateFields {
+                customFieldsCard
             }
             MacDetailCard {
                 notesRow
@@ -124,14 +134,8 @@ struct MacEntryEditorView: View {
                 groupRow
                 expiryRow
             }
-            if form.customFields.isEmpty == false {
-                MacDetailCard {
-                    ForEach(Array(form.customFields.enumerated()), id: \.element.id) { index, field in
-                        customFieldRow(field, index: index)
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text("Custom Fields"))
+            if leadsWithTemplateFields == false {
+                customFieldsCard
             }
             if form.attachments.isEmpty == false {
                 MacDetailCard {
@@ -227,7 +231,7 @@ struct MacEntryEditorView: View {
     // MARK: - Main card
 
     private var usernameRow: some View {
-        MacDetailRow(label: String(localized: "Username"), isFirst: true) {
+        MacDetailRow(label: String(localized: "Username"), isFirst: form.offersTemplates == false) {
             TextField("Username", text: $form.username)
                 .textFieldStyle(.roundedBorder)
                 .labelsHidden()
@@ -498,6 +502,42 @@ struct MacEntryEditorView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("entry-edit.tag-suggestions")
+        }
+    }
+
+    /// A template's own fields are what the entry is for, so they come right after the first card.
+    private var leadsWithTemplateFields: Bool {
+        form.template.fields.isEmpty == false
+    }
+
+    @ViewBuilder
+    private var customFieldsCard: some View {
+        if form.customFields.isEmpty == false {
+            MacDetailCard {
+                ForEach(Array(form.customFields.enumerated()), id: \.element.id) { index, field in
+                    customFieldRow(field, index: index)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text("Custom Fields"))
+        }
+    }
+
+    private var templateRow: some View {
+        MacDetailRow(label: String(localized: "Type"), isFirst: true) {
+            Picker("Type", selection: Binding(
+                get: { form.template },
+                set: { form.applyTemplate($0) }
+            )) {
+                ForEach(EntryTemplate.allCases) { template in
+                    Text(template.displayName).tag(template)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("entry-edit.template")
+        } trailing: {
+            EmptyView()
         }
     }
 
