@@ -16,6 +16,7 @@ enum CredentialExchange {
         return activity.userInfo?[ASCredentialImportToken] as? UUID
     }
 
+    @available(iOS 26.4, macOS 26.4, *)
     static func importBatch(token: UUID) async throws -> ExchangedPasskeyBatch {
         batch(from: try await ASCredentialImportManager().importCredentials(token: token))
     }
@@ -35,7 +36,9 @@ enum CredentialExchange {
     }
 
     /// Every passkey in every account and item; collections only group items
-    /// that the accounts already list.
+    /// that the accounts already list. Earlier systems do not report a
+    /// passkey's extension state, so reading needs iOS or macOS 26.4.
+    @available(iOS 26.4, macOS 26.4, *)
     static func batch(from data: ASExportedCredentialData) -> ExchangedPasskeyBatch {
         var passkeys: [ExchangedPasskey] = []
         var otherCredentialCount = 0
@@ -53,7 +56,8 @@ enum CredentialExchange {
                         userDisplayName: passkey.userDisplayName,
                         credentialID: passkey.credentialID,
                         userHandle: passkey.userHandle,
-                        privateKey: passkey.key
+                        privateKey: passkey.key,
+                        carriesExtensionState: carriesExtensionState(passkey)
                     ))
                 }
             }
@@ -103,6 +107,14 @@ enum CredentialExchange {
             exporterDisplayName: exporterDisplayName,
             timestamp: timestamp
         )
+    }
+
+    /// Compared with an empty value, so a kind of state a later system adds
+    /// counts too.
+    @available(iOS 26.4, macOS 26.4, *)
+    private static func carriesExtensionState(_ passkey: ASImportableCredential.Passkey) -> Bool {
+        guard let extensions = passkey.fido2Extensions else { return false }
+        return extensions != ASImportableFIDO2Extensions()
     }
 
     private static func randomIdentifier() -> Data {

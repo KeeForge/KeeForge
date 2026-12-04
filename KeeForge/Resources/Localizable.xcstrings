@@ -20069,6 +20069,58 @@
         }
       }
     },
+    "Contains extension data, such as PRF" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enthält Erweiterungsdaten, etwa PRF"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contiene datos de extensión, como PRF"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contient des données d'extension, comme PRF"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contiene dati di estensione, come PRF"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRF などの拡張データが含まれています"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Содержит данные расширений, например PRF"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含扩展数据，例如 PRF"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含延伸資料，例如 PRF"
+          }
+        }
+      }
+    },
     "Copied values are cleared after this time or when the database locks, and hidden from clipboard managers." : {
       "localizations" : {
         "de" : {
@@ -39781,6 +39833,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在匯入通行金鑰"
+          }
+        }
+      }
+    },
+    "Importing passkeys needs a newer system version. Update this device, then export the passkeys again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für den Import von Passkeys ist eine neuere Systemversion nötig. Aktualisiere dein Gerät und exportiere die Passkeys dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para importar llaves de acceso se necesita una versión más reciente del sistema. Actualiza tu dispositivo y vuelve a exportar las llaves de acceso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'importation de clés d'accès nécessite une version plus récente du système. Mettez à jour cet appareil, puis exportez de nouveau les clés d'accès."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per importare le passkey serve una versione più recente del sistema. Aggiorna il dispositivo, poi esporta di nuovo le passkey."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスキーを読み込むには、より新しいバージョンのシステムが必要です。デバイスをアップデートしてから、もう一度パスキーを書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для импорта ключей входа нужна более новая версия системы. Обновите устройство, затем снова экспортируйте ключи входа."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入通行密钥需要更新版本的系统。请更新此设备，然后重新导出通行密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入通行金鑰需要較新版本的系統。請更新此裝置，然後重新匯出通行金鑰。"
           }
         }
       }

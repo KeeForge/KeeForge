@@ -14,6 +14,9 @@ struct ExchangedPasskey: Sendable, Equatable {
     var credentialID: Data
     var userHandle: Data
     var privateKey: Data
+    /// The exporter sent FIDO2 extension state, such as a PRF secret or a large
+    /// blob, which KeeForge can neither store nor answer with.
+    var carriesExtensionState = false
 }
 
 /// What another app handed over: its passkeys, and how many credentials of
@@ -48,6 +51,9 @@ struct PasskeyImportPreview: Sendable {
         case duplicateInExport
         /// KeeForge signs only with ES256 (P-256) keys.
         case unsupportedKey
+        /// Without its extension state the passkey would still sign in, but a
+        /// relying party's PRF or large blob data would be lost.
+        case extensionState
         case invalidData
         /// Fills resolve `{REF:…}` against the whole database, so values from
         /// another app never carry one.
@@ -108,6 +114,10 @@ enum PasskeyImport {
             }
             guard let userName = userName(of: passkey), isValid(passkey) else {
                 skip(.invalidData)
+                continue
+            }
+            if passkey.carriesExtensionState {
+                skip(.extensionState)
                 continue
             }
             guard let privateKey = try? P256.Signing.PrivateKey(derRepresentation: passkey.privateKey) else {

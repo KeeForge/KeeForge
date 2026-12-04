@@ -14,6 +14,11 @@ final class PasskeyImportViewModel {
     /// one read, so it runs once per screen.
     typealias Loader = @Sendable () async throws -> ExchangedPasskeyBatch
 
+    enum LoadFailure: Error {
+        /// The system cannot report extension state that an import would lose.
+        case systemUpdateRequired
+    }
+
     struct Summary: Equatable {
         let importedCount: Int
         let skippedCount: Int
@@ -72,6 +77,9 @@ final class PasskeyImportViewModel {
             // Leaving the screen or locking supersedes this read.
             guard currentLoadID == loadID else { return }
             preview = loaded
+        } catch LoadFailure.systemUpdateRequired {
+            guard currentLoadID == loadID else { return }
+            errorMessage = String(localized: "Importing passkeys needs a newer system version. Update this device, then export the passkeys again.")
         } catch {
             guard currentLoadID == loadID else { return }
             errorMessage = String(localized: "KeeForge could not read the passkeys from the other app. Export them again from that app.")
@@ -137,6 +145,8 @@ extension PasskeyImportPreview.SkipReason {
             String(localized: "Listed twice in the export")
         case .unsupportedKey:
             String(localized: "Key type not supported")
+        case .extensionState:
+            String(localized: "Contains extension data, such as PRF")
         case .invalidData:
             String(localized: "Incomplete or invalid passkey")
         case .fieldReference:

@@ -347,7 +347,7 @@ struct PasskeyImportView: View {
     }
 
     nonisolated private static func readExport(token: UUID) async throws -> ExchangedPasskeyBatch {
-        guard #available(iOS 26.0, macOS 26.0, *) else { throw CancellationError() }
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw PasskeyImportViewModel.LoadFailure.systemUpdateRequired }
         return try await CredentialExchange.importBatch(token: token)
     }
 }

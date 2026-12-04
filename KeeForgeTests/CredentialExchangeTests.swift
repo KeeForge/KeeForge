@@ -21,7 +21,7 @@ final class CredentialExchangeTests: XCTestCase {
     }
 
     func testBatchReadsPasskeysFromEveryAccountAndCountsTheOtherCredentials() throws {
-        guard #available(iOS 26.0, macOS 26.0, *) else { throw XCTSkip("Credential exchange needs iOS 26 or macOS 26") }
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
         let key = P256.Signing.PrivateKey()
         let passkey = ASImportableCredential.Passkey(
             credentialID: Data([1, 2, 3]), relyingPartyIdentifier: "example.com", userName: "alice",
@@ -57,8 +57,40 @@ final class CredentialExchangeTests: XCTestCase {
         ))
     }
 
+    func testBatchMarksPasskeysThatCarryExtensionState() throws {
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
+        func passkey(_ extensions: ASImportableFIDO2Extensions?) -> ASImportableCredential {
+            .passkey(ASImportableCredential.Passkey(
+                credentialID: Data([1]), relyingPartyIdentifier: "example.com", userName: "alice",
+                userDisplayName: "Alice", userHandle: Data([2]), key: P256.Signing.PrivateKey().derRepresentation,
+                fido2Extensions: extensions
+            ))
+        }
+        let hmac = ASImportableFIDO2HMACCredential(algorithm: .sha256, credentialWithUV: Data(repeating: 1, count: 32),
+                                                   credentialWithoutUV: Data(repeating: 2, count: 32))
+        let largeBlob = ASImportableFIDO2LargeBlob(uncompressedSize: 3, data: Data([4, 5, 6]))
+        let now = Date()
+        let account = ASImportableAccount(id: Data([9]), userName: "", email: "", collections: [], items: [
+            ASImportableItem(id: Data([1]), created: now, lastModified: now, title: "PRF",
+                             credentials: [passkey(ASImportableFIDO2Extensions(hmacCredentials: hmac))]),
+            ASImportableItem(id: Data([2]), created: now, lastModified: now, title: "Large blob",
+                             credentials: [passkey(ASImportableFIDO2Extensions(largeBlob: largeBlob))]),
+            ASImportableItem(id: Data([3]), created: now, lastModified: now, title: "Empty",
+                             credentials: [passkey(ASImportableFIDO2Extensions())]),
+            ASImportableItem(id: Data([4]), created: now, lastModified: now, title: "None",
+                             credentials: [passkey(nil)]),
+        ])
+        let data = ASExportedCredentialData(accounts: [account], formatVersion: .v1,
+                                            exporterRelyingPartyIdentifier: "other.example",
+                                            exporterDisplayName: "Other App", timestamp: now)
+
+        let batch = CredentialExchange.batch(from: data)
+
+        XCTAssertEqual(batch.passkeys.map(\.carriesExtensionState), [true, true, false, false])
+    }
+
     func testExportedDataCarriesEachPasskeyWithRandomIdentifiersAndTheExportDate() throws {
-        guard #available(iOS 26.0, macOS 26.0, *) else { throw XCTSkip("Credential exchange needs iOS 26 or macOS 26") }
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
         let first = ExchangedPasskey(itemTitle: "One", relyingPartyID: "one.example", userName: "a", userDisplayName: "A",
                                      credentialID: Data([1]), userHandle: Data([2]), privateKey: Data([3]))
         let second = ExchangedPasskey(itemTitle: "Two", relyingPartyID: "two.example", userName: "b", userDisplayName: "B",

@@ -83,6 +83,19 @@ final class PasskeyExchangeTests: XCTestCase {
         XCTAssertEqual(preview.skippedPasskeys.map(\.reason), Array(repeating: .unsupportedKey, count: 4))
     }
 
+    func testPreviewSkipsPasskeysThatCarryExtensionState() {
+        var withExtensionState = makePasskey()
+        withExtensionState.carriesExtensionState = true
+        let plain = makePasskey()
+
+        let preview = PasskeyImport.preview(of: batch([withExtensionState, plain]), existing: [])
+
+        XCTAssertEqual(preview.items.map(\.draft.customFields[PasskeyCredential.credentialIDKey]),
+                       [base64URLEncode(plain.credentialID)])
+        XCTAssertEqual(preview.skippedPasskeys.map(\.reason), [.extensionState])
+        XCTAssertEqual(preview.skippedPasskeys.map(\.relyingPartyID), ["example.com"])
+    }
+
     func testPreviewSkipsIncompletePasskeys() {
         var noCredentialID = makePasskey()
         noCredentialID.credentialID = Data()

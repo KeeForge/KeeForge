@@ -84,6 +84,25 @@ final class PasskeyImportViewModelTests: XCTestCase {
         XCTAssertFalse(model.canImport)
     }
 
+    func testASystemThatCannotReportExtensionStateAsksForAnUpdate() async {
+        let model = PasskeyImportViewModel(
+            destinationGroupID: groupID,
+            existingPasskeys: { [] },
+            importOperation: { _, _ in
+                XCTFail("Nothing may be imported")
+                return .saved
+            },
+            loader: { throw PasskeyImportViewModel.LoadFailure.systemUpdateRequired }
+        )
+
+        await model.load()
+
+        XCTAssertNil(model.preview)
+        XCTAssertEqual(model.errorMessage, String(localized: "Importing passkeys needs a newer system version. Update this device, then export the passkeys again."))
+        XCTAssertTrue(model.hasFinishedLoading)
+        XCTAssertFalse(model.canImport)
+    }
+
     func testDiscardingWhileReadingDropsTheLateResult() async throws {
         let reader = ExportReader(holds: true)
         let model = makeViewModel(reader: reader, batch: batch([passkey()]))

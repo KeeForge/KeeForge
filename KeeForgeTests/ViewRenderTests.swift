@@ -268,10 +268,12 @@ final class ViewRenderTests: XCTestCase {
     func testPasskeyExchange() async throws {
         let key = SymmetricKey(size: .bits256)
         func passkey(_ title: String, _ relyingPartyID: String, _ userName: String,
-                     privateKey: Data = P256.Signing.PrivateKey().derRepresentation) -> ExchangedPasskey {
+                     privateKey: Data = P256.Signing.PrivateKey().derRepresentation,
+                     carriesExtensionState: Bool = false) -> ExchangedPasskey {
             ExchangedPasskey(itemTitle: title, relyingPartyID: relyingPartyID, userName: userName, userDisplayName: userName,
                              credentialID: Data((0..<32).map { _ in UInt8.random(in: 0...255) }),
-                             userHandle: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), privateKey: privateKey)
+                             userHandle: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), privateKey: privateKey,
+                             carriesExtensionState: carriesExtensionState)
         }
         let storedBatch = ExchangedPasskeyBatch(sourceName: "", passkeys: [passkey("Example", "example.com", "ada@example.com")],
                                                 otherCredentialCount: 0)
@@ -286,6 +288,7 @@ final class ViewRenderTests: XCTestCase {
             passkey("Example Shop", "shop.example.net", "ada"),
             passkey("Example Mail", "mail.example.org", "ada@example.org"),
             passkey("Legacy", "legacy.example.org", "ada", privateKey: P384.Signing.PrivateKey().derRepresentation),
+            passkey("Example Notes", "notes.example.com", "ada", carriesExtensionState: true),
         ], otherCredentialCount: 4)
         // The view's own read could not resume while the render blocks the main actor.
         let importModel = PasskeyImportView.makeModel(session: session, loader: { batch })
