@@ -530,7 +530,7 @@ struct DatabaseListView: View {
                 Label {
                     Text(verbatim: source.displayName)
                 } icon: {
-                    CloudProviderIcon(provider: source.providerKind)
+                    CloudProviderIcon(provider: source.providerKind, isNextcloud: source.isNextcloud)
                 }
             }
             .accessibilityIdentifier("database.add.\(source.id)")

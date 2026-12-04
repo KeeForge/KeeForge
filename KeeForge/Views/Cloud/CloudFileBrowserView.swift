@@ -68,7 +68,8 @@ struct CloudFileBrowserView: View {
                             } icon: {
                                 CloudProviderIcon(
                                     provider: CloudProviderKind(rawValue: provider.id),
-                                    fallbackSystemName: provider.iconName
+                                    fallbackSystemName: provider.iconName,
+                                    isNextcloud: isNextcloud
                                 )
                             }
                         } description: {
@@ -423,14 +424,18 @@ private struct DropboxLowUserWarningNote: View {
 
 /// Renders a cloud provider glyph as a symbol image so it inherits font,
 /// weight, tint, and dark/light appearance from its context exactly like a
-/// built-in SF Symbol. Dropbox and OneDrive are custom template symbols in
-/// the asset catalog; WebDAV and FTP use system symbols.
+/// built-in SF Symbol. Dropbox, OneDrive, and Nextcloud are custom template
+/// symbols in the asset catalog; WebDAV and FTP use system symbols.
 struct CloudProviderIcon: View {
     let provider: CloudProviderKind?
     var fallbackSystemName = "icloud"
+    /// Nextcloud is the WebDAV provider set up for a Nextcloud server, so it is not a provider kind.
+    var isNextcloud = false
 
     var body: some View {
         switch provider {
+        case .webDAV where isNextcloud:
+            Image("NextcloudGlyph")
         case .dropbox:
             Image("DropboxGlyph")
         case .oneDrive:
