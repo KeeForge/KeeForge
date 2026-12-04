@@ -379,9 +379,12 @@ final class MacEntryDetailModelTests: XCTestCase {
             XCTAssertNil(model.fields[1].openableURL, "\(source): a concealed website does not open")
             XCTAssertEqual(model.title, source == .live(entry.id) ? "Hidden" : "Old", "The title stays shown")
 
+            XCTAssertTrue(model.fields.allSatisfy(\.canCopy), "\(source): each concealed row has a copy button")
+
             harness.promptSucceeds = false
             await model.copy(.username)?.value
             await model.copy(.website(0))?.value
+            await model.copy(.notes)?.value
             await model.toggleReveal(.notes)?.value
             XCTAssertEqual(copied, [], "\(source): a declined prompt discloses nothing")
             XCTAssertEqual(display(.notes, in: model), .concealed)
@@ -389,12 +392,13 @@ final class MacEntryDetailModelTests: XCTestCase {
             harness.promptSucceeds = true
             await model.copy(.username)?.value
             await model.copy(.website(0))?.value
+            await model.copy(.notes)?.value
             await model.toggleReveal(.notes)?.value
-            XCTAssertEqual(copied, Array(values.prefix(2)), "\(source): copied after the gate")
+            XCTAssertEqual(copied, values, "\(source): copied after the gate")
             XCTAssertEqual(display(.notes, in: model), .revealed(values[2]))
             copied = []
         }
-        XCTAssertEqual(harness.promptReasons.filter { $0 == String(localized: "Copy protected field") }.count, 8)
+        XCTAssertEqual(harness.promptReasons.filter { $0 == String(localized: "Copy protected field") }.count, 12)
     }
 
     func testHeaderFooterAttachmentsAndTags() async throws {

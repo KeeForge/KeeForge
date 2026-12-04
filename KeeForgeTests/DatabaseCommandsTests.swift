@@ -297,7 +297,8 @@ final class DatabaseCommandsTests: XCTestCase {
         XCTAssertEqual(session.resolvingFieldReferences(of: .username, in: entry), PasswordVisualStyle.concealedText)
         XCTAssertEqual(session.resolvingFieldReferences(of: .username, in: plain), "bob")
         XCTAssertEqual(session.fieldReferenceResolution(of: .url, in: entry), .needsProtectedValue)
-        XCTAssertEqual(session.entries(matching: "alice").map(\.id), [], "A protected username is not searched")
+        session.searchesProtectedFields = false
+        XCTAssertEqual(session.entries(matching: "alice").map(\.id), [], "Switched off, a protected username is not searched")
         XCTAssertEqual(session.entries(matching: "secret.example").map(\.id), [])
         XCTAssertEqual(session.entries(matching: "vault note").map(\.id), [])
         XCTAssertEqual(session.entries(matching: "Hidden").map(\.id), [entry.id], "The title still matches")

@@ -158,6 +158,7 @@ struct EntryDetailView: View {
                         Section("Notes") {
                             ReferenceAwareFieldRow(label: String(localized: "Notes"), raw: entry.notes,
                                                    isStoredProtected: entry.isProtected(.notes),
+                                                   showsLabel: false,
                                                    viewModel: viewModel, accessibilityKey: "notes",
                                                    isCurrent: secretActionIsCurrent) { notes in
                                 SelectableNotesText(notes)

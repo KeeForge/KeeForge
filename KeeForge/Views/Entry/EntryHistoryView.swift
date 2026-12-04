@@ -266,6 +266,7 @@ private struct EntryHistoryVersionFields: View {
                 Section("Notes") {
                     ReferenceAwareFieldRow(label: String(localized: "Notes"), raw: version.notes,
                                            isStoredProtected: version.isProtected(.notes),
+                                           showsLabel: false,
                                            viewModel: viewModel, accessibilityKey: "notes",
                                            accessibilityPrefix: "entry-history",
                                            isCurrent: secretActionIsCurrent) { notes in

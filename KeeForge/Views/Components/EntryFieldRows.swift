@@ -49,6 +49,8 @@ struct ReferenceAwareFieldRow<Plain: View>: View {
     let label: String
     let raw: String
     var isStoredProtected = false
+    /// False inside a section whose header already names the field, such as Notes.
+    var showsLabel = true
     let viewModel: DatabaseViewModel
     /// The protected row's locale-independent identifier key, as `FieldRow.accessibilityKey`.
     var accessibilityKey: String?
@@ -64,6 +66,7 @@ struct ReferenceAwareFieldRow<Plain: View>: View {
             ProtectedFieldRow(
                 label: label,
                 value: raw,
+                showsLabel: showsLabel,
                 secretAccess: viewModel.secretAccess,
                 resolveReferences: viewModel.resolvingFieldReferencesIncludingProtectedValues,
                 accessibilityKey: accessibilityKey,
@@ -77,6 +80,8 @@ struct ReferenceAwareFieldRow<Plain: View>: View {
 struct ProtectedFieldRow: View {
     let label: String
     let value: String
+    /// False inside a section whose header already names the field; the label still names the controls.
+    var showsLabel = true
     let secretAccess: SecretAccessGate
     /// Applied when the value is revealed or copied, behind the gate, so a
     /// `{REF:…}` shows and copies as what it points at.
@@ -98,9 +103,11 @@ struct ProtectedFieldRow: View {
     private var cardRow: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
             if revealed {
-                Text(label)
-                    .font(Theme.Font.footnote)
-                    .foregroundStyle(Theme.labelSecondary)
+                if showsLabel {
+                    Text(label)
+                        .font(Theme.Font.footnote)
+                        .foregroundStyle(Theme.labelSecondary)
+                }
                 HStack(spacing: 0) {
                     Text(resolveReferences(value))
                         .font(.body.monospaced())
@@ -109,7 +116,7 @@ struct ProtectedFieldRow: View {
                     Spacer(minLength: Theme.Spacing.iconText)
                     controls
                 }
-            } else {
+            } else if showsLabel {
                 LabeledContent {
                     HStack(spacing: 0) {
                         PasswordConcealedText(accessibilityLabel: String(localized: "Hidden protected field"))
@@ -117,6 +124,12 @@ struct ProtectedFieldRow: View {
                     }
                 } label: {
                     Text(label)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    PasswordConcealedText(accessibilityLabel: String(localized: "Hidden protected field"))
+                    Spacer(minLength: Theme.Spacing.iconText)
+                    controls
                 }
             }
         }

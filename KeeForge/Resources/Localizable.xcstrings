@@ -52295,6 +52295,58 @@
         }
       }
     },
+    "Notes copied" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen kopiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas copiadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes copiées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note copiate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモをコピーしました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заметки скопированы"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝备注"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷貝備註"
+          }
+        }
+      }
+    },
     "Notes:" : {
       "localizations" : {
         "de" : {
@@ -64516,6 +64568,58 @@
         }
       }
     },
+    "Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche findet Einträge auch über einen Benutzernamen, eine URL oder Notizen, die die Datenbank als geschützt markiert. In den Ergebnissen bleiben sie verborgen. AutoFill durchsucht sie immer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda también encuentra entradas por un nombre de usuario, una URL o notas que la base de datos marca como protegidos. Los resultados los mantienen ocultos. El autorrelleno siempre los busca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La recherche trouve aussi les entrées par un nom d'utilisateur, une URL ou des notes que la base de données marque comme protégés. Ils restent masqués dans les résultats. Le remplissage automatique les recherche toujours."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ricerca trova le voci anche in base a nome utente, URL o note che il database contrassegna come protetti. Nei risultati restano nascosti. L'inserimento automatico li cerca sempre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースで保護としてマークされたユーザ名、URL、メモでもエントリを検索します。結果では非表示のままです。自動入力では常に検索されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск также находит записи по имени пользователя, URL или заметкам, которые база данных помечает как защищённые. В результатах они остаются скрытыми. Автозаполнение ищет по ним всегда."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索也会按数据库标记为受保护的用户名、网址或备注查找条目。结果中这些内容保持隐藏。自动填充始终会搜索它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋也會依資料庫標記為受保護的使用者名稱、網址或備註尋找項目。結果中這些內容保持隱藏。自動填寫一律會搜尋它們。"
+          }
+        }
+      }
+    },
     "Search covers titles, usernames, URLs, notes and tags in every group." : {
       "localizations" : {
         "de" : {
@@ -64724,6 +64828,110 @@
         }
       }
     },
+    "Search protected fields" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützte Felder durchsuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en campos protegidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher dans les champs protégés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca nei campi protetti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保護されたフィールドを検索"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Искать в защищённых полях"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索受保护字段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋受保護欄位"
+          }
+        }
+      }
+    },
+    "Search Protected Fields" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützte Felder durchsuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en campos protegidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher dans les champs protégés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca nei campi protetti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保護されたフィールドを検索"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Искать в защищённых полях"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索受保护字段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋受保護欄位"
+          }
+        }
+      }
+    },
     "Search Results" : {
       "localizations" : {
         "de" : {
@@ -64928,6 +65136,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "從任何 App 搜尋已解鎖的資料庫，並可設定快速鍵。複製憑證或在 KeeForge 中開啟項目。"
+          }
+        }
+      }
+    },
+    "Search:" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Búsqueda:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricerca:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索："
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋："
           }
         }
       }

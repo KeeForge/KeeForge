@@ -273,6 +273,7 @@ final class ViewRenderTests: XCTestCase {
                     quickUnlockPasswordInterval: .constant(.never),
                     autoUnlockWithFaceID: .constant(false),
                     blockScreenCapture: .constant(blockScreenCapture),
+                    searchProtectedFields: .constant(blockScreenCapture),
                     biometricType: .faceID
                 )
             }))

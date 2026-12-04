@@ -54,7 +54,8 @@ struct MacEntryField: Identifiable, Equatable {
 
     var id: Kind { kind }
     var canReveal: Bool { isProtected }
-    var canCopy: Bool { kind != .notes }
+    /// Plain notes are selectable text; protected notes copy only through the gated button.
+    var canCopy: Bool { kind != .notes || isProtected }
     var canShowInLargeType: Bool { kind == .password }
     /// What VoiceOver reads for the mask: that the value is hidden, never the value.
     var concealedAccessibilityLabel: String {
@@ -281,6 +282,7 @@ final class MacEntryDetailModel {
     @discardableResult
     func copy(_ kind: MacEntryField.Kind) -> Task<Void, Never>? {
         guard let feedbackField = Self.feedbackField(for: kind), let entry else { return nil }
+        if kind == .notes, fields.first(where: { $0.kind == .notes })?.canCopy != true { return nil }
         let record = copyFeedback.recording(feedbackField, for: source.entryID, copy: copyToClipboard)
         switch kind {
         case .password:
@@ -406,7 +408,7 @@ final class MacEntryDetailModel {
         case .passkeyRelyingParty: .passkeyRelyingParty
         case .passkeyUsername: .passkeyUsername
         case .custom(let key): .customField(key)
-        case .notes: nil
+        case .notes: .notes
         }
     }
 }

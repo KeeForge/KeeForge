@@ -594,6 +594,14 @@ final class DatabaseViewModel {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     let workspace = DatabaseWorkspaceState()
+    /// Search Protected Fields: whether search matches a User Name, URL or
+    /// Notes the database marks protected. Results show them concealed either way.
+    var searchesProtectedFields = SettingsService.searchProtectedFields {
+        didSet {
+            guard oldValue != searchesProtectedFields else { return }
+            rebuildDerivedState()
+        }
+    }
     var sortOrder: SortOrder {
         didSet {
             Self.persistSortOrder(sortOrder)
@@ -769,7 +777,7 @@ final class DatabaseViewModel {
     @ObservationIgnored private var fieldReferenceResolver: FieldReferenceResolver?
     private var groupIndex: [UUID: KPGroup] = [:]
     private var groupEntryCounts: [UUID: Int] = [:]
-    private var searchIndex = EntrySearchIndex()
+    private var searchIndex = EntrySearchIndex(includesProtectedFields: true)
     /// Every entry outside the recycle bin, in tree order. Unlike
     /// `searchIndex` it keeps entries in groups hidden from search.
     private var liveEntries: [KPEntry] = []
@@ -5450,7 +5458,7 @@ final class DatabaseViewModel {
             entryIndex = [:]
             groupIndex = [:]
             groupEntryCounts = [:]
-            searchIndex = EntrySearchIndex()
+            searchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
             liveEntries = []
             liveGroupCount = 0
             tagEntryIDs = [:]
@@ -5469,7 +5477,7 @@ final class DatabaseViewModel {
         var nextEntryIndex: [UUID: KPEntry] = [:]
         var nextGroupIndex: [UUID: KPGroup] = [:]
         var nextGroupEntryCounts: [UUID: Int] = [:]
-        var nextSearchIndex = EntrySearchIndex()
+        var nextSearchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
         var nextLiveEntries: [KPEntry] = []
         var nextLiveGroupCount = 0
         var nextTagEntryIDs: [String: [UUID]] = [:]
