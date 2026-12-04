@@ -34,6 +34,10 @@ struct CloudFileBrowserView: View {
         session.provider
     }
 
+    private func displayName(of provider: CloudProvider) -> String {
+        isNextcloud ? "Nextcloud" : provider.displayName
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -60,7 +64,7 @@ struct CloudFileBrowserView: View {
                     } else {
                         ContentUnavailableView {
                             Label {
-                                Text("Connect \(provider.displayName)")
+                                Text("Connect \(displayName(of: provider))")
                             } icon: {
                                 CloudProviderIcon(
                                     provider: CloudProviderKind(rawValue: provider.id),
@@ -69,7 +73,7 @@ struct CloudFileBrowserView: View {
                             }
                         } description: {
                             VStack(spacing: 8) {
-                                Text("Sign in to browse your \(provider.displayName) databases.")
+                                Text("Sign in to browse your \(displayName(of: provider)) databases.")
                                 DropboxLowUserWarningNote(provider: provider)
                             }
                         } actions: {
@@ -89,7 +93,7 @@ struct CloudFileBrowserView: View {
                     )
                 }
             }
-            .navigationTitle(provider?.displayName ?? "Cloud")
+            .navigationTitle(provider.map { displayName(of: $0) } ?? "Cloud")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

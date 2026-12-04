@@ -38,7 +38,7 @@ final class MacConnectServerModel {
 
     /// The type picker's segments. Nextcloud is the WebDAV form set up for a Nextcloud server.
     enum ServerChoice: Hashable, CaseIterable, Identifiable {
-        case webDAV, nextcloud, ftp
+        case nextcloud, webDAV, ftp
         var id: Self { self }
         var displayName: String {
             switch self {

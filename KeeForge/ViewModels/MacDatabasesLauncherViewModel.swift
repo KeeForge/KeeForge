@@ -333,7 +333,7 @@ final class MacDatabasesLauncherViewModel {
 
     /// The caption under Connect to Server…: the server types it offers.
     var connectCaption: String {
-        connectProviders.flatMap { $0 == .webDAV ? [$0.displayName, "Nextcloud"] : [$0.displayName] }
+        connectProviders.flatMap { $0 == .webDAV ? ["Nextcloud", $0.displayName] : [$0.displayName] }
             .joined(separator: ", ")
     }
 

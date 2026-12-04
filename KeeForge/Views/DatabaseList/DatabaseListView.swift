@@ -35,8 +35,7 @@ struct DatabaseListView: View {
     @State private var showSettings = false
     @State private var showPasswordGenerator = false
     @State private var showDatabaseUsageStats = SettingsService.showDatabaseUsageStats
-    @State private var activeCloudProvider: CloudProviderKind?
-    @State private var opensNextcloudForm = false
+    @State private var activeCloudSource: CloudImportSource?
     @State private var isDatabaseCreationPresented = false
     @State private var exportRequest: DatabaseExportRequest?
     @Environment(\.openURL) private var openURL
@@ -145,16 +144,17 @@ struct DatabaseListView: View {
                 .macSheetFrame()
         }
         .sheet(
-            item: $activeCloudProvider,
+            item: $activeCloudSource,
             onDismiss: cancelPendingCloudAuthentication
-        ) { provider in
+        ) { source in
+            let provider = source.providerKind
             CloudFileBrowserView(
                 providerID: provider.rawValue,
-                isNextcloud: opensNextcloudForm,
+                isNextcloud: source.isNextcloud,
                 onSelect: { selection in
                     do {
                         let reference = try viewModel.addCloudDatabase(selection: selection)
-                        activeCloudProvider = nil
+                        activeCloudSource = nil
                         onSelectDatabase(reference)
                     } catch {
                         selectionAlert = makeCloudSelectionAlert(error: error, provider: provider)
@@ -523,33 +523,17 @@ struct DatabaseListView: View {
         }
         .accessibilityIdentifier("database.add.files")
 
-        ForEach(CloudProviderRegistry.availableProviders) { providerKind in
+        ForEach(CloudImportSource.sources(for: CloudProviderRegistry.availableProviders)) { source in
             Button {
-                opensNextcloudForm = false
-                activeCloudProvider = providerKind
+                activeCloudSource = source
             } label: {
                 Label {
-                    Text(providerKind.displayName)
+                    Text(verbatim: source.displayName)
                 } icon: {
-                    CloudProviderIcon(provider: providerKind)
+                    CloudProviderIcon(provider: source.providerKind)
                 }
             }
-            .accessibilityIdentifier("database.add.\(providerKind.rawValue)")
-
-            if providerKind == .webDAV {
-                // Nextcloud is a WebDAV server; this entry only prefills the form's guidance.
-                Button {
-                    opensNextcloudForm = true
-                    activeCloudProvider = .webDAV
-                } label: {
-                    Label {
-                        Text(verbatim: "Nextcloud")
-                    } icon: {
-                        CloudProviderIcon(provider: .webDAV)
-                    }
-                }
-                .accessibilityIdentifier("database.add.nextcloud")
-            }
+            .accessibilityIdentifier("database.add.\(source.id)")
         }
     }
 

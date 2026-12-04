@@ -23,6 +23,7 @@ final class MacConnectServerModelTests: XCTestCase {
     }
 
     func testNextcloudChoiceIsTheWebDAVFormInNextcloudMode() {
+        XCTAssertEqual(MacConnectServerModel.ServerChoice.allCases, [.nextcloud, .webDAV, .ftp])
         let model = MacConnectServerModel(prefill: false)
         XCTAssertEqual(model.serverChoice, .webDAV)
         model.serverChoice = .nextcloud
