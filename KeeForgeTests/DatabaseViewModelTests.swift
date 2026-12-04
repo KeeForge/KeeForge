@@ -2711,6 +2711,33 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.searchResults.map(\.id), [entry.id])
     }
 
+    func testSearchProtectedFieldsSwitchDecidesWhetherSearchMatchesProtectedStandardFields() async throws {
+        let entry = KPEntry(title: "Bank", username: "alice", url: "https://secret.example", notes: "vault note",
+                            protectedStringKeys: ["UserName", "URL", "Notes"])
+        let vm = try await makeInjectedViewModel(rootGroup: KPGroup(name: "Root", entries: [entry]))
+        vm.searchesProtectedFields = true
+
+        for query in ["alice", "secret.example", "vault note"] {
+            vm.searchText = query
+            XCTAssertEqual(vm.searchResults.map(\.id), [entry.id], "\(query): matched by default")
+        }
+
+        vm.searchText = "alice"
+        vm.searchesProtectedFields = false
+        XCTAssertEqual(vm.searchResults, [], "Turning the switch off refreshes the open search")
+        for query in ["secret.example", "vault note"] {
+            XCTAssertEqual(vm.entries(matching: query), [], "\(query): not searched when switched off")
+        }
+        XCTAssertEqual(vm.entries(matching: "bank").map(\.id), [entry.id], "The title is always searched")
+
+        let picker = AutoFillSearchResults(entries: [], searchIndex: EntrySearchIndex(entries: [entry]),
+                                           possibleEntries: [], query: "alice", hasExpandedSearch: true)
+        XCTAssertEqual(picker.entries.map(\.id), [entry.id], "The AutoFill picker always searches protected fields")
+
+        vm.searchesProtectedFields = true
+        XCTAssertEqual(vm.searchResults.map(\.id), [entry.id])
+    }
+
     func testSearchResultsFollowTheSortOrderAndResortWhenItChanges() async throws {
         let root = KPGroup(name: "Root", groups: [
             KPGroup(name: "B", entries: [KPEntry(title: "Shared Zulu")]),

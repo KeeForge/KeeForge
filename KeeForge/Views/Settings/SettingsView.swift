@@ -77,6 +77,7 @@ struct SettingsView: View {
                     quickUnlockPasswordInterval: $settings.quickUnlockPasswordInterval,
                     autoUnlockWithFaceID: $settings.autoUnlockWithFaceID,
                     blockScreenCapture: $settings.blockScreenCapture,
+                    searchProtectedFields: $settings.searchProtectedFields,
                     biometricType: biometricType
                 )
             } label: {
@@ -194,6 +195,7 @@ struct SecuritySettingsView: View {
     @Binding var quickUnlockPasswordInterval: SettingsService.QuickUnlockPasswordInterval
     @Binding var autoUnlockWithFaceID: Bool
     @Binding var blockScreenCapture: Bool
+    @Binding var searchProtectedFields: Bool
     let biometricType: BiometricService.BiometricType
 
     var body: some View {
@@ -254,6 +256,13 @@ struct SecuritySettingsView: View {
                 .accessibilityIdentifier("settings.security.authentication-grace-picker")
             } footer: {
                 Text("Sets how long passwords and protected fields can be shown and copied without asking again after you unlock a database or authenticate. Never Ask has no time limit. Locking the database or leaving KeeForge ends it either way. AutoFill is not affected.")
+            }
+
+            Section {
+                Toggle("Search Protected Fields", isOn: $searchProtectedFields)
+                    .accessibilityIdentifier("settings.security.search-protected-fields-toggle")
+            } footer: {
+                Text("Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them.")
             }
 
             Section {
@@ -458,10 +467,10 @@ private struct DisplaySettingsView: View {
     var body: some View {
         Form {
             themeSection
+            sortSection
             privacySection
             displaySection
             whatsNewSection
-            sortSection
 
             if showWebsiteIcons {
                 Section {
@@ -549,6 +558,7 @@ private struct DisplaySettingsView: View {
                 Text("Ascending").tag(true)
                 Text("Descending").tag(false)
             }
+            .disabled(!sortOrder.usesDirection)
         }
     }
 }

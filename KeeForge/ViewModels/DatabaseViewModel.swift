@@ -294,6 +294,9 @@ final class DatabaseViewModel {
         /// A newer copy reached the cache, but the YubiKey answered the old
         /// copy's challenge; only a fresh unlock can open the new one.
         case updateWaitsForUnlock
+        /// The cloud copy is still the queued changes' base, but the drainer
+        /// could not deliver them; they stay queued on this device.
+        case uploadsPending
         case failed(String)
 
         var message: String {
@@ -306,6 +309,8 @@ final class DatabaseViewModel {
                 String(localized: "A newer copy was downloaded. When you save, KeeForge will ask how to combine it with your changes.")
             case .updateWaitsForUnlock:
                 String(localized: "A newer copy was downloaded. Lock the database and unlock it again with your YubiKey to open it.")
+            case .uploadsPending:
+                String(localized: "Some changes couldn’t be uploaded yet. They’re still saved on this device.")
             case .failed(let message):
                 message
             }
@@ -429,6 +434,8 @@ final class DatabaseViewModel {
         case title = "Title"
         case createdDate = "Date Created"
         case modifiedDate = "Date Modified"
+        /// The order the KDBX file stores, as KeePass 2's "No Sort".
+        case databaseOrder = "Database Order"
 
         /// Localized display text. `rawValue` is persisted in `UserDefaults`
         /// and must stay stable (English) across locales.
@@ -440,8 +447,12 @@ final class DatabaseViewModel {
                 String(localized: "Date Created")
             case .modifiedDate:
                 String(localized: "Date Modified")
+            case .databaseOrder:
+                String(localized: "Database Order")
             }
         }
+
+        var usesDirection: Bool { self != .databaseOrder }
     }
 
     typealias CloudSyncOperation = @Sendable (
@@ -583,10 +594,41 @@ final class DatabaseViewModel {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     let workspace = DatabaseWorkspaceState()
+    /// Search Protected Fields: whether search matches a User Name, URL or
+    /// Notes the database marks protected. Results show them concealed either way.
+    var searchesProtectedFields = SettingsService.searchProtectedFields {
+        didSet {
+            guard oldValue != searchesProtectedFields else { return }
+            rebuildDerivedState()
+        }
+    }
     var sortOrder: SortOrder {
         didSet {
             Self.persistSortOrder(sortOrder)
             updateSearchResults()
+        }
+    }
+    /// Root tiles the user hid on iPhone and iPad; each stays reachable from
+    /// the root's More menu.
+    var hiddenVaultTiles: Set<DatabaseCollection> = HiddenVaultTilesStore.load() {
+        didSet { HiddenVaultTilesStore.save(hiddenVaultTiles) }
+    }
+
+    var visibleVaultTiles: [DatabaseCollection] {
+        DatabaseCollection.vaultTiles(hiding: hiddenVaultTiles)
+    }
+
+    /// The hidden tiles in tile order.
+    var hiddenVaultTilesInOrder: [DatabaseCollection] {
+        DatabaseCollection.vaultTiles.filter(hiddenVaultTiles.contains)
+    }
+
+    func setVaultTile(_ collection: DatabaseCollection, isVisible: Bool) {
+        guard DatabaseCollection.vaultTiles.contains(collection) else { return }
+        if isVisible {
+            hiddenVaultTiles.remove(collection)
+        } else {
+            hiddenVaultTiles.insert(collection)
         }
     }
 
@@ -724,6 +766,10 @@ final class DatabaseViewModel {
     /// Changes saved through AutoFill that have not reached the cloud yet, as
     /// of the last open or Sync Now.
     private(set) var hasPendingCloudUploads = false
+    /// Hands Sync Now's upload of queued AutoFill changes to the database
+    /// list's drainer, the only uploader. Installed by `DatabaseSessionStore`.
+    @ObservationIgnored var pendingUploadDrain: (@MainActor (DatabaseReference) async -> Void)?
+    @ObservationIgnored private var isAdoptingChangedCloudCache = false
     private(set) var unlockStatusMessage: String
     private var entryIndex: [UUID: KPEntry] = [:]
     /// Built on first use over `currentRootGroup` + `sessionKey`; dropped with
@@ -731,10 +777,9 @@ final class DatabaseViewModel {
     @ObservationIgnored private var fieldReferenceResolver: FieldReferenceResolver?
     private var groupIndex: [UUID: KPGroup] = [:]
     private var groupEntryCounts: [UUID: Int] = [:]
-    private var searchableEntries: [KPEntry] = []
-    private var searchableEntryText: [UUID: String] = [:]
+    private var searchIndex = EntrySearchIndex(includesProtectedFields: true)
     /// Every entry outside the recycle bin, in tree order. Unlike
-    /// `searchableEntries` it keeps entries in groups hidden from search.
+    /// `searchIndex` it keeps entries in groups hidden from search.
     private var liveEntries: [KPEntry] = []
     /// Groups below the visible root, outside the recycle bin.
     private var liveGroupCount = 0
@@ -1609,6 +1654,20 @@ final class DatabaseViewModel {
     /// reaches a protected value shows as the concealed-field mask.
     func resolvingFieldReferences(_ raw: String) -> String {
         fieldReferenceResolution(of: raw).value ?? PasswordVisualStyle.concealedText
+    }
+
+    /// `fieldReferenceResolution(of:)` for a standard field: one the entry marks
+    /// protected needs the gate like a reference that reaches a protected value.
+    func fieldReferenceResolution(
+        of field: ProtectedStandardField, in entry: KPEntry
+    ) -> FieldReferenceResolver.Resolution {
+        entry.isProtected(field) ? .needsProtectedValue : fieldReferenceResolution(of: field.value(in: entry))
+    }
+
+    /// `resolvingFieldReferences(_:)` for a standard field; a protected one shows as the mask, an empty one as empty.
+    func resolvingFieldReferences(of field: ProtectedStandardField, in entry: KPEntry) -> String {
+        guard field.value(in: entry).isEmpty == false else { return "" }
+        return fieldReferenceResolution(of: field, in: entry).value ?? PasswordVisualStyle.concealedText
     }
 
     /// Resolves through protected values too. Only for a disclosure that has
@@ -4699,9 +4758,16 @@ final class DatabaseViewModel {
     /// Checks the cloud for a newer copy whatever the sync policy says, and
     /// replaces the open database with it when it differs from what was
     /// opened. Refuses while edits are unsaved, so a sync never discards
-    /// them. Uploads are left to the pending-upload drainer; this only
-    /// reports whether any are still waiting.
+    /// them. Queued AutoFill changes are handed to the pending-upload drainer
+    /// first; any it could not deliver stay queued and stay open here.
     func syncCloudNow() async {
+        await performCloudSyncNow()
+        if cloudSyncOutcome == .uploadsPending {
+            await adoptChangedCloudCacheIfPossible()
+        }
+    }
+
+    private func performCloudSyncNow() async {
         revokePendingCloudRekey()
         guard canSyncCloudNow, compositeKey != nil else { return }
 
@@ -4712,6 +4778,11 @@ final class DatabaseViewModel {
             if lockCycleID == expectedLockCycleID {
                 isSyncingCloud = false
             }
+        }
+
+        if let pendingUploadDrain, pendingUploadMarkerCheck(databaseReference) {
+            await pendingUploadDrain(databaseReference)
+            guard lockCycleID == expectedLockCycleID else { return }
         }
 
         // A save that finishes during the round trip is newer than what was
@@ -4760,7 +4831,16 @@ final class DatabaseViewModel {
                 cloudSyncOutcome = .failed(CloudSaveRecoveryWarning().localizedDescription)
                 return
             }
-            saveConflict = SaveConflict(remoteSHA512: FileDigest.sha512(resolution.data), remoteData: resolution.data)
+            // Queued changes built on the copy the cloud still holds are only
+            // waiting to upload; offering to merge or reload them is wrong.
+            let remoteSHA512 = FileDigest.sha512(resolution.data)
+            if resolution.pendingUploadSources.allSatisfy({
+                $0.marker.isConflicted == false && $0.marker.remoteBaseSHA512 == remoteSHA512
+            }) {
+                cloudSyncOutcome = .uploadsPending
+                return
+            }
+            saveConflict = SaveConflict(remoteSHA512: remoteSHA512, remoteData: resolution.data)
             cloudSyncOutcome = .updateWaitsForSave
             return
         }
@@ -4815,10 +4895,98 @@ final class DatabaseViewModel {
         cloudSyncOutcome = .updated
     }
 
+    /// Opens the shared cached copy in place of the open tree when something
+    /// outside this session replaced it, such as an AutoFill save. Only
+    /// a session with nothing unsaved is replaced; the cache is exactly what a
+    /// fresh unlock would open, queued AutoFill changes included.
+    @discardableResult
+    func adoptChangedCloudCacheIfPossible() async -> Bool {
+        guard case .unlocked = state, databaseReference.isCloudBacked, isAdoptingChangedCloudCache == false,
+              isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
+              saveConflict == nil, sessionUsesHardwareKey == false, let compositeKey else { return false }
+        let expectedLockCycleID = lockCycleID
+        let observedReference = databaseReference
+        let observedOpenTimeSHA512 = openTimeSHA512
+        isAdoptingChangedCloudCache = true
+        defer { isAdoptingChangedCloudCache = false }
+
+        let cacheURL = DatabaseListStore.cacheLocation(for: observedReference)
+        // The commit lock is held by every save that replaces the cache and
+        // publishes its head, so the bytes and the stored head read together.
+        let cached = await Task.detached(priority: .userInitiated) { () -> (data: Data, sha512: Data, stored: DatabaseReference)? in
+            try? PendingUploadQueue.withCommitLock(for: observedReference.id) {
+                guard let stored = DatabaseListStore.databases.first(where: { $0.id == observedReference.id }) else { return nil }
+                let data = try CoordinatedFileReader.readData(from: cacheURL)
+                return (data, FileDigest.sha512(data), stored)
+            }
+        }.value
+        guard let cached, cached.sha512 != observedOpenTimeSHA512,
+              Self.cloudIdentityMatches(cached.stored, observedReference),
+              lockCycleID == expectedLockCycleID, case .unlocked = state,
+              databaseReference == observedReference, openTimeSHA512 == observedOpenTimeSHA512,
+              isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
+              saveConflict == nil else { return false }
+
+        // Replaced the way Sync Now does it, so no editor outlives the tree.
+        state = .unlocking
+        isReplacingOpenDatabase = true
+        unlockStatusMessage = Self.decryptingStatusMessage
+        let reloaded: ReloadedDatabase
+        do {
+            reloaded = try await Self.parseReloadedDatabase(
+                data: cached.data,
+                reference: observedReference,
+                compositeKey: compositeKey,
+                cloudSyncStatus: nil
+            )
+        } catch {
+            guard lockCycleID == expectedLockCycleID else { return false }
+            isReplacingOpenDatabase = false
+            state = .unlocked
+            return false
+        }
+        guard lockCycleID == expectedLockCycleID else { return false }
+
+        // The stored head and revision describe the adopted bytes, as on unlock.
+        var adoptedReference = databaseReference
+        adoptedReference.source = cached.stored.source
+        isReplacingOpenDatabase = false
+        applyReloadedDatabase(reloaded)
+        databaseReference = adoptedReference
+        state = .unlocked
+        synchronizeSelections()
+        refreshCredentialStoreForCurrentTreeIfNeeded()
+        refreshPendingUploadState()
+        return true
+    }
+
+    /// Same cloud file and master-key epoch: a rekey or relink elsewhere
+    /// needs a fresh unlock, not an adopted cache.
+    private static func cloudIdentityMatches(_ stored: DatabaseReference, _ session: DatabaseReference) -> Bool {
+        guard let storedMetadata = stored.cloudSyncMetadata, let sessionMetadata = session.cloudSyncMetadata else { return false }
+        return stored.id == session.id
+            && storedMetadata.provider == sessionMetadata.provider
+            && storedMetadata.accountId == sessionMetadata.accountId
+            && storedMetadata.fileId == sessionMetadata.fileId
+            && storedMetadata.keyEpoch == sessionMetadata.keyEpoch
+            && stored.lastMasterKeyChangeAt == session.lastMasterKeyChangeAt
+    }
+
     func waitForInFlightSave() async {
         while isSaving {
             await withCheckedContinuation { saveCompletionWaiters.append($0) }
         }
+    }
+
+    /// Sync Now's result in words. A cloud copy with nothing newer is not
+    /// "up to date" while this device still holds changes it lacks.
+    var cloudSyncOutcomeMessage: String? {
+        guard let cloudSyncOutcome else { return nil }
+        if cloudSyncOutcome == .upToDate, hasPendingCloudUploads {
+            let providerName = databaseReference.cloudProviderKind?.displayName ?? String(localized: "cloud")
+            return String(localized: "No newer copy on \(providerName).")
+        }
+        return cloudSyncOutcome.message
     }
 
     func dismissCloudSyncOutcome() {
@@ -5130,6 +5298,8 @@ final class DatabaseViewModel {
                 let second = $1.lastModificationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
+        case .databaseOrder:
+            ordered = groups
         }
         return Self.pinningRecycleBinLast(ordered, recycleBinID: currentRootGroup?.recycleBinUUID)
     }
@@ -5171,6 +5341,8 @@ final class DatabaseViewModel {
                 let second = $1.lastModificationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
+        case .databaseOrder:
+            return entries
         }
     }
 
@@ -5286,8 +5458,7 @@ final class DatabaseViewModel {
             entryIndex = [:]
             groupIndex = [:]
             groupEntryCounts = [:]
-            searchableEntries = []
-            searchableEntryText = [:]
+            searchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
             liveEntries = []
             liveGroupCount = 0
             tagEntryIDs = [:]
@@ -5306,8 +5477,7 @@ final class DatabaseViewModel {
         var nextEntryIndex: [UUID: KPEntry] = [:]
         var nextGroupIndex: [UUID: KPGroup] = [:]
         var nextGroupEntryCounts: [UUID: Int] = [:]
-        var nextSearchableEntries: [KPEntry] = []
-        var nextSearchableEntryText: [UUID: String] = [:]
+        var nextSearchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
         var nextLiveEntries: [KPEntry] = []
         var nextLiveGroupCount = 0
         var nextTagEntryIDs: [String: [UUID]] = [:]
@@ -5375,8 +5545,7 @@ final class DatabaseViewModel {
                     // AutoFill; the tag index and browsing deliberately keep
                     // it, and recycle-bin state is never involved.
                     if resolvedAutoFillEnabled {
-                        nextSearchableEntries.append(entry)
-                        nextSearchableEntryText[entry.id] = Self.searchText(for: entry, tags: tags)
+                        nextSearchIndex.append(entry, tags: tags)
                     }
                     for tag in tags {
                         nextTagEntryIDs[tag, default: []].append(entry.id)
@@ -5409,8 +5578,7 @@ final class DatabaseViewModel {
         entryIndex = nextEntryIndex
         groupIndex = nextGroupIndex
         groupEntryCounts = nextGroupEntryCounts
-        searchableEntries = nextSearchableEntries
-        searchableEntryText = nextSearchableEntryText
+        searchIndex = nextSearchIndex
         liveEntries = nextLiveEntries
         liveGroupCount = nextLiveGroupCount
         tagEntryIDs = nextTagEntryIDs
@@ -5434,15 +5602,7 @@ final class DatabaseViewModel {
     /// search field. Empty while locked, because the index is.
     func entries(matching rawQuery: String) -> [KPEntry] {
         _ = contentRevision
-        let trimmedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedQuery.isEmpty == false else { return [] }
-
-        let query = trimmedQuery
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            .lowercased()
-        return searchableEntries.filter { entry in
-            searchableEntryText[entry.id]?.contains(query) == true
-        }
+        return searchIndex.entries(matching: rawQuery)
     }
 
     private func synchronizeSelections() {
@@ -5839,18 +5999,6 @@ final class DatabaseViewModel {
     /// same own-first ordering.
     private static func effectiveTags(for entry: KPEntry, inheritedGroupTags: [String]) -> [String] {
         TagNormalizer.tags(from: entry.tags + inheritedGroupTags)
-    }
-
-    private static func searchText(for entry: KPEntry, tags: [String]) -> String {
-        ([
-            entry.title,
-            entry.username,
-            entry.url,
-            entry.notes,
-        ] + entry.additionalURLs + tags)
-        .joined(separator: "\n")
-        .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-        .lowercased()
     }
 
     private func makeWorkingDraft() throws -> DatabaseDraft {

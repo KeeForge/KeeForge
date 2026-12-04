@@ -35,6 +35,8 @@ struct MacEntryListSnapshot: Equatable {
         let title: String
         /// Field references stay unresolved; the cell resolves only the rows it draws.
         let rawUsername: String
+        /// The cell shows the concealed mask in place of a username the entry marks protected.
+        let isUsernameProtected: Bool
         /// The groups' path from the Groups root, joined by `folderPathSeparator`; only when the list spans groups.
         let folderPath: String?
         let icon: MacEntryIcon
@@ -140,6 +142,7 @@ struct MacEntryListSnapshot: Equatable {
     let mode: Mode
     let rows: [Row]
     let emptyState: EmptyState?
+    /// Rows with a verification code draw it live: in Verification Codes and in a group outside the recycle bin.
     let showsVerificationCodes: Bool
     /// The search's match count for the UI-test overlay; nil outside search.
     let resultCount: Int?
@@ -235,9 +238,11 @@ struct MacEntryListSnapshot: Equatable {
                 id: entry.id,
                 title: entry.title.isEmpty ? String(localized: "(untitled)") : entry.title,
                 rawUsername: entry.username,
+                isUsernameProtected: entry.isProtected(.username),
                 folderPath: folderPaths[entry.id],
                 icon: customIcon.map { .custom($0, standardIconID: entry.iconID) } ?? .standard(entry.iconID),
-                faviconDomain: customIcon == nil && showsWebsiteIcons ? FaviconService.extractDomain(from: entry.url) : nil,
+                faviconDomain: customIcon == nil && showsWebsiteIcons && entry.isProtected(.url) == false
+                    ? FaviconService.extractDomain(from: entry.url) : nil,
                 isExpired: entry.isExpired(at: now),
                 hasPasskey: entry.hasPasskey,
                 hasVerificationCode: entry.totpConfig != nil,
@@ -245,12 +250,12 @@ struct MacEntryListSnapshot: Equatable {
                 isMovable: EntryRowActions(entryID: entry.id, session: session).canMove
             )
         }
-        let showsVerificationCodes = mode == .collection(.verificationCodes) && session.sessionKey != nil
+        let showsVerificationCodes = session.sessionKey != nil && Self.listsLiveCodes(mode: mode, session: session)
         let footer: Footer? = if session.workspace.entrySelection != nil {
             .multipleSelection
         } else if rows.isEmpty {
             nil
-        } else if showsVerificationCodes {
+        } else if showsVerificationCodes, mode == .collection(.verificationCodes) {
             .verificationCodes
         } else if case .search = mode {
             .search
@@ -272,6 +277,27 @@ struct MacEntryListSnapshot: Equatable {
             footer: footer,
             offersNewEntry: offersNewEntry
         )
+    }
+
+    @MainActor
+    private static func listsLiveCodes(mode: Mode, session: DatabaseViewModel) -> Bool {
+        switch mode {
+        case .collection(.verificationCodes):
+            true
+        case .group(let groupID):
+            groupID != session.currentRootGroup?.recycleBinUUID && session.isGroupInRecycleBin(groupID: groupID) == false
+        default:
+            false
+        }
+    }
+
+    func showsVerificationCode(on row: Row) -> Bool {
+        showsVerificationCodes && row.hasVerificationCode
+    }
+
+    /// Whether any row draws a live code, so the list's one timer has something to redraw.
+    var hasLiveVerificationCodes: Bool {
+        showsVerificationCodes && rows.contains(where: \.hasVerificationCode)
     }
 
     /// The boards' wording: "Personal · 12 entries", "Tag · 14 entries in 5

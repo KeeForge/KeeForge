@@ -8,7 +8,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         "autoUnlockWithFaceID",
         "showWebsiteIcons", "showDatabaseUsageStats", "showWhatsNewAfterUpdates", "appearanceMode", "appAccentColor",
         "quickAutoFillEnabled", "autoFillCopyTOTP", "sortOrder", "sortAscending",
-        "macLockPolicy", "macBackgroundLockDelay", "blockScreenCapture",
+        "macLockPolicy", "macBackgroundLockDelay", "blockScreenCapture", "searchProtectedFields",
     ].map { "KeeForge.\($0)" }
     private var savedStandard: [String: Any] = [:]
     private var savedShared: [String: Any] = [:]
@@ -215,8 +215,9 @@ final class AppSettingsViewModelTests: XCTestCase {
 
         model.sortOrder = .createdDate
         model.sortAscending = false
+        model.sortOrder = .databaseOrder
 
-        XCTAssertEqual(observedOrders, [.createdDate])
+        XCTAssertEqual(observedOrders, [.createdDate, .databaseOrder])
         XCTAssertEqual(observedDirections, [false])
     }
 
@@ -276,16 +277,20 @@ final class AppSettingsViewModelTests: XCTestCase {
         }
         store.activeSessionID = store.openSessions.last?.databaseReference.id
 
+        XCTAssertTrue(model.searchProtectedFields, "Search Protected Fields is on by default")
         model.autoLockTimeout = .thirtySeconds
         model.sortOrder = .createdDate
         model.sortAscending = false
+        model.searchProtectedFields = false
 
         XCTAssertEqual(store.openSessions.count, 2)
         for session in store.openSessions {
             XCTAssertEqual(session.inactivityDeadline, Date(timeIntervalSince1970: 1_030))
             XCTAssertEqual(session.sortOrder, .createdDate)
             XCTAssertFalse(session.sortAscending)
+            XCTAssertFalse(session.searchesProtectedFields)
         }
+        XCTAssertFalse(AppSettingsViewModel().searchProtectedFields, "The choice persists")
     }
 
     func testDisplayPrivacyAndExtensionPreferencesPersistWithoutAView() {
