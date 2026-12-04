@@ -45,12 +45,12 @@ final class AutoFillSearchPerformanceTests: XCTestCase {
             notes: "door code in the Notes",
             tags: ["Finance"],
             customFields: ["KP2A_URL_1": "https://second.example", "Hidden": "secret-word"],
-            protectedStringKeys: ["Hidden"]
+            protectedStringKeys: ["Hidden", "UserName", "URL", "Notes"]
         )
         let index = EntrySearchIndex(entries: [entry])
         for query in ["cafe", "ANA", "primary.example", "second.example", "door code", "finance", "  café  "] {
             let results = AutoFillSearchResults(entries: [], searchIndex: index, possibleEntries: [], query: query, hasExpandedSearch: true)
-            XCTAssertEqual(results.entries.map(\.id), [entry.id], query)
+            XCTAssertEqual(results.entries.map(\.id), [entry.id], "\(query): protected standard fields stay searchable")
         }
         let hidden = AutoFillSearchResults(entries: [], searchIndex: index, possibleEntries: [], query: "secret-word", hasExpandedSearch: true)
         XCTAssertTrue(hidden.entries.isEmpty, "Other custom fields are not searched")
