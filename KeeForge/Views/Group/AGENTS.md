@@ -37,7 +37,7 @@
 
 - New-entry detail after save: `EntryCreateFocusUITests` on iPhone and iPad; the Mac selection and inline-editor case is `MacSmokeUITests.testNewEntryIsSelectedAfterSaving`.
 - `GroupEditViewModelTests` and `DatabaseEditorCoordinatorTests` cover parent dirty state, atomic fields/move, cancellation and lock. `MacWorkspaceSheetsTests` covers stacked pickers and teardown, and `MacSmokeUITests.testDraggingAnEntryOntoASidebarGroupMovesIt` the picker's disabled current group and double-click on screen; `MacIconPickerModelTests` covers icon selection and cancellable favicon state.
-- Tile visibility and its persistence: `DatabaseWorkspaceStateTests`.
+- Tile visibility and its persistence: `DatabaseWorkspaceStateTests`; a hidden tile's More-menu open item: `VaultHiddenTilesUITests`.
 - `VaultHomeUITests`, `VaultLargeTextUITests`, `TagBrowserUITests` for the root and its collections; `GroupEditUITests`, `GroupIconPickerUITests` for the editor and picker.
 - `KeeForgeUITestCase.selectDatabaseView` is the supported way to open a collection, or return to the root, in a test.
 - The iPad cloud title, the iPhone sync warning and its Sync Now, pull to refresh, and the status popover: `CloudUnlockSmokeUITests`.
