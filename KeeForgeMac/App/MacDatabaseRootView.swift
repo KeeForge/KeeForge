@@ -9,12 +9,13 @@ struct MacLockedWindowActions {
 }
 
 /// The stable root of one database window: that session's unlock, opening,
-/// recovery and unlocked content, its automatic unlock, and enrollment sheets
-/// bound to this database. Mounted for the controller's whole life, so a
-/// lock or unlock never drops a sheet.
+/// recovery and unlocked content, its automatic unlock, and the enrollment
+/// and passkey import sheets bound to this database. Mounted for the
+/// controller's whole life, so a lock or unlock never drops a sheet.
 struct MacDatabaseRootView: View {
     @Bindable var session: DatabaseViewModel
     let enrollment: TOTPEnrollmentCoordinator
+    let passkeyImport: PasskeyImportCoordinator
     let unlockForm: MacUnlockFormModel
     let actions: MacLockedWindowActions
     @Environment(MacWorkspacePresentation.self) private var presentation
@@ -25,7 +26,7 @@ struct MacDatabaseRootView: View {
             .animation(.easeInOut(duration: 0.25), value: session.state)
             // Above the state switch: mounting counts as opening and may prompt.
             .background { MacBiometricAutoUnlockObserver(viewModel: session) }
-            .modifier(MacEnrollmentPresentation(session: session, enrollment: enrollment))
+            .modifier(MacIncomingPresentation(session: session, enrollment: enrollment, passkeyImport: passkeyImport))
     }
 
     @ViewBuilder private var content: some View {
@@ -56,58 +57,129 @@ struct MacDatabaseRootView: View {
     }
 }
 
-/// Presents a verification-code enrollment only in the window of the database
-/// it was bound to; focus changes never retarget it.
-private struct MacEnrollmentPresentation: ViewModifier {
+/// Presents a verification-code enrollment, or another app's passkey export,
+/// only in the window of the database it was bound to; focus changes never
+/// retarget either. One sheet modifier serves both, so a new request replaces
+/// the sheet on screen instead of being dropped while that one closes.
+private struct MacIncomingPresentation: ViewModifier {
+    private enum Sheet: Identifiable {
+        case enrollment(PendingTOTPEnrollment)
+        case passkeyImport(PendingPasskeyImport)
+
+        var id: UUID {
+            switch self {
+            case .enrollment(let pending): pending.id
+            case .passkeyImport(let pending): pending.id
+            }
+        }
+    }
+
     let session: DatabaseViewModel
     @Bindable var enrollment: TOTPEnrollmentCoordinator
+    @Bindable var passkeyImport: PasskeyImportCoordinator
 
     private var routingSession: TOTPEnrollmentCoordinator.Session {
         MacWindowCoordinator.enrollmentSession(for: session)
     }
 
-    private var isDestination: Bool {
+    private var isEnrollmentDestination: Bool {
         enrollment.destinationDatabaseID == session.databaseReference.id
+    }
+
+    private var isImportDestination: Bool {
+        passkeyImport.destinationDatabaseID == session.databaseReference.id
+    }
+
+    private var presentedEnrollmentID: UUID? {
+        isEnrollmentDestination ? enrollment.presentedEnrollment?.id : nil
     }
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: presentedEnrollment) { pending in
-                if enrollment.canApplyEnrollment(id: pending.id, session: routingSession) {
-                    TOTPEnrollmentDestinationView(
-                        databaseViewModel: session, uri: pending.uri,
-                        onFinished: { enrollment.cancelEnrollment(id: pending.id, session: routingSession) },
-                        onEditorOpened: { enrollment.handOffToEditor(id: pending.id, session: routingSession) },
-                        onEditorFinished: {
-                            enrollment.editorFinished(id: pending.id, completion: $0, session: routingSession)
-                        }
-                    )
-                    .onAppear { enrollment.enrollmentDidAppear(id: pending.id, session: routingSession) }
-                    .id("\(pending.id)-\(session.lockCycleID)")
-                    .macSheetFrame()
+            .sheet(item: presentedSheet) { sheet in
+                switch sheet {
+                case .enrollment(let pending):
+                    enrollmentSheet(pending)
+                case .passkeyImport(let pending):
+                    passkeyImportSheet(pending)
                 }
             }
             .onChange(of: routingSession, initial: true) { _, newSession in
-                guard isDestination else { return }
-                enrollment.updateSession(newSession)
+                if isEnrollmentDestination {
+                    enrollment.updateSession(newSession)
+                }
+                // An import not bound yet goes to the first window that unlocks.
+                if isImportDestination || passkeyImport.destinationDatabaseID == nil {
+                    passkeyImport.updateSession(newSession)
+                }
             }
-            .alert(item: alert) { $0.alertContent }
+            .onChange(of: presentedEnrollmentID) { _, enrollmentID in
+                // An enrollment replaces the import screen, which cannot read the export again.
+                guard enrollmentID != nil, isImportDestination, let importID = passkeyImport.presentedImport?.id else { return }
+                passkeyImport.finishImport(id: importID)
+            }
+            .incomingAlerts(enrollment: alert, passkeyImport: passkeyImportAlert)
     }
 
-    private var presentedEnrollment: Binding<PendingTOTPEnrollment?> {
+    @ViewBuilder
+    private func enrollmentSheet(_ pending: PendingTOTPEnrollment) -> some View {
+        if enrollment.canApplyEnrollment(id: pending.id, session: routingSession) {
+            TOTPEnrollmentDestinationView(
+                databaseViewModel: session, uri: pending.uri,
+                onFinished: { enrollment.cancelEnrollment(id: pending.id, session: routingSession) },
+                onEditorOpened: { enrollment.handOffToEditor(id: pending.id, session: routingSession) },
+                onEditorFinished: {
+                    enrollment.editorFinished(id: pending.id, completion: $0, session: routingSession)
+                }
+            )
+            .onAppear { enrollment.enrollmentDidAppear(id: pending.id, session: routingSession) }
+            .id("\(pending.id)-\(session.lockCycleID)")
+            .macSheetFrame()
+        }
+    }
+
+    @ViewBuilder
+    private func passkeyImportSheet(_ pending: PendingPasskeyImport) -> some View {
+        if passkeyImport.canShowImport(id: pending.id, session: routingSession) {
+            PasskeyImportView(session: session, token: pending.token) {
+                passkeyImport.finishImport(id: pending.id)
+            }
+            .onAppear { passkeyImport.importDidAppear(id: pending.id, session: routingSession) }
+            .id(pending.id)
+        }
+    }
+
+    private var presentedSheet: Binding<Sheet?> {
         Binding(
-            get: { isDestination ? enrollment.presentedEnrollment : nil },
+            get: {
+                if isEnrollmentDestination, let pending = enrollment.presentedEnrollment {
+                    return .enrollment(pending)
+                }
+                guard isImportDestination, let pending = passkeyImport.presentedImport else { return nil }
+                return .passkeyImport(pending)
+            },
             set: { newValue in
-                guard newValue == nil, isDestination, let id = enrollment.presentedEnrollment?.id else { return }
-                enrollment.cancelEnrollment(id: id, session: routingSession)
+                guard newValue == nil else { return }
+                if isEnrollmentDestination, let id = enrollment.presentedEnrollment?.id {
+                    enrollment.cancelEnrollment(id: id, session: routingSession)
+                } else if isImportDestination, let id = passkeyImport.presentedImport?.id {
+                    passkeyImport.finishImport(id: id)
+                }
             }
         )
     }
 
     private var alert: Binding<TOTPEnrollmentAlert?> {
         Binding(
-            get: { isDestination ? enrollment.enrollmentAlert : nil },
-            set: { if $0 == nil, isDestination { enrollment.enrollmentAlert = nil } }
+            get: { isEnrollmentDestination ? enrollment.enrollmentAlert : nil },
+            set: { if $0 == nil, isEnrollmentDestination { enrollment.enrollmentAlert = nil } }
+        )
+    }
+
+    private var passkeyImportAlert: Binding<PasskeyImportAlert?> {
+        Binding(
+            get: { isImportDestination ? passkeyImport.alert : nil },
+            set: { if $0 == nil, isImportDestination { passkeyImport.alert = nil } }
         )
     }
 }

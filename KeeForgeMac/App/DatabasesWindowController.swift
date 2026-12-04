@@ -159,7 +159,7 @@ struct MacDatabasesLauncherView: View {
         .sheet(isPresented: choosingEnrollmentDestination) {
             MacEnrollmentDestinationChooser(launcher: launcher)
         }
-        .alert(item: enrollmentAlert) { $0.alertContent }
+        .incomingAlerts(enrollment: enrollmentAlert, passkeyImport: passkeyImportAlert)
     }
 
     private func launchPresentation(_ presentation: MacApplicationRouting.LaunchPresentation) -> Binding<Bool> {
@@ -174,6 +174,14 @@ struct MacDatabasesLauncherView: View {
         Binding(
             get: { launcher.isChoosingEnrollmentDestination && routing.launchPresentation == nil },
             set: { if !$0 { launcher.cancelEnrollmentDestination() } }
+        )
+    }
+
+    private var passkeyImportAlert: Binding<PasskeyImportAlert?> {
+        let passkeyImport = coordinator.passkeyImport
+        return Binding(
+            get: { coordinator.launcherHostsPasskeyImportAlert ? passkeyImport.alert : nil },
+            set: { if $0 == nil, coordinator.launcherHostsPasskeyImportAlert { passkeyImport.alert = nil } }
         )
     }
 

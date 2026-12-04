@@ -648,6 +648,9 @@ struct DatabaseDetailsView: View {
                 }
                 .disabled(isReadOnly)
                 .accessibilityIdentifier("database-details.import-passwords")
+                if PasskeyExportViewModel.isAvailable {
+                    PasskeyExportRow(session: sessionViewModel)
+                }
             } footer: {
                 if PlatformDesign.followsIOSDesign == false {
                     Text("Add logins from a password export file, such as the one the Passwords app creates.")

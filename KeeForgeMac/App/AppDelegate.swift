@@ -142,6 +142,14 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
         for url in urls { windowCoordinator.handleOpenURL(url) }
     }
 
+    /// The system's credential exchange: another app's export picked KeeForge.
+    func application(_ application: NSApplication, continue userActivity: NSUserActivity,
+                     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard #available(macOS 26.0, *), let token = CredentialExchange.importToken(from: userActivity) else { return false }
+        windowCoordinator.receivePasskeyImport(token: token)
+        return true
+    }
+
     override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {
         if let target = windowCoordinator.commandTarget(), target.responds(to: action) {
             return target

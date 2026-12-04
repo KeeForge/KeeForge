@@ -36,10 +36,12 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
     private(set) lazy var unlockForm = MacUnlockFormModel(session: session, filePicker: filePanels)
     private let windowRegistry: MacDatabaseWindowRegistry
     private let enrollment: TOTPEnrollmentCoordinator
+    private let passkeyImport: PasskeyImportCoordinator
     private let passwordCopyAction: EntrySecretAction
     private let requestClose: @MainActor (NSWindow) -> Void
     private var closeObserver: NSObjectProtocol?
     private var databaseExportTask: Task<Void, Never>?
+    private var passkeyExportTask: Task<Void, Never>?
 
     /// Menu validation and dispatch act only while this is the command target; set by the coordinator.
     var isCommandTarget: @MainActor () -> Bool = { true }
@@ -74,6 +76,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         session: DatabaseViewModel,
         windowRegistry: MacDatabaseWindowRegistry,
         enrollment: TOTPEnrollmentCoordinator,
+        passkeyImport: PasskeyImportCoordinator = PasskeyImportCoordinator(),
         persistsLayout: Bool = true,
         initialContentSize: NSSize = DatabaseWindow.defaultContentSize,
         passwordCopyAction: EntrySecretAction = EntrySecretAction(),
@@ -88,6 +91,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         self.largeType = largeType
         self.windowRegistry = windowRegistry
         self.enrollment = enrollment
+        self.passkeyImport = passkeyImport
         self.passwordCopyAction = passwordCopyAction
         self.requestClose = requestClose
         self.initialContentSize = initialContentSize
@@ -106,8 +110,8 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
             reconnect: { [weak self] in self?.reconnectFromRecoveryPage() },
             removeFromList: { [weak self] in self?.onRemoveFromList?() }
         )
-        let content = MacDatabaseRootView(session: session, enrollment: enrollment, unlockForm: unlockForm,
-                                          actions: actions)
+        let content = MacDatabaseRootView(session: session, enrollment: enrollment, passkeyImport: passkeyImport,
+                                          unlockForm: unlockForm, actions: actions)
         let hosting = NSHostingController(rootView: content
             .environment(windowRegistry)
             .environment(workspacePresentation)
@@ -330,6 +334,28 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
             self?.databaseExportTask = nil
         }
     }
+    /// File ▸ Export Passkeys…: a confirmation on the window, then the system's credential exchange.
+    @objc func exportPasskeys(_ sender: Any?) {
+        guard workspaceCommands.canExportPasskeys, passkeyExportTask == nil, let window, window.attachedSheet == nil else { return }
+        let model = PasskeyExportViewModel(session: session)
+        passkeyExportTask = Task { [weak self] in
+            defer { self?.passkeyExportTask = nil }
+            let alert = NSAlert()
+            alert.messageText = model.confirmationTitle
+            alert.informativeText = model.confirmationMessage
+            alert.addButton(withTitle: model.confirmationButtonTitle)
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
+                  self?.workspaceCommands.canExportPasskeys == true else { return }
+            await model.export(from: window)
+            guard let result = model.result, window.isVisible else { return }
+            let resultAlert = NSAlert()
+            resultAlert.alertStyle = if case .failed = result { .warning } else { .informational }
+            resultAlert.messageText = result.title
+            resultAlert.informativeText = result.message
+            _ = await resultAlert.beginSheetModal(for: window)
+        }
+    }
     @objc func showDatabaseSettings(_ sender: Any?) { workspaceCommands.showDatabaseSettings() }
     @objc func changeMasterKey(_ sender: Any?) { workspaceCommands.changeMasterKey() }
 
@@ -376,6 +402,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         case #selector(discardPendingUpload): return workspaceCommands.canDiscardPendingUpload
         case #selector(importPasswords): return workspaceCommands.canImportPasswords
         case #selector(exportDatabase): return workspaceCommands.canExportDatabase
+        case #selector(exportPasskeys): return passkeyExportTask == nil && workspaceCommands.canExportPasskeys
         case #selector(showDatabaseSettings): return workspaceCommands.canShowDatabaseSettings
         case #selector(changeMasterKey): return workspaceCommands.canChangeMasterKey
         default: return false

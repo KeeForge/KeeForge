@@ -67,6 +67,7 @@
 - Clipboard: only the iOS branch of `ClipboardService` is called from here (verification-code copy; the system pasteboard expiration outlives the process). The macOS branch clears with an in-process timer that dies with the extension, so the coordinator gates the copy on `#if os(iOS)`.
 - App Group writes go only through the services in `../KeeForge/Services/Persistence/AGENTS.md`.
 - `com.keevault.sharedkeychain` must stay first in both extension entitlements files (rule in `../KeeForge/Services/Security/AGENTS.md`). `KeeForgeMacAutoFill` mirrors the iOS extension's single group and enables Hardened Runtime with zero `com.apple.security.cs.*` exceptions.
+- `Info.plist` and `InfoMac.plist` declare `SupportsCredentialExchange` (version 1.0) only so the system offers KeeForge as an import destination. The import arrives in the containing app as an `ASCredentialExchangeActivity` (`NSUserActivityTypes` in each app's `Info.plist`); this extension runs no credential exchange code.
 
 ## macOS
 
