@@ -46,6 +46,12 @@ struct MacWorkspaceCommands {
         presentation.passwordImport = true
     }
 
+    /// The private keys leave the app, so the export waits for a quiet window like Import does.
+    var canExportPasskeys: Bool {
+        guard PasskeyExportViewModel.isAvailable, let session = unfrozen, !presentation.hasWorkspaceSheet else { return false }
+        return session.passkeyEntries.isEmpty == false
+    }
+
     var canExportDatabase: Bool {
         guard let session else { return false }
         return (try? DatabaseFileAccess.withReadableURL(for: session.databaseReference) {
