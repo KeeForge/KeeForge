@@ -9,6 +9,13 @@ struct CloudSaveRecoveryWarning: Error, LocalizedError, Sendable {
     }
 }
 
+/// Only an upload this process is still sending refused the save; nothing was written.
+struct CloudSaveAwaitsUpload: Error, LocalizedError, Sendable {
+    var errorDescription: String? {
+        String(localized: "KeeForge is still saving this database. Try again in a moment.")
+    }
+}
+
 enum CloudDatabaseSaver {
     typealias ProgressHandler = @Sendable (Double) -> Void
     @TaskLocal static var keyChange: PendingUploadQueue.KeyChange?
@@ -23,6 +30,66 @@ enum CloudDatabaseSaver {
         func prepare(_ sha: Data) { lock.withLock { digest = sha } }
         var payloadSHA: Data? { lock.withLock { digest } }
     }
+
+    /// Attempts this process is sending; an `.attempting` marker without one is uncertain.
+    final class LiveUploads: @unchecked Sendable {
+        struct Snapshot: Equatable, Sendable {
+            let generation: UInt64
+            let attempts: Set<UUID>
+        }
+
+        static let shared = LiveUploads()
+        private let lock = NSLock()
+        private var databaseByAttempt: [UUID: UUID] = [:]
+        private var generations: [UUID: UInt64] = [:]
+        private var idleWaiters: [UUID: (database: UUID, continuation: CheckedContinuation<Void, Never>)] = [:]
+
+        func begin(_ attempt: UUID, database: UUID) {
+            lock.withLock {
+                databaseByAttempt[attempt] = database
+                generations[database, default: 0] &+= 1
+            }
+        }
+
+        func end(_ attempt: UUID) {
+            let resumed: [CheckedContinuation<Void, Never>] = lock.withLock {
+                guard let database = databaseByAttempt.removeValue(forKey: attempt) else { return [] }
+                generations[database, default: 0] &+= 1
+                guard !databaseByAttempt.values.contains(database) else { return [] }
+                let idle = idleWaiters.filter { $0.value.database == database }
+                for id in idle.keys { idleWaiters.removeValue(forKey: id) }
+                return idle.values.map(\.continuation)
+            }
+            resumed.forEach { $0.resume() }
+        }
+
+        /// The generation changes on every begin and end for `database`.
+        func snapshot(database: UUID) -> Snapshot {
+            lock.withLock {
+                Snapshot(generation: generations[database] ?? 0,
+                         attempts: Set(databaseByAttempt.filter { $0.value == database }.keys))
+            }
+        }
+
+        /// Returns once no attempt for `database` is registered, or when the task is cancelled.
+        func waitUntilIdle(database: UUID) async {
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    let resumeNow = lock.withLock {
+                        guard !Task.isCancelled, databaseByAttempt.values.contains(database) else { return true }
+                        idleWaiters[id] = (database, continuation)
+                        return false
+                    }
+                    if resumeNow { continuation.resume() }
+                }
+            } onCancel: {
+                lock.withLock { idleWaiters.removeValue(forKey: id) }?.continuation.resume()
+            }
+        }
+    }
+
+    private struct JournalAdmissionRefused: Error {}
 
     // This registry contains only weak, session-owned completion tickets, never keys.
     final class RekeyTicket: @unchecked Sendable {
@@ -465,6 +532,7 @@ enum CloudDatabaseSaver {
             guard newCompositeKey == nil, encryptionSettings == nil else { throw SaveError.saveContextUnavailable }
             try mergeContext.begin(reference: reference, remoteSHA512: reconciledRemoteSHA512)
         }
+        let admittedGeneration = LiveUploads.shared.snapshot(database: reference.id).generation
         do { return try await Task.detached(priority: .utility) {
             try await Self.$mergeContext.withValue(mergeContext) { try await Self.$rekeyTicket.withValue(rekeyTicket) { try await Self.$saveTicket.withValue(saveTicket) { try await saveOffMain(
                 draft: draft,
@@ -482,7 +550,8 @@ enum CloudDatabaseSaver {
                 environment: environment
             ) } } }
         }.value } catch {
-            let requiresRecovery: Bool
+            var requiresRecovery = true
+            var awaitsUpload = false
             do {
                 let journal = try PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue)
                 for stored in journal where stored.marker.journalVersion != nil {
@@ -491,10 +560,37 @@ enum CloudDatabaseSaver {
                 requiresRecovery = journal.contains {
                     [.prepared, .attempting, .confirmed, .recoveryRequired, .invalid].contains(CloudJournalDecision.state(of: $0.marker)) || $0.marker.keyChange != nil
                 }
-            } catch { requiresRecovery = true }
+                if error is JournalAdmissionRefused, newCompositeKey == nil, encryptionSettings == nil, mergeContext == nil {
+                    awaitsUpload = try admissionAwaitsLiveUpload(reference.id, admittedGeneration: admittedGeneration, environment: environment)
+                }
+            } catch {
+                requiresRecovery = true
+                awaitsUpload = false
+            }
+            if awaitsUpload { throw CloudSaveAwaitsUpload() }
             if requiresRecovery { throw CloudSaveRecoveryWarning() }
-            throw error
+            throw error is JournalAdmissionRefused ? SaveError.saveContextUnavailable : error
         }
+    }
+
+    /// Refused only by attempts still sending, or one began or ended since the refusal.
+    private static func admissionAwaitsLiveUpload(
+        _ databaseID: UUID, admittedGeneration: UInt64, environment: Environment
+    ) throws -> Bool {
+        // Registration brackets an attempt's journal writes, so an unchanged generation makes the live set exact.
+        for _ in 0..<3 {
+            let live = LiveUploads.shared.snapshot(database: databaseID)
+            let journal = try PendingUploadQueue.readJournal(for: databaseID, environment: environment.queue)
+            guard LiveUploads.shared.snapshot(database: databaseID).generation == live.generation else { continue }
+            let remaining = journal.filter { stored in
+                !(CloudJournalDecision.state(of: stored.marker) == .attempting
+                    && stored.marker.uploadAttemptID.map(live.attempts.contains) == true)
+            }
+            guard CloudJournalDecision.permitsMutation(remaining.map(\.marker), changingKey: false),
+                  !remaining.contains(where: { $0.marker.journalVersion == nil }) else { return false }
+            return remaining.count < journal.count || live.generation != admittedGeneration
+        }
+        return false
     }
 
     private static func saveOffMain(
@@ -515,7 +611,7 @@ enum CloudDatabaseSaver {
         }
         guard CloudJournalDecision.permitsMutation(existing.map(\.marker), changingKey: keyChange != nil),
               mergeContext != nil || !existing.contains(where: { $0.marker.journalVersion == nil }) else {
-            throw SaveError.saveContextUnavailable
+            throw JournalAdmissionRefused()
         }
         let cacheURL = environment.cacheURL(reference)
         let currentData = try mergeContext?.readBeforeEncryption() ?? environment.readData(cacheURL)
@@ -770,12 +866,17 @@ enum CloudDatabaseSaver {
             return .retained(updatedReference: reference)
         }
         var response: CloudFileMetadata?
+        var liveAttempt: UUID?
+        defer { if let liveAttempt { LiveUploads.shared.end(liveAttempt) } }
         do {
             for effect in dispatch.effects {
                 switch effect {
                 case .persist:
+                    let attempt = UUID()
+                    LiveUploads.shared.begin(attempt, database: reference.id)
+                    liveAttempt = attempt
                     stored.marker.expectedRev = expectedRev
-                    stored.marker.uploadAttemptID = UUID()
+                    stored.marker.uploadAttemptID = attempt
                     stored.marker.attemptIsFenced = false
                     stored = try PendingUploadQueue.update(stored, environment: environment.queue)
                 case .upload:

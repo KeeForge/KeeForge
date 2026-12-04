@@ -102,6 +102,16 @@ final class ViewRenderTests: XCTestCase {
         try render(rows, named: "database-rows")
     }
 
+    // MARK: Save notices
+
+    func testSaveNotices() throws {
+        let session = DatabaseViewModel(databaseReference: reference("Personal"))
+        try render([
+            RenderedState(caption: "Changes not saved", card: false) { UnsavedChangesBanner(viewModel: session) },
+            RenderedState(caption: "Saving after the previous upload", card: false) { SaveWaitingForUploadBanner() },
+        ], named: "save-notices")
+    }
+
     // MARK: Unlock failures
 
     func testUnlockFailureCards() throws {

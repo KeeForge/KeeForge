@@ -748,6 +748,7 @@ final class MacWindowCoordinator {
         }
         for controller in saves {
             await controller.session.saveHandlingError()
+            await controller.session.waitForInFlightSave()
             guard isCurrent(controller), !controller.session.isDirty, controller.session.saveError == nil else {
                 if isCurrent(controller) { present(controller) }
                 return false

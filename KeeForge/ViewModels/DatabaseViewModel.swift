@@ -699,13 +699,13 @@ final class DatabaseViewModel {
     }
     private(set) var pendingUploadMergeFailure: PendingUploadMergeFailure?
     private(set) var isSaving = false {
-        didSet {
-            guard isSaving == false else { return }
-            let waiters = saveCompletionWaiters
-            saveCompletionWaiters.removeAll()
-            waiters.forEach { $0.resume() }
-        }
+        didSet { resumeSaveCompletionWaitersIfSettled() }
     }
+    /// The draft is saved again once this cloud database's own upload settles.
+    private(set) var isSaveWaitingForUpload = false {
+        didSet { resumeSaveCompletionWaitersIfSettled() }
+    }
+    @ObservationIgnored private var saveAfterUploadTask: Task<Void, Never>?
     /// The last save attempt failed or hit a conflict; a dismissed alert
     /// clears `saveError`, so the review prompt reads this instead.
     @ObservationIgnored private var lastSaveAttemptFailed = false
@@ -2082,6 +2082,8 @@ final class DatabaseViewModel {
         } catch {
             return .saveFailed(message: DatabaseSaveError(error).localizedDescription)
         }
+        await waitForInFlightSave()
+        if let saveError { return .saveFailed(message: saveError.localizedDescription) }
         return saveConflict == nil ? .saved : .awaitingConflictResolution
     }
 
@@ -2708,6 +2710,7 @@ final class DatabaseViewModel {
             lastLockCause = resolvedLockCause(cause, manuallyTriggered: manuallyTriggered)
         }
         activeCloudMergeContext?.revoke()
+        cancelSaveAfterLiveUpload()
         secretAccess.invalidate()
         cancelInactivityTimer()
         hardwareKeyTask?.cancel()
@@ -2855,6 +2858,7 @@ final class DatabaseViewModel {
         isSavingBeforeLock = true
         defer { isSavingBeforeLock = false }
         await saveHandlingError()
+        await waitForInFlightSave()
         guard lockCycleID == cycle, state == .unlocked else { return }
         lockRequest(manuallyTriggered: request.manuallyTriggered, cause: request.cause)
     }
@@ -2900,7 +2904,7 @@ final class DatabaseViewModel {
 
     /// Called before a window close commits; the adapter locks this session on commit.
     func requestWindowClose() -> WindowCloseDecision {
-        if isSaving { return .waitForSave }
+        if isSaving || isSaveWaitingForUpload { return .waitForSave }
         guard case .unlocked = state else { return .close }
 
         // Only the editor can save or discard its own fields, so it prompts.
@@ -2922,6 +2926,7 @@ final class DatabaseViewModel {
     func saveAndCloseWindow() async {
         guard isWindowClosePending else { return }
         await saveHandlingError()
+        await waitForInFlightSave()
         guard isWindowClosePending else { return }
         lockRequest(manuallyTriggered: true)
     }
@@ -2999,6 +3004,7 @@ final class DatabaseViewModel {
 
     func discardDraft() {
         revokePendingCloudRekey()
+        cancelSaveAfterLiveUpload()
         draft = nil
         saveConflict = nil
         mergeFailure = nil
@@ -3009,6 +3015,9 @@ final class DatabaseViewModel {
         revokePendingCloudRekey()
         do {
             try await saveDraft()
+        } catch is CloudSaveAwaitsUpload {
+            saveAfterLiveUpload()
+            return
         } catch let warning as CloudSaveRecoveryWarning {
             throw warning
         } catch let warning as SaveDurabilityWarning {
@@ -4950,10 +4959,47 @@ final class DatabaseViewModel {
             && stored.lastMasterKeyChangeAt == session.lastMasterKeyChangeAt
     }
 
+    /// Also waits out a save that is waiting for this database's upload.
     func waitForInFlightSave() async {
-        while isSaving {
+        while isSaving || isSaveWaitingForUpload {
             await withCheckedContinuation { saveCompletionWaiters.append($0) }
         }
+    }
+
+    private func resumeSaveCompletionWaitersIfSettled() {
+        guard isSaving == false, isSaveWaitingForUpload == false else { return }
+        let waiters = saveCompletionWaiters
+        saveCompletionWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Not a failure: the journal is held by this process's own upload, not an uncertain one.
+    private func saveAfterLiveUpload() {
+        guard case .unlocked = state, isDirty else { return }
+        isSaveWaitingForUpload = true
+        guard saveAfterUploadTask == nil else { return }
+        let cycle = lockCycleID
+        let databaseID = databaseReference.id
+        saveAfterUploadTask = Task { [weak self] in
+            await CloudDatabaseSaver.LiveUploads.shared.waitUntilIdle(database: databaseID)
+            guard !Task.isCancelled, let self, self.lockCycleID == cycle else { return }
+            // Cleared before saving so a lock or discard during the save cannot cancel it.
+            self.saveAfterUploadTask = nil
+            guard self.isSaveWaitingForUpload else { return }
+            self.isSaveWaitingForUpload = false
+            await self.saveHandlingError()
+            guard self.lockCycleID == cycle, self.isSaveWaitingForUpload == false,
+                  let request = self.pendingLockRequest, request.reason == .draft,
+                  self.isDirty == false, case .unlocked = self.state else { return }
+            // The unsaved draft was all that held this lock.
+            self.resumeLockRequest(request)
+        }
+    }
+
+    private func cancelSaveAfterLiveUpload() {
+        saveAfterUploadTask?.cancel()
+        saveAfterUploadTask = nil
+        isSaveWaitingForUpload = false
     }
 
     /// Sync Now's result in words. A cloud copy with nothing newer is not
