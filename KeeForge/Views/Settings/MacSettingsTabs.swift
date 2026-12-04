@@ -224,6 +224,11 @@ struct MacGeneralSettingsTab: View {
                         .padding(.leading, MacSettingsLayout.checkboxIndent)
                 }
             }
+            MacSettingsRow("Entry lists:") {
+                Toggle("Show Password Strength", isOn: $settings.showPasswordStrengthInLists)
+                    .accessibilityIdentifier("settings.display.password-strength-toggle")
+                settingsCaption("Rows show each password's rating without asking you to authenticate, so anyone who can see your screen can see it.", indented: true)
+            }
             MacSettingsSeparator()
             MacSettingsRow("After updates:") {
                 Toggle("Show What's New After Updates", isOn: $settings.showWhatsNewAfterUpdates)

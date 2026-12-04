@@ -54,6 +54,13 @@ final class AppSettingsViewModel {
             SettingsService.showDatabaseUsageStats = showDatabaseUsageStats
         }
     }
+    var showPasswordStrengthInLists = SettingsService.showPasswordStrengthInLists {
+        didSet {
+            guard !isReloading, oldValue != showPasswordStrengthInLists else { return }
+            SettingsService.showPasswordStrengthInLists = showPasswordStrengthInLists
+            passwordStrengthInListsChanged(showPasswordStrengthInLists)
+        }
+    }
     var showWhatsNewAfterUpdates = SettingsService.showWhatsNewAfterUpdates {
         didSet {
             guard !isReloading, oldValue != showWhatsNewAfterUpdates else { return }
@@ -133,6 +140,7 @@ final class AppSettingsViewModel {
     @ObservationIgnored private var refreshCredentials: () -> Void
     @ObservationIgnored private var sortOrderChanged: (DatabaseViewModel.SortOrder) -> Void
     @ObservationIgnored private var sortDirectionChanged: (Bool) -> Void
+    @ObservationIgnored private var passwordStrengthInListsChanged: (Bool) -> Void
     @ObservationIgnored private let clearCredentialStore: () -> Void
     @ObservationIgnored private let clearFaviconCacheOperation: () -> Void
     @ObservationIgnored private let capturePolicyDidChange: () -> Void
@@ -147,6 +155,7 @@ final class AppSettingsViewModel {
         refreshCredentials: @escaping () -> Void = {},
         sortOrderChanged: @escaping (DatabaseViewModel.SortOrder) -> Void = { _ in },
         sortDirectionChanged: @escaping (Bool) -> Void = { _ in },
+        passwordStrengthInListsChanged: @escaping (Bool) -> Void = { _ in },
         clearCredentialStore: @escaping () -> Void = { CredentialIdentityStoreManager.clearStore() },
         clearFaviconCache: @escaping () -> Void = { FaviconService.clearCache() },
         capturePolicyDidChange: @escaping () -> Void = {
@@ -177,6 +186,7 @@ final class AppSettingsViewModel {
         self.refreshCredentials = refreshCredentials
         self.sortOrderChanged = sortOrderChanged
         self.sortDirectionChanged = sortDirectionChanged
+        self.passwordStrengthInListsChanged = passwordStrengthInListsChanged
         self.clearCredentialStore = clearCredentialStore
         self.clearFaviconCacheOperation = clearFaviconCache
         self.capturePolicyDidChange = capturePolicyDidChange
@@ -193,6 +203,7 @@ final class AppSettingsViewModel {
         refreshCredentials = { [weak store] in store?.refreshCredentials() }
         sortOrderChanged = { [weak store] in store?.setSortOrder($0) }
         sortDirectionChanged = { [weak store] in store?.setSortAscending($0) }
+        passwordStrengthInListsChanged = { [weak store] in store?.setShowsPasswordStrengthInLists($0) }
     }
 
     func reload() {
@@ -207,6 +218,7 @@ final class AppSettingsViewModel {
         autoUnlockWithFaceID = SettingsService.autoUnlockWithFaceID
         showWebsiteIcons = SettingsService.showWebsiteIcons
         showDatabaseUsageStats = SettingsService.showDatabaseUsageStats
+        showPasswordStrengthInLists = SettingsService.showPasswordStrengthInLists
         showWhatsNewAfterUpdates = SettingsService.showWhatsNewAfterUpdates
         appearanceMode = SettingsService.appearanceMode
         appAccentColor = SettingsService.appAccentColor

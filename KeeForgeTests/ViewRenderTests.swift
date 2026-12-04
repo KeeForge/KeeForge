@@ -102,6 +102,41 @@ final class ViewRenderTests: XCTestCase {
         try render(rows, named: "database-rows")
     }
 
+    func testEntryRowPasswordStrength() throws {
+        let totp = TOTPConfig(secret: EncryptedValue(sealedData: Data([0]), hasValue: true))
+        let states: [(String, KPEntry, PasswordStrengthEstimate.Level?)] = [
+            ("Very weak", KPEntry(title: "Example Bank", username: "jdoe"), .veryWeak),
+            ("Weak", KPEntry(title: "Example Mail", username: "jdoe@example.com"), .weak),
+            ("Good, with a code", KPEntry(title: "Example Git", username: "jdoe", totpConfig: totp), .good),
+            ("Very good, expired", KPEntry(title: "Example Shop", username: "jdoe", expires: true,
+                                           expiryTime: .now.addingTimeInterval(-60)), .veryGood),
+            ("No rating (setting off, empty or reference)", KPEntry(title: "Example Forum", username: "jdoe"), nil),
+        ]
+        let rows = states.map { caption, entry, level in
+            RenderedState(caption: caption) {
+                EntryRow(entry: entry, username: entry.username, passwordStrength: level)
+            }
+        }
+        try render(rows, named: "entry-row-strength")
+    }
+
+    func testDisplaySettingsWithPasswordStrength() throws {
+        let screen = NavigationStack {
+            DisplaySettingsView(
+                showWebsiteIcons: .constant(false),
+                showDatabaseUsageStats: .constant(true),
+                showPasswordStrengthInLists: .constant(true),
+                showWhatsNewAfterUpdates: .constant(true),
+                appearanceMode: .constant(.system),
+                appAccentColor: .constant(nil),
+                sortOrder: .constant(.title),
+                sortAscending: .constant(true),
+                clearFaviconCache: {}
+            )
+        }
+        try renderScreens([("Show Password Strength on", AnyView(screen))], named: "display-settings")
+    }
+
     // MARK: Unlock failures
 
     func testUnlockFailureCards() throws {
