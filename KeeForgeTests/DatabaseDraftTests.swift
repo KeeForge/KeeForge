@@ -41,6 +41,24 @@ final class DatabaseDraftTests: XCTestCase {
         XCTAssertThrowsError(try deleted.apply(.deleteCustomIcon(iconUUID: uuid)))
     }
 
+    func testHasSameCurrentTreeOnlyForDraftsSharingTheTreeItself() throws {
+        let tree = try makeSyntheticTree(includeRecycleBin: false)
+        let draft = DatabaseDraft(rootGroup: tree.rootGroup, meta: tree.meta, sessionKey: sessionKey)
+        let copy = draft
+        XCTAssertTrue(draft.hasSameCurrentTree(as: copy))
+
+        let rebuiltFromSameRoot = DatabaseDraft(rootGroup: tree.rootGroup, meta: tree.meta, sessionKey: sessionKey)
+        XCTAssertFalse(draft.hasSameCurrentTree(as: rebuiltFromSameRoot), "equal content is not the same tree")
+
+        let edited = try draft.apply(.createEntry(parentGroupID: tree.parentGroupID, draft: EntryDraftPayload(title: "New")))
+        XCTAssertFalse(edited.hasSameCurrentTree(as: draft))
+        XCTAssertTrue(edited.hasSameCurrentTree(as: edited))
+
+        let recycled = try draft.apply(.deleteEntry(entryID: tree.parentEntry.id, sendToRecycleBin: true))
+        XCTAssertNotNil(recycled.meta.recycleBinUUID)
+        XCTAssertFalse(recycled.hasSameCurrentTree(as: draft))
+    }
+
     private struct SyntheticTree {
         let rootGroup: KPGroup
         let meta: KPMeta

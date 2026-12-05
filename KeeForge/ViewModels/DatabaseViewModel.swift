@@ -576,7 +576,9 @@ final class DatabaseViewModel {
     }
 
     private(set) var rootGroup: KPGroup? {
-        didSet { rebuildDerivedState() }
+        // A draft's tree takes precedence, so the saved tree changing under
+        // one leaves the derived state as it is.
+        didSet { if draft == nil { rebuildDerivedState() } else { noteUnchangedDerivedTree() } }
     }
     private(set) var openedFormatVersion: KDBXContainer.FileVersion?
     private(set) var inactivityTimer: Timer?
@@ -671,8 +673,19 @@ final class DatabaseViewModel {
     /// applies the auto-lock timeout as it does for one already unlocked.
     @ObservationIgnored private var unlockAttemptBackgroundedAt: Date?
     var draft: DatabaseDraft? {
-        didSet { rebuildDerivedState() }
+        didSet {
+            if oldValue == nil, draft == nil { return }
+            if skipsNextDraftRebuild {
+                skipsNextDraftRebuild = false
+                noteUnchangedDerivedTree()
+            } else {
+                rebuildDerivedState()
+            }
+        }
     }
+    /// Set for one draft assignment that needs no rebuild: a save's own tree
+    /// replacing its draft, or a discard the lock right after empties anyway.
+    @ObservationIgnored private var skipsNextDraftRebuild = false
     private(set) var contentRevision = 0
     private(set) var searchResults: [KPEntry] = []
     private(set) var openTimeSHA512: Data?
@@ -1174,11 +1187,7 @@ final class DatabaseViewModel {
     /// synthetic wrapper has one child — the actual visible root. Show that
     /// child's contents directly, skipping the wrapper level.
     var visibleRootGroupID: UUID? {
-        guard let root = currentRootGroup else { return nil }
-        if root.entries.isEmpty, root.groups.count == 1 {
-            return root.groups[0].id
-        }
-        return root.id
+        currentRootGroup.map(Self.visibleRootGroupID(of:))
     }
 
     /// The group the workspace selects and creates in when nothing else is
@@ -1408,6 +1417,8 @@ final class DatabaseViewModel {
         }
 
         let attempt = prepareForUnlock()
+        // Rebuilt on the main actor instead if the setting changes before the tree is applied.
+        let includesProtectedFields = searchesProtectedFields
 
         var encryptedData: Data?
         var cloudSyncStatus: CloudSyncResolution.Status?
@@ -1442,7 +1453,8 @@ final class DatabaseViewModel {
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: nil,
-                usesHardwareKey: hardwareKey != nil
+                usesHardwareKey: hardwareKey != nil,
+                includesProtectedFields: includesProtectedFields
             )
 
             guard finishUnlockAttempt(attempt) else { return }
@@ -1487,6 +1499,8 @@ final class DatabaseViewModel {
         guard QuickUnlockKeychain.expireIfDue(databaseReference) == false else { return .passwordFallback }
         let failedAttemptsBeforeAttempt = failedAttempts
         let attempt = prepareForUnlock()
+        // Rebuilt on the main actor instead if the setting changes before the tree is applied.
+        let includesProtectedFields = searchesProtectedFields
 
         var encryptedData: Data?
         var cloudSyncStatus: CloudSyncResolution.Status?
@@ -1544,7 +1558,8 @@ final class DatabaseViewModel {
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: quickUnlockKeys.expressKey,
-                usesHardwareKey: hardwareKey != nil
+                usesHardwareKey: hardwareKey != nil,
+                includesProtectedFields: includesProtectedFields
             )
 
             // A superseded attempt unlocked nothing; the lock that ended it
@@ -2817,8 +2832,7 @@ final class DatabaseViewModel {
         }
 
         if force {
-            discardDraft()
-            lock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
+            discardDraftAndLock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
             return
         }
 
@@ -2830,8 +2844,7 @@ final class DatabaseViewModel {
 
         // A reload in flight is already discarding the draft.
         if isDirty == false || isReplacingOpenDatabase {
-            discardDraft()
-            lock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
+            discardDraftAndLock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
             return
         }
 
@@ -3021,6 +3034,23 @@ final class DatabaseViewModel {
         resetInactivityTimer()
     }
 
+    /// Drops the draft a save just wrote. While the draft still holds the
+    /// saved snapshot's own tree and `rootGroup` is that save's copy of it,
+    /// the derived state already describes the tree left showing.
+    private func clearDraft(saved snapshot: DatabaseDraft, as savedRoot: KPGroup) {
+        guard let draft else { return }
+        skipsNextDraftRebuild = rootGroup === savedRoot && draft.hasSameCurrentTree(as: snapshot)
+        self.draft = nil
+        skipsNextDraftRebuild = false
+    }
+
+    private func discardDraftAndLock(manuallyTriggered: Bool, preservingClipboard: Bool, cause: LockCause?) {
+        skipsNextDraftRebuild = draft != nil
+        discardDraft()
+        skipsNextDraftRebuild = false
+        lock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
+    }
+
     func discardDraft() {
         revokePendingCloudRekey()
         draft = nil
@@ -3144,7 +3174,8 @@ final class DatabaseViewModel {
                  .committedWithoutConfirmedDurability(let newSHA512, let expressKey, let localCommit, _):
                 if !databaseReference.isCloudBacked { replaceExpressUnlockKeyAfterSave(with: expressKey, sha512: newSHA512) }
                 rememberCommittedCiphertext(localCommit)
-                rootGroup = snapshot.rootGroup
+                let savedRoot = snapshot.rootGroup
+                rootGroup = savedRoot
                 unlockedMeta = snapshot.meta
                 binaryPool = snapshot.binaryPoolFields.map(BinaryPool.init(rawFields:)) ?? binaryPool
                 self.openTimeSHA512 = newSHA512
@@ -3156,19 +3187,19 @@ final class DatabaseViewModel {
                   cloudKeyAction == nil || keyCommitPublicationActionID == cloudKeyAction else { return }
                 }
                 refreshDatabaseReference()
-                populateCredentialStoreIfNeeded(root: snapshot.rootGroup)
+                populateCredentialStoreIfNeeded(root: savedRoot)
                 // The saver drops pending uploads this save already contains.
                 refreshPendingUploadConflict()
 
                 if saveResult.hasUnconfirmedDurability {
-                    if self.draft?.pendingEdits == snapshot.pendingEdits { self.draft = nil }
+                    if self.draft?.pendingEdits == snapshot.pendingEdits { clearDraft(saved: snapshot, as: savedRoot) }
                     lastSaveAttemptFailed = false
                     if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
                     throw SaveDurabilityWarning(scope: saveResult.warningScope)
                 }
 
                 guard let grown = self.draft, grown.pendingEdits != snapshot.pendingEdits else {
-                    self.draft = nil
+                    clearDraft(saved: snapshot, as: savedRoot)
                     lastSaveAttemptFailed = false
                     ReviewPromptService.noteSuccessfulSave(followsError: followsSaveError)
                     return
@@ -5401,6 +5432,7 @@ final class DatabaseViewModel {
         let binaryPool: BinaryPool
         var expressKey: ExpressUnlockKey?
         var encryptedSnapshot: Data? = nil
+        var derivedIndexes: DerivedIndexes? = nil
     }
 
     nonisolated private static func openForUnlock(
@@ -5408,7 +5440,8 @@ final class DatabaseViewModel {
         compositeKey: SymmetricKey,
         sessionKey: SymmetricKey,
         expressKey: ExpressUnlockKey?,
-        usesHardwareKey: Bool
+        usesHardwareKey: Bool,
+        includesProtectedFields: Bool
     ) async throws -> UnlockPayload {
         try await Task.detached(priority: .userInitiated) {
             let signpost = PerformanceSignpost.begin(.unlockDecryptAndParse)
@@ -5428,7 +5461,8 @@ final class DatabaseViewModel {
                     meta: parsed.meta,
                     formatVersion: parsed.header.formatVersion,
                     openTimeSHA512: FileDigest.sha512(data),
-                    binaryPool: BinaryPool(rawFields: parsed.header.innerHeaderBinaryFields), encryptedSnapshot: data
+                    binaryPool: BinaryPool(rawFields: parsed.header.innerHeaderBinaryFields), encryptedSnapshot: data,
+                    derivedIndexes: buildDerivedIndexes(root: parsed.rootGroup, includesProtectedFields: includesProtectedFields)
                 )
             }
 
@@ -5445,7 +5479,8 @@ final class DatabaseViewModel {
                 formatVersion: opened.header.formatVersion,
                 openTimeSHA512: FileDigest.sha512(data),
                 binaryPool: BinaryPool(rawFields: opened.header.innerHeaderBinaryFields),
-                expressKey: opened.keyToStore, encryptedSnapshot: data
+                expressKey: opened.keyToStore, encryptedSnapshot: data,
+                derivedIndexes: buildDerivedIndexes(root: opened.rootGroup, includesProtectedFields: includesProtectedFields)
             )
         }.value
     }
@@ -5458,45 +5493,94 @@ final class DatabaseViewModel {
         lockCycleID += 1
     }
 
+    /// The search, tag, path and AutoFill-exclusion indexes over one tree.
+    /// A pure value, so unlock builds it off the main actor with the parse.
+    struct DerivedIndexes: Sendable {
+        var entryIndex: [UUID: KPEntry] = [:]
+        var groupIndex: [UUID: KPGroup] = [:]
+        var groupEntryCounts: [UUID: Int] = [:]
+        var searchIndex: EntrySearchIndex
+        var liveEntries: [KPEntry] = []
+        var liveGroupCount = 0
+        var tagEntryIDs: [String: [UUID]] = [:]
+        var groupInheritedTags: [UUID: [String]] = [:]
+        var entryParentGroupIDs: [UUID: UUID] = [:]
+        var entryFolderPaths: [UUID: [String]] = [:]
+        var recycleBinEntryIDs = Set<UUID>()
+        var recycleBinGroupIDs = Set<UUID>()
+        var autoFillExcludedGroupIDs = Set<UUID>()
+
+        init(includesProtectedFields: Bool) {
+            searchIndex = EntrySearchIndex(includesProtectedFields: includesProtectedFields)
+        }
+    }
+
+    /// Indexes built off the main actor for the tree the next rebuild will
+    /// see, used only while that tree and the protected-fields setting match.
+    @ObservationIgnored private var prebuiltDerivedIndexes: (root: KPGroup, indexes: DerivedIndexes)?
+    /// Full index builds on this session's main actor, for tests.
+    @ObservationIgnored private(set) var derivedStateRebuildCount = 0
+
     private func rebuildDerivedState() {
         let signpost = PerformanceSignpost.begin(.derivedStateRebuild)
         defer { signpost.end() }
         fieldReferenceResolver = nil
+        let prebuilt = prebuiltDerivedIndexes
+        prebuiltDerivedIndexes = nil
         guard let root = currentRootGroup else {
-            entryIndex = [:]
-            groupIndex = [:]
-            groupEntryCounts = [:]
-            searchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
-            liveEntries = []
-            liveGroupCount = 0
-            tagEntryIDs = [:]
-            groupInheritedTags = [:]
-            entryParentGroupIDs = [:]
-            entryFolderPaths = [:]
-            recycleBinEntryIDs = []
-            recycleBinGroupIDs = []
-            autoFillExcludedGroupIDs = []
+            applyDerivedIndexes(DerivedIndexes(includesProtectedFields: searchesProtectedFields))
             searchResults = []
             contentRevision += 1
             workspace.clearSelection()
             return
         }
 
-        var nextEntryIndex: [UUID: KPEntry] = [:]
-        var nextGroupIndex: [UUID: KPGroup] = [:]
-        var nextGroupEntryCounts: [UUID: Int] = [:]
-        var nextSearchIndex = EntrySearchIndex(includesProtectedFields: searchesProtectedFields)
-        var nextLiveEntries: [KPEntry] = []
-        var nextLiveGroupCount = 0
-        var nextTagEntryIDs: [String: [UUID]] = [:]
-        var nextGroupInheritedTags: [UUID: [String]] = [:]
-        var nextEntryParentGroupIDs: [UUID: UUID] = [:]
-        var nextEntryFolderPaths: [UUID: [String]] = [:]
-        var nextRecycleBinEntryIDs = Set<UUID>()
-        var nextRecycleBinGroupIDs = Set<UUID>()
-        var nextAutoFillExcludedGroupIDs = Set<UUID>()
+        if let prebuilt, draft == nil, prebuilt.root === root,
+           prebuilt.indexes.searchIndex.includesProtectedFields == searchesProtectedFields {
+            applyDerivedIndexes(prebuilt.indexes)
+        } else {
+            derivedStateRebuildCount += 1
+            applyDerivedIndexes(Self.buildDerivedIndexes(root: root, includesProtectedFields: searchesProtectedFields))
+        }
+        contentRevision += 1
+        synchronizeSelections()
+        updateSearchResults()
+    }
+
+    /// The tree behind the derived state changed without a rebuild because
+    /// the indexes already describe it: observers still see a new revision.
+    private func noteUnchangedDerivedTree() {
+        fieldReferenceResolver = nil
+        contentRevision += 1
+    }
+
+    private func applyDerivedIndexes(_ indexes: DerivedIndexes) {
+        entryIndex = indexes.entryIndex
+        groupIndex = indexes.groupIndex
+        groupEntryCounts = indexes.groupEntryCounts
+        searchIndex = indexes.searchIndex
+        liveEntries = indexes.liveEntries
+        liveGroupCount = indexes.liveGroupCount
+        tagEntryIDs = indexes.tagEntryIDs
+        groupInheritedTags = indexes.groupInheritedTags
+        entryParentGroupIDs = indexes.entryParentGroupIDs
+        entryFolderPaths = indexes.entryFolderPaths
+        recycleBinEntryIDs = indexes.recycleBinEntryIDs
+        recycleBinGroupIDs = indexes.recycleBinGroupIDs
+        autoFillExcludedGroupIDs = indexes.autoFillExcludedGroupIDs
+    }
+
+    nonisolated private static func visibleRootGroupID(of root: KPGroup) -> UUID {
+        if root.entries.isEmpty, root.groups.count == 1 {
+            return root.groups[0].id
+        }
+        return root.id
+    }
+
+    nonisolated static func buildDerivedIndexes(root: KPGroup, includesProtectedFields: Bool) -> DerivedIndexes {
+        var next = DerivedIndexes(includesProtectedFields: includesProtectedFields)
         let recycleBinID = root.recycleBinUUID
-        let visibleRootID = visibleRootGroupID
+        let visibleRootID = visibleRootGroupID(of: root)
 
         @discardableResult
         func index(
@@ -5506,19 +5590,19 @@ final class DatabaseViewModel {
             inheritedTags: [String],
             folderPath: [String]
         ) -> Int {
-            nextGroupIndex[group.id] = group
+            next.groupIndex[group.id] = group
             if includeInSearch == false, group.id != recycleBinID {
-                nextRecycleBinGroupIDs.insert(group.id)
+                next.recycleBinGroupIDs.insert(group.id)
             }
             if includeInSearch, group.id != root.id, group.id != visibleRootID {
-                nextLiveGroupCount += 1
+                next.liveGroupCount += 1
             }
 
             // Mirrors `KPGroup.autoFillEntries`: an absent element or `.inherit`
             // takes the parent's answer, an explicit value overrides it.
             let resolvedAutoFillEnabled = group.searchingEnabled?.boolValue ?? autoFillEnabled
             if resolvedAutoFillEnabled == false {
-                nextAutoFillExcludedGroupIDs.insert(group.id)
+                next.autoFillExcludedGroupIDs.insert(group.id)
             }
 
             // Group tags resolve once per GROUP, never per entry: this group's
@@ -5534,32 +5618,32 @@ final class DatabaseViewModel {
             // only, and skipping them would need a second condition to earn
             // nothing.
             if accumulatedTags.isEmpty == false {
-                nextGroupInheritedTags[group.id] = accumulatedTags
+                next.groupInheritedTags[group.id] = accumulatedTags
             }
 
             var totalEntryCount = 0
             for entry in group.entries {
-                nextEntryIndex[entry.id] = entry
-                nextEntryParentGroupIDs[entry.id] = group.id
+                next.entryIndex[entry.id] = entry
+                next.entryParentGroupIDs[entry.id] = group.id
                 if folderPath.isEmpty == false {
-                    nextEntryFolderPaths[entry.id] = folderPath
+                    next.entryFolderPaths[entry.id] = folderPath
                 }
                 totalEntryCount += 1
                 if includeInSearch {
-                    nextLiveEntries.append(entry)
+                    next.liveEntries.append(entry)
                     let tags = Self.effectiveTags(for: entry, inheritedGroupTags: accumulatedTags)
                     // A disabled `<EnableSearching>` hides the entry from the
                     // search corpus (KeePass's reading of the flag) as well as
                     // AutoFill; the tag index and browsing deliberately keep
                     // it, and recycle-bin state is never involved.
                     if resolvedAutoFillEnabled {
-                        nextSearchIndex.append(entry, tags: tags)
+                        next.searchIndex.append(entry, tags: tags)
                     }
                     for tag in tags {
-                        nextTagEntryIDs[tag, default: []].append(entry.id)
+                        next.tagEntryIDs[tag, default: []].append(entry.id)
                     }
                 } else {
-                    nextRecycleBinEntryIDs.insert(entry.id)
+                    next.recycleBinEntryIDs.insert(entry.id)
                 }
             }
 
@@ -5577,28 +5661,12 @@ final class DatabaseViewModel {
                 )
             }
 
-            nextGroupEntryCounts[group.id] = totalEntryCount
+            next.groupEntryCounts[group.id] = totalEntryCount
             return totalEntryCount
         }
 
         index(group: root, includeInSearch: true, autoFillEnabled: true, inheritedTags: [], folderPath: [])
-
-        entryIndex = nextEntryIndex
-        groupIndex = nextGroupIndex
-        groupEntryCounts = nextGroupEntryCounts
-        searchIndex = nextSearchIndex
-        liveEntries = nextLiveEntries
-        liveGroupCount = nextLiveGroupCount
-        tagEntryIDs = nextTagEntryIDs
-        groupInheritedTags = nextGroupInheritedTags
-        entryParentGroupIDs = nextEntryParentGroupIDs
-        entryFolderPaths = nextEntryFolderPaths
-        recycleBinEntryIDs = nextRecycleBinEntryIDs
-        recycleBinGroupIDs = nextRecycleBinGroupIDs
-        autoFillExcludedGroupIDs = nextAutoFillExcludedGroupIDs
-        contentRevision += 1
-        synchronizeSelections()
-        updateSearchResults()
+        return next
     }
 
     private func updateSearchResults() {
@@ -5696,6 +5764,7 @@ final class DatabaseViewModel {
         masterKeyEntered: Bool,
         localRead: PendingLocalSaveStore.ReadKeyPublication? = nil
     ) {
+        prebuiltDerivedIndexes = payload.derivedIndexes.map { (payload.rootGroup, $0) }
         self.rootGroup = payload.rootGroup
         self.compositeKey = compositeKey
         self.masterKeyComposition = nil
@@ -6007,7 +6076,7 @@ final class DatabaseViewModel {
     /// both readers go through, so the index and search can never disagree
     /// about an entry's tags. Slice 04's suggestion exclusions consume this
     /// same own-first ordering.
-    private static func effectiveTags(for entry: KPEntry, inheritedGroupTags: [String]) -> [String] {
+    nonisolated private static func effectiveTags(for entry: KPEntry, inheritedGroupTags: [String]) -> [String] {
         TagNormalizer.tags(from: entry.tags + inheritedGroupTags)
     }
 

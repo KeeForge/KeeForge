@@ -1499,6 +1499,176 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertNil(vm.saveError)
     }
 
+    // MARK: - Derived state rebuilds
+
+    private struct DerivedStateSnapshot: Equatable {
+        let allEntryIDs: [UUID]
+        let tags: [String]
+        let tagEntryIDs: [[UUID]]
+        let counts: DatabaseCollectionCounts
+        let groupEntryCounts: [Int]
+        let folderPaths: [String?]
+        let searchResultIDs: [UUID]
+    }
+
+    private func derivedStateSnapshot(_ vm: DatabaseViewModel) -> DerivedStateSnapshot {
+        let tags = vm.allTags.sorted()
+        let entries = vm.allEntries
+        func groupIDs(in group: KPGroup) -> [UUID] { [group.id] + group.groups.flatMap(groupIDs(in:)) }
+        let groupIDs = vm.currentRootGroup.map(groupIDs(in:)) ?? []
+        return DerivedStateSnapshot(
+            allEntryIDs: entries.map(\.id),
+            tags: tags,
+            tagEntryIDs: tags.map { vm.entries(withTag: $0).map(\.id) },
+            counts: vm.collectionCounts,
+            groupEntryCounts: groupIDs.map(vm.entryCount(forGroupID:)),
+            folderPaths: entries.map { vm.folderPath(forEntryID: $0.id) },
+            searchResultIDs: vm.entries(matching: "e").map(\.id)
+        )
+    }
+
+    /// Rebuilds the derived state from scratch and returns what it reads then.
+    private func freshlyRebuiltSnapshot(_ vm: DatabaseViewModel) -> DerivedStateSnapshot {
+        vm.searchesProtectedFields.toggle()
+        vm.searchesProtectedFields.toggle()
+        return derivedStateSnapshot(vm)
+    }
+
+    func testUnlockAppliesIndexesBuiltWithTheParseInsteadOfRebuilding() async throws {
+        let vm = try makeViewModel()
+        await vm.unlock(password: fixturePassword)
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertEqual(vm.derivedStateRebuildCount, 0)
+        XCTAssertFalse(vm.allEntries.isEmpty)
+        let unlocked = derivedStateSnapshot(vm)
+        XCTAssertEqual(unlocked, freshlyRebuiltSnapshot(vm))
+    }
+
+    /// The unlock reads the setting before the read and parse, so a change
+    /// while the read is held leaves its prebuilt indexes stale: they must be
+    /// rebuilt rather than search protected fields the user just excluded, or
+    /// miss ones they just included.
+    func testUnlockRebuildsWhenProtectedFieldSearchChangedDuringTheParse() async throws {
+        let key = try KDBXTestFixture.test.compositeKey(in: Bundle(for: Self.self))
+        let session = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: Data(contentsOf: fixtureURL()), compositeKey: key, sessionKey: session)
+        let root = parsed.rootGroup
+        let visible = TestDatabaseSupport.visibleRootGroupID(in: root) == root.id ? root : root.groups[0]
+        let protectedEntry = KPEntry(title: "Zq Bank", username: "zq-protected-user", notes: "zq protected note",
+                                     protectedStringKeys: ["UserName", "Notes"])
+        visible.entries.append(protectedEntry)
+        let data = try KDBXWriter.write(rootGroup: root, meta: parsed.meta, compositeKey: key,
+                                        header: parsed.header, sessionKey: session, kdfPolicy: .mainApp)
+        let url = try fixtureURL()
+
+        for searchedAtStart in [true, false] {
+            let gate = OpenGate()
+            let vm = DatabaseViewModel(
+                databaseReference: try makeReference(),
+                localDatabaseReadOperation: { _ in
+                    await gate.hold()
+                    return DatabaseViewModel.LocalDatabaseReadResult(url: url, data: data)
+                }
+            )
+            vm.searchesProtectedFields = searchedAtStart
+            let unlock = Task { await vm.unlock(password: fixturePassword) }
+            await gate.waitUntilHeld()
+            vm.searchesProtectedFields = !searchedAtStart
+            await gate.release()
+            await unlock.value
+
+            XCTAssertEqual(vm.state, .unlocked)
+            XCTAssertEqual(vm.derivedStateRebuildCount, 1, "stale prebuilt indexes must be rebuilt once")
+            let expected = searchedAtStart ? [] : [protectedEntry.id]
+            for query in ["zq-protected-user", "zq protected note"] {
+                XCTAssertEqual(vm.entries(matching: query).map(\.id), expected, "\(query), setting now \(!searchedAtStart)")
+            }
+            XCTAssertEqual(vm.entries(matching: "Zq Bank").map(\.id), [protectedEntry.id])
+            XCTAssertEqual(derivedStateSnapshot(vm), freshlyRebuiltSnapshot(vm))
+            vm.lock()
+        }
+    }
+
+    func testSaveReusesTheIndexesBuiltWhenTheEditWasStaged() async throws {
+        let vm = try makeViewModel(localSaveOperation: { _, _, _, _, _, _, _ in .saved(newSHA512: Data("saved".utf8)) })
+        await vm.unlock(password: fixturePassword)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        let rebuildsBefore = vm.derivedStateRebuildCount
+
+        let entryID = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Staged entry"))
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore + 1)
+        let staged = derivedStateSnapshot(vm)
+        let revision = vm.contentRevision
+
+        try await vm.save()
+
+        XCTAssertFalse(vm.isDirty)
+        XCTAssertNil(vm.draft)
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore + 1, "a save must not rebuild the tree it just indexed")
+        XCTAssertGreaterThan(vm.contentRevision, revision)
+        XCTAssertEqual(vm.entry(withID: entryID)?.title, "Staged entry")
+        XCTAssertEqual(derivedStateSnapshot(vm), staged)
+        XCTAssertEqual(staged, freshlyRebuiltSnapshot(vm))
+    }
+
+    func testSaveRebuildsForEditsStagedWhileItWasInFlight() async throws {
+        let gate = AsyncGate()
+        let started = expectation(description: "save started")
+        let recorder = SavedDraftRecorder()
+        let vm = try makeViewModel(localSaveOperation: { draft, _, _, _, _, _, _ in
+            await recorder.record(editCount: draft.pendingEdits.count)
+            if draft.pendingEdits.count == 1 { await gate.pause(started: started) }
+            return .saved(newSHA512: Data("saved".utf8))
+        })
+        await vm.unlock(password: fixturePassword)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        _ = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "First"))
+        let save = Task { try await vm.save() }
+        await fulfillment(of: [started], timeout: 5)
+        let lateID = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Late"))
+        await gate.resume()
+        try await save.value
+
+        XCTAssertFalse(vm.isDirty)
+        let editCounts = await recorder.editCounts
+        XCTAssertEqual(editCounts, [1, 2])
+        XCTAssertEqual(vm.entry(withID: lateID)?.title, "Late")
+        XCTAssertEqual(derivedStateSnapshot(vm), freshlyRebuiltSnapshot(vm))
+    }
+
+    func testDiscardRebuildsOnceOverTheSavedTree() async throws {
+        let vm = try makeViewModel()
+        await vm.unlock(password: fixturePassword)
+        let saved = derivedStateSnapshot(vm)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        _ = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Discarded"))
+        let rebuildsBefore = vm.derivedStateRebuildCount
+
+        vm.discardDraft()
+
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore + 1)
+        XCTAssertEqual(derivedStateSnapshot(vm), saved)
+    }
+
+    func testLockDoesNotRebuildTheTreeItIsTearingDown() async throws {
+        let vm = try makeViewModel()
+        await vm.unlock(password: fixturePassword)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        _ = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Unsaved"))
+        let rebuildsBefore = vm.derivedStateRebuildCount
+        let revision = vm.contentRevision
+
+        vm.lockRequest(force: true)
+
+        XCTAssertEqual(vm.state, .locked)
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore)
+        XCTAssertGreaterThan(vm.contentRevision, revision)
+        XCTAssertTrue(vm.allEntries.isEmpty)
+        XCTAssertTrue(vm.allTags.isEmpty)
+        XCTAssertTrue(vm.entries(matching: "e").isEmpty)
+    }
+
     func testMoveEntriesKeepsTheTreeOrderWhateverOrderTheyWerePickedIn() async throws {
         let first = KPEntry(title: "First")
         let second = KPEntry(title: "Second")
