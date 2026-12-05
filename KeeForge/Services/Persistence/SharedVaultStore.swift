@@ -69,26 +69,6 @@ enum SharedVaultStore {
         sharedDefaults.set(databaseFilename(for: url), forKey: databaseFilenameKey)
     }
 
-    static func loadBookmarkedURL() -> URL? {
-        guard let data = sharedDefaults.data(forKey: bookmarkKey) else { return nil }
-        guard let resolved = SecurityScopedBookmarkManager.resolveURL(from: data) else { return nil }
-        let url = resolved.url
-
-        if resolved.isStale {
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer {
-                if accessed { url.stopAccessingSecurityScopedResource() }
-            }
-            try? saveBookmark(for: url)
-        }
-
-        if sharedDefaults.string(forKey: databaseFilenameKey) == nil {
-            sharedDefaults.set(databaseFilename(for: url), forKey: databaseFilenameKey)
-        }
-
-        return url
-    }
-
     static func cacheDatabaseCopy(_ data: Data, sourceURL: URL) throws {
         let filename = databaseFilename(for: sourceURL)
         let fm = FileManager.default
@@ -115,18 +95,6 @@ enum SharedVaultStore {
         let url = cachedDatabaseURL(forFilename: filename)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return url
-    }
-
-    static func loadDatabaseKeychainPath() -> String? {
-        if let cachedURL = loadCachedDatabaseURL() {
-            return cachedURL.path
-        }
-
-        if let filename = storedDatabaseFilename {
-            return cachedDatabaseURL(forFilename: filename).path
-        }
-
-        return loadBookmarkedURL()?.path
     }
 
     static func clearCachedDatabaseCopy() {

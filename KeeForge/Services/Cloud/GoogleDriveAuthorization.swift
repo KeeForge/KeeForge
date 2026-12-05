@@ -36,11 +36,10 @@ final class GoogleDriveCredentialStore: @unchecked Sendable {
         return authorizationEpoch
     }
 
-    func save(_ data: Data, accountID: String, generation: UInt64, lifetime: UInt64? = nil) -> Bool {
+    func save(_ data: Data, accountID: String, generation: UInt64) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard generations[accountID, default: 0] == generation,
-              lifetime == nil || lifetime == lifetimes[accountID, default: 0] else { return false }
+        guard generations[accountID, default: 0] == generation else { return false }
         guard write(data, accountID) else { return false }
         generations[accountID, default: 0] &+= 1
         signedOutAccounts.remove(accountID)

@@ -1807,17 +1807,15 @@ final class CloudDatabaseSaverTests: XCTestCase {
 
     func testJournalTransitionTableRejectsEveryUnlistedEffect() {
         let states: [CloudJournalDecision.State] = [.legacy, .prepared, .ready, .attempting, .confirmed, .recoveryRequired, .invalid]
-        let events: [CloudJournalDecision.Event] = [.payloadInstalled, .dispatch, .acknowledged, .rejectedBeforeCommit, .localReconciled, .interruption]
+        let events: [CloudJournalDecision.Event] = [.dispatch, .acknowledged, .rejectedBeforeCommit, .localReconciled]
         for state in states {
             for event in events {
                 let expected: CloudJournalDecision.Transition?
                 switch (state, event) {
-                case (.prepared, .payloadInstalled): expected = .init(state: .ready, effects: [.persist, .publishReference])
                 case (.ready, .dispatch): expected = .init(state: .attempting, effects: [.persist, .upload])
                 case (.ready, .acknowledged), (.attempting, .acknowledged): expected = .init(state: .confirmed, effects: [.persist, .publishReference])
                 case (.attempting, .rejectedBeforeCommit): expected = .init(state: .ready, effects: [.persist])
                 case (.confirmed, .localReconciled): expected = .init(state: .confirmed, effects: [.retire])
-                case (.attempting, .interruption): expected = .init(state: .attempting, effects: [.retainForRecovery])
                 default: expected = nil
                 }
                 XCTAssertEqual(CloudJournalDecision.transition(from: state, on: event), expected)

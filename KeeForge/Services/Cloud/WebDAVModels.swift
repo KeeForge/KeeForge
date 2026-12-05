@@ -34,12 +34,6 @@ struct WebDAVCredential: Codable, Hashable, Sendable {
     let serverURL: String
     let username: String
     let password: String
-
-    init(serverURL: String, username: String, password: String) {
-        self.serverURL = serverURL
-        self.username = username
-        self.password = password
-    }
 }
 
 extension WebDAVCredential {
