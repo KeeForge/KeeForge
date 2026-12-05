@@ -3204,7 +3204,7 @@ final class DatabaseViewModel {
                   cloudKeyAction == nil || keyCommitPublicationActionID == cloudKeyAction else { return }
                 }
                 refreshDatabaseReference()
-                populateCredentialStoreIfNeeded(root: savedRoot)
+                populateCredentialStoreIfNeeded(root: savedRoot, skippingUnchangedPublication: true)
                 // The saver drops pending uploads this save already contains.
                 refreshPendingUploadConflict()
 
@@ -4155,7 +4155,7 @@ final class DatabaseViewModel {
                 try await Task.detached { try mergeContext.consume(sha512: newSHA512, onFailure: failure) }.value
             }
             refreshDatabaseReference()
-            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup)
+            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup, skippingUnchangedPublication: true)
             refreshPendingUploadConflict()
             if saveResult.hasUnconfirmedDurability { if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
                     throw SaveDurabilityWarning(scope: saveResult.warningScope) }
@@ -4306,7 +4306,7 @@ final class DatabaseViewModel {
                   cloudKeyAction == nil || keyCommitPublicationActionID == cloudKeyAction else { return }
             }
             refreshDatabaseReference()
-            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup)
+            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup, skippingUnchangedPublication: true)
             refreshPendingUploadConflict()
             if saveResult.hasUnconfirmedDurability { if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
                     throw SaveDurabilityWarning(scope: saveResult.warningScope) }
@@ -4480,7 +4480,7 @@ final class DatabaseViewModel {
                 databaseReference.bookmarkData = renewal.after.bookmarkData
                 completedMergeReference = databaseReference
             }
-            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup)
+            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup, skippingUnchangedPublication: true)
             if saveResult.hasUnconfirmedDurability {
                 pendingUploadMergeFailure = saveResult.warningScope == .recoveryRecord ? .localSaveBookkeeping : .localSaveDurability
                 return .settledOrDeferred
@@ -5420,7 +5420,7 @@ final class DatabaseViewModel {
         return groupEntryCounts[groupID] ?? 0
     }
 
-    static func credentialStoreEntries(from root: KPGroup) -> [KPEntry] {
+    nonisolated static func credentialStoreEntries(from root: KPGroup) -> [KPEntry] {
         let entries = root.autoFillEntries(excludingGroupID: root.recycleBinUUID)
         return entries.filter { !$0.isExpired() && ($0.hasPassword || $0.hasPasskey) }
     }
@@ -6290,16 +6290,29 @@ final class DatabaseViewModel {
         }
     }
 
-    /// Returns whether it published.
+    /// Returns whether it published (or found the identical set already
+    /// published). The entry walk and identity build run in the manager's
+    /// queue, off the main actor.
+    ///
+    /// `skippingUnchangedPublication` is for in-session refreshes (an edit
+    /// staged, discarded, saved, merged or reloaded): the manager leaves the
+    /// store alone when it already holds exactly this identity set from this
+    /// process and nothing has written to it since. It applies only while the
+    /// active pointer already named this database, so a refresh that takes
+    /// the pointer over always writes. An unlock or an explicit refresh never
+    /// skips.
     @discardableResult
-    private func populateCredentialStoreIfNeeded(root: KPGroup) -> Bool {
+    private func populateCredentialStoreIfNeeded(root: KPGroup, skippingUnchangedPublication: Bool = false) -> Bool {
         guard Self.permitsPublishingIdentities(for: databaseReference, openTimeSHA512: openTimeSHA512) else { return false }
+        let pointerAlreadyNamedDatabase = DatabaseListStore.activeAutoFillDatabaseID == databaseReference.id
         DatabaseListStore.activeAutoFillDatabaseID = databaseReference.id
         let signpost = PerformanceSignpost.begin(.credentialStoreRefresh)
         defer { signpost.end() }
         CredentialIdentityStoreManager.populate(
-            with: Self.credentialStoreEntries(from: root),
-            for: databaseReference.id
+            fromTree: root,
+            entries: { DatabaseViewModel.credentialStoreEntries(from: $0) },
+            for: databaseReference.id,
+            skippingUnchangedPublication: skippingUnchangedPublication && pointerAlreadyNamedDatabase
         )
         credentialStoreShowsDraft = false
         return true
@@ -6340,7 +6353,6 @@ final class DatabaseViewModel {
         guard credentialStoreShowsDraft else { return }
         credentialStoreShowsDraft = false
         guard let root = rootGroup else { return }
-        let entries = Self.credentialStoreEntries(from: root)
         let reference = databaseReference
         let sha = openTimeSHA512
         let lockedCycle = lockCycleID + 1
@@ -6349,7 +6361,8 @@ final class DatabaseViewModel {
             await MainActor.run {
                 guard self.lockCycleID == lockedCycle, self.state == .locked else { return }
                 CredentialIdentityStoreManager.populate(
-                    with: entries, for: reference.id, onlyWhileActiveWithoutIncrementalUpdates: true
+                    fromTree: root, entries: { DatabaseViewModel.credentialStoreEntries(from: $0) },
+                    for: reference.id, onlyWhileActiveWithoutIncrementalUpdates: true
                 )
             }
         }
@@ -6387,7 +6400,7 @@ final class DatabaseViewModel {
     private func refreshCredentialStoreForCurrentTreeIfNeeded() {
         guard case .unlocked = state else { return }
         guard let currentRootGroup else { return }
-        if populateCredentialStoreIfNeeded(root: currentRootGroup) {
+        if populateCredentialStoreIfNeeded(root: currentRootGroup, skippingUnchangedPublication: true) {
             credentialStoreShowsDraft = draft != nil
         }
     }

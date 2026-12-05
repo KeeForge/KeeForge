@@ -1,4 +1,5 @@
 @preconcurrency import AuthenticationServices
+import CryptoKit
 import Foundation
 import OSLog
 import SiteMatching
@@ -231,6 +232,19 @@ private final class CredentialIdentityStoreOverrideStorage: @unchecked Sendable 
     }
 }
 
+private final class CredentialIdentityStorePopulateCallback: @unchecked Sendable {
+    private let body: @MainActor ([KPEntry]) -> Void
+
+    init(body: @escaping @MainActor ([KPEntry]) -> Void) {
+        self.body = body
+    }
+
+    @MainActor
+    func invoke(_ entries: [KPEntry]) {
+        body(entries)
+    }
+}
+
 private final class CredentialIdentityStoreObserverCallback: @unchecked Sendable {
     private let body: @MainActor () -> Void
 
@@ -302,9 +316,62 @@ private final class CredentialIdentityStoreMutationQueue: @unchecked Sendable {
     }
 }
 
+/// What this process last wrote to the credential identity store, so an
+/// in-session refresh that would publish the same identity set again can be
+/// skipped.
+///
+/// Every mutation, in either process, stamps a fresh token into the App Group
+/// defaults after its store call. A recorded publication is trusted only while
+/// that token is still the one it wrote: any later write by this process, the
+/// AutoFill extension, a removal or a clear makes it stale. Changes the system
+/// makes on its own (the user switching AutoFill providers) leave no token,
+/// which is why unlocks and explicit refreshes never skip.
+private final class CredentialIdentityPublicationLedger: @unchecked Sendable {
+    struct Publication: Equatable {
+        let databaseID: UUID
+        let digest: Data
+        let token: String
+    }
+
+    static let tokenKey = "credentialIdentityStoreMutationToken"
+
+    private let lock = NSLock()
+    private var last: Publication?
+
+    /// Called only from the mutation queue.
+    func isCurrent(databaseID: UUID, digest: Data) -> Bool {
+        guard let recorded = lock.withLock({ last }),
+              recorded.databaseID == databaseID, recorded.digest == digest else { return false }
+        return AppGroupContainer.defaults.string(forKey: Self.tokenKey) == recorded.token
+    }
+
+    /// Called after a successful publication of exactly `digest`.
+    func recordPublication(databaseID: UUID, digest: Data) {
+        let token = Self.stampToken()
+        lock.withLock { last = Publication(databaseID: databaseID, digest: digest, token: token) }
+    }
+
+    /// Called after any other write, a failed write, or a disabled store.
+    func recordStoreChanged() {
+        lock.withLock { last = nil }
+        _ = Self.stampToken()
+    }
+
+    func forget() {
+        lock.withLock { last = nil }
+    }
+
+    private static func stampToken() -> String {
+        let token = UUID().uuidString
+        AppGroupContainer.defaults.set(token, forKey: tokenKey)
+        return token
+    }
+}
+
 enum CredentialIdentityStoreManager: Sendable {
     private static let logger = Logger(subsystem: "KeeForge", category: "CredentialIdentityStore")
     private static let mutationQueue = CredentialIdentityStoreMutationQueue()
+    private static let publicationLedger = CredentialIdentityPublicationLedger()
 
     #if DEBUG
     private static let storeProviderOverrideStorage = CredentialIdentityStoreOverrideStorage()
@@ -340,7 +407,11 @@ enum CredentialIdentityStoreManager: Sendable {
     /// instead of the system one. Reset to nil in setUp/tearDown.
     @MainActor static var storeProviderOverride: (any CredentialIdentityStoreProviding)? {
         get { storeProviderOverrideStorage.get() }
-        set { storeProviderOverrideStorage.set(newValue) }
+        set {
+            storeProviderOverrideStorage.set(newValue)
+            // A different store holds none of what an earlier one was given.
+            publicationLedger.forget()
+        }
     }
     #endif
 
@@ -353,7 +424,11 @@ enum CredentialIdentityStoreManager: Sendable {
         #endif
         return SystemCredentialIdentityStore()
     }
+    /// Unless `stampsStoreChange` is false (populate records its own
+    /// outcome), the operation invalidates every recorded publication once it
+    /// has run, whatever it did to the store.
     private static func enqueueMutation(
+        stampsStoreChange: Bool = true,
         _ operation: @escaping @Sendable (any CredentialIdentityStoreProviding) async -> Void
     ) {
         #if DEBUG
@@ -366,6 +441,7 @@ enum CredentialIdentityStoreManager: Sendable {
         let store = currentStore()
         mutationQueue.enqueue {
             await operation(store)
+            if stampsStoreChange { publicationLedger.recordStoreChanged() }
         }
     }
 
@@ -436,25 +512,79 @@ enum CredentialIdentityStoreManager: Sendable {
     ) {
         let eligibleEntries = entries.filter { !$0.isExpired() }
         #if DEBUG
-        let observer = storeProviderOverrideStorage.getPopulateObserver()
-        if let observer {
-            let callback = CredentialIdentityStoreObserverCallback {
-                observer(databaseID, eligibleEntries)
-            }
-            observerCallbackQueue.enqueue {
-                await MainActor.run {
-                    callback.invoke()
-                }
+        notifyPopulateObserver(databaseID: databaseID) { eligibleEntries }
+        #endif
+        enqueuePopulate(
+            for: databaseID,
+            onlyWhileActiveWithoutIncrementalUpdates: onlyWhileActiveWithoutIncrementalUpdates,
+            skippingUnchangedPublication: false
+        ) { eligibleEntries }
+    }
+
+    /// `populate(with:for:)` for a whole tree: `entries` selects the
+    /// publishable entries of `root` inside the mutation queue, so the walk
+    /// never runs on the caller's actor. `root` is an immutable snapshot.
+    ///
+    /// With `skippingUnchangedPublication` the store is left alone when this
+    /// process's last write was this database's identical identity set and no
+    /// mutation by either process has happened since (see
+    /// `CredentialIdentityPublicationLedger`). Callers pass it only for
+    /// in-session refreshes (an edit staged, saved or merged); an unlock or
+    /// an explicit refresh always writes, because a change the system makes
+    /// on its own cannot be detected.
+    static func populate(
+        fromTree root: KPGroup,
+        entries: @escaping @Sendable (KPGroup) -> [KPEntry],
+        for databaseID: UUID,
+        onlyWhileActiveWithoutIncrementalUpdates: Bool = false,
+        skippingUnchangedPublication: Bool = false
+    ) {
+        let eligibleEntries: @Sendable () -> [KPEntry] = { entries(root).filter { !$0.isExpired() } }
+        #if DEBUG
+        notifyPopulateObserver(databaseID: databaseID, eligibleEntries)
+        #endif
+        enqueuePopulate(
+            for: databaseID,
+            onlyWhileActiveWithoutIncrementalUpdates: onlyWhileActiveWithoutIncrementalUpdates,
+            skippingUnchangedPublication: skippingUnchangedPublication,
+            eligibleEntries
+        )
+    }
+
+    #if DEBUG
+    /// Fires for every populate call, skipped or not, in call order. The
+    /// entries are computed on the observer queue, off the caller's actor.
+    private static func notifyPopulateObserver(
+        databaseID: UUID, _ eligibleEntries: @escaping @Sendable () -> [KPEntry]
+    ) {
+        guard let observer = storeProviderOverrideStorage.getPopulateObserver() else { return }
+        let callback = CredentialIdentityStorePopulateCallback { entries in
+            observer(databaseID, entries)
+        }
+        observerCallbackQueue.enqueue {
+            let entries = eligibleEntries()
+            await MainActor.run {
+                callback.invoke(entries)
             }
         }
-        #endif
+    }
+    #endif
 
-        enqueueMutation { store in
+    private static func enqueuePopulate(
+        for databaseID: UUID,
+        onlyWhileActiveWithoutIncrementalUpdates: Bool,
+        skippingUnchangedPublication: Bool,
+        _ makeEligibleEntries: @escaping @Sendable () -> [KPEntry]
+    ) {
+        enqueueMutation(stampsStoreChange: false) { store in
             let capabilities = await store.capabilities()
             guard capabilities.isEnabled else {
+                // A provider switched off can come back with an emptied store.
+                publicationLedger.recordStoreChanged()
                 logger.info("Identity store is not enabled; skipping populate")
                 return
             }
+            let eligibleEntries = makeEligibleEntries()
 
             let passwordIds = eligibleEntries.flatMap { passwordIdentities(for: $0, in: databaseID) }
             let passkeyIds = eligibleEntries.compactMap { passkeyIdentity(for: $0, in: databaseID) }
@@ -469,6 +599,20 @@ enum CredentialIdentityStoreManager: Sendable {
                 otcCount = otcIds.count
             }
 
+            let digest = publicationDigest(of: databaseIdentities, capabilities: capabilities)
+            if skippingUnchangedPublication, let digest,
+               publicationLedger.isCurrent(databaseID: databaseID, digest: digest) {
+                logger.info("Skipped a refresh: the store already holds this database's identities")
+                return
+            }
+            func recordOutcome(_ succeeded: Bool) {
+                if succeeded, let digest {
+                    publicationLedger.recordPublication(databaseID: databaseID, digest: digest)
+                } else {
+                    publicationLedger.recordStoreChanged()
+                }
+            }
+
             guard capabilities.supportsIncrementalUpdates else {
                 // The store owns exactly one database's identities here, so a
                 // refresh is a whole-store write and the newly refreshed
@@ -480,8 +624,10 @@ enum CredentialIdentityStoreManager: Sendable {
                 }
                 do {
                     try await replaceWholeStore(with: databaseIdentities, in: store)
+                    recordOutcome(true)
                     logger.info("Replaced identity store with \(passwordIds.count) password + \(passkeyIds.count) passkey + \(otcCount) OTC identities for one database (store has no incremental updates)")
                 } catch {
+                    recordOutcome(false)
                     logger.error("Failed to refresh credential identities: \(error.localizedDescription)")
                 }
                 return
@@ -490,7 +636,9 @@ enum CredentialIdentityStoreManager: Sendable {
             guard let storedIdentities = await readableIdentities(in: store) else {
                 do {
                     try await refreshWithoutEnumeration(databaseIdentities, for: databaseID, in: store)
+                    recordOutcome(true)
                 } catch {
+                    recordOutcome(false)
                     logger.error("Failed to refresh credential identities: \(error.localizedDescription)")
                 }
                 return
@@ -537,10 +685,54 @@ enum CredentialIdentityStoreManager: Sendable {
                     try await replaceWholeStore(with: databaseIdentities, in: store)
                     logger.info("Populated identity store with \(passwordIds.count) password + \(passkeyIds.count) passkey + \(otcCount) OTC identities")
                 }
+                recordOutcome(true)
             } catch {
+                recordOutcome(false)
                 logger.error("Failed to refresh credential identities: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// A canonical digest of exactly what a refresh hands the store, or `nil`
+    /// for an identity kind it cannot describe (such a set is never skipped).
+    private static func publicationDigest(
+        of identities: [any ASCredentialIdentity],
+        capabilities: CredentialIdentityStoreCapabilities
+    ) -> Data? {
+        var hasher = SHA256()
+        func add(_ string: String) { add(Data(string.utf8)) }
+        func add(_ data: Data) {
+            var length = UInt64(data.count).bigEndian
+            withUnsafeBytes(of: &length) { hasher.update(bufferPointer: $0) }
+            hasher.update(data: data)
+        }
+        add(capabilities.supportsIncrementalUpdates ? "incremental" : "whole-store")
+        for identity in identities {
+            if let password = identity as? ASPasswordCredentialIdentity {
+                add("password")
+                add(password.serviceIdentifier.identifier)
+                add(String(password.serviceIdentifier.type.rawValue))
+                add(password.user)
+                add(password.recordIdentifier ?? "")
+            } else if let passkey = identity as? ASPasskeyCredentialIdentity {
+                add("passkey")
+                add(passkey.relyingPartyIdentifier)
+                add(passkey.userName)
+                add(passkey.credentialID)
+                add(passkey.userHandle)
+                add(passkey.recordIdentifier ?? "")
+            } else if #available(iOS 18.0, macOS 15.0, *),
+                      let code = identity as? ASOneTimeCodeCredentialIdentity {
+                add("one-time-code")
+                add(code.serviceIdentifier.identifier)
+                add(String(code.serviceIdentifier.type.rawValue))
+                add(code.label)
+                add(code.recordIdentifier ?? "")
+            } else {
+                return nil
+            }
+        }
+        return Data(hasher.finalize())
     }
 
     /// Wipe-everything primitive: empties the entire identity store (global

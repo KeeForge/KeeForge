@@ -4142,6 +4142,53 @@ final class DatabaseViewModelTests: XCTestCase {
         )
     }
 
+    /// Most edits change no credential identity: staging and saving them must
+    /// leave the system store alone, while an edit that does change the set
+    /// is still published at once.
+    func testEditsThatChangeNoIdentityDoNotRepublishTheStore() async throws {
+        let fake = FakeCredentialIdentityStore()
+        CredentialIdentityStoreManager.storeProviderOverride = fake
+        let reference = try makeReference()
+        let vm = try makeViewModel(reference: reference)
+        await unlockAwaitingInitialPopulate(vm)
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 1, "The unlock publishes")
+
+        let entry = try XCTUnwrap(vm.rootGroup?.allEntries.first)
+        try vm.applyEntryEdit(.setEntryIcon(entryID: entry.id, icon: .standard(iconID: 7)))
+        try await vm.save()
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 1, "An icon edit and its save change no identity")
+
+        let rootGroupID = try XCTUnwrap(vm.visibleRootGroupID)
+        try vm.applyEntryEdit(.createEntry(
+            parentGroupID: rootGroupID,
+            draft: EntryDraftPayload(title: "New Site", username: "new-user", password: "secret",
+                                     url: "https://new-site.example.com")
+        ))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 2, "A staged entry with a credential is published at once")
+        XCTAssertTrue(fake.stored.contains {
+            ($0 as? ASPasswordCredentialIdentity)?.serviceIdentifier.identifier == "https://new-site.example.com"
+        })
+
+        try await vm.save()
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 2, "Saving the published draft republishes nothing")
+
+        // A refresh that takes the active pointer over always writes.
+        DatabaseListStore.activeAutoFillDatabaseID = nil
+        try vm.applyEntryEdit(.setEntryIcon(entryID: entry.id, icon: .standard(iconID: 9)))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 3)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
+
+        // An explicit refresh always writes.
+        vm.populateCredentialStoreIfUnlocked()
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 4)
+    }
+
     func testGlobalToggleOnRefreshesOnlyUnlockedEnabledDatabase() async throws {
         // The Settings screen's Quick AutoFill "on" handler calls
         // populateCredentialStoreIfUnlocked() on the open session. The silent
