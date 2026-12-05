@@ -90825,58 +90825,6 @@
         }
       }
     },
-    "When off, KeeForge hides last-opened activity from the locked database list." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wenn diese Option deaktiviert ist, blendet KeeForge die zuletzt geöffnete Aktivität in der gesperrten Datenbankliste aus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cuando está desactivada, KeeForge oculta la actividad de última apertura en la lista de bases de datos bloqueadas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lorsque cette option est désactivée, KeeForge masque l'activité de dernière ouverture dans la liste des bases de données verrouillées."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se l'opzione è disattivata, KeeForge nasconde le informazioni sull'ultima apertura dall'elenco dei database bloccato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフにすると、ロックされたデータベース一覧に最後に開いた記録が表示されなくなります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Если выключено, KeeForge скрывает время последнего открытия в списке заблокированных баз данных."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭后，KeeForge 会在已锁定的数据库列表中隐藏最近打开的活动记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉後，KeeForge 會在已鎖定的資料庫列表中隱藏最近開啟的活動記錄。"
-          }
-        }
-      }
-    },
     "When off, passwords, passkeys, and verification codes from this database are neither suggested nor available in AutoFill. After you turn it back on, suggestions return the next time you unlock this database." : {
       "localizations" : {
         "de" : {

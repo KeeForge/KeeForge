@@ -291,7 +291,6 @@ private struct AutoFillSettingsView: View {
     let clearEntries: () -> Void
     @State private var isClearEntriesConfirmationPresented = false
     @State private var selectionAlert: DocumentPickerService.SelectionAlert?
-    @Environment(\.scenePhase) private var scenePhase
 
     private var isProviderEnabled: Bool? { listViewModel.isAutoFillProviderEnabled }
 
@@ -519,10 +518,6 @@ private struct DisplaySettingsView: View {
                 .accessibilityIdentifier("settings.display.usage-stats-toggle")
         } header: {
             Text("Privacy")
-        } footer: {
-            if PlatformDesign.followsIOSDesign == false {
-                Text("When off, KeeForge hides last-opened activity from the locked database list.")
-            }
         }
     }
 
