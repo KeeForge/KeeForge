@@ -68,8 +68,6 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      # GCC_OPTIMIZATION_LEVEL=s optimizes only C (Argon2, Twofish), which the
-      # fixtures' real KDF runs about 6x slower at Debug's -O0; Swift stays -Onone.
       - name: Build for testing
         run: |
           set -o pipefail
@@ -79,7 +77,6 @@ jobs:
             -scheme "$SCHEME" \
             -destination "$DESTINATION" \
             -skipPackagePluginValidation \
-            GCC_OPTIMIZATION_LEVEL=s \
             2>&1 | tee build/build-for-testing.log | xcpretty
 
       - name: Run unit tests
@@ -192,8 +189,7 @@ jobs:
 
       # Runners have no signing account, so the app is ad-hoc signed with no
       # entitlements (unsandboxed). Local runs keep automatic signing with the
-      # full sandbox entitlements — see project.yml. C is optimized as in
-      # unit-tests.
+      # full sandbox entitlements — see project.yml.
       - name: Run macOS unit tests
         if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
         run: |
@@ -213,7 +209,6 @@ jobs:
             -retry-tests-on-failure \
             -test-iterations 3 \
             -resultBundlePath "$result" \
-            GCC_OPTIMIZATION_LEVEL=s \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \
             CODE_SIGN_ENTITLEMENTS= \
