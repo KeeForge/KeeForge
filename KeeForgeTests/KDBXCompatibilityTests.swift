@@ -1913,8 +1913,7 @@ extension KDBXCompatibilityTests {
             draftPayload: .init(title: title, username: "fixture", password: "synthetic", url: "", notes: ""),
             reference: reference, rootGroup: loaded.rootGroup, meta: loaded.meta, sessionKey: loaded.sessionKey,
             compositeKey: loaded.compositeKey, openTimeSHA512: FileDigest.sha512(base), environment: autoFill)
-        guard case .saved(let save) = result else { return XCTFail("AutoFill must save a durable copy") }
-        XCTAssertTrue(save.enqueuedPendingUpload)
+        guard case .saved = result else { return XCTFail("AutoFill must save a durable copy") }
         let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         let payload = try PendingUploadQueue.readImmutablePayload(marker)
         XCTAssertEqual(DatabaseListStore.recentBackups(for: reference).compactMap { try? Data(contentsOf: $0) }, [base])

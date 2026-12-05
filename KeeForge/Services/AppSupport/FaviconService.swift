@@ -289,21 +289,4 @@ enum FaviconService: Sendable {
     static func clearCache() {
         try? FileManager.default.removeItem(at: cacheDirectory)
     }
-
-    // MARK: - Cache Size
-
-    static var cacheSizeBytes: Int64 {
-        let fm = FileManager.default
-        let path = cacheDirectory.path
-        guard let enumerator = fm.enumerator(atPath: path) else { return 0 }
-        var total: Int64 = 0
-        while let file = enumerator.nextObject() as? String {
-            let fullPath = (path as NSString).appendingPathComponent(file)
-            if let attrs = try? fm.attributesOfItem(atPath: fullPath),
-               let size = attrs[.size] as? Int64 {
-                total += size
-            }
-        }
-        return total
-    }
 }

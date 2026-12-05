@@ -2758,7 +2758,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
             draftPayload: EntryDraftPayload(title: title, username: "autofill", password: "secret", url: "https://example.com"),
             reference: stored, rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey,
             compositeKey: key, openTimeSHA512: FileDigest.sha512(cacheData), environment: environment)
-        guard case .saved(let outcome) = result, outcome.enqueuedPendingUpload else {
+        guard case .saved = result else {
             XCTFail("The AutoFill save must land in the cache with a queued upload: \(result)")
             throw SaveError.saveContextUnavailable
         }

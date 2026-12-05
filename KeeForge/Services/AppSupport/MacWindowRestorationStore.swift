@@ -19,7 +19,6 @@ final class MacWindowRestorationStore {
     struct RestoredDatabaseWindow: Equatable {
         let databaseID: UUID
         let frame: CGRect
-        var isLocked: Bool { true }
     }
 
     enum ExplicitOpen: Equatable {
@@ -51,10 +50,6 @@ final class MacWindowRestorationStore {
 
     func beginTermination() {
         isTerminating = true
-    }
-
-    func cancelTermination() {
-        isTerminating = false
     }
 
     static func splitViewAutosaveName(for databaseID: UUID) -> String {
