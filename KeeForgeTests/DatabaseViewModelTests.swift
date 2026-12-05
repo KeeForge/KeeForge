@@ -738,6 +738,25 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.openTimeSHA512, expectedHash)
     }
 
+    func testUnlockRecordsTheSessionHeaderAndLockForgetsIt() async throws {
+        let vm = try makeViewModel()
+        let databaseID = vm.databaseReference.id
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: databaseID) }
+
+        await vm.unlock(password: fixturePassword)
+        let openedSHA512 = try XCTUnwrap(vm.openTimeSHA512)
+        XCTAssertNotNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: openedSHA512))
+
+        vm.lock()
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: openedSHA512))
+
+        // A save that finishes after the lock records the version it wrote
+        // through `advance`, which must not re-create the forgotten entry.
+        let written = Data(repeating: 0xC3, count: 64)
+        LocalDatabaseSaver.Environment.live.recordSessionHeader(.init(streamID: 3, unknownFields: []), written, databaseID)
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: written))
+    }
+
     func testAttachmentDataReturnsNilBeforeUnlockAndForDanglingRefAfterUnlock() async throws {
         let vm = try makeViewModel()
 

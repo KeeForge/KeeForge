@@ -2794,6 +2794,7 @@ final class DatabaseViewModel {
         customIconImages.removeAll()
         credentialStoreShowsDraft = false
         openTimeSHA512 = nil
+        LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: databaseReference.id)
         AttachmentPreviewFileStore.clear(owner: attachmentPreviewOwnerID)
         saveError = nil
         saveConflict = nil
@@ -5461,6 +5462,8 @@ final class DatabaseViewModel {
         var expressKey: ExpressUnlockKey?
         var encryptedSnapshot: Data? = nil
         var derivedIndexes: DerivedIndexes? = nil
+        /// What a save of this version reuses instead of parsing it again.
+        var innerHeader: LocalDatabaseSaver.InnerHeaderFields? = nil
     }
 
     nonisolated private static func openForUnlock(
@@ -5490,7 +5493,8 @@ final class DatabaseViewModel {
                     formatVersion: parsed.header.formatVersion,
                     openTimeSHA512: FileDigest.sha512(data),
                     binaryPool: BinaryPool(rawFields: parsed.header.innerHeaderBinaryFields), encryptedSnapshot: data,
-                    derivedIndexes: buildDerivedIndexes(root: parsed.rootGroup, includesProtectedFields: includesProtectedFields)
+                    derivedIndexes: buildDerivedIndexes(root: parsed.rootGroup, includesProtectedFields: includesProtectedFields),
+                    innerHeader: .init(readFrom: parsed.header)
                 )
             }
 
@@ -5508,7 +5512,8 @@ final class DatabaseViewModel {
                 openTimeSHA512: FileDigest.sha512(data),
                 binaryPool: BinaryPool(rawFields: opened.header.innerHeaderBinaryFields),
                 expressKey: opened.keyToStore, encryptedSnapshot: data,
-                derivedIndexes: buildDerivedIndexes(root: opened.rootGroup, includesProtectedFields: includesProtectedFields)
+                derivedIndexes: buildDerivedIndexes(root: opened.rootGroup, includesProtectedFields: includesProtectedFields),
+                innerHeader: .init(readFrom: opened.header)
             )
         }.value
     }
@@ -5801,6 +5806,9 @@ final class DatabaseViewModel {
         self.unlockedMeta = payload.meta
         self.openedFormatVersion = payload.formatVersion
         self.openTimeSHA512 = payload.openTimeSHA512
+        if let innerHeader = payload.innerHeader {
+            LocalDatabaseSaver.SessionHeaderStore.record(innerHeader, fileSHA512: payload.openTimeSHA512, databaseID: databaseReference.id)
+        }
         authenticatedLocalCiphertext = databaseReference.isCloudBacked ? nil : payload.encryptedSnapshot
         if let localRead, localRead.lease.bookmarkRenewal != nil, let actionID = keyCommitPublicationActionID,
            localRead.sha512 == payload.openTimeSHA512, localRead.encryptedSnapshot == payload.encryptedSnapshot {

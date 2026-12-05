@@ -84,6 +84,7 @@ Same machine and benchmark settings as the baseline, median of 3.
 - `<Times>` children other than the three typed dates are no longer parsed as dates, and ISO 8601 date text uses two shared formatters instead of creating two per call. XML -> KDBXDocument: 10,000 entries 17,362 -> 1,869 ms, 2,000 entries 3,461 -> 377 ms; open total at 10,000 entries 17,713 -> 2,215 ms. Save unchanged.
 - The reader renders a preserved fragment only when it records one, escaping and unescaping are one pass over the UTF-8 bytes, and the reader no longer runs a protocol cast on every child of an entry or group. XML -> KDBXDocument: 10,000 entries 1,788 -> 735 ms, 2,000 entries 352 -> 145 ms; open total at 10,000 entries 2,118 -> 985 ms. XML serialize at 10,000 entries 1,241 -> 917 ms (median of 5). Most of what remains in the read is `XMLParser` itself: libxml2 and bridging each element's name, text, and attribute dictionary to Swift.
 - The writer appends into one byte buffer instead of concatenating a string per element, base64-encodes UUIDs, dates, and masked values straight into it, finds each container's fragments with a cursor instead of filtering every fragment at every position, and scans fragments for protected values, invalid characters, and nesting depth byte by byte instead of by `Character`. Output is byte-identical (`WriterOutputTests`). XML serialize: 10,000 entries 905 -> 132 ms, 2,000 entries 178 -> 26.6 ms (median of 5); save total at 10,000 entries 1,070 -> 295 ms, of which gzip is now the largest phase (127 ms).
+- An ordinary save takes the header of the version the session opened or last saved from `KDBXContainer.readHeader` and the session's inner-header fields instead of `KDBXParser.parse` with the KDF (`LocalDatabaseSaver.saveHeader`). That removes one KDF and one full open from every app save: with the cheap KDF, 165 ms at 2,000 entries and 817 ms at 10,000 (the open check row), replaced by the 0.02 ms header parse; with the Balanced KDF another 80 ms. The save's own KDF for the rotated salt remains. Merges, recovery, AutoFill and saves after a reload still parse in full.
 
 ## Profiling unlock, save, and lock
 
@@ -101,7 +102,7 @@ The app marks its phases with `OSSignposter` intervals in subsystem `KeeForge`, 
 | Derived state rebuild | The view model's indexes, search corpus, and tags (also after every edit) |
 | Unlock keychain publish | Storing the quick-unlock keys for the version just read |
 | Save | The whole `saveDraft`, until the result is applied |
-| Save file read / Save header read | Reading the current file and re-opening it for its header |
+| Save file read / Save header read | Reading the current file and, only when the session holds no header for that exact version, re-opening it in full for its header |
 | Save encrypt | Building, serializing, and encrypting the new file |
 | Save file replace | The coordinated, SHA-checked replacement |
 | Save cache | Refreshing the shared AutoFill copy |

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import KDBXKit
+import os
 
 enum SaveEffectScope: Sendable, Equatable { case databaseFile, sharedCopy, recoveryRecord }
 
@@ -226,6 +227,16 @@ enum LocalDatabaseSaver {
         var localPublicationFailure: @Sendable (String, Error) -> Void = { _, _ in }
         var pendingLocalStorageIO = PendingLocalSaveStore.StorageIO()
         var hasPendingLocalSaves: @Sendable (DatabaseReference) -> Bool
+        /// The inner-header fields recorded for one exact file version
+        /// (`SessionHeaderStore`); nil makes the save parse the file in full.
+        var sessionHeaderFields: @Sendable (_ databaseID: UUID, _ fileSHA512: Data) -> InnerHeaderFields? = {
+            SessionHeaderStore.fields(databaseID: $0, fileSHA512: $1)
+        }
+        /// Records the version a save wrote, only while the session that
+        /// recorded its unlock still holds an entry (see `SessionHeaderStore.advance`).
+        var recordSessionHeader: @Sendable (_ fields: InnerHeaderFields, _ fileSHA512: Data, _ databaseID: UUID) -> Void = {
+            SessionHeaderStore.advance($0, fileSHA512: $1, databaseID: $2)
+        }
 
         static let live = Environment(
             beginBackgroundTask: { name in
@@ -294,6 +305,8 @@ enum LocalDatabaseSaver {
                     ? LocalDatabaseSaver.sharedCopyLocation(for: reference)
                     : LocalDatabaseSaver.resolveLocation(for: reference, renewBookmark: false)
             }
+            environment.sessionHeaderFields = { _, _ in nil }
+            environment.recordSessionHeader = { _, _, _ in }
             return environment
         }
     }
@@ -451,7 +464,13 @@ enum LocalDatabaseSaver {
                 target: PendingLocalSaveStore.targetIdentity(at: location.url), sha512: currentSHA512,
                 sharedCopy: location.awaitsWriteBack)
         }
-        var header = try environment.extractHeader(currentData, compositeKey, kdfPolicy)
+        // Only an ordinary save of the session's own version reuses its header;
+        // merges, recovery and shared-copy saves parse the file in full.
+        let reusesSessionHeader = baseline.reconciledRemoteSHA512 == nil && authorization.token == nil && !location.awaitsWriteBack
+        var header = try saveHeader(for: draft, currentData: currentData,
+            sessionFields: reusesSessionHeader ? environment.sessionHeaderFields(reference.id, currentSHA512) : nil) {
+            try environment.extractHeader(currentData, compositeKey, kdfPolicy)
+        }
         guard header.formatVersion.requiresReadOnlyMode == false else {
             throw SaveError.databaseIsReadOnly
         }
@@ -631,16 +650,18 @@ enum LocalDatabaseSaver {
                 }
             }
             try? environment.pruneBackups(reference, 5)
+            let newSHA512 = FileDigest.sha512(newData)
+            environment.recordSessionHeader(InnerHeaderFields(writtenOver: header), newSHA512, reference.id)
 
             if unconfirmed || sourceAcceptanceUnconfirmed {
                 return .committedWithoutConfirmedDurability(
-                    newSHA512: FileDigest.sha512(newData),
+                    newSHA512: newSHA512,
                     expressKey: reference.hardwareKey == nil ? written.expressKey : nil,
                     localCommit: localCommit, scope: warningScope
                 )
             }
             return .saved(
-                newSHA512: FileDigest.sha512(newData),
+                newSHA512: newSHA512,
                 expressKey: reference.hardwareKey == nil ? written.expressKey : nil, localCommit: localCommit
             )
         } catch {
@@ -1365,5 +1386,102 @@ private enum AppBackgroundTaskManager {
         }
 
         return application
+    }
+}
+
+// MARK: - Save header
+
+extension LocalDatabaseSaver {
+    /// What a save carries over from the inner header of the file it
+    /// replaces, besides the binary pool, which comes from the draft. The
+    /// inner stream key is regenerated on every save, so it is not kept.
+    struct InnerHeaderFields: Sendable, Equatable {
+        var streamID: UInt32
+        var unknownFields: [KDBXContainer.UnknownHeaderField]
+
+        init(streamID: UInt32, unknownFields: [KDBXContainer.UnknownHeaderField]) {
+            self.streamID = streamID
+            self.unknownFields = unknownFields
+        }
+
+        /// The fields as read from `header`.
+        init(readFrom header: KDBXContainer.Header) {
+            self.init(streamID: header.innerStreamID, unknownFields: header.unknownInnerHeaderFields)
+        }
+
+        /// The fields of the file a save over `header` writes: the writer
+        /// always writes a ChaCha20 inner stream and keeps unknown fields.
+        init(writtenOver header: KDBXContainer.Header) {
+            self.init(streamID: KDBXInnerStream.Algorithm.chaCha20.rawValue,
+                unknownFields: header.unknownInnerHeaderFields)
+        }
+    }
+
+    /// The inner-header fields of the one file version per database that this
+    /// process last opened or saved, keyed by that version's SHA-512, so an
+    /// ordinary save of exactly that version takes its header without running
+    /// the KDF and parsing the whole file again. Memory only; an unlock
+    /// records its database's entry, a lock forgets it, and a save only
+    /// advances an entry that still exists, so a save that finishes after the
+    /// lock leaves nothing behind. The AutoFill extension neither records nor
+    /// reads it.
+    enum SessionHeaderStore {
+        private struct Entry: Sendable {
+            let fileSHA512: Data
+            let fields: InnerHeaderFields
+        }
+
+        private static let entries = OSAllocatedUnfairLock<[UUID: Entry]>(initialState: [:])
+
+        static func record(_ fields: InnerHeaderFields, fileSHA512: Data, databaseID: UUID) {
+            entries.withLock { $0[databaseID] = Entry(fileSHA512: fileSHA512, fields: fields) }
+        }
+
+        /// Replaces the entry only if the database has one: an unlocked session
+        /// recorded it and no lock has forgotten it since. Checked under the
+        /// same lock as `forget`, so a save racing a lock cannot re-create it.
+        static func advance(_ fields: InnerHeaderFields, fileSHA512: Data, databaseID: UUID) {
+            entries.withLock { entries in
+                guard entries[databaseID] != nil else { return }
+                entries[databaseID] = Entry(fileSHA512: fileSHA512, fields: fields)
+            }
+        }
+
+        /// nil unless the recorded version is exactly `fileSHA512`.
+        static func fields(databaseID: UUID, fileSHA512: Data) -> InnerHeaderFields? {
+            entries.withLock { entries in
+                guard let entry = entries[databaseID], entry.fileSHA512 == fileSHA512 else { return nil }
+                return entry.fields
+            }
+        }
+
+        static func forget(databaseID: UUID) {
+            _ = entries.withLock { $0.removeValue(forKey: databaseID) }
+        }
+    }
+
+    /// The header to save `draft` over `currentData`, whose SHA-512 the save
+    /// baseline has already matched. When `sessionFields` holds that exact
+    /// version and the draft carries its own binary pool, the plaintext outer
+    /// header is read without the key and the inner fields come from the
+    /// session: the bytes are the ones the session opened (or wrote) with this
+    /// key, so the full parse would return the same header. Anything else
+    /// (no recorded version, a draft without a pool, KDBX 3.1, an unreadable
+    /// header) falls back to `extractHeader`, the full parse.
+    static func saveHeader(
+        for draft: DatabaseDraft,
+        currentData: Data,
+        sessionFields: InnerHeaderFields?,
+        extractHeader: () throws -> KDBXContainer.Header
+    ) throws -> KDBXContainer.Header {
+        if let sessionFields, let pool = draft.binaryPoolFields,
+           var header = try? KDBXContainer.readHeader(from: currentData),
+           case .kdbx4 = header.formatVersion {
+            header.innerStreamID = sessionFields.streamID
+            header.unknownInnerHeaderFields = sessionFields.unknownFields
+            header.innerHeaderBinaryFields = pool
+            return header
+        }
+        return try extractHeader()
     }
 }

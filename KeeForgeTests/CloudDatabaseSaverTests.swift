@@ -122,6 +122,50 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: backupURL), context.currentData)
     }
 
+    func testSaveOfTheSessionVersionTakesItsHeaderWithoutParsingTheCache() async throws {
+        let reference = try makeCloudReference(remoteRev: "rev-A")
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: reference.id) }
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let currentData = try Data(contentsOf: cacheURL)
+        let sessionKey = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: currentData, password: fixturePassword, sessionKey: sessionKey)
+        let draft = try DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey,
+            binaryPoolFields: parsed.header.innerHeaderBinaryFields).apply(.createEntry(
+                parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: parsed.rootGroup),
+                draft: EntryDraftPayload(title: "Cloud Reused Header Entry")))
+        LocalDatabaseSaver.SessionHeaderStore.record(.init(readFrom: parsed.header),
+            fileSHA512: FileDigest.sha512(currentData), databaseID: reference.id)
+        var environment = makeEnvironment(
+            getMetadata: { _ in
+                CloudFileMetadata(modifiedDate: Date(timeIntervalSince1970: 150), contentHash: "remote-hash-A",
+                    size: Int64(currentData.count), rev: "rev-A")
+            },
+            upload: { _, data, _, progress in
+                progress(1)
+                return CloudFileMetadata(modifiedDate: Date(timeIntervalSince1970: 200), contentHash: "remote-hash-B",
+                    size: Int64(data.count), rev: "rev-B")
+            }
+        )
+        environment.extractHeader = { _, _, _ in
+            XCTFail("The session's version must not be parsed for its header.")
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let result = try await CloudDatabaseSaver.save(draft: draft, reference: reference,
+            compositeKey: KDBXCrypto.compositeKey(password: fixturePassword),
+            openTimeSHA512: FileDigest.sha512(currentData), expectedRev: "rev-A", environment: environment)
+
+        guard case .saved(let newSHA512, _, _) = result else { return XCTFail("Expected the save to succeed: \(result)") }
+        let cached = try Data(contentsOf: cacheURL)
+        XCTAssertEqual(FileDigest.sha512(cached), newSHA512)
+        XCTAssertEqual(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: reference.id, fileSHA512: newSHA512),
+            .init(writtenOver: parsed.header))
+        let reparsed = try KDBXParser.parseWithMetaAndHeader(data: cached, password: fixturePassword,
+            sessionKey: SymmetricKey(size: .bits256))
+        XCTAssertTrue(reparsed.rootGroup.allEntries.contains { $0.title == "Cloud Reused Header Entry" })
+        XCTAssertEqual(reparsed.header.innerHeaderBinaryFields, parsed.header.innerHeaderBinaryFields)
+    }
+
     func testSaveTwofishDatabaseUploadsReparsableCipherPreservingBytes() async throws {
         let loaded = try KDBXCompatibilitySupport.load(
             .syntheticTwofish,

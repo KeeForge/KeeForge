@@ -2642,3 +2642,203 @@ private final class DateSequence: @unchecked Sendable {
 }
 
 private struct TimeoutError: Error {}
+
+// MARK: - Session header reuse
+
+extension LocalDatabaseSaverTests {
+    func testSessionHeaderMatchesTheFullParseHeaderAndKeepsUnknownInnerFields() throws {
+        let fixture = KDBXTestFixture.unknownInnerHeader
+        let bundle = Bundle(for: Self.self)
+        let data = try fixture.data(in: bundle)
+        let compositeKey = try fixture.compositeKey(in: bundle)
+        let sessionKey = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: data, compositeKey: compositeKey, sessionKey: sessionKey)
+        XCTAssertEqual(parsed.header.unknownInnerHeaderFields.count, 3)
+        let draft = DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey,
+            binaryPoolFields: parsed.header.innerHeaderBinaryFields)
+
+        let reused = try LocalDatabaseSaver.saveHeader(for: draft, currentData: data,
+            sessionFields: .init(readFrom: parsed.header)) {
+            XCTFail("A recorded session header must not parse the file.")
+            return parsed.header
+        }
+
+        // Everything the writer reads matches the full parse; the inner stream
+        // key is regenerated on every save, so the session does not keep it.
+        var expected = parsed.header
+        expected.innerStreamKey = Data()
+        XCTAssertEqual(reused, expected)
+
+        let written = try draft.write(compositeKey: compositeKey, header: reused, kdfPolicy: .mainApp)
+        let reparsed = try KDBXParser.parseWithMetaAndHeader(data: written, compositeKey: compositeKey, sessionKey: sessionKey)
+        XCTAssertEqual(reparsed.header.unknownInnerHeaderFields, parsed.header.unknownInnerHeaderFields)
+        XCTAssertEqual(reparsed.header.innerHeaderBinaryFields, parsed.header.innerHeaderBinaryFields)
+        XCTAssertEqual(LocalDatabaseSaver.InnerHeaderFields(writtenOver: reused), .init(readFrom: reparsed.header))
+        XCTAssertNotEqual(reparsed.header.masterSeed, parsed.header.masterSeed)
+        XCTAssertNotEqual(reparsed.header.kdfParameters.bytes("S"), parsed.header.kdfParameters.bytes("S"))
+        try KDBXTreeAssertions.assertTreesEqual((parsed.rootGroup, parsed.meta), (reparsed.rootGroup, reparsed.meta),
+            sessionKey: sessionKey)
+    }
+
+    func testSaveHeaderParsesInFullWithoutASessionVersionAPoolOrKDBX4() throws {
+        let bundle = Bundle(for: Self.self)
+        let data = try KDBXTestFixture.test.data(in: bundle)
+        let sessionKey = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: data, password: fixturePassword, sessionKey: sessionKey)
+        let withPool = DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey,
+            binaryPoolFields: parsed.header.innerHeaderBinaryFields)
+        let withoutPool = DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey)
+        let fields = LocalDatabaseSaver.InnerHeaderFields(readFrom: parsed.header)
+        let legacy = try KDBXTestFixture.legacyKDBX31.data(in: bundle)
+
+        for (label, draft, currentData, sessionFields) in [
+            ("no session version", withPool, data, nil),
+            ("draft without pool", withoutPool, data, fields),
+            ("KDBX 3.1", withPool, legacy, fields),
+            ("not a KDBX file", withPool, Data("not kdbx".utf8), fields),
+        ] as [(String, DatabaseDraft, Data, LocalDatabaseSaver.InnerHeaderFields?)] {
+            var parses = 0
+            let header = try LocalDatabaseSaver.saveHeader(for: draft, currentData: currentData, sessionFields: sessionFields) {
+                parses += 1
+                return parsed.header
+            }
+            XCTAssertEqual(parses, 1, label)
+            XCTAssertEqual(header, parsed.header, label)
+        }
+    }
+
+    func testSessionHeaderStoreAnswersOnlyForTheRecordedVersion() {
+        let databaseID = UUID()
+        let fields = LocalDatabaseSaver.InnerHeaderFields(streamID: 3, unknownFields: [.init(id: 0x40, data: Data([1]))])
+        let sha = Data(repeating: 0xA1, count: 64)
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: databaseID) }
+
+        LocalDatabaseSaver.SessionHeaderStore.record(fields, fileSHA512: sha, databaseID: databaseID)
+        XCTAssertEqual(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: sha), fields)
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: Data(repeating: 0xB2, count: 64)))
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: UUID(), fileSHA512: sha))
+        XCTAssertNil(LocalDatabaseSaver.Environment.autoFillExtension.sessionHeaderFields(databaseID, sha))
+
+        let written = Data(repeating: 0xC4, count: 64)
+        LocalDatabaseSaver.SessionHeaderStore.advance(fields, fileSHA512: written, databaseID: databaseID)
+        XCTAssertEqual(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: written), fields)
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: sha))
+
+        LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: databaseID)
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: written))
+
+        // After the lock forgot it, a late save's advance leaves no entry behind.
+        LocalDatabaseSaver.SessionHeaderStore.advance(fields, fileSHA512: sha, databaseID: databaseID)
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: sha))
+    }
+
+    func testOrdinarySavesOfTheSessionVersionSkipTheHeaderParse() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: databaseURL)
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: reference.id) }
+        let originalData = try Data(contentsOf: databaseURL)
+        let context = try makePooledSaveContext(data: originalData, entryTitle: "Reused Header Entry")
+        LocalDatabaseSaver.SessionHeaderStore.record(.init(readFrom: context.header),
+            fileSHA512: context.openTimeSHA512, databaseID: reference.id)
+        let parses = WriteCounter()
+        var environment = LocalDatabaseSaver.Environment.live
+        environment.extractHeader = { _, _, _ in
+            parses.increment()
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let first = try await LocalDatabaseSaver.save(draft: context.draft, reference: reference,
+            compositeKey: context.compositeKey, openTimeSHA512: context.openTimeSHA512, kdfPolicy: .mainApp,
+            environment: environment)
+        guard case .saved(let firstSHA512, _, _) = first else { return XCTFail("Expected the save to succeed: \(first)") }
+
+        // The save recorded the version it wrote, so the next save skips the parse too.
+        let secondDraft = try context.draft.apply(.createEntry(
+            parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: context.draft.rootGroup),
+            draft: EntryDraftPayload(title: "Second Reused Entry")))
+        let second = try await LocalDatabaseSaver.save(draft: secondDraft, reference: reference,
+            compositeKey: context.compositeKey, openTimeSHA512: firstSHA512, kdfPolicy: .mainApp,
+            environment: environment)
+        guard case .saved = second else { return XCTFail("Expected the second save to succeed: \(second)") }
+
+        XCTAssertEqual(parses.count, 0)
+        let saved = try Data(contentsOf: databaseURL)
+        let reparsed = try KDBXParser.parseWithMetaAndHeader(data: saved, password: fixturePassword,
+            sessionKey: SymmetricKey(size: .bits256))
+        let titles = reparsed.rootGroup.allEntries.map(\.title)
+        XCTAssertTrue(titles.contains("Reused Header Entry"))
+        XCTAssertTrue(titles.contains("Second Reused Entry"))
+        XCTAssertEqual(reparsed.header.cipherID, context.header.cipherID)
+        XCTAssertEqual(reparsed.header.compressionFlags, context.header.compressionFlags)
+        XCTAssertEqual(reparsed.header.innerHeaderBinaryFields, context.header.innerHeaderBinaryFields)
+        XCTAssertEqual(reparsed.header.unknownInnerHeaderFields, context.header.unknownInnerHeaderFields)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(DatabaseListStore.recentBackups(for: reference).last)), originalData)
+    }
+
+    func testSessionHeaderOfAnotherVersionFallsBackToTheFullParse() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: databaseURL)
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: reference.id) }
+        let context = try makePooledSaveContext(data: try Data(contentsOf: databaseURL), entryTitle: "Fallback Entry")
+        LocalDatabaseSaver.SessionHeaderStore.record(.init(streamID: 3, unknownFields: [.init(id: 0x55, data: Data([9]))]),
+            fileSHA512: Data(repeating: 0xEE, count: 64), databaseID: reference.id)
+        let parses = WriteCounter()
+        var environment = LocalDatabaseSaver.Environment.live
+        let liveExtractHeader = environment.extractHeader
+        environment.extractHeader = { data, key, policy in
+            parses.increment()
+            return try liveExtractHeader(data, key, policy)
+        }
+
+        let result = try await LocalDatabaseSaver.save(draft: context.draft, reference: reference,
+            compositeKey: context.compositeKey, openTimeSHA512: context.openTimeSHA512, kdfPolicy: .mainApp,
+            environment: environment)
+
+        guard case .saved = result else { return XCTFail("Expected the save to succeed: \(result)") }
+        XCTAssertEqual(parses.count, 1)
+        let reparsed = try KDBXParser.parseWithMetaAndHeader(data: try Data(contentsOf: databaseURL),
+            password: fixturePassword, sessionKey: SymmetricKey(size: .bits256))
+        XCTAssertEqual(reparsed.header.unknownInnerHeaderFields, context.header.unknownInnerHeaderFields)
+    }
+
+    func testRekeyWithASessionHeaderStillVerifiesTheNewBytes() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: databaseURL)
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: reference.id) }
+        let originalData = try Data(contentsOf: databaseURL)
+        let context = try makePooledSaveContext(data: originalData, entryTitle: "Rekey Reuse Entry")
+        LocalDatabaseSaver.SessionHeaderStore.record(.init(readFrom: context.header),
+            fileSHA512: context.openTimeSHA512, databaseID: reference.id)
+        let newCompositeKey = try KDBXCrypto.compositeKey(password: "rotated-master-456", keyFileData: nil)
+        let verifications = WriteCounter()
+        var environment = LocalDatabaseSaver.Environment.live
+        environment.extractHeader = { _, key, _ in
+            XCTAssertEqual(key, newCompositeKey, "Only the verification of the new bytes may parse.")
+            verifications.increment()
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        do {
+            _ = try await LocalDatabaseSaver.save(draft: context.draft, reference: reference,
+                compositeKey: context.compositeKey, openTimeSHA512: context.openTimeSHA512, kdfPolicy: .mainApp,
+                newCompositeKey: newCompositeKey, environment: environment)
+            XCTFail("Expected the rekey save to fail verification.")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            XCTAssertEqual(failure.underlying as? SaveError, .reencryptionVerificationFailed)
+        }
+
+        XCTAssertEqual(verifications.count, 1)
+        XCTAssertEqual(try Data(contentsOf: databaseURL), originalData)
+    }
+
+    private func makePooledSaveContext(data: Data, entryTitle: String) throws
+        -> (draft: DatabaseDraft, compositeKey: SymmetricKey, openTimeSHA512: Data, header: KDBXContainer.Header) {
+        let sessionKey = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: data, password: fixturePassword, sessionKey: sessionKey)
+        let draft = try DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey,
+            binaryPoolFields: parsed.header.innerHeaderBinaryFields).apply(.createEntry(
+                parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: parsed.rootGroup),
+                draft: EntryDraftPayload(title: entryTitle, password: "secret-\(entryTitle)")))
+        return (draft, KDBXCrypto.compositeKey(password: fixturePassword), FileDigest.sha512(data), parsed.header)
+    }
+}
