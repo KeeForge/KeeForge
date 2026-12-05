@@ -329,6 +329,10 @@ final class CredentialProviderCoordinator {
     /// Stands in for the KDF so tests can tell an express unlock from one
     /// that derived the key.
     var keyDerivationOverride: ExpressUnlock.KeyDerivation?
+
+    /// The latest read started behind a biometric prompt: its completion and
+    /// whether it was cancelled.
+    private(set) var unlockPrefetchForTesting: (completion: Task<Void, Never>, isCancelled: () -> Bool)?
     #endif
 
     #if os(iOS)
@@ -723,18 +727,10 @@ final class CredentialProviderCoordinator {
             }
             do {
                 guard let self, self.isRequestActive(generation) else { return }
-                let keys = try await self.biometricQuickUnlockKeys(databaseReference, String(localized: "AutoFill with KeeForge"))
-                let expressKey = try await self.loadEntries(
-                    compositeKey: keys.storedKey,
-                    cachedExpressKey: keys.expressKey,
-                    databaseReference: databaseReference,
+                try await self.quickUnlock(
+                    databaseReference,
+                    reason: String(localized: "AutoFill with KeeForge"),
                     generation: generation
-                )
-                guard self.isRequestActive(generation) else { return }
-                await self.persistQuickUnlockKeysIfPossible(
-                    QuickUnlockKeys(storedKey: keys.storedKey, expressKey: expressKey),
-                    for: databaseReference,
-                    masterKeyEntered: false
                 )
                 guard self.isRequestActive(generation) else { return }
                 self.recordSuccessfulUnlock(for: databaseReference)
@@ -923,18 +919,10 @@ final class CredentialProviderCoordinator {
             }
             do {
                 guard let self, self.isRequestActive(generation) else { return }
-                let keys = try await self.biometricQuickUnlockKeys(databaseReference, String(localized: "Passkey sign-in with KeeForge"))
-                let expressKey = try await self.loadEntries(
-                    compositeKey: keys.storedKey,
-                    cachedExpressKey: keys.expressKey,
-                    databaseReference: databaseReference,
+                try await self.quickUnlock(
+                    databaseReference,
+                    reason: String(localized: "Passkey sign-in with KeeForge"),
                     generation: generation
-                )
-                guard self.isRequestActive(generation) else { return }
-                await self.persistQuickUnlockKeysIfPossible(
-                    QuickUnlockKeys(storedKey: keys.storedKey, expressKey: expressKey),
-                    for: databaseReference,
-                    masterKeyEntered: false
                 )
                 guard self.isRequestActive(generation) else { return }
                 self.recordSuccessfulUnlock(for: databaseReference)
@@ -1310,7 +1298,7 @@ final class CredentialProviderCoordinator {
         guard databaseReference.hardwareKey == nil else { throw HardwareKeyUnavailableError() }
         let keyFileData = try loadAssociatedKeyFileData(for: databaseReference)
         let compositeKey = try KDBXCrypto.compositeKey(password: password, keyFileData: keyFileData)
-        let expressKey = try await loadEntries(
+        let opened = try await loadEntries(
             compositeKey: compositeKey,
             cachedExpressKey: nil,
             databaseReference: databaseReference,
@@ -1318,7 +1306,7 @@ final class CredentialProviderCoordinator {
         )
         guard isRequestActive(generation) else { return }
         await persistQuickUnlockKeysIfPossible(
-            QuickUnlockKeys(storedKey: compositeKey, expressKey: expressKey),
+            QuickUnlockKeys(storedKey: compositeKey, expressKey: opened.expressKey),
             for: databaseReference,
             masterKeyEntered: true
         )
@@ -1333,24 +1321,48 @@ final class CredentialProviderCoordinator {
     ) async throws {
         // Its stored key is a pre-key that still needs the YubiKey.
         guard databaseReference.hardwareKey == nil else { throw HardwareKeyUnavailableError() }
-        let keys = try await biometricQuickUnlockKeys(databaseReference, String(localized: "Unlock KeeForge for AutoFill"))
-        AutoFillDiagnostics.log("biometric auth ok, express key \(keys.expressKey != nil)")
-        let expressKey = try await loadEntries(
-            compositeKey: keys.storedKey,
-            cachedExpressKey: keys.expressKey,
-            databaseReference: databaseReference,
-            generation: generation
-        )
-        guard isRequestActive(generation) else { return }
-        AutoFillDiagnostics.log("unlock ok entries=\(parsedEntries.count)")
-        await persistQuickUnlockKeysIfPossible(
-            QuickUnlockKeys(storedKey: keys.storedKey, expressKey: expressKey),
-            for: databaseReference,
-            masterKeyEntered: false
-        )
+        try await quickUnlock(databaseReference, reason: String(localized: "Unlock KeeForge for AutoFill"), generation: generation)
         guard isRequestActive(generation) else { return }
         recordSuccessfulUnlock(for: databaseReference)
         afterUnlock()
+    }
+
+    /// Reads the database while the biometric prompt is up, then opens it
+    /// with the released keys and stores them back. A failed or abandoned
+    /// prompt cancels the read without waiting for it.
+    private func quickUnlock(_ databaseReference: DatabaseReference, reason: String, generation: Int) async throws {
+        let prefetch = prefetchDatabaseForUnlock(databaseReference)
+        let keys: QuickUnlockKeys
+        do {
+            keys = try await withTaskCancellationHandler {
+                try await biometricQuickUnlockKeys(databaseReference, reason)
+            } onCancel: {
+                prefetch.cancel()
+            }
+        } catch {
+            prefetch.cancel()
+            throw error
+        }
+        guard isRequestActive(generation) else {
+            prefetch.cancel()
+            throw RequestNoLongerActive()
+        }
+        AutoFillDiagnostics.log("biometric auth ok, express key \(keys.expressKey != nil)")
+        let opened = try await loadEntries(
+            compositeKey: keys.storedKey,
+            cachedExpressKey: keys.expressKey,
+            databaseReference: databaseReference,
+            generation: generation,
+            prefetched: prefetch
+        )
+        guard isRequestActive(generation) else { return }
+        AutoFillDiagnostics.log("unlock ok entries=\(parsedEntries.count) cached express key \(opened.usedCachedExpressKey)")
+        await persistQuickUnlockKeysIfPossible(
+            QuickUnlockKeys(storedKey: keys.storedKey, expressKey: opened.expressKey),
+            for: databaseReference,
+            masterKeyEntered: false,
+            usedCachedExpressKey: opened.usedCachedExpressKey
+        )
     }
 
     private func afterUnlock() {
@@ -1464,9 +1476,18 @@ final class CredentialProviderCoordinator {
 
     private var localReadKeyPublication: PendingLocalSaveStore.ReadKeyPublication?
 
+    /// A quick unlock that the cached express key opened would store back
+    /// the two items it just read; it skips the Keychain rewrite and its
+    /// publication fence unless the rewrite would also change something
+    /// (`QuickUnlockKeychain.isRewriteRedundant`).
     private func persistQuickUnlockKeysIfPossible(
-        _ keys: QuickUnlockKeys, for databaseReference: DatabaseReference, masterKeyEntered: Bool
+        _ keys: QuickUnlockKeys, for databaseReference: DatabaseReference, masterKeyEntered: Bool,
+        usedCachedExpressKey: Bool = false
     ) async {
+        if !masterKeyEntered, usedCachedExpressKey,
+           QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: databaseReference) {
+            return
+        }
         let generation = requestGeneration
         let read = localReadKeyPublication
         guard databaseReference.isCloudBacked || (read?.lease.reference.matches(databaseReference) == true),
@@ -1535,26 +1556,39 @@ final class CredentialProviderCoordinator {
         #endif
     }
 
-    /// Returns the opened version's express-unlock key, to store beside the
-    /// quick-unlock key. A cached key that does not open the file only costs
-    /// the KDF.
+    /// The opened version's express-unlock key, to store beside the
+    /// quick-unlock key, and whether the cached key opened the file.
+    private struct OpenedVault {
+        let expressKey: ExpressUnlockKey?
+        let usedCachedExpressKey: Bool
+    }
+
+    /// A cached key that does not open the file only costs the KDF.
+    /// `prefetched` is a read started while the biometric prompt was up.
     private func loadEntries(
         compositeKey: SymmetricKey,
         cachedExpressKey: ExpressUnlockKey?,
         databaseReference: DatabaseReference,
-        generation: Int
-    ) async throws -> ExpressUnlockKey? {
+        generation: Int,
+        prefetched: Task<UnlockRead, Error>? = nil
+    ) async throws -> OpenedVault {
         localReadKeyPublication = nil
-        var lease = databaseReference.isCloudBacked ? nil : await Task.detached {
-            try? PendingLocalSaveStore.captureCacheReadLease(for: databaseReference)
-        }.value
-        let loaded = try await loadDatabaseData(for: databaseReference)
+        var snapshot: DatabaseSnapshot?
+        if let prefetched {
+            let read = try await withTaskCancellationHandler { try await prefetched.value } onCancel: { prefetched.cancel() }
+            if case .snapshot(let prefetchedSnapshot) = read { snapshot = prefetchedSnapshot }
+        }
+        let resolved: DatabaseSnapshot
+        if let snapshot {
+            resolved = snapshot
+        } else {
+            resolved = try await readDatabaseSnapshotForUnlock(for: databaseReference)
+        }
+        var lease = resolved.lease
+        let loaded = resolved.loaded
         let data = loaded.data
-        try AutoFillMemoryLimit.check(
-            summary: KDBXFileSummary.inspect(data: data),
-            remainingBytes: remainingMemoryBytes
-        )
-        let dataSHA512 = await Task.detached { FileDigest.sha512(data) }.value
+        try AutoFillMemoryLimit.check(summary: resolved.summary, remainingBytes: remainingMemoryBytes)
+        let dataSHA512 = resolved.sha512
         let key = SymmetricKey(size: .bits256)
         // A hardware-key database never takes part: an express key would open
         // it without the YubiKey.
@@ -1594,7 +1628,10 @@ final class CredentialProviderCoordinator {
             excludingGroupID: parsed.rootGroup.recycleBinUUID
         )
         parsedEntries = offerableEntries.filter { $0.hasPassword || $0.hasPasskey || $0.hasTOTP }
-        return usesExpressUnlock ? parsed.keyToStore : nil
+        return OpenedVault(
+            expressKey: usesExpressUnlock ? parsed.keyToStore : nil,
+            usedCachedExpressKey: usesExpressUnlock && parsed.usedCachedKey
+        )
     }
 
     private static func kdfWriteRefusal(for header: KDBXContainer.Header) -> String? {
@@ -1646,11 +1683,62 @@ final class CredentialProviderCoordinator {
         return try result.get()
     }
 
+    private struct DatabaseSnapshot: Sendable {
+        let lease: PendingLocalSaveStore.CacheReadLease?
+        let loaded: LoadedDatabaseData
+        let summary: KDBXFileSummary
+        let sha512: Data
+    }
+
+    private enum UnlockRead: Sendable {
+        case snapshot(DatabaseSnapshot)
+        /// Only bookmark resolution, which may renew the bookmark in the
+        /// registry, can reach the file; that waits for the unlock.
+        case needsBookmarkResolution
+    }
+
+    /// Starts reading the database while the biometric prompt is up. It
+    /// writes nothing, so a failed or cancelled prompt leaves no trace; the
+    /// caller cancels it then without waiting.
+    private func prefetchDatabaseForUnlock(_ reference: DatabaseReference) -> Task<UnlockRead, Error> {
+        let prefetch = Task { try await Self.readDatabaseSnapshotWithoutRegistryWrites(for: reference) }
+        #if DEBUG
+        unlockPrefetchForTesting = (Task { _ = try? await prefetch.value }, { prefetch.isCancelled })
+        #endif
+        return prefetch
+    }
+
+    private func readDatabaseSnapshotForUnlock(for reference: DatabaseReference) async throws -> DatabaseSnapshot {
+        if case .snapshot(let snapshot) = try await Self.readDatabaseSnapshotWithoutRegistryWrites(for: reference) {
+            return snapshot
+        }
+        let lease = await Self.captureReadLease(for: reference)
+        return try await Self.snapshot(of: try await Self.readResolvingBookmark(for: reference), lease: lease)
+    }
+
+    nonisolated private static func captureReadLease(for reference: DatabaseReference) async -> PendingLocalSaveStore.CacheReadLease? {
+        guard !reference.isCloudBacked else { return nil }
+        return await Task.detached { try? PendingLocalSaveStore.captureCacheReadLease(for: reference) }.value
+    }
+
+    nonisolated private static func snapshot(
+        of loaded: LoadedDatabaseData, lease: PendingLocalSaveStore.CacheReadLease?
+    ) async throws -> DatabaseSnapshot {
+        try Task.checkCancellation()
+        return try await Task.detached {
+            DatabaseSnapshot(lease: lease, loaded: loaded, summary: try KDBXFileSummary.inspect(data: loaded.data),
+                sha512: FileDigest.sha512(loaded.data))
+        }.value
+    }
+
     /// A bookmarked local database is read from its file, as the app and this
     /// extension's own save path do; the shared copy only stands in when that
     /// file cannot be reached, and cloud databases, which only the app syncs,
-    /// always open from it.
-    private func loadDatabaseData(for databaseReference: DatabaseReference) async throws -> LoadedDatabaseData {
+    /// always open from it. The lease is captured before any IO.
+    nonisolated private static func readDatabaseSnapshotWithoutRegistryWrites(
+        for databaseReference: DatabaseReference
+    ) async throws -> UnlockRead {
+        let lease = await captureReadLease(for: databaseReference)
         #if os(iOS)
         var bookmarkedReadTimeout: CoordinatedFileReader.TimeoutError?
         // The Mac extension has no entitlement for the app's bookmarks, and a
@@ -1658,24 +1746,33 @@ final class CredentialProviderCoordinator {
         if databaseReference.isCloudBacked == false,
            databaseReference.isDocumentsResident == false,
            databaseReference.bookmarkData != nil {
+            var bookmarked: LoadedDatabaseData?
             do {
-                return try await Self.readBookmarkedDatabase(databaseReference)
+                bookmarked = try await readBookmarkedDatabase(databaseReference)
             } catch let timeout as CoordinatedFileReader.TimeoutError {
                 bookmarkedReadTimeout = timeout
             } catch {
                 // The shared copy, or the read below, answers instead.
             }
+            if let bookmarked {
+                return .snapshot(try await snapshot(of: bookmarked, lease: lease))
+            }
         }
         #else
         let bookmarkedReadTimeout: CoordinatedFileReader.TimeoutError? = nil
         #endif
+        try Task.checkCancellation()
 
-        if let cachedURL = DatabaseListStore.cachedDatabaseURL(for: databaseReference) {
-            let date = Self.sharedCopyDate(for: databaseReference, cachedURL: cachedURL)
+        let shared = try await Task.detached { () throws -> LoadedDatabaseData? in
+            guard let cachedURL = DatabaseListStore.cachedDatabaseURL(for: databaseReference) else { return nil }
+            let date = sharedCopyDate(for: databaseReference, cachedURL: cachedURL)
             if databaseReference.isCloudBacked {
                 return LoadedDatabaseData(data: try CoordinatedFileReader.readData(from: cachedURL), sharedCopyDate: date, target: nil, sharedCopy: true)
             }
-            return try await Task.detached { try Self.readDatabaseSnapshot(at: cachedURL, sharedCopyDate: date, sharedCopy: true) }.value
+            return try readDatabaseSnapshot(at: cachedURL, sharedCopyDate: date, sharedCopy: true)
+        }.value
+        if let shared {
+            return .snapshot(try await snapshot(of: shared, lease: lease))
         }
 
         // Waiting on an unresponsive file provider a second time, unbounded,
@@ -1683,8 +1780,11 @@ final class CredentialProviderCoordinator {
         if let bookmarkedReadTimeout {
             throw bookmarkedReadTimeout
         }
+        return .needsBookmarkResolution
+    }
 
-        return try await CoordinatedFileReader.performBlocking(timeout: .seconds(10)) {
+    nonisolated private static func readResolvingBookmark(for databaseReference: DatabaseReference) async throws -> LoadedDatabaseData {
+        try await CoordinatedFileReader.performBlocking(timeout: .seconds(10)) {
             var renewal: DatabaseListStore.DatabaseBookmarkRenewal?
             guard let bookmarkedURL = DatabaseListStore.resolveDatabaseURL(for: databaseReference, onBookmarkRenewal: { renewal = $0 }) else {
                 throw NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.failed.rawValue)
@@ -1726,7 +1826,7 @@ final class CredentialProviderCoordinator {
 
     /// A cloud copy is as current as the app's last sync; any other copy as
     /// its last write.
-    private static func sharedCopyDate(for reference: DatabaseReference, cachedURL: URL) -> Date? {
+    nonisolated private static func sharedCopyDate(for reference: DatabaseReference, cachedURL: URL) -> Date? {
         if let lastSyncedAt = reference.cloudSyncMetadata?.lastSyncedAt {
             return lastSyncedAt
         }
@@ -2651,18 +2751,10 @@ final class CredentialProviderCoordinator {
             }
             do {
                 guard let self, self.isRequestActive(generation) else { return }
-                let keys = try await self.biometricQuickUnlockKeys(databaseReference, String(localized: "AutoFill with KeeForge"))
-                let expressKey = try await self.loadEntries(
-                    compositeKey: keys.storedKey,
-                    cachedExpressKey: keys.expressKey,
-                    databaseReference: databaseReference,
+                try await self.quickUnlock(
+                    databaseReference,
+                    reason: String(localized: "AutoFill with KeeForge"),
                     generation: generation
-                )
-                guard self.isRequestActive(generation) else { return }
-                await self.persistQuickUnlockKeysIfPossible(
-                    QuickUnlockKeys(storedKey: keys.storedKey, expressKey: expressKey),
-                    for: databaseReference,
-                    masterKeyEntered: false
                 )
                 guard self.isRequestActive(generation) else { return }
                 self.recordSuccessfulUnlock(for: databaseReference)
