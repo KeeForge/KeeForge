@@ -85,7 +85,7 @@ final class MacApplicationRoutingTests: XCTestCase {
         let destination = UUID(), other = UUID()
         XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: destination), [.bindEnrollment(destination)])
         _ = routing.requestOpen(.database(other), openDatabaseIDs: [])
-        _ = routing.dockReopen(hasVisibleWindows: true)
+        _ = routing.ensureVisibleWindow(hasVisibleWindows: true)
         XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: other), [.bindEnrollment(other)])
     }
 
@@ -97,12 +97,10 @@ final class MacApplicationRoutingTests: XCTestCase {
         XCTAssertEqual(routing.chooseEnrollmentDestination(id), [.bindEnrollment(id)])
     }
 
-    func testLauncherVisibilityAndDockReopenWithAndWithoutVisibleWindows() {
+    func testLauncherVisibilityWithAndWithoutVisibleWindows() {
         let routing = MacApplicationRouting()
         XCTAssertEqual(routing.ensureVisibleWindow(hasVisibleWindows: false), [.showLauncher])
         XCTAssertEqual(routing.ensureVisibleWindow(hasVisibleWindows: true), [])
-        XCTAssertEqual(routing.dockReopen(hasVisibleWindows: false), [.showLauncher])
-        XCTAssertEqual(routing.dockReopen(hasVisibleWindows: true), [])
     }
 }
 #endif

@@ -229,7 +229,7 @@ struct DatabaseListView: View {
     /// iPhone and iPad list the tips below the databases; with no databases
     /// they stay pinned above.
     private var tipsFollowTheList: Bool {
-        PlatformDesign.followsIOSDesign && viewModel.databases.isEmpty == false
+        viewModel.databases.isEmpty == false
     }
 
     @ViewBuilder
@@ -519,7 +519,7 @@ struct DatabaseListView: View {
             selectionAlert = nil
             pickerState.present(.database)
         } label: {
-            Label("Files", systemImage: filesMenuSymbolName)
+            Label("Files", systemImage: "iphone")
         }
         .accessibilityIdentifier("database.add.files")
 
@@ -536,9 +536,6 @@ struct DatabaseListView: View {
             .accessibilityIdentifier("database.add.\(source.id)")
         }
     }
-
-    /// The "Files" source opens the OS file browser; iOS uses the device glyph that matches the Files app.
-    private var filesMenuSymbolName: String { "iphone" }
 
     @ViewBuilder
     private func contextMenu(for reference: DatabaseReference) -> some View {

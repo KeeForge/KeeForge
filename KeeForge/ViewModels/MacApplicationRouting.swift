@@ -87,10 +87,6 @@ final class MacApplicationRouting {
         hasVisibleWindows ? [] : [.showLauncher]
     }
 
-    func dockReopen(hasVisibleWindows: Bool) -> [Effect] {
-        ensureVisibleWindow(hasVisibleWindows: hasVisibleWindows)
-    }
-
     private func advanceStartup(openDatabaseIDs: Set<UUID> = []) -> [Effect] {
         if !remainingPresentations.isEmpty {
             let presentation = remainingPresentations.removeFirst()
