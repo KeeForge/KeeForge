@@ -89,6 +89,20 @@ final class ValueEncodingTests: XCTestCase {
         XCTAssertNil(UUID(kdbxText: "not base64"))
     }
 
+    func test_base64_matchesFoundation() {
+        var bytes: [UInt8] = []
+        for length in 0...40 {
+            var output: [UInt8] = []
+            bytes.withUnsafeBytes { Base64.append($0, to: &output) }
+            XCTAssertEqual(String(decoding: output, as: UTF8.self), Data(bytes).base64EncodedString(), "\(length)")
+            bytes.append(UInt8(truncatingIfNeeded: length &* 97 &+ 251))
+        }
+        let all = [UInt8](0...255)
+        var output: [UInt8] = []
+        all.withUnsafeBytes { Base64.append($0, to: &output) }
+        XCTAssertEqual(String(decoding: output, as: UTF8.self), Data(all).base64EncodedString())
+    }
+
     func test_inheritableBool_xmlText() {
         XCTAssertEqual(KDBXDocument.InheritableBool.allCases.map(\.xmlText), ["null", "True", "False"])
         for value in KDBXDocument.InheritableBool.allCases {

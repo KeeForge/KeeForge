@@ -83,6 +83,7 @@ Same machine and benchmark settings as the baseline, median of 3.
 
 - `<Times>` children other than the three typed dates are no longer parsed as dates, and ISO 8601 date text uses two shared formatters instead of creating two per call. XML -> KDBXDocument: 10,000 entries 17,362 -> 1,869 ms, 2,000 entries 3,461 -> 377 ms; open total at 10,000 entries 17,713 -> 2,215 ms. Save unchanged.
 - The reader renders a preserved fragment only when it records one, escaping and unescaping are one pass over the UTF-8 bytes, and the reader no longer runs a protocol cast on every child of an entry or group. XML -> KDBXDocument: 10,000 entries 1,788 -> 735 ms, 2,000 entries 352 -> 145 ms; open total at 10,000 entries 2,118 -> 985 ms. XML serialize at 10,000 entries 1,241 -> 917 ms (median of 5). Most of what remains in the read is `XMLParser` itself: libxml2 and bridging each element's name, text, and attribute dictionary to Swift.
+- The writer appends into one byte buffer instead of concatenating a string per element, base64-encodes UUIDs, dates, and masked values straight into it, finds each container's fragments with a cursor instead of filtering every fragment at every position, and scans fragments for protected values, invalid characters, and nesting depth byte by byte instead of by `Character`. Output is byte-identical (`WriterOutputTests`). XML serialize: 10,000 entries 905 -> 132 ms, 2,000 entries 178 -> 26.6 ms (median of 5); save total at 10,000 entries 1,070 -> 295 ms, of which gzip is now the largest phase (127 ms).
 
 ## Profiling unlock, save, and lock
 

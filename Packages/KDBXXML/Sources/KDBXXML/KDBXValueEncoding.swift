@@ -3,8 +3,12 @@ import Foundation
 extension UUID {
     /// The UUID as KDBX stores it: the 16 raw bytes, base64-encoded.
     public var kdbxBase64String: String {
-        var raw = uuid
-        return withUnsafeBytes(of: &raw) { Data($0).base64EncodedString() }
+        withKDBXBytes { Data($0).base64EncodedString() }
+    }
+
+    /// The 16 raw bytes `kdbxBase64String` encodes.
+    func withKDBXBytes<Result>(_ body: (UnsafeRawBufferPointer) -> Result) -> Result {
+        withUnsafeBytes(of: uuid, body)
     }
 
     static let kdbxNone = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
@@ -27,8 +31,12 @@ extension Date {
     /// 0001-01-01 UTC, base64-encoded. Fractions are cut; out-of-range dates
     /// saturate.
     public var kdbxBase64String: String {
-        var leSeconds = kdbxSeconds.littleEndian
-        return withUnsafeBytes(of: &leSeconds) { Data($0).base64EncodedString() }
+        withKDBXBytes { Data($0).base64EncodedString() }
+    }
+
+    /// The 8 little-endian bytes `kdbxBase64String` encodes.
+    func withKDBXBytes<Result>(_ body: (UnsafeRawBufferPointer) -> Result) -> Result {
+        withUnsafeBytes(of: kdbxSeconds.littleEndian, body)
     }
 
     /// Reads only the KDBX 4 binary form.
@@ -77,6 +85,40 @@ extension Date {
             return .min
         }
         return Int64(interval)
+    }
+}
+
+/// Base64 as `Data.base64EncodedString()` writes it (standard alphabet, `=`
+/// padding, no line breaks), appended to a byte buffer without building a
+/// string.
+enum Base64 {
+    private static let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
+
+    static func append(_ bytes: UnsafeRawBufferPointer, to output: inout [UInt8]) {
+        var index = 0
+        while index + 3 <= bytes.count {
+            let group = UInt32(bytes[index]) << 16 | UInt32(bytes[index + 1]) << 8 | UInt32(bytes[index + 2])
+            output.append(alphabet[Int(group >> 18)])
+            output.append(alphabet[Int(group >> 12 & 63)])
+            output.append(alphabet[Int(group >> 6 & 63)])
+            output.append(alphabet[Int(group & 63)])
+            index += 3
+        }
+        switch bytes.count - index {
+        case 1:
+            let group = UInt32(bytes[index]) << 16
+            output.append(alphabet[Int(group >> 18)])
+            output.append(alphabet[Int(group >> 12 & 63)])
+            output.append(contentsOf: "==".utf8)
+        case 2:
+            let group = UInt32(bytes[index]) << 16 | UInt32(bytes[index + 1]) << 8
+            output.append(alphabet[Int(group >> 18)])
+            output.append(alphabet[Int(group >> 12 & 63)])
+            output.append(alphabet[Int(group >> 6 & 63)])
+            output.append(UInt8(ascii: "="))
+        default:
+            break
+        }
     }
 }
 
