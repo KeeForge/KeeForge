@@ -16,7 +16,7 @@ The threat model, the browser bridge protocol, the performance doc and the `i18n
 
 `design-system/` is **living**: it records the shipping iOS design (tokens, design rules and KeeForge's own components) for new screens and the Mac redesign. `KeeForge/Views/Components/Theme.swift`, `KeeForge/Resources/Theme.xcassets` and the views are its source; update it in the same change when they move.
 
-[performance.md](performance.md) is **living**: the open/save benchmark (`scripts/perf/`), its recorded baseline, and how to profile unlock, save, and lock with the app's signposts and Xcode Organizer. Replace the baseline when a change moves it.
+[performance.md](performance.md) is **living**: the open/save benchmark (`scripts/perf/`), its recorded baseline, the release performance gate, and how to profile unlock, save, and lock with the app's signposts and Xcode Organizer. Replace the baseline when a change moves it. [performance-budgets.json](performance-budgets.json) holds the gate's budgets and per-machine baselines.
 
 [cloud-journal-recovery-contract.md](cloud-journal-recovery-contract.md) describes the journal for existing cloud databases and its remaining limits; [local-save-durability-contract.md](local-save-durability-contract.md) remains the local replacement contract.
 

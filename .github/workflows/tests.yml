@@ -2,7 +2,7 @@ name: Tests
 
 # One workflow for every GitHub test lane; .github/AGENTS.md has the gate map.
 #   pull_request   unit-tests + macos-unit-tests (the required checks) + browser-extension
-#   rc/* tag push  macos-unit-tests + browser-extension + the RC test schemes (ios-rc-tests.yml)
+#   rc/* tag push  macos-unit-tests + browser-extension + perf-gate + the RC test schemes (ios-rc-tests.yml)
 #   dispatch       the rc/* set against `ref`
 #
 # The job ids `unit-tests` and `macos-unit-tests` are the ruleset's required
@@ -273,6 +273,37 @@ jobs:
           path: |
             BrowserExtension/build/ci
             BrowserExtension/build/*.zip
+          if-no-files-found: warn
+          retention-days: 14
+
+  # The release performance gate (ci_scripts/run_perf_gate.sh). A hosted runner
+  # has no recorded baseline, so only the absolute budgets apply here (about 4x
+  # the M4 numbers): it catches a gross slowdown early. The candidate's
+  # `perf` manifest gate is the owner's run against the baseline machine.
+  perf-gate:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false)
+    # The benchmark compiles the app's model files; same image as macos-unit-tests.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Record the tested commit
+        run: |
+          echo "Tested commit: $(git rev-parse HEAD)"
+          echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
+
+      - name: Run the performance gate
+        run: ci_scripts/run_perf_gate.sh --output-dir build/perf-gate
+
+      - name: Upload the gate's summary and results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-gate-results
+          path: build/perf-gate
           if-no-files-found: warn
           retention-days: 14
 

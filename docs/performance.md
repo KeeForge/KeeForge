@@ -7,7 +7,7 @@
 `scripts/perf/benchmark.sh` builds a release benchmark over `Packages/KDBXKit`, `Packages/KDBXXML`, and the app's own model files (symlinked from `KeeForge/Models/`), generates synthetic databases in memory, and times each open and save phase:
 
 ```bash
-scripts/perf/benchmark.sh                          # every size, ~2 minutes
+scripts/perf/benchmark.sh                          # every size, ~15 seconds on an M4
 scripts/perf/benchmark.sh --sizes 500,2000 --runs 5
 scripts/perf/benchmark.sh --json scratch/perf.json --output scratch/perf.md
 ```
@@ -85,6 +85,35 @@ Same machine and benchmark settings as the baseline, median of 3.
 - The reader renders a preserved fragment only when it records one, escaping and unescaping are one pass over the UTF-8 bytes, and the reader no longer runs a protocol cast on every child of an entry or group. XML -> KDBXDocument: 10,000 entries 1,788 -> 735 ms, 2,000 entries 352 -> 145 ms; open total at 10,000 entries 2,118 -> 985 ms. XML serialize at 10,000 entries 1,241 -> 917 ms (median of 5). Most of what remains in the read is `XMLParser` itself: libxml2 and bridging each element's name, text, and attribute dictionary to Swift.
 - The writer appends into one byte buffer instead of concatenating a string per element, base64-encodes UUIDs, dates, and masked values straight into it, finds each container's fragments with a cursor instead of filtering every fragment at every position, and scans fragments for protected values, invalid characters, and nesting depth byte by byte instead of by `Character`. Output is byte-identical (`WriterOutputTests`). XML serialize: 10,000 entries 905 -> 132 ms, 2,000 entries 178 -> 26.6 ms (median of 5); save total at 10,000 entries 1,070 -> 295 ms, of which gzip is now the largest phase (127 ms).
 - An ordinary save takes the header of the version the session opened or last saved from `KDBXContainer.readHeader` and the session's inner-header fields instead of `KDBXParser.parse` with the KDF (`LocalDatabaseSaver.saveHeader`). That removes one KDF and one full open from every app save: with the cheap KDF, 165 ms at 2,000 entries and 817 ms at 10,000 (the open check row), replaced by the 0.02 ms header parse; with the Balanced KDF another 80 ms. The save's own KDF for the rotated salt remains. Merges, recovery, AutoFill and saves after a reload still parse in full.
+
+## Before and after
+
+The baseline above against `d7eced11`, after every change below: same machine, same benchmark settings, median of 3 runs. The phase rows not shown moved by less than a millisecond or two.
+
+| phase (ms) | 500 entries | 2,000 entries | 10,000 entries | 2,000 entries + 20x500 KB att. |
+|---|---:|---:|---:|---:|
+| **Open total**, before | 913 | 3656 | 18342 | 3656 |
+| **Open total**, after | 40.6 | 158 | 797 | 166 |
+| XML -> KDBXDocument | 895 -> 35.2 | 3584 -> 137 | 17976 -> 691 | 3576 -> 140 |
+| app model (KDBXParser.model) | 15.9 -> 3.37 | 63.5 -> 13.2 | 321 -> 67.6 | 64.1 -> 13.6 |
+| **Save total**, before | 75.3 | 303 | 1530 | 451 |
+| **Save total**, after | 13.7 | 53.8 | 281 | 185 |
+| XML serialize | 66.2 -> 5.64 | 266 -> 22.4 | 1348 -> 117 | 267 -> 22.9 |
+| gzip | 6.58 -> 6.00 | 27.8 -> 24.1 | 139 -> 124 | 163 -> 143 |
+
+- Opening is about 23 times faster at every size; saving is 5.4 times faster at 10,000 entries and 2.4 times with large attachments, where gzip of the attachments is now most of it. What remains in an open is mostly `XMLParser` itself; in a save, gzip and the XML serializer.
+- The KDF table did not change in code: the Balanced preset measured 122 ms in the baseline run and 80 ms now (the baseline run was noisier). The app no longer runs a second KDF and a full open for every save, which the benchmark's save phases do not include (see the list above).
+- Outside the benchmark (each measured in its commit message): ChaCha20 decryption is about three times faster (73 -> 24 ms for 7.9 MB) and a read holds one full-size buffer per stage; unlock, save and lock rebuild the search and tag indexes once instead of two or three times; entry lists cache their sort order and decoded custom icons (a 10,000-entry redraw no longer re-sorts for 44 ms); lock no longer republishes AutoFill identities; an unlock computes one SHA-512 instead of five and leaves an already-current AutoFill copy unwritten; an ordinary local save hashes its bytes twice instead of about twelve times; AutoFill reads the database while the Face ID or Touch ID prompt is up.
+
+## Release performance gate
+
+`ci_scripts/run_perf_gate.sh` runs this benchmark (2,000, 10,000, and 2,000 + attachments, 5 runs, plus the KDF table) and judges it against [performance-budgets.json](performance-budgets.json). Every candidate must pass it (`gates.perf`, `.agents/skills/prepare-release/references/candidate.md`); `ci_scripts/AGENTS.md` has the rules.
+
+- Each tracked phase (the open and save totals, and at 10,000 entries the XML parse, app model, search index, model -> document, serialize, and gzip, plus the Balanced KDF) has an absolute budget of about 4x the numbers above, enforced on every machine. It catches a gross regression such as the one the baseline shows, even on a slower Mac or a CI runner.
+- On a machine class with a recorded baseline, a phase also fails when it is more than 25% (and 2 ms) slower than that baseline. The baseline is the Apple M4 Mac mini, recorded at `d7eced11`.
+- After a change that moves these numbers on purpose, re-record the baseline with `ci_scripts/run_perf_gate.sh --record-baseline` on the baseline machine and update the tables here in the same commit.
+
+The gate covers the parse, model, and write path only. File coordination, Keychain, AutoFill publication, and drawing are checked on a device with the signposts below, during each candidate's soak (`.agents/skills/prepare-release/references/soak.md`).
 
 ## Profiling unlock, save, and lock
 
