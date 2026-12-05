@@ -238,18 +238,20 @@ enum LocalDatabaseSaver {
                 LocalDatabaseSaver.resolveLocation(for: reference, renewBookmark: false)
             },
             readData: { url in
-                try CoordinatedFileReader.readData(from: url)
+                try PerformanceSignpost.measure(.saveFileRead) { try CoordinatedFileReader.readData(from: url) }
             },
             extractHeader: { data, compositeKey, kdfPolicy in
-                try KDBXParser.parse(
+                try PerformanceSignpost.measure(.saveHeaderRead) { try KDBXParser.parse(
                     data: data,
                     compositeKey: compositeKey,
                     sessionKey: SymmetricKey(size: .bits256),
                     kdfPolicy: kdfPolicy
-                ).header
+                ).header }
             },
             encryptDraft: { draft, compositeKey, header, kdfPolicy in
-                try ExpressUnlock.write(draft: draft, compositeKey: compositeKey, header: header, kdfPolicy: kdfPolicy)
+                try PerformanceSignpost.measure(.saveEncrypt) {
+                    try ExpressUnlock.write(draft: draft, compositeKey: compositeKey, header: header, kdfPolicy: kdfPolicy)
+                }
             },
             backupDirectoryURL: { reference in
                 DatabaseListStore.databaseBackupDirectoryURL(for: reference)
@@ -267,9 +269,13 @@ enum LocalDatabaseSaver {
             },
             now: { .now },
             replaceFileAtomically: { data, url, expectedSHA512, authorization in
-                try LocalDatabaseSaver.replaceFileAtomically(data, at: url, expectedSHA512: expectedSHA512, authorization: authorization)
+                try PerformanceSignpost.measure(.saveFileReplace) {
+                    try LocalDatabaseSaver.replaceFileAtomically(data, at: url, expectedSHA512: expectedSHA512, authorization: authorization)
+                }
             },
             cacheDatabaseCopy: { data, reference in
+                let signpost = PerformanceSignpost.begin(.saveCache)
+                defer { signpost.end() }
                 if reference.isCloudBacked { try DatabaseListStore.cacheDatabaseCopy(data, for: reference) }
                 else { try cacheLocalSnapshot(data, for: reference) }
             },

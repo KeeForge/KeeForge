@@ -1,6 +1,6 @@
 # Models
 
-**Scope:** the KDBX model layer (mapping the database XML to the model, merge, draft edits) over `Packages/KDBXKit`, which owns the container and crypto, `Packages/KDBXXML`, which owns the XML document, and `Packages/OneTimeCodes`, which owns TOTP, Base32, and `otpauth` parsing, and the value types the app and both AutoFill extensions share. The most security-sensitive folder in the repo. Foundation/CryptoKit only: no UIKit/AppKit, no `@MainActor`; callers run parsing, KDF, and merge off the main actor.
+**Scope:** the KDBX model layer (mapping the database XML to the model, merge, draft edits) over `Packages/KDBXKit`, which owns the container and crypto, `Packages/KDBXXML`, which owns the XML document, and `Packages/OneTimeCodes`, which owns TOTP, Base32, and `otpauth` parsing, and the value types the app and both AutoFill extensions share. The most security-sensitive folder in the repo. Foundation/CryptoKit only (plus `os` for `PerformanceSignpost`): no UIKit/AppKit, no `@MainActor`; callers run parsing, KDF, and merge off the main actor.
 
 ## Ownership
 
@@ -12,6 +12,7 @@ The root `AGENTS.md` lists the stable-core files and when they may change. Most 
 - A structured field is one the writer emits from the model. Everything else is replayed from `unknownXML` at its recorded insertion index, and its model property is a read-only display copy: an entry's `customIconUUID`, `expiryTime` / `expires`, and all of `Meta/CustomIcons`. Edit those by splicing the preserved XML (`EntryExpiryXML`, `CustomIconXML`, the draft's icon edits) and update the display copy in the same edit.
 - `EntryHistoryTrimmer` is the one `HistoryMaxItems` / `HistoryMaxSize` policy, shared by the draft and the merger so they cannot disagree about which versions survive.
 - `TagNormalizer` is edit-side only. Parsed `tags` are never deduped, reordered, or rewritten on read; the parser has its own dedupe-free split.
+- `PerformanceSignpost` is the one way to mark unlock, save, and lock phases for Instruments. Its intervals carry only a `Phase` case's fixed name, never data (titles, user names, URLs, file names, secrets); add a case for a new phase. `scripts/perf/` symlinks the parser, writer, and model files to time them, so a new dependency of those files needs a symlink there (`docs/performance.md`).
 - `UUID.kdbxBase64String` and `Date.kdbxBase64String` in KDBXXML are the single encoders behind both the writer and the spliced fragments.
 - The model uses KDBXXML's value types where the meaning is the same, never an app mirror with a mapping: `KPGroup.searchingEnabled` is a `KDBXDocument.InheritableBool` (app-only helpers go in an app extension), and `KPMeta.recycleBin` is the `KDBXDocument.RecycleBin` as read. `KPMeta.recycleBinUUID` is its group, if any; set a bin with `recycleBin = .group(id)`. The package owns the zero-UUID rule.
 

@@ -225,7 +225,7 @@ enum ExpressUnlock {
         _ kdfPolicy: KDFExecutionPolicy,
         _ deriveKey: KeyDerivation
     ) throws -> (bytes: Data, key: ExpressUnlockKey?) {
-        let bytes = try deriveKey(compositeKey, kdfParameters, kdfPolicy)
+        let bytes = try PerformanceSignpost.measure(.keyDerivation) { try deriveKey(compositeKey, kdfParameters, kdfPolicy) }
         let key = ExpressUnlockKey(transformedKey: bytes, kdfParameters: kdfParameters, compositeKey: compositeKey)
         return (bytes, key)
     }

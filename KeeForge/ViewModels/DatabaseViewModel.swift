@@ -2726,6 +2726,8 @@ final class DatabaseViewModel {
     /// It is recorded only when an open session locks, so a cancelled or
     /// failed attempt keeps the cause the window was already showing.
     func lock(manuallyTriggered: Bool = false, preservingClipboard: Bool = false, cause: LockCause? = nil) {
+        let signpost = PerformanceSignpost.begin(.lock)
+        defer { signpost.end() }
         if isSessionOpen {
             lastLockCause = resolvedLockCause(cause, manuallyTriggered: manuallyTriggered)
         }
@@ -3066,6 +3068,8 @@ final class DatabaseViewModel {
         }
 
         let followsSaveError = lastSaveAttemptFailed || saveError != nil || saveConflict != nil
+        let signpost = PerformanceSignpost.begin(.save)
+        defer { signpost.end() }
         let cloudKeyAction = databaseReference.isCloudBacked ? UUID() : nil
         if let cloudKeyAction {
             keyCommitPublicationPermit?.close()
@@ -5407,6 +5411,8 @@ final class DatabaseViewModel {
         usesHardwareKey: Bool
     ) async throws -> UnlockPayload {
         try await Task.detached(priority: .userInitiated) {
+            let signpost = PerformanceSignpost.begin(.unlockDecryptAndParse)
+            defer { signpost.end() }
             // A hardware-key composite key carries the YubiKey response. Its
             // KDF output is never reused or stored, or quick unlock would
             // open the database without the YubiKey.
@@ -5453,6 +5459,8 @@ final class DatabaseViewModel {
     }
 
     private func rebuildDerivedState() {
+        let signpost = PerformanceSignpost.begin(.derivedStateRebuild)
+        defer { signpost.end() }
         fieldReferenceResolver = nil
         guard let root = currentRootGroup else {
             entryIndex = [:]
@@ -5737,6 +5745,8 @@ final class DatabaseViewModel {
         masterKeyEntered: Bool, actionID: UUID, expectedCycle: Int
     ) async -> Bool {
         guard databaseReference.isCloudBacked || read != nil else { return true }
+        let signpost = PerformanceSignpost.begin(.unlockKeychainPublish)
+        defer { signpost.end() }
         guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID,
               case .unlocked = state else { return false }
         let reference = databaseReference
@@ -6097,6 +6107,8 @@ final class DatabaseViewModel {
         attempt: UUID,
         prefetchedCloudResolution: CloudSyncResolution? = nil
     ) async throws -> (url: URL, data: Data, cloudSyncStatus: CloudSyncResolution.Status?, cacheLease: PendingLocalSaveStore.CacheReadLease?, readProof: PendingLocalSaveStore.ReadKeyPublication?) {
+        let signpost = PerformanceSignpost.begin(.unlockFileRead)
+        defer { signpost.end() }
         if databaseReference.isCloudBacked {
             let observedReference = databaseReference
             let observedCycle = lockCycleID
@@ -6187,6 +6199,8 @@ final class DatabaseViewModel {
             .first { $0.id == databaseReference.id } ?? databaseReference
         guard currentReference.autoFillEnabled else { return }
         DatabaseListStore.activeAutoFillDatabaseID = databaseReference.id
+        let signpost = PerformanceSignpost.begin(.credentialStoreRefresh)
+        defer { signpost.end() }
         CredentialIdentityStoreManager.populate(
             with: Self.credentialStoreEntries(from: root),
             for: databaseReference.id
@@ -6206,6 +6220,8 @@ final class DatabaseViewModel {
     /// once the file holds the save.
     private func cacheDatabaseCopyForLocalDatabase(_ data: Data, lease: PendingLocalSaveStore.CacheReadLease?) async {
         guard !databaseReference.isCloudBacked, let lease else { return }
+        let signpost = PerformanceSignpost.begin(.unlockCachePublish)
+        defer { signpost.end() }
         let reference = databaseReference
         let failure = localPublicationFailure
         await Task.detached {
