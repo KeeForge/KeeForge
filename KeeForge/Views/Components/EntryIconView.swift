@@ -7,17 +7,14 @@ import SwiftUI
 /// downloaded favicon through `FaviconEntryIconView`.
 struct EntryIconView: View {
     let entry: KPEntry
-    var customIconData: Data? = nil
+    /// Decoded by the caller, so a redraw does not decode the image again.
+    var customIcon: PlatformImage? = nil
     var favicon: PlatformImage? = nil
     var size: CGFloat = Theme.Size.entryIcon
     @Environment(\.displayScale) private var displayScale
 
     /// KeePass's key, the icon an entry gets when nobody picked one.
     private static let keePassDefaultIconID = 0
-
-    private var customIcon: PlatformImage? {
-        customIconData.flatMap { PlatformImage(data: $0) }
-    }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: size * Theme.EntryIcon.cornerRatio, style: .continuous)

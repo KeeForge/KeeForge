@@ -687,6 +687,10 @@ final class DatabaseViewModel {
     /// replacing its draft, or a discard the lock right after empties anyway.
     @ObservationIgnored private var skipsNextDraftRebuild = false
     private(set) var contentRevision = 0
+    @ObservationIgnored private var sortedEntryOrders = SortedOrderCache()
+    @ObservationIgnored private var sortedGroupOrders = SortedOrderCache()
+    /// Decoded custom icons for the list rows; the view layer decodes.
+    @ObservationIgnored let customIconImages = CustomIconDecodeCache()
     private(set) var searchResults: [KPEntry] = []
     private(set) var openTimeSHA512: Data?
     private(set) var authenticatedLocalCiphertext: Data?
@@ -2782,6 +2786,9 @@ final class DatabaseViewModel {
         unlockedMeta = nil
         binaryPool = nil
         draft = nil
+        sortedEntryOrders.removeAll()
+        sortedGroupOrders.removeAll()
+        customIconImages.removeAll()
         openTimeSHA512 = nil
         AttachmentPreviewFileStore.clear(owner: attachmentPreviewOwnerID)
         saveError = nil
@@ -5312,23 +5319,30 @@ final class DatabaseViewModel {
         }
     }
 
+    /// Every tree change bumps `contentRevision`, so an order cached under the
+    /// same revision, sort and listed IDs is still the order a sort would give.
+    private var sortGeneration: SortedOrderCache.Generation {
+        SortedOrderCache.Generation(contentRevision: contentRevision, sortOrder: sortOrder, ascending: sortAscending)
+    }
+
+    /// `groups` must come from the current tree: the order is cached by their IDs.
     func sortedGroups(_ groups: [KPGroup]) -> [KPGroup] {
         let asc = sortAscending
         let ordered: [KPGroup]
         switch sortOrder {
         case .title:
-            ordered = groups.sorted {
+            ordered = sortedGroupOrders.sorted(groups, generation: sortGeneration) {
                 let result = $0.name.localizedCaseInsensitiveCompare($1.name)
                 return asc ? result == .orderedAscending : result == .orderedDescending
             }
         case .createdDate:
-            ordered = groups.sorted {
+            ordered = sortedGroupOrders.sorted(groups, generation: sortGeneration) {
                 let first = $0.creationTime ?? .distantPast
                 let second = $1.creationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
         case .modifiedDate:
-            ordered = groups.sorted {
+            ordered = sortedGroupOrders.sorted(groups, generation: sortGeneration) {
                 let first = $0.lastModificationTime ?? .distantPast
                 let second = $1.lastModificationTime ?? .distantPast
                 return asc ? first < second : first > second
@@ -5353,11 +5367,12 @@ final class DatabaseViewModel {
         return pinned
     }
 
+    /// `entries` must come from the current tree: the order is cached by their IDs.
     func sortedEntries(_ entries: [KPEntry]) -> [KPEntry] {
         let asc = sortAscending
         switch sortOrder {
         case .title:
-            return entries.sorted {
+            return sortedEntryOrders.sorted(entries, generation: sortGeneration) {
                 var result = $0.title.localizedCaseInsensitiveCompare($1.title)
                 if result == .orderedSame {
                     result = $0.username.localizedCaseInsensitiveCompare($1.username)
@@ -5365,13 +5380,13 @@ final class DatabaseViewModel {
                 return asc ? result == .orderedAscending : result == .orderedDescending
             }
         case .createdDate:
-            return entries.sorted {
+            return sortedEntryOrders.sorted(entries, generation: sortGeneration) {
                 let first = $0.creationTime ?? .distantPast
                 let second = $1.creationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
         case .modifiedDate:
-            return entries.sorted {
+            return sortedEntryOrders.sorted(entries, generation: sortGeneration) {
                 let first = $0.lastModificationTime ?? .distantPast
                 let second = $1.lastModificationTime ?? .distantPast
                 return asc ? first < second : first > second
@@ -5379,6 +5394,10 @@ final class DatabaseViewModel {
         case .databaseOrder:
             return entries
         }
+    }
+
+    var cachedSortOrderCount: Int {
+        sortedEntryOrders.count + sortedGroupOrders.count
     }
 
     func populateCredentialStoreIfUnlocked() {

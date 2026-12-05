@@ -20,7 +20,7 @@ struct EntryHistoryView: View {
                     List {
                         if let current = viewModel.entry(withID: entryID) {
                             Section {
-                                CurrentVersionRow(entry: current, customIconData: viewModel.customIconData(for: current))
+                                CurrentVersionRow(entry: current, customIcon: viewModel.customIcon(for: current))
                             }
                         }
                         Section {
@@ -86,13 +86,13 @@ private struct EntryHistoryTitleStyle: ViewModifier {
 /// The entry as it is now, above the versions it replaced.
 private struct CurrentVersionRow: View {
     let entry: KPEntry
-    let customIconData: Data?
+    let customIcon: PlatformImage?
 
     @ScaledMetric(relativeTo: .body) private var iconSize = Theme.Size.entryIcon
 
     var body: some View {
         HStack(spacing: Theme.Spacing.iconText) {
-            FaviconEntryIconView(entry: entry, customIconData: customIconData, size: iconSize)
+            FaviconEntryIconView(entry: entry, customIcon: customIcon, size: iconSize)
             VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
                 Text("Current Version")
                     .font(Theme.Font.rowTitle)

@@ -193,10 +193,22 @@ struct MacEntryListSnapshot: Equatable {
         }
     }
 
+    /// `entries(for:session:)` before sorting, for checks that do not need the order.
+    @MainActor
+    static func unsortedEntries(for mode: Mode, session: DatabaseViewModel) -> [KPEntry] {
+        switch mode {
+        case .search: session.isSearchQueryEmpty ? [] : session.searchResults
+        case .tag(let tag): session.unsortedEntries(for: .tag(tag))
+        case .collection(let collection): session.unsortedEntries(for: .collection(collection))
+        case .group(let groupID): session.unsortedEntries(for: .group(groupID))
+        case .none: []
+        }
+    }
+
     /// Whether the current list has no rows, for controls that dim with it (Sort).
     @MainActor
     static func listIsEmpty(session: DatabaseViewModel) -> Bool {
-        entries(for: mode(session: session), session: session).isEmpty
+        unsortedEntries(for: mode(session: session), session: session).isEmpty
     }
 
     @MainActor
@@ -428,7 +440,7 @@ enum MacEntryListSelection {
         let workspace = session.workspace
         guard let picked = workspace.entrySelection, picked.isEmpty == false else { return false }
         let mode = MacEntryListSnapshot.mode(session: session)
-        let visible = Set(MacEntryListSnapshot.entries(for: mode, session: session).map(\.id))
+        let visible = Set(MacEntryListSnapshot.unsortedEntries(for: mode, session: session).map(\.id))
         let kept = picked.intersection(visible)
         guard kept != picked else { return false }
         apply(selectedIDs: Array(kept), to: workspace)

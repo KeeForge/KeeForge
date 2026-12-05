@@ -763,7 +763,7 @@ private struct AutoFillEntryIcon: View {
     @State private var favicon: PlatformImage?
 
     var body: some View {
-        EntryIconView(entry: entry, customIconData: customIconData, favicon: favicon, size: size)
+        EntryIconView(entry: entry, customIcon: customIconData.flatMap { PlatformImage(data: $0) }, favicon: favicon, size: size)
             .task(id: entry.id) {
                 #if os(iOS)
                 guard customIconData == nil,
