@@ -70,7 +70,7 @@ all_stages=(versions node-tests sync-content build check-build icons fill-chrome
 only="${*:-}"
 
 if [ -z "$only" ] && [ -z "${CI_LANE:-}" ] && [ "${CI_SERIAL:-}" != 1 ]; then
-  lane() { CI_LANE=1 CI_OUT="$out" bash "$0" "$@"; } # a fresh bash per lane keeps job control, so timeouts kill process groups
+  lane() { CI_LANE=1 CI_OUT="$out" bash "$extension_dir/tools/$(basename "$0")" "$@"; } # a fresh bash per lane keeps job control, so timeouts kill process groups
   start=$SECONDS
   lane versions node-tests sync-content icons & static=$!
   if lane build check-build; then
