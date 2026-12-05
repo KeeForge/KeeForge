@@ -225,7 +225,6 @@ final class DatabaseWorkspaceStateTests: XCTestCase {
         workspace.selectedTag = "Work"
         workspace.selectedEntryID = UUID()
         workspace.beginEntrySelection(with: UUID())
-        workspace.isSearchActive = true
         workspace.request(.newEntry)
         workspace.request(.newEntry)
         workspace.request(.newGroup)
@@ -239,7 +238,6 @@ final class DatabaseWorkspaceStateTests: XCTestCase {
         XCTAssertNil(workspace.selectedTag)
         XCTAssertNil(workspace.selectedEntryID)
         XCTAssertNil(workspace.entrySelection)
-        XCTAssertFalse(workspace.isSearchActive)
         XCTAssertEqual(workspace.newEntryRequestID, 2)
         XCTAssertEqual(workspace.newGroupRequestID, 1)
         XCTAssertEqual(workspace.editEntryRequestID, 1)
@@ -266,7 +264,6 @@ final class DatabaseWorkspaceStateTests: XCTestCase {
             { workspace.selectedGroupID = UUID() },
             { workspace.selectedTag = "Work" },
             { workspace.selectedEntryID = UUID() },
-            { workspace.isSearchActive = true },
             { workspace.navigationPath.append(.collection(.recycleBin)) },
             { workspace.beginEntrySelection(with: UUID()) },
             { workspace.beginEntrySelection() },
@@ -329,11 +326,10 @@ final class DatabaseWorkspaceStateTests: XCTestCase {
         XCTAssertEqual(workspace.navigationPath, path)
     }
 
-    func testLayoutChangeKeepsSearchSelectionAndTheOpenEditor() {
+    func testLayoutChangeKeepsSelectionAndTheOpenEditor() {
         let workspace = DatabaseWorkspaceState()
         let entryID = UUID()
         let editor = EntryEditViewModel(createIn: UUID())
-        workspace.isSearchActive = true
         workspace.beginEntrySelection(with: entryID)
         workspace.present(.entry(editor))
 
@@ -341,7 +337,6 @@ final class DatabaseWorkspaceStateTests: XCTestCase {
         workspace.adaptNavigation(toRegularLayout: false)
 
         XCTAssertEqual(workspace.navigationPath, [.editor])
-        XCTAssertTrue(workspace.isSearchActive)
         XCTAssertEqual(workspace.entrySelection, [entryID])
         XCTAssertTrue(workspace.entryEditor === editor, "The editor and its unsaved changes outlive the layout")
     }

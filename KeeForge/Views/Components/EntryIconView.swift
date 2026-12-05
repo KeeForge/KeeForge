@@ -94,9 +94,4 @@ enum IconBitmapLayout {
         guard pixelEdge > 0, scale > 0, fullSide * scale > pixelEdge * fillingUpscale else { return fullSide }
         return min(fullSide, max(fullSide * minimumFraction, pixelEdge * tiledUpscale / scale))
     }
-
-    /// Whether the bitmap is drawn smaller than the slot and so needs a tile behind it.
-    static func isTiled(pixelEdge: CGFloat, fullSide: CGFloat, scale: CGFloat) -> Bool {
-        side(pixelEdge: pixelEdge, fullSide: fullSide, scale: scale) < fullSide
-    }
 }

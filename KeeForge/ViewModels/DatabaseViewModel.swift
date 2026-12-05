@@ -1371,17 +1371,6 @@ final class DatabaseViewModel {
         }
     }
 
-    var biometricCaption: String {
-        #if os(macOS)
-        switch (BiometricService.availableType, BiometricService.isCompanionAvailable) {
-        case (.touchID, true): return String(localized: "Touch ID or Apple Watch unlock")
-        case (.none, true): return String(localized: "Apple Watch unlock")
-        default: break
-        }
-        #endif
-        return String(localized: "Biometric unlock")
-    }
-
     var biometricIcon: String {
         #if os(macOS)
         if BiometricService.availableType == .none, BiometricService.isCompanionAvailable {
@@ -1399,11 +1388,6 @@ final class DatabaseViewModel {
     private var lockoutDelay: TimeInterval {
         guard failedAttempts >= 3 else { return 0 }
         return min(30, pow(2, Double(failedAttempts - 2)))
-    }
-
-    var lockoutRemaining: TimeInterval {
-        guard let until = lockoutUntil else { return 0 }
-        return max(0, until.timeIntervalSinceNow)
     }
 
     func unlock(password: String, keyFileData: Data? = nil) async {
@@ -4727,7 +4711,6 @@ final class DatabaseViewModel {
         mergeSummaryMessage = nil
         workspace.resetNavigation()
         searchText = ""
-        workspace.isSearchActive = false
         let expectedLockCycleID = lockCycleID
         state = .unlocking
         isReplacingOpenDatabase = true
