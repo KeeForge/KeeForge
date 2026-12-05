@@ -86,9 +86,7 @@ final class MacApplicationRoutingTests: XCTestCase {
         XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: destination), [.bindEnrollment(destination)])
         _ = routing.requestOpen(.database(other), openDatabaseIDs: [])
         _ = routing.dockReopen(hasVisibleWindows: true)
-        XCTAssertEqual(routing.enrollmentDestination, destination)
         XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: other), [.bindEnrollment(other)])
-        XCTAssertEqual(routing.enrollmentDestination, other)
     }
 
     func testUnassignedEnrollmentAsksLauncherAndOnlyExplicitChoiceBindsIt() {
@@ -96,9 +94,7 @@ final class MacApplicationRoutingTests: XCTestCase {
         let id = UUID()
         XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: nil), [.showLauncher, .askEnrollmentDestination])
         _ = routing.requestOpen(.database(id), openDatabaseIDs: [])
-        XCTAssertNil(routing.enrollmentDestination)
         XCTAssertEqual(routing.chooseEnrollmentDestination(id), [.bindEnrollment(id)])
-        XCTAssertEqual(routing.enrollmentDestination, id)
     }
 
     func testLauncherVisibilityAndDockReopenWithAndWithoutVisibleWindows() {

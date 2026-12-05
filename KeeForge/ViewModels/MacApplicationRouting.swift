@@ -32,7 +32,6 @@ final class MacApplicationRouting {
     }
 
     private(set) var launchPresentation: LaunchPresentation?
-    private(set) var enrollmentDestination: UUID?
     var canAuthenticate: Bool { isReady && didBeginStartup && launchPresentation == nil }
     private var isReady = false
     private var didBeginStartup = false
@@ -76,13 +75,11 @@ final class MacApplicationRouting {
     }
 
     func receiveEnrollment(targetDatabaseID: UUID?) -> [Effect] {
-        enrollmentDestination = targetDatabaseID
         if let targetDatabaseID { return [.bindEnrollment(targetDatabaseID)] }
         return [.showLauncher, .askEnrollmentDestination]
     }
 
     func chooseEnrollmentDestination(_ databaseID: UUID) -> [Effect] {
-        enrollmentDestination = databaseID
         return [.bindEnrollment(databaseID)]
     }
 
