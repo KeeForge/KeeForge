@@ -684,8 +684,11 @@ final class DatabaseViewModel {
         }
     }
     /// Set for one draft assignment that needs no rebuild: a save's own tree
-    /// replacing its draft, or a discard the lock right after empties anyway.
+    /// replacing its draft.
     @ObservationIgnored private var skipsNextDraftRebuild = false
+    /// The credential store last received this session's draft tree rather
+    /// than the saved one, so dropping the draft must republish.
+    @ObservationIgnored private var credentialStoreShowsDraft = false
     private(set) var contentRevision = 0
     @ObservationIgnored private var sortedEntryOrders = SortedOrderCache()
     @ObservationIgnored private var sortedGroupOrders = SortedOrderCache()
@@ -2789,6 +2792,7 @@ final class DatabaseViewModel {
         sortedEntryOrders.removeAll()
         sortedGroupOrders.removeAll()
         customIconImages.removeAll()
+        credentialStoreShowsDraft = false
         openTimeSHA512 = nil
         AttachmentPreviewFileStore.clear(owner: attachmentPreviewOwnerID)
         saveError = nil
@@ -3051,13 +3055,18 @@ final class DatabaseViewModel {
         skipsNextDraftRebuild = false
     }
 
+    /// The draft goes with the session: `lock()` clears it with `saveConflict`
+    /// and `mergeFailure`. Unlike `discardDraft()` this republishes nothing on
+    /// the main actor, so a lock (iOS backgrounding included) takes no
+    /// list or owner lock; only a draft the credential store shows is put
+    /// right, off the main actor.
     private func discardDraftAndLock(manuallyTriggered: Bool, preservingClipboard: Bool, cause: LockCause?) {
-        skipsNextDraftRebuild = draft != nil
-        discardDraft()
-        skipsNextDraftRebuild = false
+        revokePendingCloudRekey()
+        republishSavedIdentitiesReplacingDraft()
         lock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
     }
 
+    /// Discard, chosen while the session stays unlocked.
     func discardDraft() {
         revokePendingCloudRekey()
         draft = nil
@@ -6273,19 +6282,10 @@ final class DatabaseViewModel {
         }
     }
 
-    private func populateCredentialStoreIfNeeded(root: KPGroup) {
-        guard SettingsService.quickAutoFillEnabled else { return }
-        if !databaseReference.isCloudBacked {
-            guard let sha = openTimeSHA512, PendingLocalSaveStore.permitsPublishingReadCopy(sha512: sha, for: databaseReference.id) else { return }
-        }
-        // Check the persisted registry (not just the in-memory copy, which can
-        // be stale after the list screen toggles the flag): a database with
-        // AutoFill disabled must neither claim the active pointer nor publish
-        // identities — whatever database last populated the credential store
-        // keeps its suggestions untouched.
-        let currentReference = DatabaseListStore.databases
-            .first { $0.id == databaseReference.id } ?? databaseReference
-        guard currentReference.autoFillEnabled else { return }
+    /// Returns whether it published.
+    @discardableResult
+    private func populateCredentialStoreIfNeeded(root: KPGroup) -> Bool {
+        guard Self.permitsPublishingIdentities(for: databaseReference, openTimeSHA512: openTimeSHA512) else { return false }
         DatabaseListStore.activeAutoFillDatabaseID = databaseReference.id
         let signpost = PerformanceSignpost.begin(.credentialStoreRefresh)
         defer { signpost.end() }
@@ -6293,6 +6293,58 @@ final class DatabaseViewModel {
             with: Self.credentialStoreEntries(from: root),
             for: databaseReference.id
         )
+        credentialStoreShowsDraft = false
+        return true
+    }
+
+    /// Blocks on the owner lock for a local database and decodes the registry,
+    /// so a lock calls it only off the main actor.
+    nonisolated private static func permitsPublishingIdentities(
+        for reference: DatabaseReference, openTimeSHA512: Data?
+    ) -> Bool {
+        guard SettingsService.quickAutoFillEnabled else { return false }
+        if !reference.isCloudBacked {
+            guard let openTimeSHA512,
+                  PendingLocalSaveStore.permitsPublishingReadCopy(sha512: openTimeSHA512, for: reference.id) else { return false }
+        }
+        // Check the persisted registry (not just the in-memory copy, which can
+        // be stale after the list screen toggles the flag): a database with
+        // AutoFill disabled must neither claim the active pointer nor publish
+        // identities — whatever database last populated the credential store
+        // keeps its suggestions untouched.
+        let currentReference = DatabaseListStore.databases.first { $0.id == reference.id } ?? reference
+        return currentReference.autoFillEnabled
+    }
+
+    /// A lock that drops a draft the credential store shows (a staged edit is
+    /// published at once) puts the saved tree's identities back, as
+    /// `discardDraft()` does, but checks the gates off the main actor, never
+    /// claims the active pointer, and publishes only while this session is
+    /// still locked in the cycle the lock starts (a later unlock republishes
+    /// by itself). An incremental store refreshes this database's identities
+    /// whoever owns the pointer; a whole-store write happens only while the
+    /// pointer still names this database (decided in the manager's queue).
+    ///
+    /// The task holds the view model strongly: a Mac window closed with
+    /// Don't Save releases its session right after the lock, and by then the
+    /// view model holds no secrets.
+    private func republishSavedIdentitiesReplacingDraft() {
+        guard credentialStoreShowsDraft else { return }
+        credentialStoreShowsDraft = false
+        guard let root = rootGroup else { return }
+        let entries = Self.credentialStoreEntries(from: root)
+        let reference = databaseReference
+        let sha = openTimeSHA512
+        let lockedCycle = lockCycleID + 1
+        Task.detached(priority: .utility) {
+            guard Self.permitsPublishingIdentities(for: reference, openTimeSHA512: sha) else { return }
+            await MainActor.run {
+                guard self.lockCycleID == lockedCycle, self.state == .locked else { return }
+                CredentialIdentityStoreManager.populate(
+                    with: entries, for: reference.id, onlyWhileActiveWithoutIncrementalUpdates: true
+                )
+            }
+        }
     }
 
     /// Refreshes the shared AutoFill cache after an unlock read — local
@@ -6327,7 +6379,9 @@ final class DatabaseViewModel {
     private func refreshCredentialStoreForCurrentTreeIfNeeded() {
         guard case .unlocked = state else { return }
         guard let currentRootGroup else { return }
-        populateCredentialStoreIfNeeded(root: currentRootGroup)
+        if populateCredentialStoreIfNeeded(root: currentRootGroup) {
+            credentialStoreShowsDraft = draft != nil
+        }
     }
 
     func conflictCopyFilename(for filename: String) -> String {

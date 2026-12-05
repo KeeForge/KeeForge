@@ -422,7 +422,18 @@ enum CredentialIdentityStoreManager: Sendable {
     /// not atomic across that boundary. Worst case is a briefly stale or
     /// duplicate suggestion, corrected by the affected database's next
     /// refresh; no IPC or cross-process lock is layered on top.
-    static func populate(with entries: [KPEntry], for databaseID: UUID) {
+    ///
+    /// With `onlyWhileActiveWithoutIncrementalUpdates` (a locked session
+    /// putting back its saved tree after dropping a published draft) a store
+    /// without incremental updates is written only while the active AutoFill
+    /// pointer still names `databaseID`, so a database that does not own that
+    /// store never takes it over; an incremental store refreshes this
+    /// database's identities as usual. Neither path moves the pointer.
+    static func populate(
+        with entries: [KPEntry],
+        for databaseID: UUID,
+        onlyWhileActiveWithoutIncrementalUpdates: Bool = false
+    ) {
         let eligibleEntries = entries.filter { !$0.isExpired() }
         #if DEBUG
         let observer = storeProviderOverrideStorage.getPopulateObserver()
@@ -462,6 +473,11 @@ enum CredentialIdentityStoreManager: Sendable {
                 // The store owns exactly one database's identities here, so a
                 // refresh is a whole-store write and the newly refreshed
                 // database becomes the one macOS suggests from.
+                if onlyWhileActiveWithoutIncrementalUpdates,
+                   DatabaseListStore.activeAutoFillDatabaseID != databaseID {
+                    logger.info("Skipped a republish: another database owns the identity store")
+                    return
+                }
                 do {
                     try await replaceWholeStore(with: databaseIdentities, in: store)
                     logger.info("Replaced identity store with \(passwordIds.count) password + \(passkeyIds.count) passkey + \(otcCount) OTC identities for one database (store has no incremental updates)")

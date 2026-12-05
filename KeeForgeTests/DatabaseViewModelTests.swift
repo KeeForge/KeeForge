@@ -3897,6 +3897,201 @@ final class DatabaseViewModelTests: XCTestCase {
         fake.onMutation = nil
     }
 
+    /// A lock publishes nothing: it neither republishes the tree it tears
+    /// down nor claims the active AutoFill pointer, so it takes no owner or
+    /// list lock on the main actor (iOS backgrounding included).
+    func testLockRequestLeavesTheCredentialStoreAndActivePointerAlone() async throws {
+        let reference = try makeReference()
+        let vm = try makeViewModel(reference: reference)
+        await unlockAwaitingInitialPopulate(vm)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
+        let otherDatabaseID = UUID()
+        DatabaseListStore.activeAutoFillDatabaseID = otherDatabaseID
+        CredentialIdentityStoreManager.populateObserver = { _, _ in
+            XCTFail("Locking must not republish the credential store")
+        }
+
+        vm.lockRequest(manuallyTriggered: true)
+
+        XCTAssertState(vm.state, is: .locked)
+        try? await Task.sleep(for: .milliseconds(200))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, otherDatabaseID)
+    }
+
+    /// A staged edit is published at once, so dropping it at lock puts the
+    /// saved tree's identities back, off the main actor, and the lock still
+    /// clears the draft and everything that hangs off it.
+    func testLockDroppingAPublishedDraftRepublishesTheSavedTree() async throws {
+        let reference = try makeReference()
+        let vm = try makeViewModel(reference: reference)
+        await unlockAwaitingInitialPopulate(vm)
+        let savedEntryIDs = Set(DatabaseViewModel.credentialStoreEntries(from: try XCTUnwrap(vm.rootGroup)).map(\.id))
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        var publishedDraft: [KPEntry] = []
+        let draftPublished = expectation(description: "Staged draft published")
+        CredentialIdentityStoreManager.populateObserver = { _, entries in
+            publishedDraft = entries
+            draftPublished.fulfill()
+        }
+        let unsavedID = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(
+            title: "Unsaved", username: "unsaved-user", password: "unsaved-password",
+            url: "https://unsaved.example.com"
+        ))
+        await fulfillment(of: [draftPublished], timeout: 10)
+        XCTAssertTrue(publishedDraft.contains { $0.id == unsavedID })
+        let republished = expectation(description: "Saved identities republished after the lock")
+        CredentialIdentityStoreManager.populateObserver = { databaseID, entries in
+            XCTAssertEqual(databaseID, reference.id)
+            XCTAssertEqual(Set(entries.map(\.id)), savedEntryIDs)
+            republished.fulfill()
+        }
+
+        vm.lockRequest(force: true, manuallyTriggered: true)
+
+        XCTAssertState(vm.state, is: .locked)
+        XCTAssertNil(vm.draft)
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertNil(vm.mergeFailure)
+        XCTAssertNil(vm.rootGroup)
+        XCTAssertNil(vm.sessionKey)
+        XCTAssertNil(vm.binaryPool)
+        XCTAssertFalse(vm.isDirty)
+        await fulfillment(of: [republished], timeout: 10)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
+    }
+
+    /// On an incremental store every database keeps its own identities, so
+    /// another database owning the pointer is no reason to keep the draft's:
+    /// Lock and Discard drops them without claiming the pointer, even when
+    /// the session is released right after the lock (a Mac window closed with
+    /// Don't Save).
+    func testLockAndDiscardDropsThePublishedDraftWhileAnotherDatabaseOwnsThePointer() async throws {
+        let fake = FakeCredentialIdentityStore()
+        CredentialIdentityStoreManager.storeProviderOverride = fake
+        let sessions = DatabaseSessionStore()
+        let referenceA = try makeReference()
+        var sessionA: DatabaseViewModel? = sessions.adopt(try makeViewModel(reference: referenceA))
+        let unsavedID = try await unlockWithPublishedDraft(try XCTUnwrap(sessionA), in: fake)
+        let referenceB = try makeReference()
+        await unlockAwaitingInitialPopulate(sessions.adopt(try makeViewModel(reference: referenceB)))
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+        try await awaitStoredDatabaseIDs(in: fake, toEqual: [referenceA.id, referenceB.id])
+        XCTAssertTrue(storedEntryIDs(in: fake, database: referenceA.id).contains(unsavedID))
+
+        try XCTUnwrap(sessionA).lockRequest(force: true, manuallyTriggered: true)
+        XCTAssertState(try XCTUnwrap(sessionA).state, is: .locked)
+        XCTAssertTrue(sessions.retire(referenceA.id, force: true))
+        sessionA = nil
+
+        let deadline = ContinuousClock.now + .seconds(10)
+        while storedEntryIDs(in: fake, database: referenceA.id).contains(unsavedID), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        let identitiesOfA = storedEntryIDs(in: fake, database: referenceA.id)
+        XCTAssertFalse(identitiesOfA.contains(unsavedID), "The discarded draft's identity must not stay in the store")
+        XCTAssertFalse(identitiesOfA.isEmpty, "The saved tree's identities must be put back")
+        XCTAssertFalse(storedEntryIDs(in: fake, database: referenceB.id).isEmpty)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+    }
+
+    /// A store without incremental updates holds one database alone; a lock
+    /// of a database that no longer owns it must not take it over.
+    func testLockAndDiscardLeavesAWholeStoreOwnedByAnotherDatabase() async throws {
+        let fake = FakeCredentialIdentityStore()
+        fake.supportsIncrementalUpdatesValue = false
+        CredentialIdentityStoreManager.storeProviderOverride = fake
+        let referenceA = try makeReference()
+        let sessionA = try makeViewModel(reference: referenceA)
+        _ = try await unlockWithPublishedDraft(sessionA, in: fake)
+        let referenceB = try makeReference()
+        await unlockAwaitingInitialPopulate(try makeViewModel(reference: referenceB))
+        try await awaitStoredDatabaseIDs(in: fake, toEqual: [referenceB.id])
+        let republishSkipped = expectation(description: "Republish reached the manager")
+        CredentialIdentityStoreManager.populateObserver = { databaseID, _ in
+            XCTAssertEqual(databaseID, referenceA.id)
+            republishSkipped.fulfill()
+        }
+        let callsBeforeLock = fake.calls
+
+        sessionA.lockRequest(force: true, manuallyTriggered: true)
+
+        await fulfillment(of: [republishSkipped], timeout: 10)
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls, callsBeforeLock, "A lock must not rewrite a store another database owns")
+        XCTAssertEqual(storedDatabaseIDs(in: fake), [referenceB.id])
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+    }
+
+    /// Unlocks, stages a new entry and waits until the store shows it.
+    private func unlockWithPublishedDraft(
+        _ viewModel: DatabaseViewModel, in fake: FakeCredentialIdentityStore
+    ) async throws -> UUID {
+        await unlockAwaitingInitialPopulate(viewModel)
+        let databaseID = viewModel.databaseReference.id
+        let parent = try XCTUnwrap(viewModel.visibleRootGroup?.groups.first { $0.name == "Work" })
+        let unsavedID = try viewModel.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(
+            title: "Unsaved", username: "unsaved-user", password: "unsaved-password",
+            url: "https://unsaved.example.com"
+        ))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !storedEntryIDs(in: fake, database: databaseID).contains(unsavedID), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(storedEntryIDs(in: fake, database: databaseID).contains(unsavedID), "The staged draft must be published")
+        return unsavedID
+    }
+
+    private func storedRecordIdentifiers(in fake: FakeCredentialIdentityStore) -> [CredentialRecordIdentifier] {
+        fake.stored.compactMap { identity in
+            guard let recordIdentifier = identity.recordIdentifier,
+                  case .current(let parsed) = CredentialRecordIdentifier.parse(recordIdentifier)
+            else { return nil }
+            return parsed
+        }
+    }
+
+    private func storedEntryIDs(in fake: FakeCredentialIdentityStore, database: UUID) -> Set<UUID> {
+        Set(storedRecordIdentifiers(in: fake).filter { $0.databaseID == database }.map(\.entryID))
+    }
+
+    private func storedDatabaseIDs(in fake: FakeCredentialIdentityStore) -> Set<UUID> {
+        Set(storedRecordIdentifiers(in: fake).map(\.databaseID))
+    }
+
+    /// Mac system sleep locks every window's session; whichever locks last
+    /// must not take the AutoFill pointer from the database that last
+    /// published.
+    func testSystemLockOfSeveralSessionsKeepsTheActiveAutoFillDatabase() async throws {
+        #if os(iOS)
+        let lockOnBackground = SettingsService.lockOnBackground
+        SettingsService.lockOnBackground = true
+        defer { SettingsService.lockOnBackground = lockOnBackground }
+        #endif
+        let store = DatabaseSessionStore()
+        let referenceB = try makeReference()
+        let sessionB = store.adopt(try makeViewModel(reference: referenceB))
+        await unlockAwaitingInitialPopulate(sessionB)
+        let referenceA = try makeReference()
+        let sessionA = store.adopt(try makeViewModel(reference: referenceA))
+        await unlockAwaitingInitialPopulate(sessionA)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceA.id)
+        // B published last; the fan-out locks A after it.
+        sessionB.populateCredentialStoreIfUnlocked()
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+        CredentialIdentityStoreManager.populateObserver = { _, _ in
+            XCTFail("A system lock must not republish any session")
+        }
+
+        store.handleAppDidEnterBackground()
+
+        XCTAssertState(sessionA.state, is: .locked)
+        XCTAssertState(sessionB.state, is: .locked)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+    }
+
     /// Polls the fake store until the set of database ids owning its tagged
     /// identities equals `expected`. The manager's writes are fire-and-forget
     /// `Task`s, so the store settles a little after `populateObserver` fires.

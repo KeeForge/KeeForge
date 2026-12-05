@@ -32,6 +32,7 @@
 - The mutation queue is per process. The app and extension can overlap, so a refresh must be idempotent; the worst case is a briefly stale suggestion until the database's next refresh.
 - A password identity is a `.URL` identifier `https://<host>`; a one-time-code identity is a `.domain` identifier with the exact host. Only the host is published: no path, port, query, or user info reaches the system store, and never the registrable domain, because the host is all the system list shows to tell subdomains apart.
 - Expired entries are never published.
+- `populate(…onlyWhileActiveWithoutIncrementalUpdates: true)` (a locked session putting back its saved tree after dropping a published draft) never moves the active pointer, and on a store without incremental updates writes nothing unless the pointer still names that database, checked inside the mutation queue.
 - Identities are built only from unlocked entries, so a site-matching rule change that alters them reaches the store at each database's next unlock, which republishes them and drops what earlier rules published. No refresh is possible before that; until then the earlier suggestions stay, and a tapped one still fills the entry its record identifier names. On an unreadable store with two or more AutoFill-enabled databases, the additive-save limit above applies.
 - Legacy bare-UUID identifiers carry no database. They are attributed to the database that was active when they were written, which is why removal passes `includingLegacyIdentifiers` only for the active database.
 
