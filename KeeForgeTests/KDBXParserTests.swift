@@ -1,5 +1,4 @@
 import CryptoKit
-import CommonCrypto
 import XCTest
 import KDBXKit
 import KDBXXML
@@ -1125,44 +1124,6 @@ final class KDBXParserTests: XCTestCase {
         value.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
-    }
-
-    private func referenceAESECBEncryptBlock(_ block: some DataProtocol, key: some DataProtocol) throws -> Data {
-        let blockData = Data(block)
-        let keyData = Data(key)
-        guard blockData.count == kCCBlockSizeAES128, keyData.count == kCCKeySizeAES256 else {
-            throw KDBXCrypto.CryptoError.invalidKey
-        }
-
-        var outData = Data(count: kCCBlockSizeAES128)
-        let outLength = outData.count
-        var bytesWritten = 0
-
-        let status = outData.withUnsafeMutableBytes { outPtr in
-            blockData.withUnsafeBytes { dataPtr in
-                keyData.withUnsafeBytes { keyPtr in
-                    CCCrypt(
-                        CCOperation(kCCEncrypt),
-                        CCAlgorithm(kCCAlgorithmAES),
-                        CCOptions(kCCOptionECBMode),
-                        keyPtr.baseAddress,
-                        keyData.count,
-                        nil,
-                        dataPtr.baseAddress,
-                        blockData.count,
-                        outPtr.baseAddress,
-                        outLength,
-                        &bytesWritten
-                    )
-                }
-            }
-        }
-
-        guard status == kCCSuccess, bytesWritten == kCCBlockSizeAES128 else {
-            throw KDBXCrypto.CryptoError.encryptionFailed
-        }
-
-        return outData
     }
 
     private func fixtureData() throws -> Data {
