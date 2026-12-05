@@ -930,6 +930,62 @@ final class LocalDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(newSHA512, FileDigest.sha512(savedData))
     }
 
+    func testSavedDigestsReuseADigestOnlyForByteIdenticalBuffers() {
+        let digests = LocalDatabaseSaver.SavedDigests()
+        let original = Data((0..<4096).map { UInt8(truncatingIfNeeded: $0 * 7) })
+        XCTAssertEqual(digests.remember(original), FileDigest.sha512(original))
+
+        var copy = Data(Array(original))
+        XCTAssertEqual(digests.sha512(copy), FileDigest.sha512(original))
+        XCTAssertEqual(digests.computedCount, 1, "An identical buffer with its own storage reuses the digest")
+
+        copy[copy.count - 1] ^= 0xFF
+        XCTAssertEqual(digests.sha512(copy), FileDigest.sha512(copy), "Same length, different bytes")
+        XCTAssertEqual(digests.sha512(original.prefix(100)), FileDigest.sha512(original.prefix(100)))
+        XCTAssertEqual(digests.computedCount, 3)
+    }
+
+    func testOrdinarySaveOfALargeDatabaseHashesTheReplacedAndNewBytesOnceEach() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: databaseURL)
+        let added = try makeAttachmentSaveContext(databaseURL: databaseURL, name: "large.bin",
+            growingPoolTo: 12 * 1024 * 1024, incompressible: true)
+        _ = try await LocalDatabaseSaver.save(
+            draft: added.context.draft,
+            reference: reference,
+            compositeKey: added.context.compositeKey,
+            openTimeSHA512: added.context.openTimeSHA512
+        )
+        let largeData = try Data(contentsOf: databaseURL)
+        XCTAssertGreaterThan(largeData.count, 12_000_000)
+        let context = try makeDirtySaveContext(databaseURL: databaseURL, entryTitle: "Large Edit")
+        let digests = LocalDatabaseSaver.SavedDigests()
+        var environment = LocalDatabaseSaver.Environment.live
+        environment.makeSavedDigests = { digests }
+
+        let result = try await LocalDatabaseSaver.save(
+            draft: context.draft,
+            reference: reference,
+            compositeKey: context.compositeKey,
+            openTimeSHA512: context.openTimeSHA512,
+            environment: environment
+        )
+
+        guard case .saved(let newSHA512, _, let commit) = result else {
+            return XCTFail("Expected the save to succeed, got \(result)")
+        }
+        let savedData = try Data(contentsOf: databaseURL)
+        XCTAssertEqual(newSHA512, FileDigest.sha512(savedData))
+        XCTAssertEqual(commit?.purpose, .ordinarySave)
+        let backupURL = try XCTUnwrap(DatabaseListStore.recentBackups(for: reference).first)
+        XCTAssertEqual(try Data(contentsOf: backupURL), largeData, "The backup holds exactly the replaced bytes")
+        let cachedURL = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
+        XCTAssertEqual(try Data(contentsOf: cachedURL), savedData)
+        XCTAssertEqual(try attachmentBytes(in: databaseURL)["large.bin"], added.bytes)
+        XCTAssertEqual(digests.computedCount, 2,
+            "Admission, replacement, completion and cache refresh still read the file but reuse the two digests")
+    }
+
     func testSaveRefreshesSharedCachedCopyWithSavedBytes() async throws {
         let databaseURL = try makeScratchDatabaseCopy()
         let reference = try makeRegisteredReference(for: databaseURL)
@@ -2360,7 +2416,8 @@ final class LocalDatabaseSaverTests: XCTestCase {
     private func makeAttachmentSaveContext(
         databaseURL: URL,
         name: String,
-        growingPoolTo poolByteCount: Int
+        growingPoolTo poolByteCount: Int,
+        incompressible: Bool = false
     ) throws -> (context: SaveContext, bytes: Data) {
         let originalData = try Data(contentsOf: databaseURL)
         let sessionKey = SymmetricKey(size: .bits256)
@@ -2376,6 +2433,9 @@ final class LocalDatabaseSaverTests: XCTestCase {
         let fieldFraming = 5
         let openedPoolByteCount = pool.reduce(0) { $0 + fieldFraming + $1.count }
         var bytes = Data(count: poolByteCount - openedPoolByteCount - fieldFraming - 1)
+        if incompressible {
+            bytes.withUnsafeMutableBytes { arc4random_buf($0.baseAddress, $0.count) }
+        }
         // Unlike any file already there, or the pool entry would be reused.
         bytes[0] = UInt8(pool.count + 1)
 
