@@ -209,3 +209,11 @@ enum CloudProviderError: LocalizedError, Equatable, CloudSyncIssueConvertible {
         return nsError.domain == NSURLErrorDomain && offlineCodes.contains(nsError.code)
     }
 }
+
+extension CloudFile {
+    /// Folders first, then names in case-insensitive order.
+    static func folderFirstByName(_ lhs: CloudFile, _ rhs: CloudFile) -> Bool {
+        if lhs.isFolder != rhs.isFolder { return lhs.isFolder }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+}

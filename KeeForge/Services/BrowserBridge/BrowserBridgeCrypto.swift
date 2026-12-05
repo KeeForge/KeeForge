@@ -9,7 +9,7 @@ enum BrowserBridgeCrypto {
     }
 
     static func clientID(_ publicKey: Data) -> String {
-        SHA256.hash(data: publicKey).prefix(16).map { String(format: "%02x", $0) }.joined()
+        Data(SHA256.hash(data: publicKey).prefix(16)).hexString
     }
 
     static func commitment(client: Data, ephemeral: Data, nonce: Data) -> Data {

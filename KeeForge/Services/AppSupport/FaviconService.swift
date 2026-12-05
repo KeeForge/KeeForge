@@ -145,8 +145,7 @@ enum FaviconService: Sendable {
     // MARK: - Cache Key
 
     static func cacheKey(for domain: String) -> String {
-        let hash = SHA256.hash(data: Data(domain.utf8))
-        return hash.map { String(format: "%02x", $0) }.joined()
+        Data(SHA256.hash(data: Data(domain.utf8))).hexString
     }
 
     // MARK: - Cache Path
