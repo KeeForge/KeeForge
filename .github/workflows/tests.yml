@@ -39,9 +39,9 @@ jobs:
   unit-tests:
     if: github.event_name == 'pull_request'
     runs-on: macos-26
-    # The suite itself takes about half this; the rest is headroom for slow
-    # runners, which have taken the same commit from 28 to over 41 minutes.
-    timeout-minutes: 180
+    # The job takes about 36 minutes; slow runners have taken the same commit
+    # up to half again as long, and the rest is headroom.
+    timeout-minutes: 75
     env:
       SCHEME: KeeForge
       PROJECT: KeeForge.xcodeproj
@@ -131,7 +131,8 @@ jobs:
     # macos-26 tops out at Xcode 26.6, whose Swift 6.3 compiler crashes on the
     # Mac app. xcode-27 is the only GitHub image with Xcode 27.
     runs-on: xcode-27
-    timeout-minutes: 180
+    # About 39 minutes; headroom as for unit-tests.
+    timeout-minutes: 75
     env:
       SCHEME: KeeForgeMac
       PROJECT: KeeForge.xcodeproj
