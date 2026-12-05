@@ -77,6 +77,12 @@ Benchmark wall time: 121 s
 
 What the baseline shows: XML parsing is ~98% of open time and grows linearly (about 1.8 ms per entry with its history). The app model, search index, and everything in the container are small beside it. Saving is dominated by XML serialization, then gzip. With the default Balanced KDF, the KDF adds ~0.1 s to every open and save.
 
+## Changes since the baseline
+
+Same machine and benchmark settings as the baseline, median of 3.
+
+- `<Times>` children other than the three typed dates are no longer parsed as dates, and ISO 8601 date text uses two shared formatters instead of creating two per call. XML -> KDBXDocument: 10,000 entries 17,362 -> 1,869 ms, 2,000 entries 3,461 -> 377 ms; open total at 10,000 entries 17,713 -> 2,215 ms. Save unchanged.
+
 ## Profiling unlock, save, and lock
 
 The app marks its phases with `OSSignposter` intervals in subsystem `KeeForge`, category `Performance` (`KeeForge/Models/PerformanceSignpost.swift`). An interval carries only its fixed phase name, never data. When nothing records them, each costs a flag check.

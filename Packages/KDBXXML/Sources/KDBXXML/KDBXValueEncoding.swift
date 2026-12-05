@@ -52,13 +52,20 @@ extension Date {
             self = date
             return
         }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = fractional.date(from: trimmed) ?? ISO8601DateFormatter().date(from: trimmed) else {
+        guard let date = Self.isoFractional.date(from: trimmed) ?? Self.isoWhole.date(from: trimmed) else {
             return nil
         }
         self = date
     }
+
+    // Shared because creating a formatter costs far more than parsing. ISO8601DateFormatter is
+    // documented thread-safe but not Sendable; these are never mutated after creation.
+    nonisolated(unsafe) private static let isoWhole = ISO8601DateFormatter()
+    nonisolated(unsafe) private static let isoFractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
 
     private var kdbxSeconds: Int64 {
         let interval = timeIntervalSinceReferenceDate - Self.kdbxEpochOffset

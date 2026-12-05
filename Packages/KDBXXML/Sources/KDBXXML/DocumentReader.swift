@@ -240,14 +240,18 @@ final class DocumentReader: NSObject, XMLParserDelegate {
             }
 
         case .times(let owner):
-            switch (child.name, Date(kdbxText: text)) {
-            case ("CreationTime", let date?): owner.times.creationTime = date
-            case ("LastModificationTime", let date?): owner.times.lastModificationTime = date
-            case ("LocationChanged", let date?): owner.times.locationChanged = date
-            default:
+            // Only the typed children are parsed as dates; the rest are kept as fragments unread.
+            let field: WritableKeyPath<KDBXDocument.Times, Date?>? = switch child.name {
+            case "CreationTime": \.creationTime
+            case "LastModificationTime": \.lastModificationTime
+            case "LocationChanged": \.locationChanged
+            default: nil
+            }
+            guard let field, let date = Date(kdbxText: text) else {
                 owner.unknownXML.append(xml: xml, path: ["Times"], insertionIndex: owner.timesKnownChildCount)
                 return
             }
+            owner.times[keyPath: field] = date
             owner.timesKnownChildCount += 1
 
         case .string(let field):
