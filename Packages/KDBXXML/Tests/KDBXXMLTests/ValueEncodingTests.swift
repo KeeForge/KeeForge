@@ -97,11 +97,27 @@ final class ValueEncodingTests: XCTestCase {
         XCTAssertNil(KDBXDocument.InheritableBool(xmlText: "yes"))
     }
 
+    func test_xmlText_combiningMarksDoNotHideCharactersFromEscaping() {
+        // A combining mark joins the character before it into one grapheme,
+        // which hid `<` and `&` from a `replacingOccurrences` search.
+        let text = "a<\u{338}b &\u{301} >\u{338} x\r\ny"
+        let escaped = XMLText.escape(text)
+        XCTAssertEqual(escaped, "a&lt;\u{338}b &amp;\u{301} &gt;\u{338} x&#xD;\ny")
+        XCTAssertEqual(XMLText.unescape(escaped), text)
+        XCTAssertEqual(XMLText.unescape(XMLText.escapeAttribute("\"\u{301}'\u{301}")), "\"\u{301}'\u{301}")
+    }
+
     func test_xmlText_escapingRoundTrips() {
         let text = "a & b < c > d \" e ' f \r g"
         XCTAssertEqual(XMLText.escape(text), "a &amp; b &lt; c &gt; d \" e ' f &#xD; g")
         XCTAssertEqual(XMLText.unescape(XMLText.escapeAttribute(text)), text)
         XCTAssertEqual(XMLText.unescape("&amp;lt;"), "&lt;", "&amp; is resolved last")
+        XCTAssertEqual(XMLText.escapeAttribute(text), "a &amp; b &lt; c &gt; d &quot; e &apos; f &#xD; g")
+        XCTAssertEqual(XMLText.unescape("&lt;&gt;&quot;&apos;&#xD;&amp;"), "<>\"'\r&")
+        XCTAssertEqual(XMLText.unescape("&unknown; & &amp"), "&unknown; & &amp", "other ampersands are kept")
+        XCTAssertEqual(XMLText.unescape("plain"), "plain")
+        XCTAssertEqual(XMLText.escape("plain é"), "plain é")
+        XCTAssertEqual(XMLText.escape(""), "")
         XCTAssertEqual(XMLText.splitTags(" a ,b;; c\n"), ["a", "b", "c"])
         XCTAssertEqual(XMLText.splitTags("a\n,b"), ["a\n", "b"], "pieces trim spaces, not newlines")
     }

@@ -82,6 +82,7 @@ What the baseline shows: XML parsing is ~98% of open time and grows linearly (ab
 Same machine and benchmark settings as the baseline, median of 3.
 
 - `<Times>` children other than the three typed dates are no longer parsed as dates, and ISO 8601 date text uses two shared formatters instead of creating two per call. XML -> KDBXDocument: 10,000 entries 17,362 -> 1,869 ms, 2,000 entries 3,461 -> 377 ms; open total at 10,000 entries 17,713 -> 2,215 ms. Save unchanged.
+- The reader renders a preserved fragment only when it records one, escaping and unescaping are one pass over the UTF-8 bytes, and the reader no longer runs a protocol cast on every child of an entry or group. XML -> KDBXDocument: 10,000 entries 1,788 -> 735 ms, 2,000 entries 352 -> 145 ms; open total at 10,000 entries 2,118 -> 985 ms. XML serialize at 10,000 entries 1,241 -> 917 ms (median of 5). Most of what remains in the read is `XMLParser` itself: libxml2 and bridging each element's name, text, and attribute dictionary to Swift.
 
 ## Profiling unlock, save, and lock
 

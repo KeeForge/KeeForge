@@ -24,10 +24,11 @@
 - Display settings on iPhone and iPad show the Entry List sort options before Privacy.
 - Unsaved local changes can be exported as an encrypted snapshot from Database Details, including during save recovery.
 - AutoFill changes waiting for a local database can be exported as their original encrypted snapshots in Database Details. Removing a database preserves these changes until you explicitly discard them.
-- Large databases open much faster: reading the database after unlocking takes about a tenth of the time it did.
+- Large databases open and save faster: reading the database after unlocking takes less than a tenth of the time it did, and writing it when you save about a quarter less.
 
 ### Fixes
 
+- Fix saving a database whose text has `<` or `&` followed by an accent or other combining mark, which made the saved file fail to open.
 - On Mac, the SSH agent now starts for accounts with long names (#309). When the socket path in the app's container would be longer than macOS allows, the agent uses a shorter location, and Settings → SSH Agent says when the path is still too long. Existing `~/.ssh/config` lines keep working.
 - A login created with AutoFill's Create Login for This Site now shows up in KeeForge as soon as you return to an unlocked cloud database (#323). Sync Now uploads waiting AutoFill changes first, no longer offers to merge a change that is only waiting to upload, and says plainly when changes are saved on this device but not uploaded yet (#324).
 - Typing in the AutoFill picker's search no longer lags on large databases, and it now matches tags and ignores accents like the app's search (#326).

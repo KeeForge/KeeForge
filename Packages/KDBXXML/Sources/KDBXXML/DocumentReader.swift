@@ -58,15 +58,14 @@ final class DocumentReader: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        guard let index = stack.indices.last, stack[index].role.capturesXML else { return }
+        guard let index = stack.indices.last, stack[index].capturesXML else { return }
         stack[index].text += string
-        stack[index].content += XMLText.escape(string)
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?,
                 qualifiedName qName: String?) {
         var frame = stack.removeLast()
-        if frame.name == "Value", frame.attributes["Protected"]?.lowercased() == "true" {
+        if frame.isProtectedValue {
             // The stream spans every protected value in document order, opaque
             // ones included, so each is unmasked here whatever its context.
             guard let masked = Data(
@@ -77,15 +76,13 @@ final class DocumentReader: NSObject, XMLParserDelegate {
                 return
             }
             frame.text = String(decoding: innerStream.apply(masked), as: UTF8.self)
-            frame.content = XMLText.escape(frame.text)
+            frame.renderedContent = ""
+            frame.renderedTextLength = 0
         }
         guard let parentIndex = stack.indices.last else { return }
-        let xml = frame.role.capturesXML
-            ? XMLText.element(frame.name, attributes: frame.attributes, content: frame.content)
-            : ""
-        take(frame, xml: xml, into: stack[parentIndex].role)
-        if stack[parentIndex].role.capturesXML {
-            stack[parentIndex].content += xml
+        take(frame, into: stack[parentIndex].role)
+        if stack[parentIndex].capturesXML {
+            stack[parentIndex].appendChild(frame.xml)
         }
     }
 
@@ -110,9 +107,14 @@ final class DocumentReader: NSObject, XMLParserDelegate {
         case (.entry(let entry), "History"):
             entry.historyKnownChildCount = 0
             return .history(entry)
-        case (.entry(let owner as TimesOwner), "Times"), (.group(let owner as TimesOwner), "Times"):
-            owner.timesKnownChildCount = 0
-            return .times(owner)
+        // Separate cases: an `as TimesOwner` pattern costs a runtime
+        // conformance check on every child of an entry or group.
+        case (.entry(let entry), "Times"):
+            entry.timesKnownChildCount = 0
+            return .times(entry)
+        case (.group(let group), "Times"):
+            group.timesKnownChildCount = 0
+            return .times(group)
         case (.entry, "String"):
             return .string(StringBuilder())
         case (.entry, "Binary"):
@@ -128,7 +130,8 @@ final class DocumentReader: NSObject, XMLParserDelegate {
 
     /// Stores `child` in `parent`: as typed data when the parent models it,
     /// otherwise as an opaque fragment at the parent's current count.
-    private func take(_ child: Frame, xml: String, into parent: Role) {
+    /// A fragment's XML is rendered only on the paths that record one.
+    private func take(_ child: Frame, into parent: Role) {
         let text = child.text
         switch parent {
         case .leaf:
@@ -138,7 +141,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
             switch child.role {
             case .meta: documentSlot = max(documentSlot, 1)
             case .root: documentSlot = 2
-            default: unknownXML.append(xml: xml, insertionIndex: documentSlot)
+            default: unknownXML.append(xml: child.xml, insertionIndex: documentSlot)
             }
 
         case .meta(let meta):
@@ -162,7 +165,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
             if accepted {
                 meta.knownChildCount += 1
             } else {
-                meta.unknownXML.append(xml: xml, insertionIndex: meta.knownChildCount)
+                meta.unknownXML.append(xml: child.xml, insertionIndex: meta.knownChildCount)
             }
 
         case .root(let root):
@@ -171,7 +174,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
             case .group(let group): root.groups.append(group.build())
             case .deletedObjects: break
             default:
-                root.unknownXML.append(xml: xml, insertionIndex: root.knownChildCount)
+                root.unknownXML.append(xml: child.xml, insertionIndex: root.knownChildCount)
                 return
             }
             root.knownChildCount += 1
@@ -194,7 +197,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
                 case "EnableSearching" where KDBXDocument.InheritableBool(xmlText: text) != nil:
                     group.enableSearching = KDBXDocument.InheritableBool(xmlText: text)
                 default:
-                    group.unknownXML.append(xml: xml, insertionIndex: group.knownChildCount)
+                    group.unknownXML.append(xml: child.xml, insertionIndex: group.knownChildCount)
                     return
                 }
             }
@@ -207,7 +210,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
                 entry.strings.append(KDBXDocument.Field(key: field.key, value: field.value, isProtected: field.isProtected))
             case .binary(let binary):
                 guard let ref = binary.validRef else {
-                    entry.unknownXML.append(xml: xml, insertionIndex: entry.knownChildCount)
+                    entry.unknownXML.append(xml: child.xml, insertionIndex: entry.knownChildCount)
                     return
                 }
                 // Attachments count in the opaque position space but not in
@@ -224,7 +227,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
                 case "IconID": entry.iconID = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
                 case "Tags": entry.tags = XMLText.splitTags(text)
                 default:
-                    entry.unknownXML.append(xml: xml, insertionIndex: entry.knownChildCount)
+                    entry.unknownXML.append(xml: child.xml, insertionIndex: entry.knownChildCount)
                     return
                 }
             }
@@ -236,7 +239,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
                 owner.history.append(entry.build())
                 owner.historyKnownChildCount += 1
             } else {
-                owner.unknownXML.append(xml: xml, path: ["History"], insertionIndex: owner.historyKnownChildCount)
+                owner.unknownXML.append(xml: child.xml, path: ["History"], insertionIndex: owner.historyKnownChildCount)
             }
 
         case .times(let owner):
@@ -248,7 +251,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
             default: nil
             }
             guard let field, let date = Date(kdbxText: text) else {
-                owner.unknownXML.append(xml: xml, path: ["Times"], insertionIndex: owner.timesKnownChildCount)
+                owner.unknownXML.append(xml: child.xml, path: ["Times"], insertionIndex: owner.timesKnownChildCount)
                 return
             }
             owner.times[keyPath: field] = date
@@ -259,7 +262,7 @@ final class DocumentReader: NSObject, XMLParserDelegate {
             case "Key": field.key = text
             case "Value":
                 field.value = text
-                field.isProtected = child.attributes["Protected"]?.lowercased() == "true"
+                field.isProtected = child.isProtectedValue
             default: break
             }
 
@@ -298,10 +301,50 @@ private struct Frame {
     let name: String
     let attributes: [String: String]
     let role: Role
+    let capturesXML: Bool
+    let isProtectedValue: Bool
     /// Direct text, unescaped. Only for roles that capture XML.
     var text = ""
-    /// Rendered children and escaped text. Only for roles that capture XML.
-    var content = ""
+    /// Escaped text and rendered children up to the last child. Text after it
+    /// is escaped only when the element is rendered.
+    var renderedContent = ""
+    /// UTF-8 length of the prefix of `text` already in `renderedContent`.
+    var renderedTextLength = 0
+
+    init(name: String, attributes: [String: String], role: Role) {
+        self.name = name
+        self.attributes = attributes
+        self.role = role
+        capturesXML = role.capturesXML
+        isProtectedValue = name == "Value" && attributes["Protected"].map(Self.isTrue) == true
+    }
+
+    /// The element as a canonical fragment. Only capturing roles reach a
+    /// fragment: every typed container's typed children are stored, not rendered.
+    var xml: String {
+        XMLText.element(name, attributes: attributes, content: renderedContent + escapedTextTail)
+    }
+
+    mutating func appendChild(_ xml: String) {
+        renderedContent += escapedTextTail
+        renderedContent += xml
+        renderedTextLength = text.utf8.count
+    }
+
+    /// Escaping is per byte, so escaping the text in pieces renders the same
+    /// content as escaping it whole.
+    private var escapedTextTail: String {
+        guard renderedTextLength > 0 else { return XMLText.escape(text) }
+        let utf8 = text.utf8
+        guard renderedTextLength < utf8.count else { return "" }
+        let tail = utf8.index(utf8.startIndex, offsetBy: renderedTextLength)
+        return XMLText.escape(String(text[tail...]))
+    }
+
+    /// `true` in any case, as KeePass reads `Protected`.
+    private static func isTrue(_ value: String) -> Bool {
+        value.utf8.count == 4 && value.utf8.elementsEqual("true".utf8) { $0 | 0x20 == $1 }
+    }
 }
 
 private enum Role {
