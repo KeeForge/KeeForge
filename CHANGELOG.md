@@ -24,7 +24,7 @@
 - Display settings on iPhone and iPad show the Entry List sort options before Privacy.
 - Unsaved local changes can be exported as an encrypted snapshot from Database Details, including during save recovery.
 - AutoFill changes waiting for a local database can be exported as their original encrypted snapshots in Database Details. Removing a database preserves these changes until you explicitly discard them.
-- Large databases open and save faster: reading the database after unlocking takes less than a tenth of the time it did, and saving takes under a third.
+- Large databases open and save faster: reading the database after unlocking takes less than a tenth of the time it did, and saving takes under a third. Opening also needs less memory, which helps AutoFill, and databases encrypted with ChaCha20 decrypt about three times faster.
 
 ### Fixes
 

@@ -10,6 +10,8 @@
 - Resource limits come from the caller as a `KDFExecutionPolicy`. The app's presets are in `KeeForge/Models/KDFExecutionPolicy+App.swift`.
 - Saving is `prepareHeader` → caller serializes against `header.innerStreamKey` → `seal`. Every prepared header has fresh seeds, IV, inner stream key, and KDF salt, and a ChaCha20 inner stream.
 - Wipe transient key material with `SecureWipe`, under the rules in its header comment.
+- A read holds one full-size buffer per stage: HMAC blocks are authenticated as slices of the file and appended into a reserved buffer, ChaCha20 decrypts in place, gzip output is reserved from the trailer's size hint (only for gzip input, capped at the limit and at deflate's maximum expansion), and the XML is shifted to the front of the decrypted payload so `Payload.xml` stays zero-based. `seal` likewise frames slices of the encrypted payload into one reserved output, and ChaCha20 encrypts in place. Keep new steps from adding a whole-payload copy; the AutoFill extension has a hard memory limit.
+- ChaCha20 makes four blocks at a time in SIMD lanes into one keystream buffer that is overwritten in place; `wipe()` zeroes it with the key words. `ChaCha20ReferenceTests` checks it against the old one-block implementation kept as an oracle.
 
 ## Public surface
 

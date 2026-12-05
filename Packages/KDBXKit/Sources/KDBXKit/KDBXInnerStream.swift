@@ -82,6 +82,9 @@ public struct KDBXInnerStream {
         case .salsa20(let initialState):
             return xorSalsa20(data, initialState: initialState)
         case .chacha20(var keystream):
+            // Drop the stored copy first, so the keystream buffer is written in
+            // place rather than copied (and the old bytes freed) on every value.
+            mode = .none
             let result = keystream.xor(data)
             mode = .chacha20(keystream)
             return result
