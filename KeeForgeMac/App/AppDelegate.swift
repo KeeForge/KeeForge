@@ -17,8 +17,8 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
     private var browserBridgePrompts: MacBrowserBridgePrompts?
     private let browserHostRepairObservation = MacObservation()
     private lazy var browserHosts = BrowserHostInstaller { [weak self] request in
-        await MacFilePanels.presentAsSheet(MacFilePanels.makeBrowserFolderPanel(for: request),
-                                           on: self?.settingsWindowController?.window)
+        await MacFilePanels.presentSaveAsSheet(MacFilePanels.makeBrowserFolderPanel(for: request),
+                                               on: self?.settingsWindowController?.window)
     }
     private let macSSHAgent = MacSSHAgentController()
     private let appAppearance = MacAppAppearance()
