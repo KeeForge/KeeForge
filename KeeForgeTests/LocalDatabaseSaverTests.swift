@@ -1488,6 +1488,35 @@ final class LocalDatabaseSaverTests: XCTestCase {
         XCTAssertTrue(opened.rootGroup.allEntries.contains { $0.title == "Installed Once After Move" })
     }
 
+    func testCacheRefreshLeavesAnIdenticalCacheUnwrittenAndStillRefusesChangedOriginals() throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: databaseURL)
+        let bytes = try Data(contentsOf: databaseURL)
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        func inode() throws -> UInt64 {
+            try XCTUnwrap((try FileManager.default.attributesOfItem(atPath: cacheURL.path)[.systemFileNumber] as? NSNumber)?.uint64Value)
+        }
+
+        XCTAssertEqual(try LocalDatabaseSaver.cacheLocalSnapshot(bytes, for: reference), .written)
+        let written = try inode()
+        XCTAssertEqual(try LocalDatabaseSaver.cacheLocalSnapshot(bytes, for: reference, sha512: FileDigest.sha512(bytes)), .alreadyCurrent)
+        XCTAssertEqual(try inode(), written, "Identical bytes must not be rewritten")
+
+        var stale = bytes
+        stale[stale.count - 1] ^= 0xFF
+        try stale.write(to: cacheURL)
+        XCTAssertEqual(try LocalDatabaseSaver.cacheLocalSnapshot(bytes, for: reference), .written)
+        XCTAssertEqual(try Data(contentsOf: cacheURL), bytes)
+
+        // The skip comes after the original is re-read: bytes the file no
+        // longer holds are refused even when the cache already holds them.
+        try stale.write(to: databaseURL)
+        XCTAssertThrowsError(try LocalDatabaseSaver.cacheLocalSnapshot(bytes, for: reference)) { error in
+            XCTAssertEqual(error as? PendingLocalSaveStore.OwnershipError, .targetChanged)
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), bytes)
+    }
+
     func testDurableBookmarkRenewalPublishesOnlyItsAuthenticatedSnapshotThroughTheRealFences() async throws {
         let setup = try makeRenewedSnapshot()
         let renewal = try XCTUnwrap(setup.renewal)

@@ -729,6 +729,41 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cachedURL), try Data(contentsOf: sourceURL))
     }
 
+    /// The cache refresh runs alongside the KDF and parse, but every attempt
+    /// joins it: a failed attempt has refreshed a stale cache by the time it
+    /// reports, read keys publish only after it, and an unchanged cache is
+    /// left unwritten.
+    func testUnlockJoinsTheSharedCacheRefreshAndLeavesAnUnchangedCacheUnwritten() async throws {
+        let reference = try makeReference()
+        let source = try Data(contentsOf: fixtureURL())
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let cacheAtKeyPublication = OSAllocatedUnfairLock<[Data?]>(initialState: [])
+        let vm = DatabaseViewModel(databaseReference: reference, localReadKeyPersistOperation: { _, _, _ in
+            cacheAtKeyPublication.withLock { $0.append(try? Data(contentsOf: cacheURL)) }
+            return true
+        })
+        var stale = source
+        stale[stale.count - 1] ^= 0xFF
+        try writeAtomicallyAndDurably(stale, to: cacheURL, directoryAnchor: AppGroupContainer.url)
+
+        await vm.unlock(password: "wrong password")
+        XCTAssertState(vm.state, is: .error)
+        XCTAssertEqual(try Data(contentsOf: cacheURL), source)
+
+        try writeAtomicallyAndDurably(stale, to: cacheURL, directoryAnchor: AppGroupContainer.url)
+        await vm.unlock(password: fixturePassword)
+        XCTAssertState(vm.state, is: .unlocked)
+        XCTAssertEqual(cacheAtKeyPublication.withLock { $0 }, [source])
+
+        let inode = { try FileManager.default.attributesOfItem(atPath: cacheURL.path)[.systemFileNumber] as? NSNumber }
+        let refreshed = try inode()
+        vm.lock()
+        await vm.unlock(password: fixturePassword)
+        XCTAssertState(vm.state, is: .unlocked)
+        XCTAssertEqual(try inode(), refreshed, "An unchanged cache is not rewritten")
+        XCTAssertEqual(try Data(contentsOf: cacheURL), source)
+    }
+
     func testUnlockCapturesOpenTimeSHA512() async throws {
         let vm = try makeViewModel()
         let expectedHash = FileDigest.sha512(try Data(contentsOf: fixtureURL()))

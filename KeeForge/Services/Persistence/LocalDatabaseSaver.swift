@@ -725,18 +725,19 @@ enum LocalDatabaseSaver {
         case lease, location, reference, owner, target, write, coordination
     }
 
+    @discardableResult
     static func cacheLocalSnapshot(
         _ data: Data, for reference: DatabaseReference, lease capturedLease: PendingLocalSaveStore.CacheReadLease? = nil,
-        allowNewReference: Bool = false, legacyMigrationSource: URL? = nil,
+        allowNewReference: Bool = false, legacyMigrationSource: URL? = nil, sha512: Data? = nil,
         onFailure: (CachePublicationStage, Error) -> Void = { _, _ in },
         scopeIO: SecurityScopeIO = .init()
-    ) throws {
+    ) throws -> CachePublicationOutcome {
         var stage = CachePublicationStage.lease
         do {
             var lease = try capturedLease ?? PendingLocalSaveStore.captureCacheReadLease(for: reference)
             guard lease.reference.matches(reference) else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
             stage = .location
-            let sha = observedSHA512(data)
+            let sha = sha512 ?? observedSHA512(data)
             let committedTarget = committedCacheTarget(for: reference, sha512: sha)
             let resolved: ResolvedLocation?
             if let scoped = scopedOriginalLocation {
@@ -750,17 +751,17 @@ enum LocalDatabaseSaver {
             if lease.bookmarkRenewal == nil { lease.bookmarkRenewal = location.bookmarkRenewal }
             let cache = DatabaseListStore.cacheLocation(for: reference)
             let primary = canonicalPath(of: cache) == canonicalPath(of: location.url)
-            if primary && !allowNewReference { return }
+            if primary && !allowNewReference { return .primary }
             let access = location.usesSecurityScope && scopeIO.begin(location.url)
             defer { if access { scopeIO.end(location.url) } }
             stage = .reference
-            try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: allowNewReference, lease: lease) {
+            return try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: allowNewReference, lease: lease) {
                 var error: NSError?
-                var result: Result<Void, Error>?
+                var result: Result<CachePublicationOutcome, Error>?
                 func publish(original: URL?, destination: URL) {
                     result = Result {
                         stage = .owner
-                        try PendingLocalSaveStore.withCachePublicationAuthorization(for: reference.id, sha512: sha, lease: lease) {
+                        return try PendingLocalSaveStore.withCachePublicationAuthorization(for: reference.id, sha512: sha, lease: lease) {
                             stage = .target
                             if let original {
                                 if let committedTarget {
@@ -769,12 +770,14 @@ enum LocalDatabaseSaver {
                                 if let renewal = lease.bookmarkRenewal {
                                     guard try PendingLocalSaveStore.targetIdentity(at: original) == renewal.target else { throw PendingLocalSaveStore.OwnershipError.targetChanged }
                                 }
-                                guard observedSHA512(try Data(contentsOf: original)) == sha else { throw PendingLocalSaveStore.OwnershipError.targetChanged }
+                                guard try Data(contentsOf: original) == data else { throw PendingLocalSaveStore.OwnershipError.targetChanged }
+                                if cacheHolds(data, at: destination) { return .alreadyCurrent }
                             } else {
                                 guard !FileManager.default.fileExists(atPath: destination.path) else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
                             }
                             stage = .write
                             try writeAtomicallyAndDurably(data, to: destination, directoryAnchor: anchor)
+                            return .written
                         }
                     }
                 }
@@ -787,12 +790,30 @@ enum LocalDatabaseSaver {
                 }
                 if let error { stage = .coordination; throw error }
                 guard let result else { throw SaveError.databaseLocationUnavailable }
-                try result.get()
+                return try result.get()
             }
         } catch {
             onFailure(stage, error)
             throw error
         }
+    }
+
+    enum CachePublicationOutcome: Sendable, Equatable {
+        /// The reference has no separate cache: its file is the database.
+        case primary
+        /// The cache already held exactly these bytes, so nothing was written.
+        case alreadyCurrent
+        case written
+    }
+
+    /// Whether the cache file is a regular file holding exactly `data`. The
+    /// size check spares reading a cache that cannot match.
+    private static func cacheHolds(_ data: Data, at url: URL) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.size] as? NSNumber)?.intValue == data.count,
+              let cached = try? Data(contentsOf: url) else { return false }
+        return cached == data
     }
 
     private static func invalidateOlderLocalCache(

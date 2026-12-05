@@ -1429,13 +1429,16 @@ final class DatabaseViewModel {
 
         var encryptedData: Data?
         var cloudSyncStatus: CloudSyncResolution.Status?
+        var cachePublication: Task<Void, Never>?
+        var cloudReadReference: PendingCloudReadReference?
 
         do {
             let readResult = try await readDatabaseData(attempt: attempt)
             let data = readResult.data
             encryptedData = data
             cloudSyncStatus = readResult.cloudSyncStatus
-            await cacheDatabaseCopyForLocalDatabase(data, lease: readResult.cacheLease)
+            cloudReadReference = readResult.cloudReference
+            cachePublication = startLocalCachePublication(data, sha512: readResult.sha512, lease: readResult.cacheLease)
 
             let hardwareKey = databaseReference.hardwareKey
             let compositeKey: SymmetricKey
@@ -1457,12 +1460,15 @@ final class DatabaseViewModel {
 
             let unlockPayload = try await Self.openForUnlock(
                 data: data,
+                sha512: readResult.sha512,
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: nil,
                 usesHardwareKey: hardwareKey != nil,
                 includesProtectedFields: includesProtectedFields
             )
+            await cachePublication?.value
+            try await applyCloudReadReference(cloudReadReference)
 
             guard finishUnlockAttempt(attempt) else { return }
             let readCycle = lockCycleID
@@ -1487,6 +1493,8 @@ final class DatabaseViewModel {
                   keyCommitPublicationActionID == attempt else { return }
             if completed { await mergePendingLocalSaves() }
         } catch {
+            await cachePublication?.value
+            try? await applyCloudReadReference(cloudReadReference)
             guard finishUnlockAttempt(attempt) else { return }
             let diagnostics = makeUnlockDiagnostics(
                 unlockMethod: .password,
@@ -1511,6 +1519,8 @@ final class DatabaseViewModel {
 
         var encryptedData: Data?
         var cloudSyncStatus: CloudSyncResolution.Status?
+        var cachePublication: Task<Void, Never>?
+        var cloudReadReference: PendingCloudReadReference?
 
         do {
             let hardwareKey = databaseReference.hardwareKey
@@ -1547,7 +1557,8 @@ final class DatabaseViewModel {
             let data = readResult.data
             encryptedData = data
             cloudSyncStatus = readResult.cloudSyncStatus
-            await cacheDatabaseCopyForLocalDatabase(data, lease: readResult.cacheLease)
+            cloudReadReference = readResult.cloudReference
+            cachePublication = startLocalCachePublication(data, sha512: readResult.sha512, lease: readResult.cacheLease)
             let compositeKey = if let hardwareKey {
                 try await hardwareKeyCompositeKey(
                     preKey: storedKey,
@@ -1562,12 +1573,15 @@ final class DatabaseViewModel {
 
             let unlockPayload = try await Self.openForUnlock(
                 data: data,
+                sha512: readResult.sha512,
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: quickUnlockKeys.expressKey,
                 usesHardwareKey: hardwareKey != nil,
                 includesProtectedFields: includesProtectedFields
             )
+            await cachePublication?.value
+            try await applyCloudReadReference(cloudReadReference)
 
             // A superseded attempt unlocked nothing; the lock that ended it
             // owns the screen.
@@ -1585,12 +1599,15 @@ final class DatabaseViewModel {
             )
             let completed = await publishReadKeys(readResult.readProof,
                 keys: QuickUnlockKeys(storedKey: storedKey, expressKey: hardwareKey == nil ? unlockPayload.expressKey : nil),
-                masterKeyEntered: false, actionID: attempt, expectedCycle: readCycle)
+                masterKeyEntered: false, usedCachedExpressKey: hardwareKey == nil && unlockPayload.usedCachedExpressKey,
+                actionID: attempt, expectedCycle: readCycle)
             guard readCycle == lockCycleID, case .unlocked = state,
                   keyCommitPublicationActionID == attempt else { return .failed }
             if completed { await mergePendingLocalSaves() }
             return .unlocked
         } catch {
+            await cachePublication?.value
+            try? await applyCloudReadReference(cloudReadReference)
             guard finishUnlockAttempt(attempt) else { return .failed }
             if let outcome = Self.biometricOutcomeLeavingDatabaseLocked(for: error) {
                 canRemoveMissingDocumentsFile = false
@@ -5460,6 +5477,8 @@ final class DatabaseViewModel {
         let openTimeSHA512: Data
         let binaryPool: BinaryPool
         var expressKey: ExpressUnlockKey?
+        /// The stored express key opened this version, so the stored key opens it too.
+        var usedCachedExpressKey = false
         var encryptedSnapshot: Data? = nil
         var derivedIndexes: DerivedIndexes? = nil
         /// What a save of this version reuses instead of parsing it again.
@@ -5468,6 +5487,7 @@ final class DatabaseViewModel {
 
     nonisolated private static func openForUnlock(
         data: Data,
+        sha512: Data?,
         compositeKey: SymmetricKey,
         sessionKey: SymmetricKey,
         expressKey: ExpressUnlockKey?,
@@ -5477,6 +5497,7 @@ final class DatabaseViewModel {
         try await Task.detached(priority: .userInitiated) {
             let signpost = PerformanceSignpost.begin(.unlockDecryptAndParse)
             defer { signpost.end() }
+            let openTimeSHA512 = sha512 ?? FileDigest.sha512(data)
             // A hardware-key composite key carries the YubiKey response. Its
             // KDF output is never reused or stored, or quick unlock would
             // open the database without the YubiKey.
@@ -5491,7 +5512,7 @@ final class DatabaseViewModel {
                     rootGroup: parsed.rootGroup,
                     meta: parsed.meta,
                     formatVersion: parsed.header.formatVersion,
-                    openTimeSHA512: FileDigest.sha512(data),
+                    openTimeSHA512: openTimeSHA512,
                     binaryPool: BinaryPool(rawFields: parsed.header.innerHeaderBinaryFields), encryptedSnapshot: data,
                     derivedIndexes: buildDerivedIndexes(root: parsed.rootGroup, includesProtectedFields: includesProtectedFields),
                     innerHeader: .init(readFrom: parsed.header)
@@ -5509,9 +5530,9 @@ final class DatabaseViewModel {
                 rootGroup: opened.rootGroup,
                 meta: opened.meta,
                 formatVersion: opened.header.formatVersion,
-                openTimeSHA512: FileDigest.sha512(data),
+                openTimeSHA512: openTimeSHA512,
                 binaryPool: BinaryPool(rawFields: opened.header.innerHeaderBinaryFields),
-                expressKey: opened.keyToStore, encryptedSnapshot: data,
+                expressKey: opened.keyToStore, usedCachedExpressKey: opened.usedCachedKey, encryptedSnapshot: data,
                 derivedIndexes: buildDerivedIndexes(root: opened.rootGroup, includesProtectedFields: includesProtectedFields),
                 innerHeader: .init(readFrom: opened.header)
             )
@@ -5845,9 +5866,12 @@ final class DatabaseViewModel {
         ReviewPromptService.noteSuccessfulUnlock(followsError: followsFailedAttempt)
     }
 
+    /// `usedCachedExpressKey`: the stored express key opened this version,
+    /// so a quick unlock may skip writing back the items it just read
+    /// (`QuickUnlockKeychain.isRewriteRedundant`).
     private func publishReadKeys(
         _ read: PendingLocalSaveStore.ReadKeyPublication?, keys: QuickUnlockKeys,
-        masterKeyEntered: Bool, actionID: UUID, expectedCycle: Int
+        masterKeyEntered: Bool, usedCachedExpressKey: Bool = false, actionID: UUID, expectedCycle: Int
     ) async -> Bool {
         guard databaseReference.isCloudBacked || read != nil else { return true }
         let signpost = PerformanceSignpost.begin(.unlockKeychainPublish)
@@ -5863,24 +5887,31 @@ final class DatabaseViewModel {
         let authenticatedSHA = openTimeSHA512
         let io = localReadPublicationIO
         var stored = false
+        // A bookmark renewal still has to be published under the fence.
+        let rewriteIsRedundant = !masterKeyEntered && usedCachedExpressKey && read?.lease.bookmarkRenewal == nil
+            && QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: reference)
         do {
-            stored = try await CoordinatedFileReader.performBlocking(timeout: localReadPublicationTimeout,
-                onInterruption: { permit.close() }) {
-                defer { io.didFinish(); permit.finishWorker() }
-                let stored: Bool
-                if reference.isCloudBacked {
-                    guard let sha = read?.sha512 ?? authenticatedSHA else { throw SaveError.saveContextUnavailable }
-                    stored = try DatabaseListStore.withCloudKeyPublication(for: reference, sha512: sha, permit: permit, io: io) {
-                        effect(keys, reference, masterKeyEntered)
+            if rewriteIsRedundant {
+                stored = true
+            } else {
+                stored = try await CoordinatedFileReader.performBlocking(timeout: localReadPublicationTimeout,
+                    onInterruption: { permit.close() }) {
+                    defer { io.didFinish(); permit.finishWorker() }
+                    let stored: Bool
+                    if reference.isCloudBacked {
+                        guard let sha = read?.sha512 ?? authenticatedSHA else { throw SaveError.saveContextUnavailable }
+                        stored = try DatabaseListStore.withCloudKeyPublication(for: reference, sha512: sha, permit: permit, io: io) {
+                            effect(keys, reference, masterKeyEntered)
+                        }
+                    } else {
+                        guard let read else { throw SaveError.saveContextUnavailable }
+                        stored = try DatabaseListStore.withLocalReadKeyPublication(for: reference, read: read, permit: permit, io: io) {
+                            effect(keys, reference, masterKeyEntered)
+                        }
                     }
-                } else {
-                    guard let read else { throw SaveError.saveContextUnavailable }
-                    stored = try DatabaseListStore.withLocalReadKeyPublication(for: reference, read: read, permit: permit, io: io) {
-                        effect(keys, reference, masterKeyEntered)
-                    }
+                    if stored { _ = DatabaseListStore.clearLegacyKeychainFilename(for: read?.lease.bookmarkRenewal?.after ?? reference) }
+                    return stored
                 }
-                if stored { _ = DatabaseListStore.clearLegacyKeychainFilename(for: read?.lease.bookmarkRenewal?.after ?? reference) }
-                return stored
             }
         } catch {
             let interrupted = error is CoordinatedFileReader.TimeoutError || error is CancellationError
@@ -5919,8 +5950,13 @@ final class DatabaseViewModel {
             if pendingBookmarkRead?.actionID == actionID { pendingBookmarkRead = nil }
         }
         quickUnlockItemHoldsSessionKey = stored && !sessionUsesHardwareKey
-        DatabaseListStore.markDatabaseOpened(id: reference.id, observed: databaseReference)
-        if let current = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
+        let opened = databaseReference
+        let current = await Task.detached(priority: .userInitiated) {
+            DatabaseListStore.markDatabaseOpened(id: reference.id, observed: opened)
+            return DatabaseListStore.databases.first(where: { $0.id == reference.id })
+        }.value
+        guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = state else { return false }
+        if databaseReference == opened, let current,
            PendingLocalSaveStore.PreferenceObservation(databaseReference).matches(current),
            databaseReference.hardwareKey == current.hardwareKey,
            current.cloudSyncMetadata?.keyEpoch == reference.cloudSyncMetadata?.keyEpoch {
@@ -6178,6 +6214,25 @@ final class DatabaseViewModel {
         return try await syncCloudCopyForOpen(progressID: progressID)
     }
 
+    /// A cloud read's registry write, started before the parse and joined
+    /// after it by `applyCloudReadReference`.
+    private struct PendingCloudReadReference {
+        let task: Task<DatabaseReference, Never>
+        let observed: DatabaseReference
+        let cycle: Int
+    }
+
+    /// Bytes read for one reference never open under another: a lock or a
+    /// reference change since the read cancels the attempt. A list refresh
+    /// that only echoed this write back is not a change.
+    private func applyCloudReadReference(_ pending: PendingCloudReadReference?) async throws {
+        guard let pending else { return }
+        let reference = await pending.task.value
+        guard pending.cycle == lockCycleID,
+              databaseReference == pending.observed || databaseReference == reference else { throw CancellationError() }
+        databaseReference = reference
+    }
+
     nonisolated private static func publishCloudReadMetadata(
         _ resolution: CloudSyncResolution, observed: DatabaseReference, io: DurableFileWriteIO
     ) -> DatabaseReference? {
@@ -6211,7 +6266,7 @@ final class DatabaseViewModel {
     private func readDatabaseData(
         attempt: UUID,
         prefetchedCloudResolution: CloudSyncResolution? = nil
-    ) async throws -> (url: URL, data: Data, cloudSyncStatus: CloudSyncResolution.Status?, cacheLease: PendingLocalSaveStore.CacheReadLease?, readProof: PendingLocalSaveStore.ReadKeyPublication?) {
+    ) async throws -> (url: URL, data: Data, cloudSyncStatus: CloudSyncResolution.Status?, cacheLease: PendingLocalSaveStore.CacheReadLease?, readProof: PendingLocalSaveStore.ReadKeyPublication?, sha512: Data?, cloudReference: PendingCloudReadReference?) {
         let signpost = PerformanceSignpost.begin(.unlockFileRead)
         defer { signpost.end() }
         if databaseReference.isCloudBacked {
@@ -6232,12 +6287,12 @@ final class DatabaseViewModel {
             openingSyncReachedCloud = Self.reachedCloud(resolution.status)
             hasPendingCloudUploads = pendingUploadMarkerCheck(resolution.reference)
             unlockStatusMessage = Self.decryptingStatusMessage
-            let readReference = await Task.detached { [cloudMetadataWriteIO] in
+            // The registry write needs no key, so it overlaps the KDF and parse.
+            let readReference = Task.detached(priority: .userInitiated) { [cloudMetadataWriteIO] in
                 Self.publishCloudReadMetadata(resolution, observed: observedReference, io: cloudMetadataWriteIO) ?? observedReference
-            }.value
-            guard observedCycle == lockCycleID, databaseReference == observedReference else { throw CancellationError() }
-            databaseReference = readReference
-            return (resolution.localURL, resolution.data, resolution.status, nil, nil)
+            }
+            return (resolution.localURL, resolution.data, resolution.status, nil, nil, nil,
+                    PendingCloudReadReference(task: readReference, observed: observedReference, cycle: observedCycle))
         }
 
         cloudSyncBannerText = nil
@@ -6248,12 +6303,12 @@ final class DatabaseViewModel {
         let result = try await localDatabaseReadOperation(reference)
         guard activeUnlockAttempt == attempt else { throw CancellationError() }
         lease?.bookmarkRenewal = result.bookmarkRenewal
+        let sha = await Task.detached { FileDigest.sha512(result.data) }.value
         let proof: PendingLocalSaveStore.ReadKeyPublication?
         if let lease, let target = result.sourceIdentity {
-            let sha = await Task.detached { FileDigest.sha512(result.data) }.value
             proof = .init(lease: lease, target: target, sha512: sha, sharedCopy: reference.bookmarkData == nil, encryptedSnapshot: result.data)
         } else { proof = nil }
-        return (result.url, result.data, nil, lease, proof)
+        return (result.url, result.data, nil, lease, proof, sha, nil)
     }
 
     nonisolated static func readLocalDatabase(
@@ -6379,16 +6434,22 @@ final class DatabaseViewModel {
     /// AutoFill save the file does not, and replacing it would hide that save
     /// from AutoFill until it is merged. `mergePendingLocalSaves` refreshes it
     /// once the file holds the save.
-    private func cacheDatabaseCopyForLocalDatabase(_ data: Data, lease: PendingLocalSaveStore.CacheReadLease?) async {
-        guard !databaseReference.isCloudBacked, let lease else { return }
-        let signpost = PerformanceSignpost.begin(.unlockCachePublish)
-        defer { signpost.end() }
+    ///
+    /// It needs no key, so it runs alongside the KDF and parse. The unlock
+    /// joins it before publishing read keys or merging pending saves, and
+    /// before reporting a failure, so no publication outlives the attempt.
+    private func startLocalCachePublication(
+        _ data: Data, sha512: Data?, lease: PendingLocalSaveStore.CacheReadLease?
+    ) -> Task<Void, Never>? {
+        guard !databaseReference.isCloudBacked, let lease else { return nil }
         let reference = databaseReference
         let failure = localPublicationFailure
-        await Task.detached {
-            try? LocalDatabaseSaver.cacheLocalSnapshot(data, for: reference, lease: lease,
+        return Task.detached(priority: .userInitiated) {
+            let signpost = PerformanceSignpost.begin(.unlockCachePublish)
+            defer { signpost.end() }
+            _ = try? LocalDatabaseSaver.cacheLocalSnapshot(data, for: reference, lease: lease, sha512: sha512,
                 onFailure: { stage, error in failure("read-cache-" + stage.rawValue, error) })
-        }.value
+        }
     }
 
     private func refreshCredentialStoreIfStillUnlocked(with root: KPGroup, expectedLockCycleID: Int) {
