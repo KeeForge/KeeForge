@@ -26,7 +26,7 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let quickLaunch = reference()
         let explicit = reference()
         XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: release, autoOpenReference: quickLaunch
+            hasActiveSession: false, release: release, autoOpenReference: quickLaunch
         ))
         XCTAssertTrue(routing.didResolveInitialRoute)
         XCTAssertEqual(routing.whatsNewRelease?.id, release.id)
@@ -37,15 +37,13 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         XCTAssertNil(routing.finishLaunchPresentation())
     }
 
-    func testInitialRouteRunsOnceAndTransitionNoticeSuppressesLaunchPresentations() {
+    func testInitialRouteRunsOnce() {
         let routing = AppRoutingCoordinator()
-        XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: true, release: release, autoOpenReference: reference()
+        XCTAssertNotNil(routing.resolveInitialRoute(
+            hasActiveSession: false, release: nil, autoOpenReference: reference()
         ))
-        XCTAssertNil(routing.whatsNewRelease)
-        XCTAssertNil(routing.finishLaunchPresentation())
         XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: nil, autoOpenReference: reference()
+            hasActiveSession: false, release: nil, autoOpenReference: reference()
         ))
     }
 
@@ -53,12 +51,12 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let routing = AppRoutingCoordinator()
         let database = reference()
         XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: true, showsTransitionNotice: false, release: release, autoOpenReference: database
+            hasActiveSession: true, release: release, autoOpenReference: database
         ))
         XCTAssertNil(routing.whatsNewRelease)
         let freshRouting = AppRoutingCoordinator()
         XCTAssertEqual(freshRouting.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: nil, autoOpenReference: database
+            hasActiveSession: false, release: nil, autoOpenReference: database
         )?.id, database.id)
     }
 
@@ -254,7 +252,7 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let owner = NSObject()
         let routing = AppRoutingCoordinator()
         _ = routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: release, autoOpenReference: nil
+            hasActiveSession: false, release: release, autoOpenReference: nil
         )
         routing.enrollment.receiveEnrollment(try makeURI(), destination: nil)
         let enrollment = try XCTUnwrap(routing.enrollment.pendingEnrollment)
@@ -276,7 +274,7 @@ final class AppRoutingCoordinatorTests: XCTestCase {
     func testWhatsNewDismissalRequestsUnlockOnlyAfterDeferredPresentation() throws {
         let routing = AppRoutingCoordinator()
         _ = routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: release, autoOpenReference: nil
+            hasActiveSession: false, release: release, autoOpenReference: nil
         )
         routing.enrollment.receiveEnrollment(try makeURI(), destination: nil)
         _ = routing.finishLaunchPresentation()

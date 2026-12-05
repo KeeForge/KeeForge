@@ -5967,7 +5967,7 @@ final class DatabaseViewModelTests: XCTestCase {
             }
         )
         await vm.unlock(password: fixturePassword)
-        XCTAssertEqual(vm.binaryPool?.count, 0, "Fixture precondition: the opened database has no attachments")
+        XCTAssertEqual(vm.binaryPool?.rawFields.count, 0, "Fixture precondition: the opened database has no attachments")
         try addUnsavedAttachment(in: vm, name: "local.txt", bytes: Data("local-bytes".utf8))
         try await vm.save()
         XCTAssertNotNil(vm.saveConflict)
@@ -6009,7 +6009,7 @@ final class DatabaseViewModelTests: XCTestCase {
             }
         )
         await vm.unlock(password: fixturePassword)
-        XCTAssertEqual(vm.binaryPool?.count, 0, "Fixture precondition: the opened database has no attachments")
+        XCTAssertEqual(vm.binaryPool?.rawFields.count, 0, "Fixture precondition: the opened database has no attachments")
         let entry = try XCTUnwrap(vm.currentRootGroup?.allEntries.first)
         try vm.applyEntryEdit(.updateEntry(
             entryID: entry.id,

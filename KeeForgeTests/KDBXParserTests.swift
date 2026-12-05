@@ -1089,7 +1089,7 @@ final class KDBXParserTests: XCTestCase {
         XCTAssertEqual(entry.url, "https://unknown-header.example.com")
 
         let pool = BinaryPool(rawFields: parsed.header.innerHeaderBinaryFields)
-        XCTAssertEqual(pool.count, 2)
+        XCTAssertEqual(pool.rawFields.count, 2)
         var resolved: [String: Data] = [:]
         for attachment in entry.attachments {
             resolved[attachment.name] = try XCTUnwrap(pool[attachment.ref]?.data)

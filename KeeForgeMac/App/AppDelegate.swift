@@ -45,7 +45,6 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
         guard !didLaunch else { return }
         didLaunch = true
         appAppearance.start()
-        AutoFillDiagnostics.migrateLegacyLogLocation()
         screenProtectionService.update(sceneIsActive: NSApp.isActive)
         AttachmentPreviewFileStore.purgeOrphanedFiles()
         DatabaseExportService.purgeShareFiles()

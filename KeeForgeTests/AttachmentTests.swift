@@ -13,8 +13,8 @@ final class AttachmentTests: XCTestCase {
         let unprotectedRaw = Data([0x00]) + Data("plain-bytes".utf8)
         let pool = BinaryPool(rawFields: [protectedRaw, unprotectedRaw])
 
-        XCTAssertEqual(pool.count, 2)
-        XCTAssertFalse(pool.isEmpty)
+        XCTAssertEqual(pool.rawFields.count, 2)
+        XCTAssertFalse(pool.rawFields.isEmpty)
 
         let protectedItem = try XCTUnwrap(pool[0])
         XCTAssertTrue(protectedItem.isProtected)
@@ -135,7 +135,7 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(reparsedHistoryEntry.attachments.map(\.ref), [1])
 
         let pool = BinaryPool(rawFields: reparsed.header.innerHeaderBinaryFields)
-        XCTAssertEqual(pool.count, 2)
+        XCTAssertEqual(pool.rawFields.count, 2)
 
         let protectedItem = try XCTUnwrap(pool[0])
         XCTAssertTrue(protectedItem.isProtected)
@@ -182,7 +182,7 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(savedEntry.attachments, reparsedEntry.attachments)
 
         let poolAfterSave = BinaryPool(rawFields: reparsedAfterSave.header.innerHeaderBinaryFields)
-        XCTAssertEqual(poolAfterSave.count, 2)
+        XCTAssertEqual(poolAfterSave.rawFields.count, 2)
         XCTAssertEqual(poolAfterSave[0]?.data, Data("protected-attachment-bytes".utf8))
         XCTAssertEqual(poolAfterSave[1]?.data, Data("plain-attachment-bytes".utf8))
     }
@@ -605,6 +605,6 @@ final class AttachmentTests: XCTestCase {
         )
 
         XCTAssertTrue(reparsed.header.innerHeaderBinaryFields.isEmpty)
-        XCTAssertTrue(BinaryPool(rawFields: reparsed.header.innerHeaderBinaryFields).isEmpty)
+        XCTAssertTrue(reparsed.header.innerHeaderBinaryFields.isEmpty)
     }
 }
