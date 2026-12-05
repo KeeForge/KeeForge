@@ -315,7 +315,7 @@ final class EncryptionSettingsViewModel {
         case DatabaseViewModel.EncryptionSettingsError.unsavedChanges:
             String(localized: "Save or discard your changes before changing encryption settings.")
         case DatabaseViewModel.EncryptionSettingsError.pendingUploadsExist:
-            String(localized: "This database has pending AutoFill changes. Let them finish syncing, then try again.")
+            String(localized: "This database has changes waiting to upload. Let them finish uploading, then try again.")
         case DatabaseViewModel.EncryptionSettingsError.conflict:
             String(localized: "The database file changed since it was opened. Reload the database and try again.")
         default:

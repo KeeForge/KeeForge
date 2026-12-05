@@ -79074,6 +79074,58 @@
         }
       }
     },
+    "This database has changes waiting to upload. Let them finish uploading, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datenbank hat Änderungen, die auf den Upload warten. Warte, bis sie hochgeladen sind, und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta base de datos tiene cambios pendientes de cargar. Espera a que terminen de cargarse e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette base de données a des modifications en attente d'envoi. Attendez qu'elles soient envoyées, puis réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo database ha modifiche in attesa di caricamento. Attendi che vengano caricate, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデータベースには、アップロード待ちの変更があります。アップロードが完了してから、もう一度お試しください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этой базе данных есть изменения, ожидающие отправки. Дождитесь завершения отправки и повторите попытку."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此数据库有等待上传的更改。请等待上传完成后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此資料庫有等待上傳的變更。請等待上傳完成後再試一次。"
+          }
+        }
+      }
+    },
     "This database has no entries with a private key attachment." : {
       "localizations" : {
         "de" : {
@@ -79174,58 +79226,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此資料庫沒有項目。"
-          }
-        }
-      }
-    },
-    "This database has pending AutoFill changes. Let them finish syncing, then try again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Datenbank hat ausstehende AutoFill-Änderungen. Lass sie zuerst fertig synchronisieren und versuche es dann erneut."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta base de datos tiene cambios de autorrelleno pendientes. Deja que terminen de sincronizarse e inténtalo de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette base de données a des modifications de remplissage automatique en attente. Laissez-les terminer leur synchronisation, puis réessayez."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo database ha modifiche dell'inserimento automatico in sospeso. Attendi il termine della sincronizzazione, poi riprova."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このデータベースには、自動入力による未同期の変更があります。同期が完了してから、もう一度お試しください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В этой базе данных есть ожидающие изменения автозаполнения. Дождитесь завершения их синхронизации и повторите попытку."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此数据库有待处理的自动填充更改。请等待同步完成后重试。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此資料庫有待處理的自動填寫變更。請等待同步完成後再試一次。"
           }
         }
       }
