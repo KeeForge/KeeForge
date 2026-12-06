@@ -505,8 +505,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
                 guard recorder.events.filter({ $0 == "saveDraft" }).count > 1 else {
                     throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
                 }
-                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: Data("new-sha".utf8),
-                    enqueuedPendingUpload: true))
+                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: Data("new-sha".utf8)))
             }
         )
         coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
