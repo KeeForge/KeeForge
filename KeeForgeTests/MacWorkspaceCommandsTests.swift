@@ -281,6 +281,34 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         XCTAssertTrue(commands.canImportPasswords)
     }
 
+    func testExportPasskeysNeedsPasskeysAndAQuietUnlockedWindow() async throws {
+        guard PasskeyExportViewModel.isAvailable else { throw XCTSkip("Credential exchange needs macOS 26") }
+        let (session, presentation, tree) = try await makeSession()
+        let commands = MacWorkspaceCommands(session: session, presentation: presentation)
+        XCTAssertFalse(commands.canExportPasskeys, "No passkeys to export")
+
+        let passkey = ExchangedPasskey(
+            itemTitle: "Example", relyingPartyID: "example.com", userName: "alice", userDisplayName: "Alice",
+            credentialID: Data([1, 2, 3]), userHandle: Data([4, 5]),
+            privateKey: P256.Signing.PrivateKey().derRepresentation
+        )
+        let batch = ExchangedPasskeyBatch(sourceName: "Other App", passkeys: [passkey], otherCredentialCount: 0)
+        let drafts = PasskeyImport.preview(of: batch, existing: []).items.map(\.draft)
+        session.draft = try XCTUnwrap(session.draft).creatingEntries(drafts, inGroup: tree.work.id)
+        XCTAssertEqual(session.passkeyEntries.count, 1)
+        XCTAssertTrue(commands.canExportPasskeys)
+
+        presentation.beginNewEntry(in: session)
+        XCTAssertFalse(commands.canExportPasskeys, "Not with the editor open")
+        presentation.closeEntryEditor()
+        presentation.isShowingDatabaseDetails = true
+        XCTAssertFalse(commands.canExportPasskeys, "Not under a sheet")
+        presentation.isShowingDatabaseDetails = false
+        XCTAssertTrue(commands.canExportPasskeys)
+        session.lockRequest(force: true)
+        XCTAssertFalse(commands.canExportPasskeys)
+    }
+
     func testImportIsRefusedDuringAnInFlightSave() async throws {
         let gate = SaveGate()
         let (session, presentation, tree) = try await makeSession(save: { _, _, _, hash, _, _, _ in
@@ -377,6 +405,7 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         XCTAssertFalse(commands.canDiscardPendingUpload, file: file, line: line)
         XCTAssertFalse(commands.canShowDatabaseSettings, file: file, line: line)
         XCTAssertFalse(commands.canChangeMasterKey, file: file, line: line)
+        XCTAssertFalse(commands.canExportPasskeys, file: file, line: line)
     }
 
     private func makeSession(readOnly: Bool = false,

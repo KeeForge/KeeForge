@@ -207,7 +207,26 @@ server cache, or a backup through `DatabaseExportService`, and writes directly t
 the `NSSavePanel` destination without staging a temporary file. All Mac export
 entry points use this exporter. File ▸ Export remains available from a locked
 database window when its encrypted copy is readable; it needs no unlock key.
-The export error alert shows the system's reason. There is no plaintext export.
+The export error alert shows the system's reason.
+
+Passkeys move out through the system's credential exchange on macOS 26 and
+later, and in on macOS 26.4 and later, the first to report a passkey's FIDO2
+extension state; on earlier versions the import asks for an update and reads
+nothing. An import arrives as an `ASCredentialExchangeActivity` in
+`AppDelegate`; `MacWindowCoordinator` binds it to the targeted database window,
+or to the first window unlocked within five minutes, and that window's sheet
+reads the export once, off the main actor, into a preview. Only P-256 passkeys
+are imported, as new entries in the group the user picks; passkeys the database
+already holds, unsupported keys, passkeys with extension state such as a PRF
+secret, which KeeForge can neither store nor use, and field references are
+skipped and listed, and passwords and other credentials are only counted. The preview and its private
+keys are discarded on import, close, lock, or a change of database. File ▸
+Export Passkeys… is enabled only for an unlocked window with passkeys and no
+sheet or inline editor. It confirms in a window alert, then asks for Touch ID or
+the Mac password on every export, whatever the grace period, and decrypts the
+private keys only after the user picks the receiving app in the system sheet; a
+lock or database change before then hands nothing over. Apart from these
+passkeys, which leave for the app the user picks, there is no plaintext export.
 
 ## Lock and unlock lifecycle
 
