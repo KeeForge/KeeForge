@@ -146,6 +146,31 @@ final class GzipTests: XCTestCase {
         XCTAssertNil(Gzip.compress(Data([1, 2, 3]), slotCapacity: { _ in 0 }))
     }
 
+    /// Tight slots first, then the conservative bound.
+    func testSlotCapacitiesAreTightThenConservative() {
+        for count in [0, 1, 1000, chunk] {
+            XCTAssertEqual(Gzip.slotCapacities.map { $0(count) },
+                [Gzip.tightSlotCapacity(count), Gzip.conservativeSlotCapacity(count)])
+        }
+    }
+
+    /// When a chunk overflows the first slot size, the whole payload is redone
+    /// with the next one and comes out as the same bytes.
+    func testOverflowingSlotSizeFallsBackToTheNext() throws {
+        let input = randomData(2 * chunk + 10)
+        let output = try Gzip.compress(input, trying: [{ $0 / 2 }, Gzip.slotCapacities[1]])
+        XCTAssertEqual(output, try Gzip.compress(input))
+        XCTAssertEqual(try stockGunzip(output), input)
+    }
+
+    /// A payload that fits no slot size fails the save instead of writing a
+    /// truncated stream.
+    func testCompressFailsWhenNoSlotSizeFits() {
+        assertThrows(KDBXCrypto.CryptoError.compressionFailed) {
+            try Gzip.compress(self.randomData(2 * self.chunk + 10), trying: [{ $0 / 2 }, { _ in 0 }])
+        }
+    }
+
     func testRejectsOutputAboveTheLimit() throws {
         let compressed = try Gzip.compress(Data(count: 200_000))
         XCTAssertEqual(try Gzip.decompress(compressed, maxOutputSize: 200_000).count, 200_000)
