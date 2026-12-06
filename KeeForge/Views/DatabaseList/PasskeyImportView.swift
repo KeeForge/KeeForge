@@ -301,6 +301,8 @@ struct PasskeyImportView: View {
                 EmptyView()
             case .awaitingConflictResolution:
                 Text("This database changed outside KeeForge, so the imported entries are not saved yet. Choose how to resolve the save conflict to finish saving them.")
+            case .awaitingUpload:
+                Text("The imported entries were added and will be saved once this database finishes uploading its previous change.")
             case .saveFailed(let message):
                 Text("The imported entries were added but not saved: \(message) Use Retry Save on the database to save them.")
                     .accessibilityIdentifier("passkey-import.save-failed")
