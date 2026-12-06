@@ -1999,3 +1999,61 @@ extension KDBXCompatibilityTests {
     }
 }
 #endif
+
+extension KDBXCompatibilityTests {
+    /// An AutoFill save refused while the app is still uploading leaves the encrypted copy as it was, and the
+    /// retry once that upload ends writes a database that reopens with every earlier entry and the new one.
+    @MainActor
+    func test_autoFillSaveRefusedDuringUpload_keepsTheCopyAndTheRetryReopens() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll() }
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: bundle)
+        let base = loaded.sourceData
+        var reference = try DatabaseListStore.addCloud(provider: CloudProviderKind.dropbox.rawValue,
+            accountId: "test-account", file: CloudFile(id: "fixture-file", name: "Fixture.kdbx",
+                path: "/Fixture.kdbx", isFolder: false, modifiedDate: .now, size: Int64(base.count)))
+        reference.updateCloudSyncMetadata { $0.remoteRev = "base" }
+        DatabaseListStore.testUpsert(reference)
+        try DatabaseListStore.cacheDatabaseCopy(base, for: reference)
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        var environment = AutoFillSaveCoordinator.Environment.live
+        environment.populateCredentialStore = { _, _ in }
+        func save(_ title: String) async throws -> AutoFillSaveCoordinator.SaveResult {
+            let source = try Data(contentsOf: cacheURL)
+            let parsed = try KDBXParser.parseWithMetaAndHeader(data: source, compositeKey: loaded.compositeKey,
+                sessionKey: loaded.sessionKey, kdfPolicy: .autoFillExtension)
+            let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+            return try await AutoFillSaveCoordinator.saveNewEntry(
+                draftPayload: .init(title: title, username: "fixture", password: "synthetic", url: "", notes: ""),
+                reference: current, rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: loaded.sessionKey,
+                compositeKey: loaded.compositeKey, openTimeSHA512: FileDigest.sha512(source), environment: environment)
+        }
+        func reopen(_ data: Data) throws -> [String] {
+            try KDBXParser.parseWithMetaAndHeader(data: data, compositeKey: loaded.compositeKey,
+                sessionKey: loaded.sessionKey, kdfPolicy: .mainApp).rootGroup.allEntries.map(\.title)
+        }
+        let fixtureTitles = loaded.rootGroup.allEntries.map(\.title)
+
+        guard case .saved = try await save("First AutoFill entry") else { return XCTFail("Expected the first save") }
+        var stored = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+        stored.marker.uploadAttemptID = UUID()
+        stored.marker.attemptIsFenced = false
+        stored = try PendingUploadQueue.update(stored)
+        let committed = try Data(contentsOf: cacheURL)
+
+        do {
+            _ = try await save("Second AutoFill entry")
+            return XCTFail("Expected the save to be refused while the upload attempt is unsettled")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            XCTAssertTrue(failure.underlying is CloudUploadInProgress, "\(failure.underlying)")
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), committed)
+        XCTAssertEqual(try reopen(committed).sorted(), (fixtureTitles + ["First AutoFill entry"]).sorted())
+
+        stored.marker.confirmedAt = .now
+        _ = try PendingUploadQueue.update(stored)
+        guard case .saved = try await save("Second AutoFill entry") else { return XCTFail("Expected the retry to save") }
+        XCTAssertEqual(try reopen(Data(contentsOf: cacheURL)).sorted(),
+            (fixtureTitles + ["First AutoFill entry", "Second AutoFill entry"]).sorted())
+    }
+}
