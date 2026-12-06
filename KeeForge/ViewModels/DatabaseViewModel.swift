@@ -727,18 +727,20 @@ final class DatabaseViewModel {
     }
     private(set) var pendingUploadMergeFailure: PendingUploadMergeFailure?
     private(set) var isSaving = false {
-        didSet { resumeSaveCompletionWaitersIfSettled() }
+        didSet { resumeSaveCompletionWaiters() }
     }
     /// The draft is saved again once this cloud database's own upload settles.
     private(set) var isSaveWaitingForUpload = false {
-        didSet { resumeSaveCompletionWaitersIfSettled() }
+        didSet { resumeSaveCompletionWaiters() }
     }
     @ObservationIgnored private var saveAfterUploadTask: Task<Void, Never>?
+    /// How long Save and Lock, a window close, quit and import wait behind this database's upload.
+    @ObservationIgnored var uploadWaitDeadline: Duration = .seconds(15)
     /// The last save attempt failed or hit a conflict; a dismissed alert
     /// clears `saveError`, so the review prompt reads this instead.
     @ObservationIgnored private var lastSaveAttemptFailed = false
-    /// Sync Now waiting out a save that is still in flight (`waitForInFlightSave`).
-    @ObservationIgnored private var saveCompletionWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Callers waiting out a save (`waitForInFlightSave`, `waitForSaveIncludingUpload`).
+    @ObservationIgnored private var saveCompletionWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     /// Bumped when a master-key or encryption-settings write fails. Its error goes to
     /// the sheet that asked, not `saveError`, so a close waiting on it reads this.
     @ObservationIgnored private(set) var failedSettingsWriteCount = 0
@@ -2127,7 +2129,8 @@ final class DatabaseViewModel {
         } catch {
             return .saveFailed(message: DatabaseSaveError(error).localizedDescription)
         }
-        await waitForInFlightSave()
+        await waitForSaveIncludingUpload()
+        if isSaveWaitingForUpload { return .saveFailed(message: CloudSaveAwaitsUpload().localizedDescription) }
         if let saveError { return .saveFailed(message: saveError.localizedDescription) }
         return saveConflict == nil ? .saved : .awaitingConflictResolution
     }
@@ -2908,7 +2911,7 @@ final class DatabaseViewModel {
         isSavingBeforeLock = true
         defer { isSavingBeforeLock = false }
         await saveHandlingError()
-        await waitForInFlightSave()
+        await waitForSaveIncludingUpload()
         guard lockCycleID == cycle, state == .unlocked else { return }
         lockRequest(manuallyTriggered: request.manuallyTriggered, cause: request.cause)
     }
@@ -2954,7 +2957,7 @@ final class DatabaseViewModel {
 
     /// Called before a window close commits; the adapter locks this session on commit.
     func requestWindowClose() -> WindowCloseDecision {
-        if isSaving || isSaveWaitingForUpload { return .waitForSave }
+        if isSaving { return .waitForSave }
         guard case .unlocked = state else { return .close }
 
         // Only the editor can save or discard its own fields, so it prompts.
@@ -2976,7 +2979,7 @@ final class DatabaseViewModel {
     func saveAndCloseWindow() async {
         guard isWindowClosePending else { return }
         await saveHandlingError()
-        await waitForInFlightSave()
+        await waitForSaveIncludingUpload()
         guard isWindowClosePending else { return }
         lockRequest(manuallyTriggered: true)
     }
@@ -5033,16 +5036,33 @@ final class DatabaseViewModel {
             && stored.lastMasterKeyChangeAt == session.lastMasterKeyChangeAt
     }
 
-    /// Also waits out a save that is waiting for this database's upload.
+    /// A save waiting for this database's upload is left waiting; `waitForSaveIncludingUpload()` waits for it.
     func waitForInFlightSave() async {
-        while isSaving || isSaveWaitingForUpload {
-            await withCheckedContinuation { saveCompletionWaiters.append($0) }
+        while isSaving { await nextSaveStateChange() }
+    }
+
+    /// Waits behind this database's upload for at most `uploadWaitDeadline`; the caller reads `isDirty` after.
+    func waitForSaveIncludingUpload() async {
+        let deadline = ContinuousClock.now.advanced(by: uploadWaitDeadline)
+        while isSaving || (isSaveWaitingForUpload && ContinuousClock.now < deadline) {
+            await nextSaveStateChange(until: isSaving ? nil : deadline)
         }
     }
 
-    private func resumeSaveCompletionWaitersIfSettled() {
-        guard isSaving == false, isSaveWaitingForUpload == false else { return }
-        let waiters = saveCompletionWaiters
+    private func nextSaveStateChange(until deadline: ContinuousClock.Instant? = nil) async {
+        let id = UUID()
+        await withCheckedContinuation { continuation in
+            saveCompletionWaiters[id] = continuation
+            guard let deadline else { return }
+            Task { [weak self] in
+                try? await Task.sleep(until: deadline, clock: .continuous)
+                self?.saveCompletionWaiters.removeValue(forKey: id)?.resume()
+            }
+        }
+    }
+
+    private func resumeSaveCompletionWaiters() {
+        let waiters = saveCompletionWaiters.values
         saveCompletionWaiters.removeAll()
         waiters.forEach { $0.resume() }
     }

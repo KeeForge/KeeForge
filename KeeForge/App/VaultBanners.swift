@@ -64,7 +64,7 @@ struct SaveWaitingForUploadBanner: View {
             HStack(spacing: Theme.Spacing.iconText) {
                 ProgressView()
                     .controlSize(.small)
-                Text("Saving…")
+                Text("Waiting for upload…")
                     .font(Theme.Font.subhead.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -75,7 +75,7 @@ struct SaveWaitingForUploadBanner: View {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
-                Text("Saving…")
+                Text("Waiting for upload…")
                     .font(.caption.weight(.medium))
             }
             .frame(maxWidth: .infinity, alignment: .leading)

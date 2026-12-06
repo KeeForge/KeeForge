@@ -283,8 +283,11 @@ struct MacDatabaseStatus: Equatable {
             Line(storage: prefixed ? storage : nil, state: text, dot: .warning)
         }
 
-        if state.isSaving || state.isSaveWaitingForUpload {
+        if state.isSaving {
             return (Line(storage: storage, state: String(localized: "Saving…"), dot: .neutral), nil)
+        }
+        if state.isSaveWaitingForUpload {
+            return (Line(storage: storage, state: String(localized: "Waiting for upload…"), dot: .neutral), nil)
         }
         if state.hasSaveConflict {
             return (warning(String(localized: "Save conflict")), .resolveConflict)

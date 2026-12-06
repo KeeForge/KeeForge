@@ -2205,7 +2205,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
 
         await upload.gate.open()
         guard case .saved? = try await upload.delivery.value else { return XCTFail("Expected the held upload to be delivered") }
-        await vm.waitForInFlightSave()
+        await vm.waitForSaveIncludingUpload()
 
         XCTAssertFalse(vm.isSaveWaitingForUpload)
         XCTAssertFalse(vm.isDirty)
@@ -2241,6 +2241,85 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertTrue(try Self.entryTitles(in: Data(contentsOf: upload.cacheURL), password: fixturePassword)
             .contains("Edited While Uploading"))
     }
+
+    func testSaveAndLockBehindASlowUploadFallsBackToTheUnsavedPromptThenLocksOnceSaved() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+        vm.uploadWaitDeadline = .milliseconds(200)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Edited While Uploading", password: "p")))
+        try await vm.save()
+        vm.lockRequest(manuallyTriggered: true)
+        XCTAssertEqual(vm.pendingLockRequest?.reason, .draft)
+
+        // The upload is still held: returning at all proves the deadline ended the wait.
+        await vm.saveAndLockAfterLockRequest()
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertEqual(vm.pendingLockRequest?.reason, .draft, "Discard and Keep Editing are offered again")
+        XCTAssertTrue(vm.isDirty)
+        XCTAssertTrue(vm.isSaveWaitingForUpload)
+        XCTAssertFalse(try Self.entryTitles(in: Data(contentsOf: upload.cacheURL), password: fixturePassword)
+            .contains("Edited While Uploading"))
+
+        await upload.gate.open()
+        _ = try await upload.delivery.value
+        try await waitUntil { vm.state == .locked }
+        XCTAssertTrue(try Self.entryTitles(in: Data(contentsOf: upload.cacheURL), password: fixturePassword)
+            .contains("Edited While Uploading"))
+    }
+
+    func testQuitAsksBeforeWaitingForTheUploadAndWaitsAtMostTheDeadlineAfterSave() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+        vm.uploadWaitDeadline = .milliseconds(200)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Edited While Uploading", password: "p")))
+        try await vm.save()
+        XCTAssertTrue(vm.isSaveWaitingForUpload)
+
+        // The quit prompt follows this wait, so it must not sit behind the held upload.
+        await vm.waitForInFlightSave()
+        XCTAssertTrue(vm.isDirty, "The prompt asks about the waiting draft")
+
+        await vm.saveHandlingError()
+        await vm.waitForSaveIncludingUpload()
+        XCTAssertTrue(vm.isDirty, "Past the deadline the quit stops with the draft still unsaved")
+        XCTAssertTrue(vm.isSaveWaitingForUpload)
+        XCTAssertNil(vm.saveError)
+
+        await upload.gate.open()
+        _ = try await upload.delivery.value
+        await vm.waitForSaveIncludingUpload()
+        XCTAssertFalse(vm.isDirty)
+    }
+
+    #if os(macOS)
+    func testClosingAWindowWhileASaveWaitsForTheUploadAsksFirstThenClosesOnceSaved() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+        vm.uploadWaitDeadline = .milliseconds(200)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Edited While Uploading", password: "p")))
+        try await vm.save()
+        var granted = false
+        vm.onWindowCloseGranted = { granted = true }
+
+        XCTAssertEqual(vm.requestWindowClose(), .promptForUnsavedDraft)
+        await vm.saveAndCloseWindow()
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertFalse(granted)
+        XCTAssertEqual(vm.pendingLockRequest?.reason, .draft, "Discard and Keep Editing are offered again")
+
+        await upload.gate.open()
+        _ = try await upload.delivery.value
+        try await waitUntil { vm.state == .locked }
+        XCTAssertTrue(granted)
+        XCTAssertTrue(try Self.entryTitles(in: Data(contentsOf: upload.cacheURL), password: fixturePassword)
+            .contains("Edited While Uploading"))
+    }
+    #endif
 
     func testDiscardingWhileASaveWaitsForTheUploadNeverWritesTheDraft() async throws {
         let upload = try await startHeldUpload()

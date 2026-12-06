@@ -136,7 +136,7 @@ final class ViewRenderTests: XCTestCase {
         let session = DatabaseViewModel(databaseReference: reference("Personal"))
         try render([
             RenderedState(caption: "Changes not saved", card: false) { UnsavedChangesBanner(viewModel: session) },
-            RenderedState(caption: "Saving after the previous upload", card: false) { SaveWaitingForUploadBanner() },
+            RenderedState(caption: "Waiting for the previous upload", card: false) { SaveWaitingForUploadBanner() },
         ], named: "save-notices")
     }
 

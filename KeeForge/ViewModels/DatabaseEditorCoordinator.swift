@@ -213,7 +213,7 @@ final class DatabaseEditorCoordinator {
         defer { isSubmitting = false }
         await database.saveHandlingError()
         // The lock this save was for follows a save still waiting for the database's upload.
-        if request != nil { await database.waitForInFlightSave() }
+        if request != nil { await database.waitForSaveIncludingUpload() }
         guard isActive, lifetime == submittedLifetime, database.lockCycleID == lockCycle else { return }
 
         if let request {
