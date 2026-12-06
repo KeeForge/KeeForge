@@ -67,22 +67,22 @@
       "machineClass": "Apple M4, 10 cores (4P+6E)",
       "machine": "Apple M4, 10 cores (4P+6E), 24 GiB",
       "os": "Version 27.2.1 (Build 26B131)",
-      "commit": "d7eced11",
-      "date": "2026-12-05T16:44:08Z",
+      "commit": "63606604 (uncommitted changes)",
+      "date": "2026-12-06T01:27:43Z",
       "medianMs": {
-        "10000/open.total": 793.38,
-        "10000/open.document": 687.07,
-        "10000/open.model": 66.66,
+        "10000/open.total": 805.84,
+        "10000/open.document": 700.09,
+        "10000/open.model": 69.17,
         "10000/open.searchIndex": 14.96,
-        "10000/save.total": 278.05,
-        "10000/save.document": 30.67,
-        "10000/save.serialize": 116.34,
-        "10000/save.gzip": 123.29,
-        "2000/open.total": 156.72,
-        "2000/save.total": 54.34,
-        "2000+att/open.total": 163.31,
-        "2000+att/save.total": 183.08,
-        "kdf.balanced": 79.88
+        "10000/save.total": 175.11,
+        "10000/save.document": 30.07,
+        "10000/save.serialize": 116.1,
+        "10000/save.gzip": 21.12,
+        "2000/open.total": 160.9,
+        "2000/save.total": 37.15,
+        "2000+att/open.total": 166.2,
+        "2000+att/save.total": 65.63,
+        "kdf.balanced": 80.91
       }
     }
   ]
