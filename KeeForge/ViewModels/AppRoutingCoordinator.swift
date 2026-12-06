@@ -57,13 +57,12 @@ final class AppRoutingCoordinator {
 
     func resolveInitialRoute(
         hasActiveSession: Bool,
-        showsTransitionNotice: Bool,
         release: WhatsNewRelease?,
         autoOpenReference: DatabaseReference?
     ) -> DatabaseReference? {
         guard !didResolveInitialRoute else { return nil }
         didResolveInitialRoute = true
-        guard !hasActiveSession, !showsTransitionNotice else { return nil }
+        guard !hasActiveSession else { return nil }
         if let release {
             whatsNewRelease = release
             isLaunchPresentationPending = true

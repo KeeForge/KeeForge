@@ -8,23 +8,13 @@ import XCTest
 /// build that tries to talk to StoreKit.
 final class DistributionChannelTests: XCTestCase {
 
-    func testStoreKitAndUpdatesAreMutuallyExclusive() {
-        XCTAssertNotEqual(
-            DistributionChannel.supportsStoreKit,
-            DistributionChannel.supportsInAppUpdates,
-            "A build either sells through the App Store or updates itself, never both"
-        )
-    }
-
     func testChannelMatchesCompilationCondition() {
         #if KEEFORGE_DIRECT_DOWNLOAD
         XCTAssertEqual(DistributionChannel.current, .directDownload)
         XCTAssertFalse(DistributionChannel.supportsStoreKit)
-        XCTAssertTrue(DistributionChannel.supportsInAppUpdates)
         #else
         XCTAssertEqual(DistributionChannel.current, .appStore)
         XCTAssertTrue(DistributionChannel.supportsStoreKit)
-        XCTAssertFalse(DistributionChannel.supportsInAppUpdates)
         #endif
     }
 

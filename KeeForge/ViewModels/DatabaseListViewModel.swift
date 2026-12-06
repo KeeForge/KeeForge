@@ -20,6 +20,42 @@ struct CloudRowState: Equatable, Sendable {
     var accountLabel: String
 }
 
+/// A cloud row in Import Existing Database. The row is the sheet item, so the Nextcloud
+/// flag travels with the presentation instead of in separate view state.
+enum CloudImportSource: Hashable, Identifiable, Sendable {
+    case provider(CloudProviderKind)
+    /// The WebDAV provider, with the connect form set up for a Nextcloud server.
+    case nextcloud
+
+    var id: String {
+        switch self {
+        case .provider(let kind): kind.rawValue
+        case .nextcloud: "nextcloud"
+        }
+    }
+
+    var providerKind: CloudProviderKind {
+        switch self {
+        case .provider(let kind): kind
+        case .nextcloud: .webDAV
+        }
+    }
+
+    var isNextcloud: Bool { self == .nextcloud }
+
+    var displayName: String {
+        switch self {
+        case .provider(let kind): kind.displayName
+        case .nextcloud: "Nextcloud"
+        }
+    }
+
+    /// Nextcloud is listed just before generic WebDAV, and only where WebDAV is offered.
+    static func sources(for providers: [CloudProviderKind]) -> [CloudImportSource] {
+        providers.flatMap { $0 == .webDAV ? [.nextcloud, .provider($0)] : [.provider($0)] }
+    }
+}
+
 struct PendingUploadAlert: Identifiable, Equatable, Sendable {
     enum Kind: Sendable, Equatable {
         case writeScopeRequired

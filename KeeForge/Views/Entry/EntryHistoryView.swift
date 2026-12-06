@@ -20,7 +20,7 @@ struct EntryHistoryView: View {
                     List {
                         if let current = viewModel.entry(withID: entryID) {
                             Section {
-                                CurrentVersionRow(entry: current, customIconData: viewModel.customIconData(for: current))
+                                CurrentVersionRow(entry: current, customIcon: viewModel.customIcon(for: current))
                             }
                         }
                         Section {
@@ -86,13 +86,13 @@ private struct EntryHistoryTitleStyle: ViewModifier {
 /// The entry as it is now, above the versions it replaced.
 private struct CurrentVersionRow: View {
     let entry: KPEntry
-    let customIconData: Data?
+    let customIcon: PlatformImage?
 
     @ScaledMetric(relativeTo: .body) private var iconSize = Theme.Size.entryIcon
 
     var body: some View {
         HStack(spacing: Theme.Spacing.iconText) {
-            FaviconEntryIconView(entry: entry, customIconData: customIconData, size: iconSize)
+            FaviconEntryIconView(entry: entry, customIcon: customIcon, size: iconSize)
             VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
                 Text("Current Version")
                     .font(Theme.Font.rowTitle)
@@ -218,7 +218,9 @@ private struct EntryHistoryVersionFields: View {
                 }
                 if !version.username.isEmpty {
                     ReferenceAwareFieldRow(label: String(localized: "Username"), raw: version.username,
-                                           viewModel: viewModel, accessibilityPrefix: "entry-history",
+                                           isStoredProtected: version.isProtected(.username),
+                                           viewModel: viewModel, accessibilityKey: "username",
+                                           accessibilityPrefix: "entry-history",
                                            isCurrent: secretActionIsCurrent) { username in
                         FieldRow(
                             label: String(localized: "Username"),
@@ -240,7 +242,9 @@ private struct EntryHistoryVersionFields: View {
                 }
                 if !version.url.isEmpty {
                     ReferenceAwareFieldRow(label: String(localized: "URL"), raw: version.url,
-                                           viewModel: viewModel, accessibilityPrefix: "entry-history",
+                                           isStoredProtected: version.isProtected(.url),
+                                           viewModel: viewModel, accessibilityKey: "url",
+                                           accessibilityPrefix: "entry-history",
                                            isCurrent: secretActionIsCurrent) { url in
                         FieldRow(
                             label: String(localized: "URL"),
@@ -261,7 +265,10 @@ private struct EntryHistoryVersionFields: View {
             if !version.notes.isEmpty {
                 Section("Notes") {
                     ReferenceAwareFieldRow(label: String(localized: "Notes"), raw: version.notes,
-                                           viewModel: viewModel, accessibilityPrefix: "entry-history",
+                                           isStoredProtected: version.isProtected(.notes),
+                                           showsLabel: false,
+                                           viewModel: viewModel, accessibilityKey: "notes",
+                                           accessibilityPrefix: "entry-history",
                                            isCurrent: secretActionIsCurrent) { notes in
                         SelectableNotesText(notes)
                     }

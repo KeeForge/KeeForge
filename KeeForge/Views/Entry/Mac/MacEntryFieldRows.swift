@@ -214,7 +214,7 @@ extension MacCopyFeedback.Field {
         case .passkeyRelyingParty: Self.passkeyRelyingParty.copiedLabel
         case .passkeyUsername: Self.passkeyUsername.copiedLabel
         case .custom(let name): Self.customField(name).copiedLabel
-        case .notes: ""
+        case .notes: Self.notes.copiedLabel
         }
     }
 }
@@ -321,7 +321,12 @@ struct MacEntryFieldRow: View {
             largeTypeButton
         }
         if field.kind.isWebsite {
-            MacCopiedTick(kind: field.kind, model: model)
+            // A protected website gets the gated copy button; a plain one copies from the Edit menu.
+            if field.isProtected {
+                copyButton
+            } else {
+                MacCopiedTick(kind: field.kind, model: model)
+            }
             if let link = field.openableURL {
                 MacDetailIconButton(systemImage: "arrow.up.right.square", label: String(localized: "Open Website")) {
                     openURL(link)
@@ -375,7 +380,10 @@ struct MacEntryFieldRow: View {
         case .verificationCode: "entry.copy.totp"
         case .passkeyRelyingParty: "entry.copy.relying_party"
         case .passkeyUsername: "entry.copy.passkey_username"
-        case .website, .custom, .notes: "entry.copy.\(normalizedLabel)"
+        case .website(0): "entry.copy.url"
+        case .website(let index): "entry.copy.url.\(index)"
+        case .notes: "entry.copy.notes"
+        case .custom: "entry.copy.\(normalizedLabel)"
         }
     }
 }
@@ -573,6 +581,9 @@ struct MacNotesRow: View {
                 }
                 .disabled(model.isAuthenticating)
                 .accessibilityIdentifier("entry.protected-field.notes.reveal")
+            }
+            if field.canCopy {
+                MacCopyButton(kind: field.kind, label: field.copyLabel, identifier: "entry.copy.notes", model: model)
             }
         }
     }

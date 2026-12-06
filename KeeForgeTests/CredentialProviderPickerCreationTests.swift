@@ -174,7 +174,7 @@ final class CredentialProviderPickerCreationTests: XCTestCase {
         var environment = AutoFillSaveCoordinator.Environment.live
         environment.saveDraft = { draft, _, _, _ in
             .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                newSHA512: Data("committed-picker".utf8), enqueuedPendingUpload: false, warningScope: .sharedCopy))
+                newSHA512: Data("committed-picker".utf8), warningScope: .sharedCopy))
         }
         coordinator.saveEnvironment = environment
         coordinator.presentPasswordMatchesOrFinish()

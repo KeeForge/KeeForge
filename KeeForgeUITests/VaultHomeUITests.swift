@@ -147,6 +147,46 @@ final class VaultHomeUITests: UnlockedDatabaseUITestCase {
     }
 }
 
+/// A tile hidden through More → Show Tiles leaves the root, and the More menu
+/// opens its list instead. The launch argument sets the saved choice.
+@MainActor
+final class VaultHiddenTilesUITests: UnlockedDatabaseUITestCase {
+    override var databaseFixtureName: String { "kitchen-sink" }
+
+    override func configureLaunch(app: XCUIApplication) throws {
+        app.launchArguments += ["-KeeForge.hiddenVaultTiles", "(recycleBin)"]
+    }
+
+    func testHiddenRecycleBinTileOpensFromTheMoreMenu() {
+        unlockSuccessfully()
+
+        XCTAssertTrue(
+            app.buttons["home-tile.allEntries"].waitForExistence(timeout: Self.ciElementTimeout),
+            "The root did not show the tiles it keeps"
+        )
+        XCTAssertFalse(app.buttons["home-tile.recycleBin"].exists, "The root still showed the hidden Recycle Bin tile")
+
+        let more = app.buttons["vault.more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: Self.ciElementTimeout), "The vault's More menu was not visible")
+        tapElement(more)
+        XCTAssertTrue(
+            menuButton(identifier: "vault.more.tiles", label: "Show Tiles").waitForExistence(timeout: Self.ciElementTimeout),
+            "The More menu did not offer Show Tiles"
+        )
+        let openRecycleBin = menuButton(identifier: "vault.more.open.recycleBin", label: "Recycle Bin")
+        XCTAssertTrue(
+            openRecycleBin.waitForExistence(timeout: Self.ciElementTimeout),
+            "The More menu did not offer to open the hidden Recycle Bin"
+        )
+        openRecycleBin.tap()
+
+        XCTAssertTrue(
+            revealElement(entryRow(named: "Trashed Login")),
+            "Opening the Recycle Bin from the More menu did not list its entry"
+        )
+    }
+}
+
 /// Larger text widens the bar's actions. iOS 27 folds items that no longer fit
 /// beside the title into a "…" overflow button; Lock has to stay in the bar on
 /// every screen the tiles open.

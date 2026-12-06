@@ -54,7 +54,8 @@ struct MacEntryField: Identifiable, Equatable {
 
     var id: Kind { kind }
     var canReveal: Bool { isProtected }
-    var canCopy: Bool { kind != .notes }
+    /// Plain notes are selectable text; protected notes copy only through the gated button.
+    var canCopy: Bool { kind != .notes || isProtected }
     var canShowInLargeType: Bool { kind == .password }
     /// What VoiceOver reads for the mask: that the value is hidden, never the value.
     var concealedAccessibilityLabel: String {
@@ -173,7 +174,8 @@ final class MacEntryDetailModel {
         guard let entry else { return [] }
         var fields: [MacEntryField] = []
         if entry.username.isEmpty == false {
-            fields.append(stringField(.username, label: String(localized: "Username"), raw: entry.username))
+            fields.append(stringField(.username, label: String(localized: "Username"), raw: entry.username,
+                                      isStoredProtected: entry.isProtected(.username)))
         }
         if entry.hasPassword {
             fields.append(MacEntryField(
@@ -184,7 +186,8 @@ final class MacEntryDetailModel {
         }
         for (index, url) in websites(of: entry) {
             let label = index == 0 ? String(localized: "Website") : String(localized: "Website \(index + 1)")
-            fields.append(stringField(.website(index), label: label, raw: url))
+            fields.append(stringField(.website(index), label: label, raw: url,
+                                      isStoredProtected: Self.isStoredProtected(.website(index), in: entry)))
         }
         if entry.totpConfig != nil {
             fields.append(MacEntryField(kind: .verificationCode, label: String(localized: "Verification Code"),
@@ -200,7 +203,8 @@ final class MacEntryDetailModel {
                                       isStoredProtected: entry.protectedStringKeys.contains(key)))
         }
         if entry.notes.isEmpty == false {
-            fields.append(stringField(.notes, label: String(localized: "Notes"), raw: entry.notes))
+            fields.append(stringField(.notes, label: String(localized: "Notes"), raw: entry.notes,
+                                      isStoredProtected: entry.isProtected(.notes)))
         }
         return fields
     }
@@ -278,6 +282,7 @@ final class MacEntryDetailModel {
     @discardableResult
     func copy(_ kind: MacEntryField.Kind) -> Task<Void, Never>? {
         guard let feedbackField = Self.feedbackField(for: kind), let entry else { return nil }
+        if kind == .notes, fields.first(where: { $0.kind == .notes })?.canCopy != true { return nil }
         let record = copyFeedback.recording(feedbackField, for: source.entryID, copy: copyToClipboard)
         switch kind {
         case .password:
@@ -362,6 +367,9 @@ final class MacEntryDetailModel {
     private static func isStoredProtected(_ kind: MacEntryField.Kind, in entry: KPEntry) -> Bool {
         switch kind {
         case .password: true
+        case .username: entry.isProtected(.username)
+        case .website(0): entry.isProtected(.url)
+        case .notes: entry.isProtected(.notes)
         case .custom(let key): entry.protectedStringKeys.contains(key)
         default: false
         }
@@ -400,7 +408,7 @@ final class MacEntryDetailModel {
         case .passkeyRelyingParty: .passkeyRelyingParty
         case .passkeyUsername: .passkeyUsername
         case .custom(let key): .customField(key)
-        case .notes: nil
+        case .notes: .notes
         }
     }
 }

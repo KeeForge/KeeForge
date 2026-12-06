@@ -7506,58 +7506,6 @@
         }
       }
     },
-    "Add logins from a password export file, such as the one the Passwords app creates." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Füge Anmeldedaten aus einer Passwort-Exportdatei hinzu, etwa aus der Datei, die die App „Passwörter“ erstellt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añade inicios de sesión desde un archivo de exportación de contraseñas, como el que crea la app Contraseñas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajoutez des identifiants à partir d’un fichier d’exportation de mots de passe, comme celui créé par l’app Mots de passe."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aggiungi credenziali da un file di esportazione delle password, come quello creato dall'app Password."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスワードの書き出しファイル（「パスワード」App が作成するファイルなど）からログイン情報を追加します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавьте логины из файла экспорта паролей, например из файла, созданного приложением «Пароли»."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从密码导出文件（例如“密码” App 创建的文件）添加登录信息。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從密碼匯出檔案（例如「密碼」App 建立的檔案）新增登入資訊。"
-          }
-        }
-      }
-    },
     "Add more URLs to an entry" : {
       "localizations" : {
         "de" : {
@@ -9970,58 +9918,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple「密碼」匯出："
-          }
-        }
-      }
-    },
-    "Apple Watch unlock" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watch-Entsperrung"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desbloqueo con Apple Watch"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déverrouillage par Apple Watch"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sblocco con Apple Watch"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watchでロック解除"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разблокировка с Apple Watch"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watch 解锁"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watch 解鎖"
           }
         }
       }
@@ -13130,6 +13026,58 @@
         }
       }
     },
+    "Browser extensions can’t connect because KeeForge’s socket path is longer than macOS allows. This can happen when the account name is long." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browsererweiterungen können sich nicht verbinden, weil der Socket-Pfad von KeeForge länger ist, als macOS erlaubt. Das kann passieren, wenn der Name des Benutzerkontos lang ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las extensiones del navegador no pueden conectarse porque la ruta del socket de KeeForge es más larga de lo que permite macOS. Puede ocurrir cuando el nombre de la cuenta es largo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les extensions de navigateur ne peuvent pas se connecter, car le chemin du socket de KeeForge dépasse la longueur autorisée par macOS. Cela peut arriver lorsque le nom du compte est long."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le estensioni del browser non possono collegarsi perché il percorso del socket di KeeForge è più lungo di quanto consentito da macOS. Può succedere quando il nome dell’account è lungo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge のソケットのパスが macOS の上限より長いため、ブラウザ機能拡張は接続できません。アカウント名が長い場合に起こることがあります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Расширения браузера не могут подключиться, потому что путь к сокету KeeForge длиннее, чем допускает macOS. Так бывает, если имя учётной записи длинное."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览器扩展无法连接，因为 KeeForge 的套接字路径超出了 macOS 允许的长度。账户名称较长时可能会出现这种情况。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瀏覽器延伸功能無法連線，因為 KeeForge 的通訊端路徑超過 macOS 允許的長度。帳號名稱較長時可能會發生這種情況。"
+          }
+        }
+      }
+    },
     "Browser extensions can’t connect." : {
       "localizations" : {
         "de" : {
@@ -14431,58 +14379,6 @@
         }
       }
     },
-    "Changes saved through AutoFill are still waiting to upload." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Über AutoFill gesicherte Änderungen warten noch auf das Hochladen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los cambios guardados mediante el autorrelleno aún están pendientes de cargar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les modifications enregistrées via le Remplissage automatique sont encore en attente d'envoi."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le modifiche salvate tramite l'inserimento automatico sono ancora in attesa di caricamento."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動入力で保存された変更はまだアップロードを待っています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменения, сохранённые через автозаполнение, всё ещё ждут отправки."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过自动填充保存的更改仍在等待上传。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過自動填寫儲存的變更仍在等待上傳。"
-          }
-        }
-      }
-    },
     "Changes the entry icon" : {
       "localizations" : {
         "de" : {
@@ -14635,58 +14531,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在更改主金鑰"
-          }
-        }
-      }
-    },
-    "Changing the master key re-encrypts this database file with a new master password and/or key file." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beim Ändern des Master-Schlüssels wird diese Datenbankdatei mit einem neuen Master-Passwort und/oder einer neuen Schlüsseldatei neu verschlüsselt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al cambiar la clave maestra, este archivo de base de datos se vuelve a cifrar con una nueva contraseña maestra y/o un nuevo archivo de clave."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La modification de la clé principale rechiffre ce fichier de base de données avec un nouveau mot de passe principal et/ou un nouveau fichier de clé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiare la chiave principale crittografa di nuovo questo file di database con una nuova password principale e/o un nuovo file chiave."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マスターキーを変更すると、このデータベースファイルは新しいマスターパスワードやキーファイルで暗号化し直されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "При изменении мастер-ключа этот файл базы данных повторно шифруется с новым мастер-паролем и/или файлом ключа."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更改主密钥会用新的主密码和/或密钥文件重新加密此数据库文件。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更改主金鑰會以新的主密碼和/或金鑰檔案重新加密此資料庫檔案。"
           }
         }
       }
@@ -15883,58 +15727,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在資源回收筒中對項目或群組選擇「回復」即可找回。如果 KeeForge 知道其原本的群組，它會回到那裡；否則，由你選擇放置位置。"
-          }
-        }
-      }
-    },
-    "Choose the cipher, key derivation, and compression this database file is saved with." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle die Verschlüsselung, die Schlüsselableitung und die Komprimierung, mit denen diese Datenbankdatei gespeichert wird."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige el cifrado, la derivación de claves y la compresión con que se guarda este archivo de base de datos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez le chiffrement, la dérivation de clé et la compression avec lesquels ce fichier de base de données est enregistré."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scegli il cifrario, la derivazione della chiave e la compressione con cui viene salvato questo file di database."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このデータベースファイルの保存に使う暗号化、鍵導出、圧縮を選択します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите шифр, формирование ключа и сжатие, с которыми сохраняется этот файл базы данных."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择保存此数据库文件时使用的加密、密钥派生和压缩方式。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇儲存此資料庫檔案時使用的加密、金鑰衍生和壓縮方式。"
           }
         }
       }
@@ -17679,58 +17471,6 @@
         }
       }
     },
-    "Cloud databases are cached locally and refreshed whenever you open them in the main app. AutoFill uses the cached copy only." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloud-Datenbanken werden lokal zwischengespeichert und bei jedem Öffnen in der Haupt-App aktualisiert. AutoFill verwendet nur die Cache-Kopie."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las bases de datos en la nube se almacenan en caché localmente y se actualizan cada vez que las abres en la app principal. El autorrelleno solo utiliza la copia en caché."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les bases de données cloud sont mises en cache localement et actualisées à chaque ouverture dans l'app principale. Le remplissage automatique utilise uniquement la copie en cache."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I database cloud vengono memorizzati nella cache locale e aggiornati ogni volta che li apri nell'app principale. L'inserimento automatico usa solo la copia nella cache."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラウドのデータベースはローカルにキャッシュされ、メインの App で開くたびに更新されます。自動入力はキャッシュされたコピーのみを使用します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Облачные базы данных кэшируются на устройстве и обновляются при каждом открытии в основном приложении. Автозаполнение использует только кэшированную копию."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "云数据库会缓存在本地，并在你于主 App 中打开时刷新。自动填充仅使用缓存副本。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "雲端資料庫會快取在本機，並在你於主 App 中開啟時重新整理。自動填寫僅使用快取副本。"
-          }
-        }
-      }
-    },
     "Cloud Provider Unavailable" : {
       "localizations" : {
         "de" : {
@@ -19281,6 +19021,58 @@
         }
       }
     },
+    "Connect Nextcloud" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Nextcloud verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar con Nextcloud"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter à Nextcloud"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collega Nextcloud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nextcloud に接続"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключение Nextcloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 Nextcloud"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連接 Nextcloud"
+          }
+        }
+      }
+    },
     "Connect to databases over FTP" : {
       "localizations" : {
         "de" : {
@@ -19693,6 +19485,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "包含欄位參照（{REF:…}）"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copié"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピー済み"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопировано"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷貝"
           }
         }
       }
@@ -24721,6 +24565,59 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "資料庫名稱："
+          }
+        }
+      }
+    },
+    "Database Order" : {
+      "comment" : "Sort option that keeps the order stored in the database file.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenbankreihenfolge"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orden de la base de datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre de la base de données"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordine del database"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースの順序"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Порядок в базе данных"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料庫順序"
           }
         }
       }
@@ -30871,6 +30768,58 @@
         }
       }
     },
+    "Enter the address you use to open Nextcloud in a browser, and sign in with an app password. KeeForge adds the WebDAV path for your username." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib die Adresse ein, mit der du Nextcloud im Browser öffnest, und melde dich mit einem App-Passwort an. KeeForge ergänzt den WebDAV-Pfad für deinen Benutzernamen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introduce la dirección con la que abres Nextcloud en un navegador e inicia sesión con una contraseña de aplicación. KeeForge añade la ruta WebDAV de tu nombre de usuario."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez l'adresse que vous utilisez pour ouvrir Nextcloud dans un navigateur, et connectez-vous avec un mot de passe d'application. KeeForge ajoute le chemin WebDAV de votre nom d'utilisateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci l'indirizzo che usi per aprire Nextcloud nel browser e accedi con una password per le app. KeeForge aggiunge il percorso WebDAV per il tuo nome utente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブラウザで Nextcloud を開くときのアドレスを入力し、アプリパスワードでサインインしてください。ユーザ名に対応する WebDAV パスは KeeForge が追加します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите адрес, по которому вы открываете Nextcloud в браузере, и войдите с паролем приложения. KeeForge добавит путь WebDAV для вашего имени пользователя."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入你在浏览器中打开 Nextcloud 时使用的地址，并使用应用密码登录。KeeForge 会为你的用户名补全 WebDAV 路径。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入你在瀏覽器中開啟 Nextcloud 時使用的位址，並使用應用程式密碼登入。KeeForge 會為你的使用者名稱補上 WebDAV 路徑。"
+          }
+        }
+      }
+    },
     "Enter the FTP server address." : {
       "localizations" : {
         "de" : {
@@ -31023,6 +30972,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入主密碼或使用生物辨識。"
+          }
+        }
+      }
+    },
+    "Enter your Nextcloud server address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib die Adresse deines Nextcloud-Servers ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introduce la dirección de tu servidor Nextcloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez l'adresse de votre serveur Nextcloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci l'indirizzo del tuo server Nextcloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nextcloud サーバのアドレスを入力してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите адрес вашего сервера Nextcloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入你的 Nextcloud 服务器地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入你的 Nextcloud 伺服器位址。"
           }
         }
       }
@@ -32073,6 +32074,58 @@
         }
       }
     },
+    "Every character is excluded. Remove some excluded characters to generate a password." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Zeichen sind ausgeschlossen. Entferne einige ausgeschlossene Zeichen, um ein Passwort zu generieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos los caracteres están excluidos. Quita algunos caracteres excluidos para generar una contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les caractères sont exclus. Retirez certains caractères exclus pour générer un mot de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutti i caratteri sono esclusi. Rimuovi alcuni caratteri esclusi per generare una password."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての文字が除外されています。パスワードを生成するには、除外する文字を減らしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все символы исключены. Удалите часть исключённых символов, чтобы создать пароль."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有字符均已排除。请移除部分排除的字符以生成密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有字元均已排除。請移除部分排除的字元以產生密碼。"
+          }
+        }
+      }
+    },
     "Every entry with a verification code, across all groups. Tap an entry to open it." : {
       "localizations" : {
         "de" : {
@@ -32229,6 +32282,58 @@
         }
       }
     },
+    "Exclude" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausschließen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclure"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escludi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除外"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исключить"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除"
+          }
+        }
+      }
+    },
     "Exclude Ambiguous Characters" : {
       "localizations" : {
         "de" : {
@@ -32329,6 +32434,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "排除形似字元"
+          }
+        }
+      }
+    },
+    "Excluded characters never appear in a password." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeschlossene Zeichen kommen in keinem Passwort vor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los caracteres excluidos nunca aparecen en una contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les caractères exclus n'apparaissent jamais dans un mot de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I caratteri esclusi non compaiono mai in una password."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除外する文字はパスワードに使われません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исключённые символы никогда не используются в пароле."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除的字符不会出现在密码中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除的字元不會出現在密碼中。"
           }
         }
       }
@@ -43177,58 +43334,6 @@
         }
       }
     },
-    "KeeForge remembers this key file and prefills it when unlocking. To change the key file the database requires, change the master key." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge merkt sich diese Schlüsseldatei und trägt sie beim Entsperren automatisch ein. Um die von der Datenbank verlangte Schlüsseldatei zu ändern, ändere den Master-Schlüssel."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge recuerda este archivo de clave y lo rellena automáticamente al desbloquear. Para cambiar el archivo de clave que requiere la base de datos, cambia la clave maestra."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge mémorise ce fichier de clé et le préremplit au déverrouillage. Pour changer le fichier de clé exigé par la base de données, modifiez la clé principale."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge ricorda questo file chiave e lo preseleziona allo sblocco. Per cambiare il file chiave richiesto dal database, cambia la chiave principale."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge はこのキーファイルを記憶し、ロック解除時に自動的に入力します。データベースが必要とするキーファイルを変更するには、マスターキーを変更してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge запоминает этот файл ключа и подставляет его при разблокировке. Чтобы изменить файл ключа, который требует база данных, измените мастер-ключ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge 会记住此密钥文件，并在解锁时自动填入。要更改数据库所需的密钥文件，请更改主密钥。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge 會記住此金鑰檔案，並在解鎖時自動填入。要更改資料庫所需的金鑰檔案，請更改主金鑰。"
-          }
-        }
-      }
-    },
     "KeeForge suggests credentials from the databases selected below in the keyboard bar. Authentication is required when you tap a suggestion." : {
       "localizations" : {
         "de" : {
@@ -51092,6 +51197,58 @@
         }
       }
     },
+    "No newer copy on %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine neuere Kopie auf %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay una copia más reciente en %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune copie plus récente sur %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna copia più recente su %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に新しいコピーはありません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В %@ нет более новой копии."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上没有更新的副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上沒有更新的副本。"
+          }
+        }
+      }
+    },
     "No paired browsers" : {
       "localizations" : {
         "de" : {
@@ -52238,6 +52395,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "備註"
+          }
+        }
+      }
+    },
+    "Notes copied" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen kopiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas copiadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes copiées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note copiate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモをコピーしました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заметки скопированы"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝备注"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷貝備註"
           }
         }
       }
@@ -64463,6 +64672,58 @@
         }
       }
     },
+    "Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche findet Einträge auch über einen Benutzernamen, eine URL oder Notizen, die die Datenbank als geschützt markiert. In den Ergebnissen bleiben sie verborgen. AutoFill durchsucht sie immer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda también encuentra entradas por un nombre de usuario, una URL o notas que la base de datos marca como protegidos. Los resultados los mantienen ocultos. El autorrelleno siempre los busca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La recherche trouve aussi les entrées par un nom d'utilisateur, une URL ou des notes que la base de données marque comme protégés. Ils restent masqués dans les résultats. Le remplissage automatique les recherche toujours."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ricerca trova le voci anche in base a nome utente, URL o note che il database contrassegna come protetti. Nei risultati restano nascosti. L'inserimento automatico li cerca sempre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースで保護としてマークされたユーザ名、URL、メモでもエントリを検索します。結果では非表示のままです。自動入力では常に検索されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск также находит записи по имени пользователя, URL или заметкам, которые база данных помечает как защищённые. В результатах они остаются скрытыми. Автозаполнение ищет по ним всегда."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索也会按数据库标记为受保护的用户名、网址或备注查找条目。结果中这些内容保持隐藏。自动填充始终会搜索它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋也會依資料庫標記為受保護的使用者名稱、網址或備註尋找項目。結果中這些內容保持隱藏。自動填寫一律會搜尋它們。"
+          }
+        }
+      }
+    },
     "Search covers titles, usernames, URLs, notes and tags in every group." : {
       "localizations" : {
         "de" : {
@@ -64671,6 +64932,110 @@
         }
       }
     },
+    "Search protected fields" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützte Felder durchsuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en campos protegidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher dans les champs protégés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca nei campi protetti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保護されたフィールドを検索"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Искать в защищённых полях"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索受保护字段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋受保護欄位"
+          }
+        }
+      }
+    },
+    "Search Protected Fields" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützte Felder durchsuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en campos protegidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher dans les champs protégés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca nei campi protetti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保護されたフィールドを検索"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Искать в защищённых полях"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索受保护字段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋受保護欄位"
+          }
+        }
+      }
+    },
     "Search Results" : {
       "localizations" : {
         "de" : {
@@ -64875,6 +65240,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "從任何 App 搜尋已解鎖的資料庫，並可設定快速鍵。複製憑證或在 KeeForge 中開啟項目。"
+          }
+        }
+      }
+    },
+    "Search:" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Búsqueda:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricerca:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索："
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋："
           }
         }
       }
@@ -68035,6 +68452,58 @@
         }
       }
     },
+    "Show Tiles" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kacheln anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mosaicos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les tuiles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra riquadri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイルを表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать плитки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示磁贴"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示方塊"
+          }
+        }
+      }
+    },
     "Show Usage Stats in Database List" : {
       "localizations" : {
         "de" : {
@@ -68771,6 +69240,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通訊端："
+          }
+        }
+      }
+    },
+    "Some changes are saved on this device but haven’t been uploaded yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Änderungen sind auf diesem Gerät gespeichert, wurden aber noch nicht hochgeladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos cambios están guardados en este dispositivo, pero aún no se han cargado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certaines modifications sont enregistrées sur cet appareil, mais n'ont pas encore été envoyées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alcune modifiche sono salvate su questo dispositivo, ma non sono ancora state caricate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一部の変更はこのデバイスに保存されていますが、まだアップロードされていません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Некоторые изменения сохранены на этом устройстве, но ещё не отправлены."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分更改已保存在此设备上，但尚未上传。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分變更已儲存在此裝置上，但尚未上傳。"
+          }
+        }
+      }
+    },
+    "Some changes couldn’t be uploaded yet. They’re still saved on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Änderungen konnten noch nicht hochgeladen werden. Sie sind weiterhin auf diesem Gerät gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos cambios aún no se han podido cargar. Siguen guardados en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certaines modifications n'ont pas encore pu être envoyées. Elles restent enregistrées sur cet appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato ancora possibile caricare alcune modifiche. Restano salvate su questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一部の変更はまだアップロードできていません。変更はこのデバイスに保存されたままです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Некоторые изменения пока не удалось отправить. Они по-прежнему сохранены на этом устройстве."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分更改尚未能上传。这些更改仍保存在此设备上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分變更尚未能上傳。這些變更仍儲存在此裝置上。"
           }
         }
       }
@@ -76963,6 +77536,58 @@
         }
       }
     },
+    "The SSH agent could not start because its socket path is longer than macOS allows. This can happen when the account name is long." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der SSH-Agent konnte nicht gestartet werden, weil sein Socket-Pfad länger ist, als macOS erlaubt. Das kann passieren, wenn der Name des Benutzerkontos lang ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo iniciar el agente SSH porque la ruta de su socket es más larga de lo que permite macOS. Puede ocurrir cuando el nombre de la cuenta es largo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'agent SSH n'a pas pu démarrer, car le chemin de son socket dépasse la longueur autorisée par macOS. Cela peut arriver lorsque le nom du compte est long."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile avviare l'agente SSH perché il percorso del suo socket è più lungo di quanto consentito da macOS. Può succedere quando il nome dell'account è lungo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ソケットのパスが macOS の上限より長いため、SSH エージェントを開始できませんでした。アカウント名が長い場合に起こることがあります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось запустить SSH-агент: путь к его сокету длиннее, чем допускает macOS. Так бывает, если имя учётной записи длинное."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动 SSH 代理，因为它的套接字路径超出了 macOS 允许的长度。账户名称较长时可能会出现这种情况。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法啟動 SSH 代理程式，因為它的通訊端路徑超過 macOS 允許的長度。帳號名稱較長時可能會發生這種情況。"
+          }
+        }
+      }
+    },
     "The SSH agent could not start." : {
       "localizations" : {
         "de" : {
@@ -83393,58 +84018,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Touch ID 或 Apple Watch 未通過驗證，KeeForge 無法繼續解鎖。"
-          }
-        }
-      }
-    },
-    "Touch ID or Apple Watch unlock" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entsperrung per Touch ID oder Apple Watch"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desbloqueo con Touch ID o Apple Watch"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déverrouillage par Touch ID ou Apple Watch"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sblocco con Touch ID o Apple Watch"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touch ID または Apple Watchでロック解除"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разблокировка с Touch ID или Apple Watch"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touch ID 或 Apple Watch 解锁"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touch ID 或 Apple Watch 解鎖"
           }
         }
       }
@@ -89936,58 +90509,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關閉後，KeeForge 會在「資料庫」視窗中隱藏最近開啟的活動記錄。"
-          }
-        }
-      }
-    },
-    "When off, KeeForge hides last-opened activity from the locked database list." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wenn diese Option deaktiviert ist, blendet KeeForge die zuletzt geöffnete Aktivität in der gesperrten Datenbankliste aus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cuando está desactivada, KeeForge oculta la actividad de última apertura en la lista de bases de datos bloqueadas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lorsque cette option est désactivée, KeeForge masque l'activité de dernière ouverture dans la liste des bases de données verrouillées."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se l'opzione è disattivata, KeeForge nasconde le informazioni sull'ultima apertura dall'elenco dei database bloccato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフにすると、ロックされたデータベース一覧に最後に開いた記録が表示されなくなります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Если выключено, KeeForge скрывает время последнего открытия в списке заблокированных баз данных."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭后，KeeForge 会在已锁定的数据库列表中隐藏最近打开的活动记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉後，KeeForge 會在已鎖定的資料庫列表中隱藏最近開啟的活動記錄。"
           }
         }
       }

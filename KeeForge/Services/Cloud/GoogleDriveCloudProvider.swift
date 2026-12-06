@@ -400,12 +400,8 @@ final class GoogleDriveCloudProvider: CloudObservedUploadProvider {
 
         func matches(bytes: Data) -> Bool {
             guard size.flatMap(Int64.init) == Int64(bytes.count) else { return false }
-            if let sha256Checksum { return Self.hex(SHA256.hash(data: bytes)) == sha256Checksum.lowercased() }
-            return Self.hex(Insecure.MD5.hash(data: bytes)) == md5Checksum?.lowercased()
-        }
-
-        private static func hex(_ digest: some Sequence<UInt8>) -> String {
-            digest.map { String(format: "%02x", $0) }.joined()
+            if let sha256Checksum { return Data(SHA256.hash(data: bytes)).hexString == sha256Checksum.lowercased() }
+            return Data(Insecure.MD5.hash(data: bytes)).hexString == md5Checksum?.lowercased()
         }
     }
 }

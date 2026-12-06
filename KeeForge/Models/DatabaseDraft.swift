@@ -122,6 +122,13 @@ struct DatabaseDraft: Sendable {
         return rootGroup
     }
 
+    /// Whether `rootGroup` returns the same tree for both drafts: they share
+    /// the current tree itself, not merely equal content.
+    func hasSameCurrentTree(as other: DatabaseDraft) -> Bool {
+        currentRootGroupStorage === other.currentRootGroupStorage
+            && currentMetaStorage.recycleBinUUID == other.currentMetaStorage.recycleBinUUID
+    }
+
     var meta: KPMeta {
         currentMetaStorage
     }

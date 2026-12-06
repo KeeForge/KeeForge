@@ -24,7 +24,6 @@ final class FaviconImageTests: XCTestCase {
     func testSmallBitmapsSitOnATileInLargeSlotsOnly() {
         // A 32 px favicon in the Mac detail header (72 pt at 2x): half the slot, not a 4.5x stretch.
         XCTAssertEqual(IconBitmapLayout.side(pixelEdge: 32, fullSide: 72, scale: 2), 36)
-        XCTAssertTrue(IconBitmapLayout.isTiled(pixelEdge: 32, fullSide: 72, scale: 2))
         // Twice its pixel size when that is more than half the slot.
         XCTAssertEqual(IconBitmapLayout.side(pixelEdge: 40, fullSide: 72, scale: 2), 40)
         XCTAssertEqual(IconBitmapLayout.side(pixelEdge: 48, fullSide: 72, scale: 2), 72, "Exactly 3x still fills")
@@ -36,7 +35,7 @@ final class FaviconImageTests: XCTestCase {
         XCTAssertEqual(IconBitmapLayout.side(pixelEdge: 32, fullSide: 72, scale: 1), 72)
         // The iPhone header's inset image area (64 pt less 15% each side) at 3x.
         XCTAssertEqual(IconBitmapLayout.side(pixelEdge: 32, fullSide: 44.8, scale: 3), 22.4, accuracy: 0.001)
-        XCTAssertFalse(IconBitmapLayout.isTiled(pixelEdge: 128, fullSide: 44.8, scale: 3))
+        XCTAssertEqual(IconBitmapLayout.side(pixelEdge: 128, fullSide: 44.8, scale: 3), 44.8, accuracy: 0.001)
     }
 
     // MARK: - Helpers

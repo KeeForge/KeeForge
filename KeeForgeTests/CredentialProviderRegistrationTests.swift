@@ -394,7 +394,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
             saveDraft: { [recorder] draft, _, _, _ in
                 recorder.events.append("saveDraft")
                 return .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                    newSHA512: Data("installed-warning-sha".utf8), enqueuedPendingUpload: false))
+                    newSHA512: Data("installed-warning-sha".utf8)))
             }
         )
         coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
@@ -593,8 +593,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
                 recorder.savedRootGroups.append(draft.rootGroup)
                 return .saved(AutoFillSaveCoordinator.SaveOutcome(
                     savedRootGroup: draft.rootGroup,
-                    newSHA512: Data("old-save-sha".utf8),
-                    enqueuedPendingUpload: false
+                    newSHA512: Data("old-save-sha".utf8)
                 ))
             }
         )
@@ -778,8 +777,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
                 return .saved(
                     AutoFillSaveCoordinator.SaveOutcome(
                         savedRootGroup: draft.rootGroup,
-                        newSHA512: Data("new-sha".utf8),
-                        enqueuedPendingUpload: false
+                        newSHA512: Data("new-sha".utf8)
                     )
                 )
             },
