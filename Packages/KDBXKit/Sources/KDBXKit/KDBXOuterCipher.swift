@@ -46,18 +46,20 @@ public enum KDBXOuterCipher: Sendable, Hashable, CaseIterable {
         self != .chaCha20
     }
 
-    func decrypt(data: Data, key: Data, iv: Data) throws -> Data {
+    /// ChaCha20 works in `data`'s buffer when the caller passes its last
+    /// reference; the CBC ciphers write a new one.
+    func decrypt(data: consuming Data, key: Data, iv: Data) throws -> Data {
         switch self {
         case .aes256CBC: try KDBXCrypto.decryptAES256CBC(data: data, key: key, iv: iv)
-        case .chaCha20: try KDBXCrypto.chaCha20(data: data, key: key, nonce: iv)
+        case .chaCha20: try KDBXCrypto.chaCha20(data: consume data, key: key, nonce: iv)
         case .twofish256CBC: try KDBXCrypto.decryptTwofish256CBC(data: data, key: key, iv: iv)
         }
     }
 
-    func encrypt(data: Data, key: Data, iv: Data) throws -> Data {
+    func encrypt(data: consuming Data, key: Data, iv: Data) throws -> Data {
         switch self {
         case .aes256CBC: try KDBXCrypto.encryptAES256CBC(data: data, key: key, iv: iv)
-        case .chaCha20: try KDBXCrypto.chaCha20(data: data, key: key, nonce: iv)
+        case .chaCha20: try KDBXCrypto.chaCha20(data: consume data, key: key, nonce: iv)
         case .twofish256CBC: try KDBXCrypto.encryptTwofish256CBC(data: data, key: key, iv: iv)
         }
     }

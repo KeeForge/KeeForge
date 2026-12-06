@@ -16,7 +16,6 @@ struct KeeForgeApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        AutoFillDiagnostics.migrateLegacyLogLocation()
         let sessionStore = DatabaseSessionStore()
         let listViewModel = DatabaseListViewModel()
         sessionStore.installListHooks(on: listViewModel)

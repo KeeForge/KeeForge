@@ -98,7 +98,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
             Self.makeCloudFile(from: $0, folderPath: path, includesAllFiles: includesAllFiles)
         }
         let filtered = Self.filter(files: files, query: query)
-        return filtered.sorted(by: Self.sortCloudFiles)
+        return filtered.sorted(by: CloudFile.folderFirstByName)
     }
 
     // MARK: - Download
@@ -491,12 +491,5 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         }
         let lowered = query.lowercased()
         return files.filter { $0.name.lowercased().contains(lowered) }
-    }
-
-    private static func sortCloudFiles(_ lhs: CloudFile, _ rhs: CloudFile) -> Bool {
-        if lhs.isFolder != rhs.isFolder {
-            return lhs.isFolder && !rhs.isFolder
-        }
-        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
     }
 }

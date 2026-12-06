@@ -16,6 +16,7 @@ final class MacCopyFeedback {
         case customField(String)
         case passkeyRelyingParty
         case passkeyUsername
+        case notes
 
         var copiedLabel: String {
             switch self {
@@ -26,6 +27,7 @@ final class MacCopyFeedback {
             case .customField(let name): String(localized: "\(name) copied")
             case .passkeyRelyingParty: String(localized: "Relying party copied")
             case .passkeyUsername: String(localized: "Passkey username copied")
+            case .notes: String(localized: "Notes copied")
             }
         }
     }

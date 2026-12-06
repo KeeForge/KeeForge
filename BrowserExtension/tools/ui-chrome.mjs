@@ -43,12 +43,15 @@ export async function launchChrome() {
     child.once('exit', (code, signal) => failed(new Error(`Chrome exited before close (${signal || code})`)));
   });
   const close = async () => {
-    if (exitInfo) { await rm(profile, { recursive: true, force: true }); return; }
-    child.kill('SIGTERM');
-    let timer;
-    await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => { child.kill('SIGKILL'); resolve(); }, 3000); })]);
-    clearTimeout(timer);
-    await exited;
+    if (!exitInfo) {
+      child.kill('SIGTERM');
+      let timer;
+      await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => { child.kill('SIGKILL'); resolve(); }, 3000); })]);
+      clearTimeout(timer);
+      await exited;
+    }
+    // Chrome's crashpad handler and Google Updater inherit stderr and outlive Chrome; an open pipe would keep Node alive.
+    for (const stream of child.stdio) stream?.destroy();
     await rm(profile, { recursive: true, force: true });
   };
   return { send, close, async tab() {

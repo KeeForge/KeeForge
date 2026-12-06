@@ -294,6 +294,15 @@ final class KDBXContainerReadTests: XCTestCase {
         XCTAssertEqual(KDBXContainer.blockHMACKey(blockIndex: .max, baseKey: base), B.blockKey(index: .max, base: base))
     }
 
+    /// Blocks arrive as slices of the file, and a large one spans many
+    /// HMAC updates' worth of input.
+    func testBlockHMACOfASliceMatchesAnIndependentHMAC() {
+        let base = Data(repeating: 9, count: 64)
+        let block = Data((0..<70_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let expected = B.hmac(Data(littleEndian: UInt64(2)) + Data(littleEndian: Int32(block.count)) + block, key: B.blockKey(index: 2, base: base))
+        XCTAssertEqual(KDBXContainer.blockHMAC(blockIndex: 2, block: block.asSlice, baseKey: base), expected)
+    }
+
     func testMasterKeysMatchTheKDBXDefinition() {
         var keys = KDBXContainer.MasterKeys(masterSeed: B.masterSeed, transformedKey: B.transformedKey)
         let expected = B.masterKeys()
@@ -336,6 +345,29 @@ final class KDBXContainerReadTests: XCTestCase {
             let header = B.outerHeader(fields: B.standardOuterFields(cipher: cipher, compression: 0, iv: iv))
             let file = try B.file(header: header, plaintextPayload: B.innerHeader() + B.xml, cipher: cipher, iv: iv)
             XCTAssertEqual(try B.read(file).xml, B.xml, "\(cipher)")
+        }
+    }
+
+    /// The XML is shifted to the front of its buffer rather than copied out,
+    /// and still comes back zero-based, for every cipher and compression shape
+    /// and across several HMAC blocks.
+    func testXMLIsZeroBasedForEveryCipherAndShape() throws {
+        let largeXML = Data("<?xml version=\"1.0\"?><KeePassFile>".utf8)
+            + Data((0..<2_500_000).map { UInt8(0x41 + $0 % 26) })
+            + Data("</KeePassFile>".utf8)
+        for cipher in KDBXOuterCipher.allCases {
+            let iv = Data(repeating: 0x22, count: cipher.encryptionIVLength)
+            let shapes: [(compression: UInt32, payload: Data)] = [
+                (0, B.innerHeader() + largeXML),
+                (1, try Gzip.compress(B.innerHeader() + largeXML)),
+                (1, B.innerHeader() + (try Gzip.compress(largeXML))),
+            ]
+            for (index, shape) in shapes.enumerated() {
+                let header = B.outerHeader(fields: B.standardOuterFields(cipher: cipher, compression: shape.compression, iv: iv))
+                let xml = try B.read(B.file(header: header, plaintextPayload: shape.payload, cipher: cipher, iv: iv)).xml
+                XCTAssertEqual(xml.startIndex, 0, "\(cipher) shape \(index)")
+                XCTAssertEqual(xml, largeXML, "\(cipher) shape \(index)")
+            }
         }
     }
 

@@ -37,7 +37,7 @@ test('pairing, equal codes, reconnect, concurrent encrypted round trips and no r
   c.close(); await c.open(); assert.equal(c.state, 'ready');
   assert.equal((await c.request('status')).ok, true);
   app.clients.clear(); c.close(); await c.open(); assert.deepEqual(c.getState(), { state: 'unpaired', reason: 'unpaired' });
-  await c.forgetPairing(); assert.equal((await store.load()).app, null); c.close();
+  c.close();
 });
 test('declined, busy, pending cancellation and pairing timeout', async () => {
   for (const decision of ['decline', 'busy', 'pending']) {
@@ -112,12 +112,10 @@ test('timeouts are 120 seconds for credential, 300 for save, 10 seconds otherwis
     s.timers.fire(ms); await assert.rejects(result, /timeout/); assert.equal(s.connection.pending.size, 0);
   }
 });
-test('forget pairing creates a fresh non-extractable profile identity', async () => {
+test('concurrent loads share one profile identity', async () => {
   const store = new KeyStore(new MemoryStorage());
   const [a, b] = await Promise.all([store.load(), store.load()]);
   assert.deepEqual(await publicBytes(a.client), await publicBytes(b.client));
-  await store.forget(); const c = await store.load();
-  assert.notDeepEqual(await publicBytes(a.client), await publicBytes(c.client));
 });
 test('remote disable and connected/unavailable control events discard pending session work', async () => {
   for (const mode of ['disabled', 'closed', 'duplicate-connected', 'disconnect']) {

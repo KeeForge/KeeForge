@@ -124,6 +124,39 @@ failure.
 Do **not** run the full unit or UI suites locally here — the cloud systems run them in [candidate gates](candidate.md#wait-for-all-cloud-gates-and-local-mac-smoke). The
 required local Mac smoke and the focused pre-commit What's New preview are the UI exceptions.
 
+## Run the performance gate
+
+Right after the KDBX gates, on the same source tree, run the release performance gate on this Mac
+with nothing else building or testing:
+
+```bash
+ci_scripts/run_perf_gate.sh --candidate {version}-b{repoBuild}
+echo "exit=$?"
+```
+
+It builds `scripts/perf/benchmark.sh` in release, times opening and saving synthetic 2,000- and
+10,000-entry databases and the Balanced KDF, and judges each tracked phase against
+`docs/performance-budgets.json`: every phase must stay under its absolute budget, and on a machine
+class with a recorded baseline it must not be more than 25% slower than that baseline. A failed
+attempt reruns once and judges each phase on its faster run, so only a reproducible slowdown fails.
+It takes about half a minute and writes `perf-gate.md` (the markdown summary, with the commit and
+source tree), `perf-gate.log`, and `perf-gate-run{N}.json` to the candidate's `evidence/`; a rerun
+gets `perf-gate-2.*`. Record the verdict and `evidence/perf-gate.md` as `gates.perf`, with the
+summary's source tree, which must equal the candidate commit's `HEAD^{tree}` like the KDBX gates'.
+
+- **Exit 1 is a regression and blocks the candidate.** There is no owner exception. Find the change
+  that slowed the phase (`docs/performance.md` describes the benchmark and the Instruments
+  workflow), fix it on the release branch, and rerun. If the slowdown is the intended cost of a
+  reviewed change, such as a stronger default, update `docs/performance-budgets.json` in a
+  reviewed commit (raise the absolute budget, or re-record the baseline with
+  `ci_scripts/run_perf_gate.sh --record-baseline` on the baseline machine) and say why in the
+  commit message; then rerun the gate on the new tree.
+- **Exit 2 means the gate could not run** (build failure, unreadable budgets). Fix that; never
+  record it as passed.
+- The summary says when the machine has no baseline and only the absolute budgets applied. Run the
+  candidate gate on the machine whose class `docs/performance-budgets.json` holds a baseline for;
+  if that machine changes, record a baseline for the new one in its own commit first.
+
 ## Commit, push, and tag the candidate
 
 Verify that the [release-content preview](shared.md#release-content-preview-before-commit)
@@ -166,8 +199,8 @@ tag-triggered run" in [xcode-cloud-setup.md](xcode-cloud-setup.md); never move o
 ## Wait for all cloud gates and local Mac smoke
 
 The RC tag starts four cloud verdicts: the Xcode Cloud archives and the Mac, iPhone, and iPad
-GitHub Actions gates. All four, plus the two KDBX verdicts from [KDBX gates](candidate.md#regenerate-and-run-the-kdbx-gates) and the
-local Mac smoke suite, must be accepted before either App Store build is distributed to external
+GitHub Actions gates. All four, plus the two KDBX verdicts from [KDBX gates](candidate.md#regenerate-and-run-the-kdbx-gates), the
+[performance gate](candidate.md#run-the-performance-gate), and the local Mac smoke suite, must be accepted before either App Store build is distributed to external
 testers or the direct build is called a release candidate.
 
 1. Monitor Xcode Cloud through GitHub — it mirrors onto the RC commit as check runs for both
