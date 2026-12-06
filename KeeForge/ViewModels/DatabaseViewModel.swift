@@ -2051,6 +2051,9 @@ final class DatabaseViewModel {
         /// The entries are in the draft, but the file changed elsewhere; the
         /// save-conflict alert decides what happens to them.
         case awaitingConflictResolution
+        /// The entries are in the draft, which saves itself once this
+        /// database's upload ends; the waiting banner shows it meanwhile.
+        case awaitingUpload
         /// The entries are in the draft but the write failed; the workspace's
         /// unsaved-changes banner offers the retry.
         case saveFailed(message: String)
@@ -2130,7 +2133,7 @@ final class DatabaseViewModel {
             return .saveFailed(message: DatabaseSaveError(error).localizedDescription)
         }
         await waitForSaveIncludingUpload()
-        if isSaveWaitingForUpload { return .saveFailed(message: CloudSaveAwaitsUpload().localizedDescription) }
+        if isSaveWaitingForUpload { return .awaitingUpload }
         if let saveError { return .saveFailed(message: saveError.localizedDescription) }
         return saveConflict == nil ? .saved : .awaitingConflictResolution
     }

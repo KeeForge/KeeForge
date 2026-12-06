@@ -2294,6 +2294,24 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertFalse(vm.isDirty)
     }
 
+    func testImportBehindASlowUploadReportsTheWaitingSaveThenSavesOnceTheUploadEnds() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+        vm.uploadWaitDeadline = .milliseconds(200)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+
+        let outcome = try await vm.importEntries([EntryDraftPayload(title: "Imported While Uploading", password: "p")], into: parent)
+        XCTAssertEqual(outcome, .awaitingUpload)
+        XCTAssertTrue(vm.isSaveWaitingForUpload)
+        XCTAssertNil(vm.saveError, "Nothing failed, so no Retry Save is offered")
+
+        await upload.gate.open()
+        _ = try await upload.delivery.value
+        await vm.waitForSaveIncludingUpload()
+        XCTAssertFalse(vm.isDirty)
+        XCTAssertNotNil(vm.visibleRootGroup?.allEntries.first { $0.title == "Imported While Uploading" })
+    }
+
     #if os(macOS)
     func testClosingAWindowWhileASaveWaitsForTheUploadAsksFirstThenClosesOnceSaved() async throws {
         let upload = try await startHeldUpload()

@@ -75951,6 +75951,58 @@
         }
       }
     },
+    "The imported entries were added and will be saved once this database finishes uploading its previous change." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die importierten Einträge wurden hinzugefügt und werden gesichert, sobald diese Datenbank ihre vorherige Änderung hochgeladen hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las entradas importadas se añadieron y se guardarán en cuanto esta base de datos termine de cargar su cambio anterior."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les entrées importées ont été ajoutées et seront enregistrées dès que cette base de données aura fini d’envoyer sa modification précédente."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le voci importate sono state aggiunte e verranno salvate non appena questo database avrà finito di caricare la modifica precedente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込んだエントリは追加されました。このデータベースが前回の変更のアップロードを終えると保存されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Импортированные записи добавлены и будут сохранены, как только эта база данных завершит отправку предыдущего изменения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入的条目已添加，将在此数据库上传完上一次更改后保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入的項目已新增，將在此資料庫上傳完上一次變更後儲存。"
+          }
+        }
+      }
+    },
     "The imported entries were added but not saved: %@ Use Retry Save on the database to save them." : {
       "localizations" : {
         "de" : {
