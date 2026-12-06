@@ -141,7 +141,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
         case .readOnly: actions.explainReadOnly(from: view.window)
         case .action:
             guard let action = statusCard.status?.action else { return }
-            actions.perform(action, from: view.window)
+            actions.perform(action)
         }
     }
 

@@ -115,19 +115,12 @@ struct DatabaseCreationView: View {
     private var formContent: some View {
         Form {
             Section {
-                if PlatformDesign.followsIOSDesign {
-                    LabeledContent("Database name") {
-                        TextField("Database name", text: $viewModel.databaseName, prompt: Text("Required"))
-                            .textInputAutocapitalization(.words)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(Theme.labelSecondary)
-                            .accessibilityIdentifier("database-create.name-field")
-                    }
-                } else {
-                    macLabeledField(String(localized: "Database name")) {
-                        TextField("Database name", text: $viewModel.databaseName)
-                            .accessibilityIdentifier("database-create.name-field")
-                    }
+                LabeledContent("Database name") {
+                    TextField("Database name", text: $viewModel.databaseName, prompt: Text("Required"))
+                        .textInputAutocapitalization(.words)
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(Theme.labelSecondary)
+                        .accessibilityIdentifier("database-create.name-field")
                 }
 
                 // A menu, not segments: five destinations truncate as segments on iPhone.
@@ -272,29 +265,7 @@ struct DatabaseCreationView: View {
             visibilityAccessibilityIdentifier: "\(identifierPrefix)-visibility-button",
             usesPasswordAutoFill: false
         )
-        if PlatformDesign.followsIOSDesign {
-            row.tint(Theme.labelSecondary)
-        } else {
-            macLabeledField(title) { row }
-        }
-    }
-
-    // A macOS grouped form hides a field's own label, so the title sits above a bordered field.
-    private func macLabeledField<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            content()
-                .macLabelsHidden()
-                .macFormFieldStyle()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 2)
+        row.tint(Theme.labelSecondary)
     }
 
     private var advancedFooter: String {

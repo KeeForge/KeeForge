@@ -187,6 +187,12 @@ struct MacSecuritySettingsTab: View {
                 .accessibilityIdentifier("settings.security.authentication-grace-picker")
                 settingsCaption("Sets how long protected fields can be shown and copied without asking again after you unlock or authenticate. Never Ask has no time limit. Locking the database ends it either way. AutoFill is not affected.")
             }
+            MacSettingsSeparator()
+            MacSettingsRow("Search:") {
+                Toggle("Search protected fields", isOn: $settings.searchProtectedFields)
+                    .accessibilityIdentifier("settings.security.search-protected-fields-toggle")
+                settingsCaption("Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them.", indented: true)
+            }
         }
     }
 }
@@ -206,6 +212,7 @@ struct MacGeneralSettingsTab: View {
                     Text("Ascending").tag(true)
                     Text("Descending").tag(false)
                 }.macSettingsPopUp()
+                .disabled(!settings.sortOrder.usesDirection)
                 settingsCaption("New database windows start with this order.")
             }
             MacSettingsSeparator()
@@ -413,14 +420,6 @@ struct MacAboutSettingsTab: View {
     let acknowledgments: () -> Void
     @State private var feedbackContext: FeedbackComposerContext?
     @Environment(\.openURL) private var openURL
-
-    static var includesUpdates: Bool {
-        #if KEEFORGE_DIRECT_DOWNLOAD
-        true
-        #else
-        false
-        #endif
-    }
 
     var body: some View {
         MacSettingsForm {

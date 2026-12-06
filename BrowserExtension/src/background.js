@@ -122,7 +122,6 @@ export class Background {
         }
         case 'reveal': return this.connection.request('reveal', { entry: message.entry, db: message.db });
         case 'unlock': return this.connection.request('unlock', message.db === undefined ? {} : { db: message.db });
-        case 'forgetPairing': await this.connection.forgetPairing(); return this.connection.getState();
         default: throw new ProtocolError();
       }
     });

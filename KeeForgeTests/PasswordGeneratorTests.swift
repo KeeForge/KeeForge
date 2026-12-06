@@ -101,6 +101,59 @@ final class PasswordGeneratorTests: XCTestCase {
         XCTAssertTrue(password.allSatisfy { "Il1O0|`'\"".contains($0) == false })
     }
 
+    func testExcludedCharactersNeverAppear() {
+        let excluded = "aeiouAEIOU0123456789#$%"
+        let options = PasswordGenerator.Options(length: 128, excludeAmbiguous: false, excludedCharacters: excluded)
+        for seed in 0..<50 {
+            var generator = SeededGenerator(seed: UInt64(seed))
+            let password = PasswordGenerator.generate(options: options, using: &generator)
+            XCTAssertEqual(password.count, 128)
+            XCTAssertTrue(password.allSatisfy { excluded.contains($0) == false })
+        }
+    }
+
+    func testExcludingAWholeSetDropsItWithoutStallingGeneration() {
+        let options = PasswordGenerator.Options(
+            length: 12, includeUppercase: false, includeLowercase: true, includeDigits: true,
+            includeSymbols: false, excludeAmbiguous: false, excludedCharacters: "0123456789"
+        )
+        var generator = SeededGenerator(seed: 3)
+        let password = PasswordGenerator.generate(options: options, using: &generator)
+
+        XCTAssertEqual(password.count, 12)
+        XCTAssertTrue(password.allSatisfy(\.isLowercase))
+        XCTAssertTrue(PasswordGenerator.hasCharacters(options: options))
+        XCTAssertEqual(PasswordGenerator.minimumEntropyBits(options: options), 12 * log2(26), accuracy: 0.0001)
+    }
+
+    func testExcludingEveryEnabledCharacterLeavesNothingToGenerate() {
+        let options = PasswordGenerator.Options(
+            includeUppercase: false, includeLowercase: false, includeDigits: true, includeSymbols: false,
+            excludeAmbiguous: false, excludedCharacters: "0123456789"
+        )
+
+        XCTAssertFalse(PasswordGenerator.hasCharacters(options: options))
+        XCTAssertEqual(PasswordGenerator.generate(options: options), "")
+        XCTAssertEqual(PasswordGenerator.minimumEntropyBits(options: options), 0)
+
+        var passphrase = options
+        passphrase.mode = .passphrase
+        XCTAssertTrue(PasswordGenerator.hasCharacters(options: passphrase), "Passphrases ignore character options")
+        XCTAssertFalse(PasswordGenerator.generate(options: passphrase).isEmpty)
+    }
+
+    func testUnattendedGenerationDropsExclusionsOnlyWhenTheyLeaveNothing() {
+        let empty = PasswordGenerator.Options(
+            includeUppercase: false, includeLowercase: false, includeDigits: true, includeSymbols: false,
+            excludeAmbiguous: false, excludedCharacters: "0123456789"
+        )
+        XCTAssertEqual(PasswordGenerator.unattended(empty).excludedCharacters, "")
+        XCTAssertEqual(PasswordGenerator.generate(options: PasswordGenerator.unattended(empty)).count, empty.length)
+
+        let usable = PasswordGenerator.Options(excludedCharacters: "abc")
+        XCTAssertEqual(PasswordGenerator.unattended(usable), usable)
+    }
+
     func testGenerateIsHighEntropy() {
         let entropy = PasswordGenerator.minimumEntropyBits()
 

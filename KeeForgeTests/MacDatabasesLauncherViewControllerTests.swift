@@ -33,7 +33,7 @@ final class MacDatabasesLauncherViewControllerTests: XCTestCase {
                                         "\(button.commandTitle) is not clipped by its shortcut")
         }
         XCTAssertEqual(MacLauncherEmptyStateView.symbolName, "folder.badge.plus", "FirstRun draws a folder with a plus")
-        XCTAssertEqual(controller.connectButton.caption, "WebDAV, FTP")
+        XCTAssertEqual(controller.connectButton.caption, "Nextcloud, WebDAV, FTP")
         XCTAssertTrue(controller.connectButton.isEnabled)
         XCTAssertEqual(MacDatabasesLauncherViewController.versionText("1.22"), String(localized: "Version \("1.22")"))
         XCTAssertFalse(controller.versionField.stringValue.isEmpty)

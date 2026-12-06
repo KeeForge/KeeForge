@@ -9,7 +9,6 @@ final class MacWindowWorkspace {
     private let presentation: MacWorkspacePresentation
     private let attachmentPreview: MacAttachmentPreviewController
     private let largeType: MacLargeTypePanelController
-    private var sidebarCollapseObservation: NSKeyValueObservation?
     private let splitAutosaveName: NSSplitView.AutosaveName?
     private let currentSession: @MainActor () -> DatabaseViewModel?
 

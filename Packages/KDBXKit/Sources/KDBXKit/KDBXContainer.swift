@@ -218,22 +218,35 @@ public enum KDBXContainer {
             throw KDBXCrypto.CryptoError.hmacMismatch
         }
 
-        let encryptedPayload = try readHMACBlocks(reader: &reader, baseKey: keys.hmacBaseKey)
         let cipher = try KDBXOuterCipher.require(uuid: header.cipherID)
-        let decrypted = try cipher.decrypt(data: encryptedPayload, key: keys.masterKey, iv: header.encryptionIV)
+        // One variable holds each full-size buffer in turn, so the previous
+        // stage is released as the next replaces it and ChaCha20 can decrypt
+        // in place.
+        var payload = try readHMACBlocks(reader: &reader, baseKey: keys.hmacBaseKey)
+        payload = try cipher.decrypt(data: consume payload, key: keys.masterKey, iv: header.encryptionIV)
 
         // Standard KDBX 4 compresses the inner header and XML together. Some
         // producers leave the inner header uncompressed and compress only the
         // XML, or write plain XML despite the flag; both still read.
         let isCompressed = header.compressionFlags == Compression.gzip.rawValue
-        let wholePayload = isCompressed ? try decompressIfPossible(decrypted) : nil
-        let payload = wholePayload ?? decrypted
+        var wasWhollyDecompressed = false
+        if isCompressed, let decompressed = try decompressIfPossible(payload) {
+            payload = decompressed
+            wasWhollyDecompressed = true
+        }
 
-        var innerReader = DataReader(data: payload)
-        try parseInnerHeader(&innerReader, into: &header)
-        var xml = payload.subdata(in: innerReader.offset..<payload.count)
+        let innerHeaderLength: Int
+        do {
+            var innerReader = DataReader(data: payload)
+            try parseInnerHeader(&innerReader, into: &header)
+            innerHeaderLength = innerReader.offset
+        }
+        // The reader is gone, so this shifts the XML to the front of the
+        // buffer in place instead of copying it out, and it stays zero-based.
+        var xml = consume payload
+        xml.removeSubrange(0..<innerHeaderLength)
 
-        if isCompressed, wholePayload == nil {
+        if isCompressed, !wasWhollyDecompressed {
             if let decompressedXML = try decompressIfPossible(xml) {
                 xml = decompressedXML
             } else if !looksLikeXML(xml) {
@@ -389,13 +402,16 @@ public enum KDBXContainer {
 
     static func readHMACBlocks(reader: inout DataReader, baseKey: Data) throws -> Data {
         var result = Data()
+        // The payload is at most what is left of the file, framing included.
+        result.reserveCapacity(reader.remainingCount)
         var blockIndex: UInt64 = 0
 
         while true {
             let storedHMAC = try reader.readBytes(32)
             let blockSize = try reader.readInt32()
             guard blockSize >= 0 else { throw ParseError.truncatedFile }
-            let blockData = try reader.readBytes(Int(blockSize))
+            // A view into the file: authenticated and appended without a copy.
+            let blockData = try reader.readSlice(Int(blockSize))
 
             guard constantTimeEqual(storedHMAC, blockHMAC(blockIndex: blockIndex, block: blockData, baseKey: baseKey)) else {
                 throw ParseError.invalidBlockHMAC
@@ -411,11 +427,15 @@ public enum KDBXContainer {
     static func blockHMAC(blockIndex: UInt64, block: Data, baseKey: Data) -> Data {
         var key = blockHMACKey(blockIndex: blockIndex, baseKey: baseKey)
         defer { SecureWipe.wipe(&key) }
-        var message = Data(capacity: 12 + block.count)
-        message.appendLittleEndian(blockIndex)
-        message.appendLittleEndian(Int32(block.count))
-        message.append(block)
-        return KDBXCrypto.hmacSHA256(key: key, data: message)
+        // HMAC over blockIndex || size || block, fed in pieces so the block
+        // is not copied into a message buffer.
+        var hmac = HMAC<SHA256>(key: SymmetricKey(data: key))
+        var prefix = Data(capacity: 12)
+        prefix.appendLittleEndian(blockIndex)
+        prefix.appendLittleEndian(Int32(block.count))
+        prefix.withUnsafeBytes { hmac.update(data: $0) }
+        block.withUnsafeBytes { hmac.update(data: $0) }
+        return Data(hmac.finalize())
     }
 
     static func blockHMACKey(blockIndex: UInt64, baseKey: Data) -> Data {

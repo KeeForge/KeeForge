@@ -2880,8 +2880,8 @@ struct CompatibilitySnapshot {
         guard let binaryPool else { return nil }
 
         var hasher = SHA256()
-        hasher.update(data: Data("count=\(binaryPool.count)".utf8))
-        for index in 0..<binaryPool.count {
+        hasher.update(data: Data("count=\(binaryPool.rawFields.count)".utf8))
+        for index in 0..<binaryPool.rawFields.count {
             guard let item = binaryPool[index] else { continue }
             hasher.update(data: Data("|\(index):\(item.isProtected ? 1 : 0):".utf8))
             hasher.update(data: Data(SHA256.hash(data: item.data)))

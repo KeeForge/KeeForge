@@ -56,10 +56,6 @@ struct KPMeta: Sendable, Hashable {
         if case .group(let uuid)? = recycleBin { uuid } else { nil }
     }
 
-    var resolvedMaintenanceHistoryDays: Int {
-        maintenanceHistoryDays ?? Self.defaultMaintenanceHistoryDays
-    }
-
     var resolvedHistoryMaxItems: Int {
         historyMaxItems ?? Self.defaultHistoryMaxItems
     }

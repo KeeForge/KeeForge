@@ -100,7 +100,7 @@ final class CredentialProviderSaveTests: XCTestCase {
             compositeKey: SymmetricKey(size: .bits256), openTimeSHA512: Data("baseline".utf8),
             environment: makeEnvironment(recorder: recorder, saveDraft: { draft, _, _, _ in
                 .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                    newSHA512: Data("installed".utf8), enqueuedPendingUpload: false, warningScope: .sharedCopy))
+                    newSHA512: Data("installed".utf8), warningScope: .sharedCopy))
             }))
         guard case .committedWithoutConfirmedDurability(let outcome) = result else { return XCTFail("Expected committed warning") }
         XCTAssertEqual(outcome.newSHA512, Data("installed".utf8))
@@ -136,7 +136,6 @@ final class CredentialProviderSaveTests: XCTestCase {
             return XCTFail("Expected save to succeed")
         }
 
-        XCTAssertFalse(outcome.enqueuedPendingUpload)
         XCTAssertEqual(outcome.savedRootGroup.allEntries.count, 1)
         XCTAssertEqual(outcome.savedRootGroup.allEntries.first?.title, "Example")
         XCTAssertEqual(outcome.savedRootGroup.allEntries.first?.username, "alex")
@@ -169,13 +168,12 @@ final class CredentialProviderSaveTests: XCTestCase {
                     return .saved(
                         AutoFillSaveCoordinator.SaveOutcome(
                             savedRootGroup: draft.rootGroup,
-                            newSHA512: newSHA512,
-                            enqueuedPendingUpload: false
+                            newSHA512: newSHA512
                         )
                     )
                 case .committedWithoutConfirmedDurability(let sha, _, _, let scope):
                     return .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                        newSHA512: sha, enqueuedPendingUpload: false, warningScope: scope))
+                        newSHA512: sha, warningScope: scope))
                 case .indeterminate(let scope): return .indeterminate(scope)
                 case .conflict:
                     return .conflict
@@ -238,7 +236,6 @@ final class CredentialProviderSaveTests: XCTestCase {
         guard case .saved(let saved) = outcome else { return XCTFail("Expected durable local save") }
         let installed = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
         let finalized = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertTrue(saved.enqueuedPendingUpload)
         XCTAssertEqual(saved.newSHA512, FileDigest.sha512(installed))
         XCTAssertEqual(probe.snapshot.ciphertexts, [installed])
         XCTAssertEqual(probe.snapshot.prepared.map(\.id), [finalized.id])
@@ -447,10 +444,10 @@ final class CredentialProviderSaveTests: XCTestCase {
             switch try await LocalDatabaseSaver.save(draft: draft, reference: reference, compositeKey: key,
                 openTimeSHA512: sha, kdfPolicy: .autoFillExtension, environment: local) {
             case .saved(let newSHA, _, _):
-                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: newSHA, enqueuedPendingUpload: true))
+                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: newSHA))
             case .committedWithoutConfirmedDurability(let newSHA, _, _, let scope):
                 return .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                    newSHA512: newSHA, enqueuedPendingUpload: true, warningScope: scope))
+                    newSHA512: newSHA, warningScope: scope))
             case .indeterminate(let scope): return .indeterminate(scope)
             case .conflict: return .conflict
             }
@@ -817,8 +814,7 @@ final class CredentialProviderSaveTests: XCTestCase {
                 return .saved(
                     AutoFillSaveCoordinator.SaveOutcome(
                         savedRootGroup: draft.rootGroup,
-                        newSHA512: Data("new-sha".utf8),
-                        enqueuedPendingUpload: false
+                        newSHA512: Data("new-sha".utf8)
                     )
                 )
             },

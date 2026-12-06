@@ -1477,6 +1477,20 @@ final class DatabaseListViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.pendingUploadAlert)
     }
 
+    func testCloudImportSourcesListNextcloudBeforeWebDAVAndOpenWebDAVInNextcloudMode() {
+        let sources = CloudImportSource.sources(for: [.dropbox, .oneDrive, .googleDrive, .webDAV, .ftp])
+        XCTAssertEqual(sources.map(\.id), ["dropbox", "onedrive", "googledrive", "nextcloud", "webdav", "ftp"])
+        XCTAssertEqual(CloudImportSource.sources(for: [.dropbox, .ftp]).map(\.id), ["dropbox", "ftp"])
+
+        // The selected row is the sheet item, so it alone must carry the Nextcloud mode to the browser.
+        XCTAssertEqual(CloudImportSource.nextcloud.providerKind, .webDAV)
+        XCTAssertTrue(CloudImportSource.nextcloud.isNextcloud)
+        XCTAssertEqual(CloudImportSource.nextcloud.displayName, "Nextcloud")
+        XCTAssertEqual(CloudImportSource.provider(.webDAV).providerKind, .webDAV)
+        XCTAssertFalse(CloudImportSource.provider(.webDAV).isNextcloud)
+        XCTAssertNotEqual(CloudImportSource.nextcloud.id, CloudImportSource.provider(.webDAV).id)
+    }
+
     func testPickerPresentationStateKeepsTargetUntilCompletion() {
         var state = PickerPresentationState<String>()
 

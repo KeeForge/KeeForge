@@ -44,6 +44,7 @@ Apple renames some of these, and KeeForge follows Apple:
 | cloud recovery | Cloud-Wiederherstellung | récupération cloud | recuperación en la nube | recupero cloud | восстановление облака | クラウドの復旧 | 云端恢复 | 雲端復原 |
 | snapshot | Momentaufnahme | instantané | instantánea | istantanea | снимок | スナップショット | 快照 | 快照 |
 | database file | Datenbankdatei | fichier de base de données | archivo de la base de datos | file del database | файл базы данных | データベースファイル | 数据库文件 | 資料庫檔案 |
+| Database Order (sort choice: the order stored in the file) | Datenbankreihenfolge | Ordre de la base de données | Orden de la base de datos | Ordine del database | Порядок в базе данных | データベースの順序 | 数据库顺序 | 資料庫順序 |
 | entry | Eintrag | entrée | entrada | voce | запись | エントリ | 条目 | 項目 |
 | group | Gruppe | groupe | grupo | gruppo | группа | グループ | 群组 | 群組 |
 | subgroup | Untergruppe | sous-groupe | subgrupo | sottogruppo | подгруппа | サブグループ | 子群组 | 子群組 |
@@ -154,6 +155,7 @@ In French, write `Remplissage automatique` capitalized at the start of a label a
 | digits / symbols | Ziffern / Symbole | chiffres / symboles | dígitos / símbolos | cifre / simboli | цифры / символы | 数字 / 記号 | 数字 / 符号 | 數字 / 符號 |
 | separator | Trennzeichen | séparateur | separador | separatore | разделитель | 区切り文字 | 分隔符 | 分隔符號 |
 | suggest a strong password | starkes Passwort vorschlagen | suggérer un mot de passe fort | sugerir una contraseña segura | suggerisci una password complessa | предложить надёжный пароль | 強力なパスワードを提案 | 建议强密码 | 建議高強度密碼 |
+| exclude (characters) | ausschließen | exclure | excluir | escludere | исключить | 除外 | 排除 | 排除 |
 | strength | Stärke | robustesse | seguridad | robustezza | надёжность | 強度 | 强度 | 強度 |
 
 ## Common Actions

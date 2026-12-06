@@ -222,13 +222,7 @@ final class UITestDropboxCloudProvider: CloudProvider, @unchecked Sendable {
     }
 
     private func sort(_ files: [CloudFile]) -> [CloudFile] {
-        files.sorted { lhs, rhs in
-            if lhs.isFolder != rhs.isFolder {
-                return lhs.isFolder && !rhs.isFolder
-            }
-
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-        }
+        files.sorted(by: CloudFile.folderFirstByName)
     }
 
     private static func currentPayload() throws -> Payload {

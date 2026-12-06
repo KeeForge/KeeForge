@@ -3,7 +3,6 @@ import { MockApp } from './mock-app.js';
 export class MemoryStorage {
   async read() { return this.record && structuredClone(this.record); }
   async write(record) { this.record = structuredClone(record); }
-  async clear() { this.record = undefined; }
 }
 export class Event {
   listeners = new Set();

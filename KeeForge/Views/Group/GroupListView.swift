@@ -157,10 +157,15 @@ struct GroupListView: View {
                                         }
                                     }
 
-                                    Picker("Sort Direction", selection: $viewModel.sortAscending) {
-                                        Text("Ascending").tag(true)
-                                        Text("Descending").tag(false)
+                                    // No selection under Database Order, so neither direction shows a checkmark.
+                                    Picker("Sort Direction", selection: Binding<Bool?>(
+                                        get: { viewModel.sortOrder.usesDirection ? viewModel.sortAscending : nil },
+                                        set: { if let ascending = $0 { viewModel.sortAscending = ascending } }
+                                    )) {
+                                        Text("Ascending").tag(Bool?.some(true))
+                                        Text("Descending").tag(Bool?.some(false))
                                     }
+                                    .disabled(!viewModel.sortOrder.usesDirection)
                                 } label: {
                                     Image(systemName: "arrow.up.arrow.down")
                                 }
@@ -305,6 +310,31 @@ struct GroupListView: View {
                 .accessibilityIdentifier("vault.more.sync")
             }
 
+            if isRoot {
+                Divider()
+
+                // A hidden tile's only other way in is gone, so the menu opens it.
+                ForEach(viewModel.hiddenVaultTilesInOrder, id: \.self) { collection in
+                    Button(collection.title, systemImage: collection.systemImage) {
+                        openRoute(.collection(collection))
+                    }
+                    .accessibilityIdentifier("vault.more.open.\(collection.rawValue)")
+                }
+
+                Menu {
+                    ForEach(DatabaseCollection.vaultTiles, id: \.self) { collection in
+                        Toggle(collection.title, systemImage: collection.systemImage, isOn: Binding(
+                            get: { viewModel.hiddenVaultTiles.contains(collection) == false },
+                            set: { viewModel.setVaultTile(collection, isVisible: $0) }
+                        ))
+                        .accessibilityIdentifier("vault.more.tiles.\(collection.rawValue)")
+                    }
+                } label: {
+                    Label("Show Tiles", systemImage: "square.grid.2x2")
+                }
+                .accessibilityIdentifier("vault.more.tiles")
+            }
+
             Divider()
 
             Button("Database Details", systemImage: "doc.text") {
@@ -383,12 +413,15 @@ struct GroupListView: View {
                 .accessibilityIdentifier("database.read-only-indicator")
             }
         }
-        Section {
-            VaultHomeTiles(counts: viewModel.collectionCounts, isInSidebar: onOpenRoute != nil) { collection in
-                openRoute(.collection(collection))
+        let tiles = viewModel.visibleVaultTiles
+        if tiles.isEmpty == false {
+            Section {
+                VaultHomeTiles(tiles: tiles, counts: viewModel.collectionCounts, isInSidebar: onOpenRoute != nil) { collection in
+                    openRoute(.collection(collection))
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
         }
     }
 
@@ -756,8 +789,8 @@ struct GroupListView: View {
     ) -> some View {
         let row = EntryRow(
             entry: entry,
-            username: viewModel.resolvingFieldReferences(entry.username),
-            customIconData: viewModel.customIconData(for: entry),
+            username: viewModel.resolvingFieldReferences(of: .username, in: entry),
+            customIcon: viewModel.customIcon(for: entry),
             folderPath: showsFolderPath ? viewModel.folderPath(forEntryID: entry.id) : nil,
             recycleBinDetail: recycleBinDetail(for: .entry(entry.id))
         )
@@ -779,7 +812,7 @@ struct GroupListView: View {
             if showsVerificationCode, let config = entry.totpConfig, let sessionKey = viewModel.sessionKey {
                 VerificationCodeRow(
                     entry: entry,
-                    customIconData: viewModel.customIconData(for: entry),
+                    customIcon: viewModel.customIcon(for: entry),
                     title: entry.title.isEmpty ? String(localized: "(untitled)") : entry.title,
                     detail: verificationCodeDetail(for: entry),
                     config: config,
@@ -856,7 +889,7 @@ struct GroupListView: View {
     }
 
     private func verificationCodeDetail(for entry: KPEntry) -> String {
-        [viewModel.resolvingFieldReferences(entry.username), viewModel.folderPath(forEntryID: entry.id) ?? ""]
+        [viewModel.resolvingFieldReferences(of: .username, in: entry), viewModel.folderPath(forEntryID: entry.id) ?? ""]
             .filter { $0.isEmpty == false }
             .joined(separator: " · ")
     }
@@ -1120,7 +1153,7 @@ struct EntryRow: View {
     /// The subtitle to show; callers pass the entry's username with field
     /// references resolved.
     var username: String
-    var customIconData: Data? = nil
+    var customIcon: PlatformImage? = nil
     var folderPath: String? = nil
     /// A recycled entry's origin and deletion date.
     var recycleBinDetail: String? = nil
@@ -1133,7 +1166,7 @@ struct EntryRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.iconText) {
-            FaviconEntryIconView(entry: entry, customIconData: customIconData, size: iconSize)
+            FaviconEntryIconView(entry: entry, customIcon: customIcon, size: iconSize)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
                 Text(title)

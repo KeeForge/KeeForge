@@ -91,10 +91,8 @@ final class SettingsWindowControllerTests: XCTestCase {
 
     func testUpdatesAndMenuMatchBuildChannel() {
         #if KEEFORGE_DIRECT_DOWNLOAD
-        XCTAssertTrue(MacAboutSettingsTab.includesUpdates)
         XCTAssertTrue(MainMenu.build().items.flatMap { $0.submenu?.items ?? [] }.contains { $0.title == String(localized: "Check for Updates…") })
         #else
-        XCTAssertFalse(MacAboutSettingsTab.includesUpdates)
         XCTAssertFalse(MainMenu.build().items.flatMap { $0.submenu?.items ?? [] }.contains { $0.title == String(localized: "Check for Updates…") })
         #endif
     }

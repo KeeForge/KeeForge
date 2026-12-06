@@ -49,14 +49,6 @@ struct BinaryPool: Sendable {
         self.rawFields = rawFields
     }
 
-    var count: Int {
-        rawFields.count
-    }
-
-    var isEmpty: Bool {
-        rawFields.isEmpty
-    }
-
     /// Decodes the pool entry at `ref`, or `nil` if the ref is out of range
     /// (a dangling reference, which is tolerated rather than treated as an
     /// error).

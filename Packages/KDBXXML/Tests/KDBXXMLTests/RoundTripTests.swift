@@ -59,9 +59,9 @@ final class RoundTripTests: XCTestCase {
         let built = KDBXDocument(
             meta: .init(recycleBin: .group(TestID.group), maintenanceHistoryDays: 1, historyMaxItems: 2, historyMaxSize: 3),
             root: .init(
-                entries: [KDBXDocument.Entry(uuid: TestID.other, strings: [.init(key: "k", value: "\r\n\t &<>\"'")])],
+                entries: [KDBXDocument.Entry(uuid: TestID.other, strings: [.init(key: "k", value: "\r\n\t &<>\"' &\u{301}<\u{301}")])],
                 groups: [KDBXDocument.Group(
-                    uuid: TestID.group, name: "n", notes: "", iconID: 1, isExpanded: false,
+                    uuid: TestID.group, name: "n<\u{338}", notes: "a<\u{301}b &\u{301}c >\u{338}", iconID: 1, isExpanded: false,
                     times: .init(creationTime: date, lastModificationTime: date, locationChanged: date),
                     enableSearching: .disabled, tags: ["t"],
                     entries: [KDBXDocument.Entry(

@@ -212,6 +212,30 @@ final class ModelLogicTests: XCTestCase {
         XCTAssertEqual(titles(root.autoFillEntries(excludingGroupID: nil)), ["top", "nested"])
     }
 
+    func testAutoFillEntriesKeepsPreOrderAcrossDeepTrees() {
+        let root = KPGroup(
+            name: "Root",
+            entries: [KPEntry(title: "r1"), KPEntry(title: "r2")],
+            groups: [
+                KPGroup(name: "A", entries: [KPEntry(title: "a1")], groups: [
+                    KPGroup(name: "A1", entries: [KPEntry(title: "a1-1")], groups: [
+                        KPGroup(name: "A1a", entries: [KPEntry(title: "a1a-1"), KPEntry(title: "a1a-2")]),
+                    ]),
+                    KPGroup(name: "A2", entries: [KPEntry(title: "hidden")], groups: [
+                        KPGroup(name: "A2a", entries: [KPEntry(title: "a2a-1")], searchingEnabled: .enabled),
+                    ], searchingEnabled: .disabled),
+                ]),
+                KPGroup(name: "B", entries: [KPEntry(title: "b1")]),
+            ]
+        )
+
+        XCTAssertEqual(
+            titles(root.autoFillEntries()),
+            ["r1", "r2", "a1", "a1-1", "a1a-1", "a1a-2", "a2a-1", "b1"]
+        )
+        XCTAssertEqual(titles(root.autoFillEntries()), titles(root.allEntries).filter { $0 != "hidden" })
+    }
+
     // MARK: - KeeOTPSource.rewriting
 
     // The query rules are pinned in the package's `KeeOTPQueryTests`; this

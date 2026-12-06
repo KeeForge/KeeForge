@@ -64,7 +64,6 @@ enum GoogleDriveResponse {
         case 404: return .fileNotFound
         case 409, 412: return .conflict(remoteRev: nil)
         case 400: return .invalidConfiguration
-        case 500...599: return .serviceUnavailable
         default: return .serviceUnavailable
         }
     }
