@@ -98,7 +98,7 @@ struct EntryListView: View {
                     EntryRow(
                         entry: entry,
                         username: viewModel.resolvingFieldReferences(of: .username, in: entry),
-                        customIconData: viewModel.customIconData(for: entry),
+                        customIcon: viewModel.customIcon(for: entry),
                         folderPath: viewModel.folderPath(forEntryID: entry.id)
                     )
                 }
@@ -123,7 +123,7 @@ struct EntryListView: View {
                 EntryRow(
                     entry: entry,
                     username: viewModel.resolvingFieldReferences(of: .username, in: entry),
-                    customIconData: viewModel.customIconData(for: entry),
+                    customIcon: viewModel.customIcon(for: entry),
                     folderPath: viewModel.folderPath(forEntryID: entry.id)
                 )
             }

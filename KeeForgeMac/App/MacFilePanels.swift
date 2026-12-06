@@ -7,7 +7,6 @@ protocol MacFilePanelPresenting: MacUnlockFilePicking {
     func chooseImportFile() async -> URL?
     func saveKeyFile(suggestedName: String) async -> URL?
     func saveDatabaseCopy(suggestedName: String) async -> URL?
-    func saveNewDatabase(suggestedName: String) async -> URL?
 }
 
 @MainActor
@@ -36,7 +35,7 @@ final class MacFilePanels: MacFilePanelPresenting {
     private var activePanel: NSSavePanel?
     private var generation = UUID()
 
-    init(present: @escaping Present = MacFilePanels.presentAsSheet,
+    init(present: @escaping Present = MacFilePanels.presentSaveAsSheet,
          presentSave: @escaping PresentSave = MacFilePanels.presentSaveAsSheet) {
         self.present = present
         self.presentSave = presentSave
@@ -67,7 +66,6 @@ final class MacFilePanels: MacFilePanelPresenting {
     func saveDatabaseCopy(suggestedName: String) async -> URL? {
         await save(suggestedName, types: DocumentPickerService.databasePickerContentTypes)
     }
-    func saveNewDatabase(suggestedName: String) async -> URL? { await saveDatabaseCopy(suggestedName: suggestedName) }
 
     private func save(_ name: String, types: [UTType]) async -> URL? {
         guard activePanel == nil else { return nil }
@@ -117,12 +115,5 @@ final class MacFilePanels: MacFilePanelPresenting {
         panel.message = String(localized: "KeeForge needs access to this folder to tell \(request.browser.displayName) where to find it. Click Grant Access without choosing another folder.")
         panel.prompt = String(localized: "Grant Access")
         return panel
-    }
-
-    static func presentAsSheet(_ panel: NSOpenPanel, on window: NSWindow?) async -> URL? {
-        guard let window else {
-            return panel.runModal() == .OK ? panel.url : nil
-        }
-        return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
     }
 }

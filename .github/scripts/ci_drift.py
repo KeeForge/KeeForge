@@ -133,7 +133,7 @@ def report(probe_dir):
     for job in ("unit-tests", "browser-extension"):
         if jobs[job]["runs-on"] != mac["label"]:
             drift.append(f"`{job}` runs on `{jobs[job]['runs-on']}`; the newest stable macOS image is `{mac['label']}`.")
-    for job in ("macos-unit-tests", "ios-rc-tests"):
+    for job in ("macos-unit-tests", "perf-gate", "ios-rc-tests"):
         if jobs[job]["runs-on"] != xc["label"]:
             drift.append(f"`{job}` runs on `{jobs[job]['runs-on']}`; the newest Xcode image is `{xc['label']}`.")
 
@@ -145,9 +145,9 @@ def report(probe_dir):
     if not unit.get("created"):
         drift.append(f"On `{mac['label']}` with Xcode {ver(mac, picked)}, no iOS runtime can create `{unit_device}` (unit-tests destination).")
 
-    # macos-unit-tests and ios-rc-tests use the image default Xcode.
+    # macos-unit-tests, perf-gate and ios-rc-tests use the image default Xcode.
     if xc["newest_stable"] and xc["newest_stable"] != xc["default"]:
-        drift.append(f"On `{xc['label']}` the default Xcode is {ver(xc, xc['default'])}, but stable {ver(xc, xc['newest_stable'])} is installed; `macos-unit-tests` and `ios-rc-tests` should select it.")
+        drift.append(f"On `{xc['label']}` the default Xcode is {ver(xc, xc['default'])}, but stable {ver(xc, xc['newest_stable'])} is installed; `macos-unit-tests`, `perf-gate` and `ios-rc-tests` should select it.")
     for name in rc_devices:
         got = xc["runtimes"].get(xc["default"], {}).get(name, {})
         if not got.get("created"):

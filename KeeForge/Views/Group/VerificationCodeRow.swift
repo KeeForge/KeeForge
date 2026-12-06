@@ -11,7 +11,7 @@ import SwiftUI
 /// `entry.navlink` identifier.
 struct VerificationCodeRow: View {
     let entry: KPEntry
-    var customIconData: Data? = nil
+    var customIcon: PlatformImage? = nil
     let title: String
     /// The entry's username and group, whichever of the two it has.
     let detail: String
@@ -23,7 +23,7 @@ struct VerificationCodeRow: View {
 
     init(
         entry: KPEntry,
-        customIconData: Data? = nil,
+        customIcon: PlatformImage? = nil,
         title: String,
         detail: String,
         config: TOTPConfig,
@@ -31,7 +31,7 @@ struct VerificationCodeRow: View {
         onOpen: @escaping () -> Void
     ) {
         self.entry = entry
-        self.customIconData = customIconData
+        self.customIcon = customIcon
         self.title = title
         self.detail = detail
         self.onOpen = onOpen
@@ -42,7 +42,7 @@ struct VerificationCodeRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.tileGap) {
             Button(action: onOpen) {
                 HStack(spacing: Theme.Spacing.iconText) {
-                    FaviconEntryIconView(entry: entry, customIconData: customIconData, size: iconSize)
+                    FaviconEntryIconView(entry: entry, customIcon: customIcon, size: iconSize)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
                         Text(title)

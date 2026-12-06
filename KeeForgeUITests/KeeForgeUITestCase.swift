@@ -1396,30 +1396,6 @@ class KeeForgeUITestCase: XCTestCase {
         return nil
     }
 
-    @discardableResult
-    func openAnyEntry(maxDepth: Int = 8) -> Bool {
-        for _ in 0..<maxDepth {
-            if let entry = waitForHittableNavigationLink(identifier: "entry.navlink", timeout: 3) {
-                entry.tap()
-                return true
-            }
-
-            if let entry = tryRevealEntryInCurrentList() {
-                entry.tap()
-                return true
-            }
-
-            if let group = findNonEmptyGroup() {
-                group.tap()
-                continue
-            }
-
-            return false
-        }
-
-        return false
-    }
-
     func firstVisibleEntryLabel(navigatingGroups maxDepth: Int = 8) -> String? {
         for _ in 0..<maxDepth {
             if let entry = waitForHittableNavigationLink(identifier: "entry.navlink", timeout: 3) {

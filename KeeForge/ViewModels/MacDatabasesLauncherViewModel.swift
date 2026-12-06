@@ -313,12 +313,6 @@ final class MacDatabasesLauncherViewModel {
         beginRemoval(selectedDatabase)
     }
 
-    func confirmRemoval() async {
-        guard let pendingRemoval else { return }
-        self.pendingRemoval = nil
-        await remove(pendingRemoval)
-    }
-
     /// Checked again on confirmation: the window may have gained unsaved work meanwhile.
     func remove(_ reference: DatabaseReference) async {
         guard requestRemoval(reference) else { return }

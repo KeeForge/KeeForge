@@ -1,6 +1,6 @@
 # CI Scripts
 
-**Scope:** scripts invoked by Xcode Cloud, GitHub Actions, XcodeGen, or the release procedure: build-config bootstrap, generation-time validators, the KDBX compatibility gate, and the release tooling. Hand-run developer tooling lives in `../scripts/`.
+**Scope:** scripts invoked by Xcode Cloud, GitHub Actions, XcodeGen, or the release procedure: build-config bootstrap, generation-time validators, the KDBX compatibility and performance gates, and the release tooling. Hand-run developer tooling lives in `../scripts/`.
 
 ## Rules for changing scripts here
 
@@ -75,6 +75,28 @@ KDBX_COMPAT_SCHEME=KeeForgeMac ci_scripts/run_kdbx_compatibility_gate.sh   # mac
 
 The artifact set is declared in `KeeForgeTests/Support/KDBXCompatibilitySupport.swift` (`artifactDescriptors`) and emitted by `KeeForgeTests/KDBXCompatibilityTests.swift`. `../KeeForgeTests/AGENTS.md` says how to add one.
 
+## Performance Gate
+
+`run_perf_gate.sh` builds and runs `../scripts/perf/benchmark.sh` in release and `perf_gate.py` judges the result against `../docs/performance-budgets.json`, so a slowdown in opening or saving blocks a candidate. It prints a markdown summary and exits 0 (passed), 1 (regression) or 2 (could not run). About half a minute on an M4.
+
+**When it is required:** before every release candidate, on the same source tree as the KDBX gates, recorded as `gates.perf` in the candidate manifest (`candidate_manifest.py` requires it; there is no owner exception). The owner runs it on the baseline machine, an otherwise idle Mac; it needs no Xcode lock. The `perf-gate` job of `../.github/workflows/tests.yml` also runs it on each `rc/*` tag, where only the absolute budgets apply; that job is not the manifest gate.
+
+```bash
+ci_scripts/run_perf_gate.sh --candidate {version}-b{repoBuild}   # evidence/perf-gate.*
+ci_scripts/run_perf_gate.sh                                      # scratch/perf-gate/<time>
+ci_scripts/run_perf_gate.sh --record-baseline                    # update this machine's baseline
+ci_scripts/run_perf_gate.sh --self-test
+```
+
+**Invariants:**
+
+- Each tracked phase has an absolute budget, enforced on every machine, and a baseline per machine class (CPU and core layout, not memory size). A phase fails when it exceeds its budget, or when it is more than `regressionLimit` (25%) and `noiseFloorMs` slower than its machine class's baseline. On a machine class with no baseline only the absolute budgets apply, and the summary says so.
+- A failed attempt reruns once (`--attempts`), and each phase is judged on its fastest median, so only a slowdown that reproduces fails. Never raise the attempt count to get a pass.
+- A tracked phase missing from the results fails the gate; a malformed budgets file or results from mixed machines stop it with exit 2. Neither passes.
+- The summary records the commit and the source tree, uncommitted changes included, which must equal the candidate commit's `HEAD^{tree}`.
+- Evidence is never overwritten: a rerun in the same directory writes `perf-gate-2.*`.
+- Budgets and baselines change only in a reviewed commit that says why: re-record a baseline after a deliberate speed-up or an accepted cost, or when the baseline machine changes. `--record-baseline` refuses results over the absolute budgets. `../docs/performance.md` keeps the matching numbers.
+
 ## Other scripts
 
 Only the scripts whose names do not explain them. Usage is in each script's header.
@@ -96,7 +118,7 @@ Both Mac channels embed a separately signed, hardened bare executable at `Conten
 Release steps live with the release skills, under `../.agents/skills/prepare-release/references/`:
 
 - `shared.md`: candidate identity, where release artifacts live, the manifest, required gates, and the invariants.
-- `candidate.md`: build number (`next_repo_build.sh`), both KDBX gate runs, RC tag and manifest (`candidate_manifest.py`), hosted gates, Mac smoke, and beta distribution.
+- `candidate.md`: build number (`next_repo_build.sh`), both KDBX gate runs, the performance gate, RC tag and manifest (`candidate_manifest.py`), hosted gates, Mac smoke, and beta distribution.
 - `direct-distribution.md`: the direct-build safety contract, artifact verification, appcast stage/handoff/publish, the manual Sparkle rehearsal, and ZIP extraction verification.
 
 Elsewhere:

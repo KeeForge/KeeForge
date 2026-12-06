@@ -197,7 +197,9 @@ final class MacDatabasesLauncherViewModelTests: XCTestCase {
         launcher.removeSelection()
         XCTAssertEqual(launcher.pendingRemoval?.id, clean.id)
         recorder.unsaved = [clean.id]
-        await launcher.confirmRemoval()
+        let target = try XCTUnwrap(launcher.pendingRemoval)
+        launcher.pendingRemoval = nil
+        await launcher.remove(target)
         XCTAssertNil(launcher.pendingRemoval)
         XCTAssertEqual(launcher.refusedRemoval?.id, clean.id, "Confirming checks again")
         XCTAssertTrue(recorder.removed.isEmpty)
@@ -205,7 +207,9 @@ final class MacDatabasesLauncherViewModelTests: XCTestCase {
         recorder.unsaved = []
         launcher.refusedRemoval = nil
         launcher.removeSelection()
-        await launcher.confirmRemoval()
+        let target2 = try XCTUnwrap(launcher.pendingRemoval)
+        launcher.pendingRemoval = nil
+        await launcher.remove(target2)
         XCTAssertEqual(recorder.removed, [clean.id])
         XCTAssertNil(launcher.selectedDatabaseID, "The removed row is no longer selected")
     }

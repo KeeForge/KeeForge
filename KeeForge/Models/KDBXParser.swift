@@ -21,7 +21,9 @@ enum KDBXParser {
         sessionKey: SymmetricKey,
         kdfPolicy: KDFExecutionPolicy
     ) throws -> Opened {
-        try open(KDBXContainer.read(data: data, compositeKey: compositeKey, kdfPolicy: kdfPolicy), sessionKey: sessionKey)
+        try open(PerformanceSignpost.measure(.containerDecrypt) {
+            try KDBXContainer.read(data: data, compositeKey: compositeKey, kdfPolicy: kdfPolicy)
+        }, sessionKey: sessionKey)
     }
 
     /// Parses a file with the KDF output supplied by `transformedKey`, which
@@ -32,16 +34,20 @@ enum KDBXParser {
         sessionKey: SymmetricKey,
         transformedKey provideTransformedKey: (_ kdfParameters: KDBXVariantMap) throws -> Data
     ) throws -> Opened {
-        try open(KDBXContainer.read(data: data, transformedKey: provideTransformedKey), sessionKey: sessionKey)
+        try open(PerformanceSignpost.measure(.containerDecrypt) {
+            try KDBXContainer.read(data: data, transformedKey: provideTransformedKey)
+        }, sessionKey: sessionKey)
     }
 
     private static func open(_ payload: KDBXContainer.Payload, sessionKey: SymmetricKey) throws -> Opened {
-        let document = try KDBXDocument.read(
-            xml: payload.xml,
-            innerStreamID: payload.header.innerStreamID,
-            innerStreamKey: payload.header.innerStreamKey
-        )
-        let model = model(from: document, sessionKey: sessionKey)
+        let document = try PerformanceSignpost.measure(.xmlParse) {
+            try KDBXDocument.read(
+                xml: payload.xml,
+                innerStreamID: payload.header.innerStreamID,
+                innerStreamKey: payload.header.innerStreamKey
+            )
+        }
+        let model = PerformanceSignpost.measure(.modelBuild) { Self.model(from: document, sessionKey: sessionKey) }
         return Opened(rootGroup: model.rootGroup, meta: model.meta, header: payload.header)
     }
 

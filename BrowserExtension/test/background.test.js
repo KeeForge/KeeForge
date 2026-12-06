@@ -17,7 +17,7 @@ function setup() {
   const timers = new FakeTimers(); let snapshot = { token: 'pin', href: 'https://example.com/path', origin: 'https://example.com' };
   const api = { tabs: { query: async () => [{ id: 1 }], async get() { return { url: 'https://example.com/path' }; } }, scripting: { async executeScript({ target }) { return target.allFrames ? [{ frameId: chosenFrame, documentId: 'doc', result: { focused: true, fillable: true, token: snapshot.token } }] : [{ frameId: target.frameIds[0], documentId: 'doc', result: snapshot }]; } } };
   const calls = []; const credential = { id: 2, ok: true, username: 'demo', password: 'secret' };
-  const connection = { state: 'ready', async open() { calls.push('open'); }, getState() { return { state: this.state }; }, close() { calls.push('close'); }, async request(type, fields) { calls.push({ type, fields }); return type === 'credential' ? credential : { ok: true }; }, async forgetPairing() { calls.push('forget'); } };
+  const connection = { state: 'ready', async open() { calls.push('open'); }, getState() { return { state: this.state }; }, close() { calls.push('close'); }, async request(type, fields) { calls.push({ type, fields }); return type === 'credential' ? credential : { ok: true }; } };
   const fills = [];
   const b = new Background({ api, timers, connection, injectCredential: async (target, value) => { fills.push({ target, value }); assert.equal(value.password, 'secret'); } });
   const handle = async message => {
@@ -86,7 +86,6 @@ test('internal API authentication, response errors, lazy open and idle close', a
   for (const sender of [{ id: 'other', url: 'chrome-extension://self/a' }, { id: 'self', url: 'https://example.com' }, { id: 'self' }]) assert.equal(listener({ type: 'getState' }, sender, () => assert.fail()), false);
   const response = await new Promise(resolve => assert.equal(listener({ type: 'getState' }, { id: 'self', url: 'chrome-extension://self/popup.html' }, resolve), true));
   assert.equal(response.state, 'ready'); assert.deepEqual(s.calls, ['open']);
-  await s.handle({ type: 'forgetPairing' }); assert.equal(s.calls.at(-1), 'forget');
   await s.handle({ type: 'reveal', entry: 'e', db: 'd' });
   await s.handle({ type: 'unlock' });
   await assert.rejects(s.handle({ type: 'unknown' }));

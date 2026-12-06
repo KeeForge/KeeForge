@@ -109,6 +109,28 @@ final class ViewRenderTests: XCTestCase {
         try render(rows, named: "database-rows")
     }
 
+    func testEntryRows() throws {
+        let iconData = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 8, y: 8, width: 16, height: 16))
+        }
+        let customIcon = UIImage(data: iconData)
+        let states: [(String, KPEntry, UIImage?)] = [
+            ("Custom icon", KPEntry(title: "Router Admin", username: "admin"), customIcon),
+            ("Monogram", KPEntry(title: "GitHub", username: "octocat"), nil),
+            ("Standard icon", KPEntry(title: "Mail Account", username: "me@example.com", iconID: 19), nil),
+            ("Untitled, no username", KPEntry(title: ""), nil),
+        ]
+        let rows = states.map { caption, entry, icon in
+            RenderedState(caption: caption) {
+                EntryRow(entry: entry, username: entry.username, customIcon: icon, folderPath: "Personal / Work")
+            }
+        }
+        try render(rows, named: "entry-rows")
+    }
+
     // MARK: Unlock failures
 
     func testUnlockFailureCards() throws {

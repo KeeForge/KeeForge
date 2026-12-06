@@ -48,7 +48,7 @@ struct EntryDetailView: View {
     private func iconButton(for entry: KPEntry) -> some View {
         let icon = FaviconEntryIconView(
             entry: entry,
-            customIconData: viewModel.customIconData(for: entry),
+            customIcon: viewModel.customIcon(for: entry),
             size: headerIconSize
         )
 

@@ -26,6 +26,21 @@ final class DataReaderTests: XCTestCase {
         XCTAssertEqual(reader.offset, 4)
     }
 
+    func testReadSliceSharesTheBufferAndAdvances() throws {
+        var reader = DataReader(data: Data([1, 2, 3, 4, 5]))
+        try reader.skip(1)
+        XCTAssertEqual(reader.remainingCount, 4)
+        let slice = try reader.readSlice(3)
+        XCTAssertEqual(slice, Data([2, 3, 4]))
+        XCTAssertEqual(slice.startIndex, 1)
+        XCTAssertEqual(reader.offset, 4)
+        XCTAssertEqual(reader.remainingCount, 1)
+        XCTAssertEqual(try reader.readSlice(0), Data())
+        assertThrows(KDBXContainer.ParseError.truncatedFile) { try reader.readSlice(2) }
+        assertThrows(KDBXContainer.ParseError.truncatedFile) { try reader.readSlice(-1) }
+        XCTAssertEqual(reader.offset, 4)
+    }
+
     func testReadsPastTheEndThrowTruncatedWithoutAdvancing() {
         var reader = DataReader(data: Data([1, 2, 3]))
         assertThrows(KDBXContainer.ParseError.truncatedFile) { try reader.readUInt32() }

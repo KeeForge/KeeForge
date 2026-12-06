@@ -421,14 +421,6 @@ struct MacAboutSettingsTab: View {
     @State private var feedbackContext: FeedbackComposerContext?
     @Environment(\.openURL) private var openURL
 
-    static var includesUpdates: Bool {
-        #if KEEFORGE_DIRECT_DOWNLOAD
-        true
-        #else
-        false
-        #endif
-    }
-
     var body: some View {
         MacSettingsForm {
             GridRow(alignment: .center) {

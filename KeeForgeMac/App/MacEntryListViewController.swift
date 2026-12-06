@@ -203,7 +203,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
         })
         notices.onAction = { [weak self] action in
             guard let self else { return }
-            MacDatabaseStatusActions(session: session, presentation: presentation).perform(action, from: view.window)
+            MacDatabaseStatusActions(session: session, presentation: presentation).perform(action)
         }
         noticeObservation.start(reading: { [weak self] () -> [MacDatabaseStatus.Notice]? in
             guard let self else { return nil }

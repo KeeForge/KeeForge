@@ -70,24 +70,32 @@ struct FaviconView: View {
     }
 }
 
+extension DatabaseViewModel {
+    /// The entry's custom icon, decoded once per icon until the session locks.
+    func customIcon(for entry: KPEntry) -> PlatformImage? {
+        guard let uuid = entry.customIconUUID, let data = customIconData(for: entry) else { return nil }
+        return customIconImages.image(for: uuid, data: data) { PlatformImage(data: $0) }
+    }
+}
+
 /// `EntryIconView` with the entry's favicon downloaded when website icons are
 /// on and the entry has no custom icon.
 struct FaviconEntryIconView: View {
     let entry: KPEntry
-    var customIconData: Data? = nil
+    var customIcon: PlatformImage? = nil
     var size: CGFloat = Theme.Size.entryIcon
 
     @State private var loader = FaviconLoadModel()
 
     private var requestedDomain: String? {
-        guard customIconData == nil, SettingsService.showWebsiteIcons, entry.isProtected(.url) == false else { return nil }
+        guard customIcon == nil, SettingsService.showWebsiteIcons, entry.isProtected(.url) == false else { return nil }
         return FaviconService.extractDomain(from: entry.url)
     }
 
     var body: some View {
         EntryIconView(
             entry: entry,
-            customIconData: customIconData,
+            customIcon: customIcon,
             favicon: loader.domain == requestedDomain ? loader.image : nil,
             size: size
         )

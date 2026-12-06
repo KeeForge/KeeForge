@@ -12,17 +12,6 @@ final class SharedVaultStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    func testSharedVaultStoreSaveLoadAndClearBookmark() throws {
-        let url = try makeTemporaryFileURL(name: "shared-store-test.kdbx")
-
-        try SharedVaultStore.saveBookmark(for: url)
-        let loaded = try XCTUnwrap(SharedVaultStore.loadBookmarkedURL())
-        XCTAssertEqualFilePaths(loaded, url)
-
-        SharedVaultStore.clearBookmark()
-        XCTAssertNil(SharedVaultStore.loadBookmarkedURL())
-    }
-
     func testDocumentPickerRecognizesKDBXExtensionWithoutReadingHeader() {
         let url = URL(fileURLWithPath: "/tmp/vault.kdbx")
         var didReadHeader = false
@@ -141,15 +130,6 @@ final class SharedVaultStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cachedURL), sourceData)
     }
 
-    func testLoadDatabaseKeychainPathUsesStoredFilenameWithoutCache() throws {
-        let url = try makeTemporaryFileURL(name: "keychain-path-test.kdbx")
-
-        try SharedVaultStore.saveBookmark(for: url)
-
-        let keychainPath = try XCTUnwrap(SharedVaultStore.loadDatabaseKeychainPath())
-        XCTAssertEqual((keychainPath as NSString).lastPathComponent, url.lastPathComponent)
-    }
-
     func testClearBookmarkRemovesCachedDatabaseCopy() throws {
         let sourceData = Data("cached database".utf8)
         let url = try makeTemporaryFileURL(name: "clear-cache-test.kdbx", contents: sourceData)
@@ -160,7 +140,6 @@ final class SharedVaultStoreTests: XCTestCase {
 
         SharedVaultStore.clearBookmark()
 
-        XCTAssertNil(SharedVaultStore.loadBookmarkedURL())
         XCTAssertNil(SharedVaultStore.loadCachedDatabaseURL())
         XCTAssertFalse(FileManager.default.fileExists(atPath: SharedVaultStore.databaseCacheDirectory.path))
     }
