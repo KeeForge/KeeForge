@@ -2117,6 +2117,40 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertFalse(published)
     }
 
+    func testJournalDecisionAwaitsOnlyOrdinaryUploadAttempts() throws {
+        let reference = try makeCloudReference(remoteRev: "rev-A")
+        let bytes = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
+        let prepared = try PendingUploadQueue.withCommitLock(for: reference.id) {
+            try PendingUploadQueue.prepare(reference: reference, currentData: bytes, intendedData: bytes,
+                cacheURL: DatabaseListStore.cacheLocation(for: reference))
+        }.marker
+        var ready = prepared
+        ready.isPayloadFinalized = true
+        var attempting = ready
+        attempting.uploadAttemptID = UUID()
+        attempting.attemptIsFenced = false
+        var fenced = attempting
+        fenced.attemptIsFenced = true
+        var confirmed = attempting
+        confirmed.confirmedAt = .now
+        var rekey = attempting
+        rekey.keyChange = .init(keyFileBookmarkData: nil, keyFileFilename: nil)
+        var recovery = ready
+        recovery.requiresLocalRecovery = true
+        var legacy = ready
+        legacy.journalVersion = nil
+        XCTAssertEqual([prepared, ready, attempting, fenced, confirmed, recovery, legacy].map(CloudJournalDecision.state(of:)),
+            [.prepared, .ready, .attempting, .ready, .confirmed, .recoveryRequired, .legacy])
+
+        for markers in [[attempting], [attempting, attempting], [attempting, ready], [attempting, confirmed]] {
+            XCTAssertFalse(CloudJournalDecision.permitsMutation(markers, changingKey: false))
+            XCTAssertTrue(CloudJournalDecision.mutationAwaitsUploadAttempts(markers))
+        }
+        for markers in [[], [ready], [fenced], [confirmed], [rekey], [attempting, prepared], [attempting, recovery], [attempting, rekey], [attempting, legacy]] {
+            XCTAssertFalse(CloudJournalDecision.mutationAwaitsUploadAttempts(markers))
+        }
+    }
+
     func testCloudRekeyRejectsOldReadEffectsAndKeepsFreshRestoreSemantics() async throws {
         let reference = try makeCloudReference(remoteRev: "rev-A")
         let cache = DatabaseListStore.cacheLocation(for: reference)

@@ -103,6 +103,12 @@ final class EntryEditViewModel {
     /// and authenticates like an edit rather than like a freshly typed one.
     let isSeededFromExistingEntry: Bool
     let unknownXMLNodeCount: Int
+    /// Only a blank New Entry form offers templates; a duplicate or a code setup already has its fields.
+    let offersTemplates: Bool
+    private(set) var template: EntryTemplate = .login
+    /// The rows a template added, with the name it gave each. While a row keeps that name and
+    /// has no value it is a placeholder: it writes nothing, and switching templates removes it.
+    private var templateFieldKeys: [UUID: String] = [:]
 
     var title: String
     var username: String
@@ -180,7 +186,8 @@ final class EntryEditViewModel {
         attachments: [KPAttachment] = [],
         passkeyCredential: PasskeyCredential? = nil,
         unknownXMLNodeCount: Int = 0,
-        isSeededFromExistingEntry: Bool = false
+        isSeededFromExistingEntry: Bool = false,
+        offersTemplates: Bool = false
     ) {
         self.mode = mode
         self.title = title
@@ -211,6 +218,7 @@ final class EntryEditViewModel {
         self.passkeyCredential = passkeyCredential
         self.unknownXMLNodeCount = unknownXMLNodeCount
         self.isSeededFromExistingEntry = isSeededFromExistingEntry
+        self.offersTemplates = offersTemplates
         // A create-mode form has nothing saved behind it, so its baseline is
         // the empty entry even when it opens prefilled from another one. That
         // is what lets a duplicate be saved without an edit, and what makes
@@ -258,12 +266,14 @@ final class EntryEditViewModel {
     convenience init(
         createIn parentGroupID: UUID,
         knownTags: [String] = [],
-        inheritedTags: [String] = []
+        inheritedTags: [String] = [],
+        offersTemplates: Bool = false
     ) {
         self.init(
             mode: .create(parentGroupID: parentGroupID),
             knownTags: knownTags,
-            inheritedTags: inheritedTags
+            inheritedTags: inheritedTags,
+            offersTemplates: offersTemplates
         )
     }
 
@@ -767,6 +777,40 @@ final class EntryEditViewModel {
         customFields.append(CustomField())
     }
 
+    /// Swaps the previous template's placeholders for `newTemplate`'s fields. A row the user
+    /// filled in or renamed stays, and a field whose name is already in use is not added twice.
+    func applyTemplate(_ newTemplate: EntryTemplate) {
+        guard offersTemplates, newTemplate != template else { return }
+        customFields.removeAll(where: isTemplatePlaceholder)
+        templateFieldKeys = templateFieldKeys.filter { id, _ in customFields.contains { $0.id == id } }
+        let usedKeys = Set(customFields.map { $0.key.trimmingCharacters(in: .whitespacesAndNewlines) })
+        for field in newTemplate.fields where usedKeys.contains(field.key) == false {
+            let row = CustomField(key: field.key, isProtected: field.isProtected)
+            templateFieldKeys[row.id] = field.key
+            customFields.append(row)
+        }
+        template = newTemplate
+    }
+
+    /// The form hides the login fields for a template without them, but never one holding a value.
+    var showsLoginFields: Bool {
+        template.hidesLoginFields == false
+            || username.isEmpty == false
+            || password.isEmpty == false
+            || url.isEmpty == false
+            || Self.written(additionalURLs).isEmpty == false
+            || hasTOTPSecret
+    }
+
+    private func isTemplatePlaceholder(_ field: CustomField) -> Bool {
+        field.value.isEmpty && templateFieldKeys[field.id] == field.key
+    }
+
+    /// The rows a save writes: not a blank row, and not an unfilled template placeholder.
+    private var writableCustomFields: [CustomField] {
+        customFields.filter { isTemplatePlaceholder($0) == false }
+    }
+
     func removeCustomField(id: UUID) {
         customFields.removeAll(where: { $0.id == id })
     }
@@ -827,7 +871,7 @@ final class EntryEditViewModel {
             // A row the user added but left untouched is not an edit: it
             // writes nothing, so it must not arm Cancel's discard prompt or
             // let Save append a history version that changes nothing.
-            customFields: customFields.filter {
+            customFields: writableCustomFields.filter {
                 $0.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false || $0.value.isEmpty == false
             },
             totpSecret: totpSecret,
@@ -853,7 +897,7 @@ final class EntryEditViewModel {
     }
 
     private func orderedCustomFieldNames() -> [String] {
-        var names = customFields.map { $0.key.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var names = writableCustomFields.map { $0.key.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && !isReservedCustomFieldKey($0) }.makeIterator()
         let ordered = originalCustomFieldOrder.compactMap { key in
             seededCustomFieldKeys.contains(key) ? names.next() : key
@@ -865,7 +909,7 @@ final class EntryEditViewModel {
     /// slipped through would serialize a second `<String>` under the same key.
     private func mergedCustomFields() -> [String: String] {
         var merged = preservedCustomFields
-        for field in customFields {
+        for field in writableCustomFields {
             let key = field.key.trimmingCharacters(in: .whitespacesAndNewlines)
             guard key.isEmpty == false, isReservedCustomFieldKey(key) == false else { continue }
             merged[key] = field.value
@@ -879,7 +923,7 @@ final class EntryEditViewModel {
     private func protectedCustomFieldKeys() -> Set<String> {
         let merged = mergedCustomFields()
         let preserved = originalProtectedStringKeys.intersection(preservedCustomFields.keys)
-        return preserved.union(customFields.filter(\.isProtected).compactMap {
+        return preserved.union(writableCustomFields.filter(\.isProtected).compactMap {
             let key = $0.key.trimmingCharacters(in: .whitespacesAndNewlines)
             return merged[key] == nil ? nil : key
         })

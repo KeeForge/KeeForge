@@ -490,6 +490,44 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         assertCleanedUp(coordinator)
     }
 
+    func test_save_duringUploadAttempt_explainsAndSavesWhenTriedAgain() async throws {
+        let (coordinator, presenter) = makeCoordinator()
+        let reference = try TestDatabaseSupport.makeReference(
+            for: makeTemporaryFileURL(name: "target.kdbx")
+        )
+        seedUnlockedVaultState(coordinator)
+        coordinator.activeDatabaseReference = reference
+        let recorder = Recorder()
+        coordinator.saveEnvironment = makeRecordingEnvironment(
+            recorder,
+            saveDraft: { [recorder] draft, _, _, _ in
+                recorder.events.append("saveDraft")
+                guard recorder.events.filter({ $0 == "saveDraft" }).count > 1 else {
+                    throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
+                }
+                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: Data("new-sha".utf8)))
+            }
+        )
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+        let creator = try XCTUnwrap(presenter.passkeyCreator)
+
+        let refused = await creator.onSave("My Passkey")
+
+        guard case .showError(let message) = refused else {
+            return XCTFail("Expected the upload explanation, got \(refused)")
+        }
+        XCTAssertEqual(message, String(localized: "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge."))
+        XCTAssertNil(presenter.completedRegistration)
+        XCTAssertTrue(presenter.cancelledErrorCodes.isEmpty, "The creator stays open so Save can be tried again")
+
+        guard case .completed = await creator.onSave("My Passkey") else {
+            return XCTFail("Expected the retry to complete the registration")
+        }
+        XCTAssertNotNil(presenter.completedRegistration)
+        XCTAssertEqual(recorder.events.filter { $0 == "saveDraft" }.count, 2)
+    }
+
     func test_save_finishesAfterCancellation_doesNotRestoreClearedVault() async throws {
         try await assertLateSaveIsIgnored(startsReplacementRequest: false)
     }

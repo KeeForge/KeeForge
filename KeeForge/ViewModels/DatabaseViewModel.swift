@@ -3292,8 +3292,8 @@ final class DatabaseViewModel {
         guard newPassword?.isEmpty == false || newKeyFileData != nil else {
             throw RekeyError.missingKeyComponent
         }
-        // Pending AutoFill upload markers hold ciphertext under the old key;
-        // draining them after a rekey would resurrect it on the remote.
+        // Pending upload markers hold ciphertext under the old key; draining
+        // them after a rekey would resurrect it on the remote.
         if databaseReference.isCloudBacked, pendingUploadMarkerCheck(databaseReference) {
             throw RekeyError.pendingUploadsExist
         }
@@ -3772,8 +3772,8 @@ final class DatabaseViewModel {
         guard draft == nil || draft?.isDirty == false else {
             throw EncryptionSettingsError.unsavedChanges
         }
-        // Pending AutoFill upload markers hold bytes written under the old
-        // settings; draining them afterwards would silently revert the remote.
+        // Pending upload markers hold bytes written under the old settings;
+        // draining them afterwards would silently revert the remote.
         if databaseReference.isCloudBacked, pendingUploadMarkerCheck(databaseReference) {
             throw EncryptionSettingsError.pendingUploadsExist
         }

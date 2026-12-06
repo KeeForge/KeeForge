@@ -16,6 +16,7 @@
 - On iPhone and iPad, you can let KeeForge stay visible while your screen is recorded, shared, mirrored, or shown with AirPlay, for example to record a bug with a test database (#352). Turn off Settings → Security → Hide During Screen Recording and Sharing; anything KeeForge shows can then be captured. It is on by default, and KeeForge stays covered in the app switcher either way.
 - Entries with a verification code show the current code and its countdown in a group's entry list on Mac, so you can copy it without opening the entry (#261). Recycle Bin rows stay unchanged.
 - Add a Nextcloud database by name (#331): choose Nextcloud in Add Database on iPhone and iPad, or in Connect to Server on Mac, enter your server address and username, and KeeForge fills in the WebDAV path.
+- Start a new entry from a template: Credit Card, Bank Account, Identity Document or Secure Note (#371). Choose it under Type in the New Entry form on iPhone, iPad and Mac. A template adds the matching fields, with card numbers, security codes, PINs and account and document numbers protected, and leaves out username, password, website and verification code while they're empty. The fields are ordinary custom fields with English names, so other KeePass apps show them too; a field you leave empty isn't saved, and a saved entry edits like any other.
 
 ### Changes
 
