@@ -42,15 +42,22 @@ enum Gzip {
     /// are not resident, so the peak is about one compressed payload plus one
     /// deflate state per running chunk. Nothing copies the input.
     static func compress(_ data: Data) throws -> Data {
-        // Slots of zlib's tight bound keep the compaction from touching more
-        // than the result. That bound is documented for memLevel 8, so if a
-        // chunk ever overflows its slot the whole payload is redone with
-        // slots of the conservative bound before the save fails.
-        if let output = compress(data, slotCapacity: tightSlotCapacity) {
-            return output
-        }
-        if let output = compress(data, slotCapacity: conservativeSlotCapacity) {
-            return output
+        try compress(data, trying: slotCapacities)
+    }
+
+    /// The slot sizes `compress` tries in order. Slots of zlib's tight bound
+    /// keep the compaction from touching more than the result. That bound is
+    /// documented for memLevel 8, so if a chunk ever overflows its slot the
+    /// whole payload is redone with slots of the conservative bound before
+    /// the save fails.
+    static let slotCapacities: [@Sendable (Int) -> Int] = [tightSlotCapacity, conservativeSlotCapacity]
+
+    /// `compress` with the first of `slotCapacities` whose slots every chunk fits.
+    static func compress(_ data: Data, trying slotCapacities: [@Sendable (Int) -> Int]) throws -> Data {
+        for slotCapacity in slotCapacities {
+            if let output = compress(data, slotCapacity: slotCapacity) {
+                return output
+            }
         }
         throw KDBXCrypto.CryptoError.compressionFailed
     }
@@ -130,7 +137,11 @@ enum Gzip {
         length += trailerSize
 
         // Give back the pages past the result; a large block shrinks in place.
-        let result = realloc(base, length) ?? base
+        // A failed realloc leaves `base` as it was.
+        var result = base
+        if let shrunk = realloc(base, length) {
+            result = shrunk
+        }
         owned = false
         return Data(bytesNoCopy: result, count: length, deallocator: .free)
     }
