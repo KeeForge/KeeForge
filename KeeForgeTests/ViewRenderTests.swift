@@ -1,4 +1,5 @@
 #if os(iOS)
+import CryptoKit
 import KDBXKit
 import SwiftUI
 import XCTest
@@ -382,6 +383,42 @@ final class ViewRenderTests: XCTestCase {
             ("New entry, Credit Card", AnyView(NavigationStack { EntryEditView(formViewModel: card, databaseViewModel: database) })),
             ("New entry, Secure Note", AnyView(NavigationStack { EntryEditView(formViewModel: note, databaseViewModel: database) })),
         ], named: "entry-editor-template")
+    }
+
+    // MARK: Passkey exchange
+
+    func testPasskeyExchange() async throws {
+        let key = SymmetricKey(size: .bits256)
+        func passkey(_ title: String, _ relyingPartyID: String, _ userName: String,
+                     privateKey: Data = P256.Signing.PrivateKey().derRepresentation,
+                     carriesExtensionState: Bool = false) -> ExchangedPasskey {
+            ExchangedPasskey(itemTitle: title, relyingPartyID: relyingPartyID, userName: userName, userDisplayName: userName,
+                             credentialID: Data((0..<32).map { _ in UInt8.random(in: 0...255) }),
+                             userHandle: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), privateKey: privateKey,
+                             carriesExtensionState: carriesExtensionState)
+        }
+        let storedBatch = ExchangedPasskeyBatch(sourceName: "", passkeys: [passkey("Example", "example.com", "ada@example.com")],
+                                                otherCredentialCount: 0)
+        let root = KPGroup(name: "Personal", groups: [KPGroup(name: "Work")])
+        let stored = try DatabaseDraft(rootGroup: root, meta: KPMeta(), sessionKey: key)
+            .creatingEntries(PasskeyImport.preview(of: storedBatch, existing: []).items.map(\.draft), inGroup: root.id)
+            .rootGroup
+        let session = try await TestDatabaseSupport.makeUnlockedSession(root: stored, key: key, bundle: Bundle(for: Self.self))
+        defer { session.lockRequest(force: true) }
+
+        let batch = ExchangedPasskeyBatch(sourceName: "Example Passwords", passkeys: [
+            passkey("Example Shop", "shop.example.net", "ada"),
+            passkey("Example Mail", "mail.example.org", "ada@example.org"),
+            passkey("Legacy", "legacy.example.org", "ada", privateKey: P384.Signing.PrivateKey().derRepresentation),
+            passkey("Example Notes", "notes.example.com", "ada", carriesExtensionState: true),
+        ], otherCredentialCount: 4)
+        // The view's own read could not resume while the render blocks the main actor.
+        let importModel = PasskeyImportView.makeModel(session: session, loader: { batch })
+        await importModel.load()
+        try renderScreens([
+            ("Import preview", AnyView(PasskeyImportView(session: session, model: importModel, onFinished: {}))),
+            ("Export row", AnyView(NavigationStack { Form { Section { PasskeyExportRow(session: session) } } })),
+        ], named: "passkey-exchange")
     }
 
     /// Whole screens need a real window: `ImageRenderer` draws Form, Toggle,
