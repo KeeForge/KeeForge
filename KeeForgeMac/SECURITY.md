@@ -471,9 +471,10 @@ it is key; the same best-effort limits apply.
 With Settings ▸ General ▸ Show Password Strength on (off by default), each
 entry-list row shows its password's rating as four segments, with the level in
 its tooltip and VoiceOver label, and no reveal gate. A row decrypts its password
-only while its cell is configured, keeps nothing but the level, and never shows
-the password or the estimated bits; a password holding a field reference gets
-no rating, so a row never resolves a protected value
+once per database change, the session keeps nothing but the level until the
+next change or lock, and a row never shows the password or the estimated bits;
+a password holding a field reference gets no rating, so a row never resolves a
+protected value
 ([DatabaseViewModel.listPasswordStrength](../KeeForge/ViewModels/DatabaseViewModel.swift)).
 Anyone who can see the screen sees the levels, which tell an onlooker which
 entries have weak passwords.

@@ -695,6 +695,9 @@ final class DatabaseViewModel {
     private(set) var contentRevision = 0
     @ObservationIgnored private var sortedEntryOrders = SortedOrderCache()
     @ObservationIgnored private var sortedGroupOrders = SortedOrderCache()
+    @ObservationIgnored private var listPasswordStrengths = PasswordStrengthCache()
+    /// Passwords decrypted and rated for list rows, for `ListDisplayCachesTests`.
+    @ObservationIgnored private(set) var listPasswordStrengthRatingCount = 0
     /// Decoded custom icons for the list rows; the view layer decodes.
     @ObservationIgnored let customIconImages = CustomIconDecodeCache()
     private(set) var searchResults: [KPEntry] = []
@@ -1713,12 +1716,16 @@ final class DatabaseViewModel {
 
     /// The rating an entry row shows: nil while the setting is off or the
     /// session is locked, and for an empty password or one holding a field
-    /// reference, which a row never resolves.
+    /// reference, which a row never resolves. `entry` must come from the
+    /// current tree: the rating is cached by its ID under `contentRevision`.
     func listPasswordStrength(for entry: KPEntry) -> PasswordStrengthEstimate.Level? {
-        guard showsPasswordStrengthInLists, let sessionKey,
-              let password = try? entry.password.decrypt(using: sessionKey),
-              FieldReferenceResolver.containsReference(password) == false else { return nil }
-        return PasswordStrengthEstimator.estimate(password)?.level
+        guard showsPasswordStrengthInLists, let sessionKey else { return nil }
+        return listPasswordStrengths.level(for: entry.id, contentRevision: contentRevision) {
+            listPasswordStrengthRatingCount += 1
+            guard let password = try? entry.password.decrypt(using: sessionKey),
+                  FieldReferenceResolver.containsReference(password) == false else { return nil }
+            return PasswordStrengthEstimator.estimate(password)?.level
+        }
     }
 
     private func currentFieldReferenceResolver() -> FieldReferenceResolver {
@@ -2805,6 +2812,7 @@ final class DatabaseViewModel {
         draft = nil
         sortedEntryOrders.removeAll()
         sortedGroupOrders.removeAll()
+        listPasswordStrengths.removeAll()
         customIconImages.removeAll()
         credentialStoreShowsDraft = false
         openTimeSHA512 = nil
@@ -5421,6 +5429,10 @@ final class DatabaseViewModel {
 
     var cachedSortOrderCount: Int {
         sortedEntryOrders.count + sortedGroupOrders.count
+    }
+
+    var cachedPasswordStrengthCount: Int {
+        listPasswordStrengths.count
     }
 
     func populateCredentialStoreIfUnlocked() {
