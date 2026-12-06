@@ -1298,6 +1298,31 @@ final class KDBXCompatibilityTests: XCTestCase {
     }
 
     @MainActor
+    func test_anEntryCreatedFromATemplate_reloadsAsOrdinaryProtectedCustomFields() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.title = "Example Card"
+        form.applyTemplate(.creditCard)
+        for (key, value) in ["CardNumber": "4111 1111 1111 1111", "Expiry": "12/2030", "CVV": "123"] {
+            let index = try XCTUnwrap(form.customFields.firstIndex { $0.key == key })
+            form.customFields[index].value = value
+        }
+        let root = KPGroup(name: "Root")
+        let draft = try DatabaseDraft(rootGroup: root, meta: KPMeta(), sessionKey: entrySessionKey)
+            .apply(.createEntry(parentGroupID: root.id, draft: form.entryDraftPayload))
+
+        let reloaded = try writeAndReload(draft)
+
+        XCTAssertEqual(reloaded.customFields, ["CardNumber": "4111 1111 1111 1111", "Expiry": "12/2030", "CVV": "123"])
+        XCTAssertEqual(reloaded.customFieldOrder, ["CardNumber", "Expiry", "CVV"])
+        XCTAssertEqual(reloaded.protectedStringKeys.intersection(reloaded.customFields.keys), ["CardNumber", "CVV"])
+        XCTAssertTrue(reloaded.unknownXML.nodes.isEmpty, "A template leaves no marker in the entry")
+        let reopened = EntryEditViewModel(editing: reloaded, sessionKey: entrySessionKey)
+        XCTAssertEqual(reopened.customFields.map(\.key), ["CardNumber", "Expiry", "CVV"])
+        XCTAssertEqual(reopened.customFields.filter(\.isProtected).map(\.key), ["CardNumber", "CVV"])
+        XCTAssertTrue(reopened.showsLoginFields)
+    }
+
+    @MainActor
     func test_customFieldProtectionCanBeCreatedChangedAndRemovedThroughSaveAndReopen() throws {
         let form = EntryEditViewModel(createIn: UUID())
         form.title = "Protected Fields"

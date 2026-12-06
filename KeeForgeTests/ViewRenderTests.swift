@@ -356,6 +356,24 @@ final class ViewRenderTests: XCTestCase {
         try renderScreens([("New entry, filled", AnyView(editor))], named: "entry-editor")
     }
 
+    func testEntryEditorTemplates() throws {
+        let database = DatabaseViewModel(databaseReference: reference("Personal"))
+        let card = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        card.title = "Example Card"
+        card.applyTemplate(.creditCard)
+        if let holder = card.customFields.firstIndex(where: { $0.key == "CardHolderName" }) {
+            card.customFields[holder].value = "Jane Example"
+        }
+        let note = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        note.title = "Example Note"
+        note.notes = "Wi-Fi at the cabin: example-network"
+        note.applyTemplate(.secureNote)
+        try renderScreens([
+            ("New entry, Credit Card", AnyView(NavigationStack { EntryEditView(formViewModel: card, databaseViewModel: database) })),
+            ("New entry, Secure Note", AnyView(NavigationStack { EntryEditView(formViewModel: note, databaseViewModel: database) })),
+        ], named: "entry-editor-template")
+    }
+
     /// Whole screens need a real window: `ImageRenderer` draws Form, Toggle,
     /// Slider and Picker as placeholders.
     private func renderScreens(_ states: [(String, AnyView)], named name: String) throws {
