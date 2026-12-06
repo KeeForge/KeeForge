@@ -153,7 +153,7 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
         }
 
         let filteredFiles = filter(files: files, query: query)
-        return filteredFiles.sorted(by: Self.sortCloudFiles)
+        return filteredFiles.sorted(by: CloudFile.folderFirstByName)
     }
 
     @discardableResult
@@ -472,26 +472,7 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
     #if os(iOS)
     @MainActor
     private func presentingController(from anchor: ASPresentationAnchor) -> UIViewController {
-        topViewController(startingAt: anchor.rootViewController) ?? UIViewController()
-    }
-
-    @MainActor
-    private func topViewController(startingAt root: UIViewController?) -> UIViewController? {
-        var current = root
-
-        while let presented = current?.presentedViewController {
-            current = presented
-        }
-
-        if let navigationController = current as? UINavigationController {
-            return topViewController(startingAt: navigationController.visibleViewController)
-        }
-
-        if let tabBarController = current as? UITabBarController {
-            return topViewController(startingAt: tabBarController.selectedViewController)
-        }
-
-        return current
+        topmostPresentedViewController(startingAt: anchor.rootViewController) ?? UIViewController()
     }
     #endif
 
@@ -1212,14 +1193,6 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
         return "/\(strippedParent)/\(item.name)"
     }
 
-    private static func sortCloudFiles(_ lhs: CloudFile, _ rhs: CloudFile) -> Bool {
-        if lhs.isFolder != rhs.isFolder {
-            return lhs.isFolder && !rhs.isFolder
-        }
-
-        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-    }
-
     private static func normalizedCloudPath(_ path: String?) -> String {
         let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmed.isEmpty, trimmed != "/" else {
@@ -1321,3 +1294,14 @@ private struct OneDriveError: Decodable {
     let code: String?
     let message: String
 }
+
+#if os(iOS)
+@MainActor
+func topmostPresentedViewController(startingAt root: UIViewController?) -> UIViewController? {
+    var current = root
+    while let presented = current?.presentedViewController { current = presented }
+    if let nav = current as? UINavigationController { return topmostPresentedViewController(startingAt: nav.visibleViewController) }
+    if let tab = current as? UITabBarController { return topmostPresentedViewController(startingAt: tab.selectedViewController) }
+    return current
+}
+#endif

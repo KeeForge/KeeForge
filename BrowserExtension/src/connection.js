@@ -209,7 +209,6 @@ export class Connection {
     }).catch(error => { if (generation === this.generation) this.fail(error); });
     return reply.promise;
   }
-  async forgetPairing() { this.close(); await this.store.forget(); }
   // Whether this profile has paired, without starting the native host.
   async isPaired() { return Boolean((await this.store.load()).app); }
 }

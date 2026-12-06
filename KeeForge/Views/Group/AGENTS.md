@@ -27,6 +27,7 @@
 - From iOS 26 compact screens put search and New in a bottom bar; iPad and earlier releases keep New in the top bar. The identifier `entry-list.add-entry` stays on New in both places.
 - `ToolbarItemPlacement.databaseActions` pins the trailing items where the SDK allows, or an iOS 27 build folds Lock into an overflow menu behind a long inline title.
 - `GroupListView.entryRow(for:)` keeps its row-kind branch (verification code, selection, navigation) inside a concrete row container so `List` builds only the rows it shows. Wrapped in a `Group`, every entry of the group or view is constructed up front.
+- On iPhone and iPad a group's entries stay plain `EntryRow`s, codes or not; Copy Verification Code is in the row's long-press menu (`EntryRowCopyActions`). Only the Verification Codes view uses `VerificationCodeRow`. The Mac entry list shows codes on group rows too (`../../../KeeForgeMac/AGENTS.md`).
 - `VerificationCodeRow` is two sibling buttons; the opening one keeps `entry.navlink` and does what the link would in each shell (select in the regular workspace, append to `workspace.navigationPath` in compact).
 - The group editor never previews a custom icon: the payload carries only a standard `iconID`, and the draft leaves a custom icon alone unless a different standard one is picked.
 - The group editor's tag row mirrors the entry editor's, with one intended difference: suggestions do not exclude inherited tags, because restating an ancestor's tag on a child group is legitimate.

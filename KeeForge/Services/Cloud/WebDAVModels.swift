@@ -34,12 +34,6 @@ struct WebDAVCredential: Codable, Hashable, Sendable {
     let serverURL: String
     let username: String
     let password: String
-
-    init(serverURL: String, username: String, password: String) {
-        self.serverURL = serverURL
-        self.username = username
-        self.password = password
-    }
 }
 
 extension WebDAVCredential {
@@ -54,8 +48,7 @@ extension WebDAVURL {
     /// URL and username: `"webdav-" + SHA256hex(base + "\n" + username).prefix(32)`.
     static func accountId(normalizedBaseURL: URL, username: String) -> String {
         let material = normalizedBaseURL.absoluteString + "\n" + username
-        let digest = SHA256.hash(data: Data(material.utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        let hex = Data(SHA256.hash(data: Data(material.utf8))).hexString
         return "webdav-" + hex.prefix(32)
     }
 }

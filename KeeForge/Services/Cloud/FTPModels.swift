@@ -36,8 +36,7 @@ extension FTPURL {
     /// `"ftp-" + SHA256hex(base + "\n" + username).prefix(32)`.
     static func accountId(normalizedBaseURL: URL, username: String) -> String {
         let material = normalizedBaseURL.absoluteString + "\n" + username
-        let digest = SHA256.hash(data: Data(material.utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        let hex = Data(SHA256.hash(data: Data(material.utf8))).hexString
         return "ftp-" + hex.prefix(32)
     }
 }

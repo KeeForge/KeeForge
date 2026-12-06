@@ -155,7 +155,7 @@ final class MacWorkspacePresentationTests: XCTestCase {
 
         presentation.beginNewEntry(in: database)
         let creator = try XCTUnwrap(presentation.entryEditor)
-        XCTAssertFalse(presentation.canSaveEntryEditor, "Create waits for something to be entered")
+        XCTAssertFalse(creator.canSave, "Create waits for something to be entered")
         creator.form.title = "Fresh"
         await presentation.saveEntryEditor()?.value
         let fresh = try XCTUnwrap(database.rootGroup?.allEntries.first { $0.title == "Fresh" })

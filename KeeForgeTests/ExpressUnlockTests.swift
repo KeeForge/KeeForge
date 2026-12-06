@@ -681,6 +681,49 @@ final class DatabaseViewModelExpressUnlockTests: XCTestCase {
         XCTAssertEqual(persisted.last?.expressKey?.transformedKey, expressKey.transformedKey)
     }
 
+    /// The Keychain already holds both items for this version, so a quick
+    /// unlock the express key opened writes neither back; the item still
+    /// counts as holding the session key, so a later save keeps its express key.
+    /// A version the express key did not open still stores the new key.
+    func testExpressQuickUnlockSkipsRewritingUnchangedItemsOnlyForTheVersionTheyOpen() async throws {
+        let original = try KDBXTestFixture.test.data(in: bundle)
+        let compositeKey = try KDBXCrypto.compositeKey(password: password, keyFileData: nil)
+        let expressKey = try expressKey(for: original, compositeKey: compositeKey)
+        let previousInterval = SettingsService.quickUnlockPasswordInterval
+        SettingsService.quickUnlockPasswordInterval = .fourteenDays
+        defer { SettingsService.quickUnlockPasswordInterval = previousInterval }
+
+        let persisted = PersistedKeys()
+        let expressSaves = ExpressKeySaves()
+        let vm = try makeViewModel(
+            data: original, persisted: persisted,
+            biometricKeys: { _, _ in QuickUnlockKeys(storedKey: compositeKey, expressKey: expressKey) },
+            localSave: { _, _, _, _, _, _, _ in .saved(newSHA512: Data("saved".utf8), expressKey: Self.savedVersionKey) },
+            expressSaves: expressSaves
+        )
+        QuickUnlockKeychain.recordMasterKeyEntry(for: vm.databaseReference.id)
+
+        let outcome = await vm.unlockWithBiometrics()
+
+        XCTAssertEqual(outcome, .unlocked)
+        XCTAssertNil(persisted.last, "Unchanged items are not written back")
+        try await saveAnEdit(in: vm)
+        XCTAssertEqual(expressSaves.keys, [Self.savedVersionKey])
+
+        let changed = try resave(original, compositeKey: compositeKey)
+        let changedPersisted = PersistedKeys()
+        let changedVM = try makeViewModel(data: changed, persisted: changedPersisted) { _, _ in
+            QuickUnlockKeys(storedKey: compositeKey, expressKey: expressKey)
+        }
+        QuickUnlockKeychain.recordMasterKeyEntry(for: changedVM.databaseReference.id)
+
+        let changedOutcome = await changedVM.unlockWithBiometrics()
+
+        XCTAssertEqual(changedOutcome, .unlocked)
+        let refreshed = try XCTUnwrap(changedPersisted.last?.expressKey)
+        XCTAssertNotEqual(refreshed.binding, expressKey.binding)
+    }
+
     /// The common case after editing on another device: the stored key is
     /// for an older version, so the unlock runs the KDF, counts no failed
     /// attempt, and stores the current version's key.

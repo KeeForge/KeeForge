@@ -219,7 +219,6 @@ struct AppRootView: View {
         let mayAutoOpen = sessionStore.activeSession == nil
         if let reference = routing.resolveInitialRoute(
             hasActiveSession: sessionStore.activeSession != nil,
-            showsTransitionNotice: false,
             release: mayAutoOpen ? WhatsNewPresentationService.releaseToPresent() : nil,
             autoOpenReference: mayAutoOpen ? listViewModel.databaseToAutoOpenOnLaunch() : nil
         ) {

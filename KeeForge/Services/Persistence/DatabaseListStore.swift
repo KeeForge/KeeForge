@@ -127,6 +127,7 @@ enum DatabaseListStore {
                         case .rejected: return .rejected
                         case .missing: return .missing
                         case .write(let value):
+                            registrySnapshot.invalidate()
                             let encoder = JSONEncoder()
                             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                             let bytes = try encoder.encode(normalized(rows))
@@ -2293,6 +2294,7 @@ enum DatabaseListStore {
         withStateLock {
             try? FileManager.default.removeItem(at: removedDocumentsFilesURL)
             try? FileManager.default.removeItem(at: databaseListURL)
+            registrySnapshot.invalidate()
             try? FileManager.default.removeItem(at: backupsRootURL)
             try? PendingUploadQueue.clearAll()
             PendingLocalSaveStore.clearAll()
@@ -2369,9 +2371,22 @@ enum DatabaseListStore {
     /// legacy migration. The `activeAutoFillDatabaseID` setter's gate uses
     /// this because it can run mid-migration, where re-entering
     /// `loadDatabases()` could recurse back into the migration path.
+    ///
+    /// Reuses the last decode while the file is provably the same one
+    /// (`RegistrySnapshotCache`). Mutations never read through this cache:
+    /// they reread the file inside their coordinated accessor.
     private static func decodeStoredDatabases() -> [DatabaseReference] {
-        (try? readRegistry(at: databaseListURL)) ?? []
+        registrySnapshot.rows(at: databaseListURL) { data in
+            normalized(try JSONDecoder().decode([DatabaseReference].self, from: data))
+        }
     }
+
+    private static let registrySnapshot = RegistrySnapshotCache()
+
+    #if DEBUG
+    /// Test seam: decodes `databases` and its siblings actually performed.
+    static var registrySnapshotDecodeCount: Int { registrySnapshot.decodeCount }
+    #endif
 
     private static func normalized(_ references: [DatabaseReference]) -> [DatabaseReference] {
         var quickLaunchAlreadyAssigned = false
@@ -3142,5 +3157,91 @@ enum DatabaseListStore {
     private static func filename(for url: URL) -> String {
         let filename = (url.lastPathComponent as NSString).lastPathComponent
         return filename.isEmpty ? "database.kdbx" : filename
+    }
+}
+
+/// The last decoded `database-list.json`, reused only while a `stat` of the
+/// path still reports the exact file it was decoded from: same device, inode,
+/// size, modification and status-change time (nanoseconds). Every registry
+/// writer, in the app and in the AutoFill extensions, publishes by renaming a
+/// new file into place, which changes the inode, so a write by either process
+/// is seen by the next read; this process's own writes also drop the snapshot
+/// outright. Bytes and signature come from one open descriptor (`fstat`), so
+/// a replacement racing the read can only cause a reread, never pair new bytes
+/// with an old signature or the reverse. A missing or unreadable file is never
+/// cached.
+final class RegistrySnapshotCache: @unchecked Sendable {
+    struct FileSignature: Equatable {
+        let device: Int64
+        let inode: UInt64
+        let size: Int64
+        let modificationSeconds: Int
+        let modificationNanoseconds: Int
+        let changeSeconds: Int
+        let changeNanoseconds: Int
+
+        init(_ status: stat) {
+            device = Int64(status.st_dev)
+            inode = UInt64(status.st_ino)
+            size = Int64(status.st_size)
+            modificationSeconds = status.st_mtimespec.tv_sec
+            modificationNanoseconds = status.st_mtimespec.tv_nsec
+            changeSeconds = status.st_ctimespec.tv_sec
+            changeNanoseconds = status.st_ctimespec.tv_nsec
+        }
+    }
+
+    private struct Snapshot {
+        let path: String
+        let signature: FileSignature
+        let rows: [DatabaseReference]
+    }
+
+    private let lock = NSLock()
+    private var snapshot: Snapshot?
+    #if DEBUG
+    private var decodeCountStorage = 0
+    /// Test seam: how many times a file was actually decoded.
+    var decodeCount: Int { lock.withLock { decodeCountStorage } }
+    #endif
+
+    func invalidate() {
+        lock.withLock { snapshot = nil }
+    }
+
+    /// Rows decoded from `url`, or `[]` when it is missing or undecodable.
+    func rows(at url: URL, decode: (Data) throws -> [DatabaseReference]) -> [DatabaseReference] {
+        let path = url.path
+        var status = stat()
+        guard stat(path, &status) == 0 else {
+            invalidate()
+            return []
+        }
+        let current = FileSignature(status)
+        if let cached = lock.withLock({ snapshot }), cached.path == path, cached.signature == current {
+            return cached.rows
+        }
+
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            invalidate()
+            return []
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var opened = stat()
+        guard fstat(descriptor, &opened) == 0,
+              let data = try? handle.readToEnd() ?? Data(),
+              let rows = try? decode(data) else {
+            invalidate()
+            return []
+        }
+        let signature = FileSignature(opened)
+        lock.withLock {
+            #if DEBUG
+            decodeCountStorage += 1
+            #endif
+            snapshot = Snapshot(path: path, signature: signature, rows: rows)
+        }
+        return rows
     }
 }

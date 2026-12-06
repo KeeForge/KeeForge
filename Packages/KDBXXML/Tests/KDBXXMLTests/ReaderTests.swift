@@ -330,4 +330,23 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(parsed.meta.unknownXML.nodes.first?.xml,
                        #"<V a="1&amp;&lt;&quot;" b="2">t &amp; &lt;x&gt; &#xD;<Empty></Empty>&lt;cdata&gt;</V>"#)
     }
+
+    func test_fragmentsInterleaveTextAndChildrenInSourceOrder() throws {
+        let masked = TestStream.masked(["s<\u{338}&é", "after"])
+        let parsed = try read(document(root: group(entry("""
+        <Binary><Key>k&amp;</Key><Value Ref="x">v</Value></Binary>        <String><Key>A</Key><Value Protected="true">\(masked[1])</Value></String>
+        """)), meta: """
+        <V>é&lt;\u{338}<A>1</A><B/>ü &amp;\u{301}<P><Value Protected="TrUe">\(masked[0])</Value>z</P><C/></V>        <Value Protected="Trux">plain</Value>
+        """))
+        XCTAssertEqual(parsed.meta.unknownXML.nodes.map(\.xml), [
+            "<V>é&lt;\u{338}<A>1</A><B></B>ü &amp;\u{301}<P><Value Protected=\"TrUe\">s&lt;\u{338}&amp;é</Value>z</P><C></C></V>",
+            #"<Value Protected="Trux">plain</Value>"#,
+        ])
+        let readEntry = try XCTUnwrap(parsed.root.groups.first?.entries.first)
+        XCTAssertEqual(readEntry.unknownXML.nodes.map(\.xml), [#"<Binary><Key>k&amp;</Key><Value Ref="x">v</Value></Binary>"#])
+        XCTAssertEqual(readEntry.strings, [.init(key: "A", value: "after", isProtected: true)])
+        let written = try write(parsed)
+        XCTAssertEqual(try read(written), parsed, "the protected plaintext survives masking and unmasking")
+        XCTAssertEqual(try write(read(written)), written)
+    }
 }

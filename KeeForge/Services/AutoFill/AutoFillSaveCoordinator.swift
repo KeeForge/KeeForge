@@ -7,7 +7,6 @@ enum AutoFillSaveCoordinator {
     struct SaveOutcome: Sendable {
         let savedRootGroup: KPGroup
         let newSHA512: Data
-        let enqueuedPendingUpload: Bool
         var warningScope: SaveEffectScope = .databaseFile
     }
 
@@ -27,7 +26,7 @@ enum AutoFillSaveCoordinator {
 
         static let live = Environment(
             generatePassword: {
-                PasswordGenerator.generate(options: SettingsService.passwordGeneratorOptions)
+                PasswordGenerator.generate(options: PasswordGenerator.unattended(SettingsService.passwordGeneratorOptions))
             },
             saveDraft: { draft, reference, compositeKey, openTimeSHA512 in
                 let result = try await LocalDatabaseSaver.save(
@@ -43,14 +42,12 @@ enum AutoFillSaveCoordinator {
                     return .saved(
                         SaveOutcome(
                             savedRootGroup: draft.rootGroup,
-                            newSHA512: newSHA512,
-                            enqueuedPendingUpload: false
+                            newSHA512: newSHA512
                         )
                     )
                 case .committedWithoutConfirmedDurability(let newSHA512, _, _, let scope):
                     return .committedWithoutConfirmedDurability(SaveOutcome(
-                        savedRootGroup: draft.rootGroup, newSHA512: newSHA512,
-                        enqueuedPendingUpload: false, warningScope: scope
+                        savedRootGroup: draft.rootGroup, newSHA512: newSHA512, warningScope: scope
                     ))
                 case .indeterminate(let scope): return .indeterminate(scope)
                 case .conflict:
@@ -134,7 +131,7 @@ enum AutoFillSaveCoordinator {
             if unconfirmed {
                 return .committedWithoutConfirmedDurability(SaveOutcome(
                     savedRootGroup: outcome.savedRootGroup, newSHA512: outcome.newSHA512,
-                    enqueuedPendingUpload: reference.isCloudBacked, warningScope: outcome.warningScope
+                    warningScope: outcome.warningScope
                 ))
             }
             if reference.autoFillEnabled {
@@ -145,8 +142,7 @@ enum AutoFillSaveCoordinator {
             return .saved(
                 SaveOutcome(
                     savedRootGroup: outcome.savedRootGroup,
-                    newSHA512: outcome.newSHA512,
-                    enqueuedPendingUpload: reference.isCloudBacked
+                    newSHA512: outcome.newSHA512
                 )
             )
         case .indeterminate(let scope):

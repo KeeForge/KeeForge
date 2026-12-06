@@ -196,6 +196,37 @@ final class WriterTests: XCTestCase {
         XCTAssertEqual(try read(written).meta.unknownXML.nodes.first?.xml, fragment)
     }
 
+    /// Matching by `Character` once missed the `>` before a combining mark,
+    /// so such a value was written unmasked and the file failed to open.
+    func test_protectedFragmentValueStartingWithACombiningMarkIsMasked() throws {
+        let fragment = "<Vendor><Value Protected=\"True\">\u{301}x</Value>\u{301}<Value>\u{301}</Value></Vendor>"
+        let meta = KDBXDocument.Meta(unknownXML: OpaqueXMLNodes(nodes: [.init(insertionIndex: 0, xml: fragment)]))
+        let written = try write(KDBXDocument(meta: meta))
+        let masked = TestStream.masked(["\u{301}x"])
+        XCTAssertTrue(written.contains("<Value Protected=\"True\">\(masked[0])</Value>\u{301}<Value>\u{301}</Value>"), written)
+        XCTAssertEqual(try read(written).meta.unknownXML.nodes.first?.xml, fragment)
+    }
+
+    func test_protectedValueTagsAreRecognizedExactly() throws {
+        let plain = [
+            #"<Value Protected="True"/>"#, #"<ValueX Protected="True">v</ValueX>"#, #"<Value Protected="Truer">v</Value>"#,
+            #"<Value Protected="tru">v</Value>"#, #"<Value P="True">v</Value>"#, #"<Value Protected="True>v</Value>"#,
+            #"<Value Protected="True">unclosed"#,
+        ]
+        for fragment in plain {
+            XCTAssertEqual(XMLText.firstInvalidScalar(outsideProtectedValuesIn: fragment + "\u{0}"), "\u{0}", fragment)
+            XCTAssertEqual(XMLText.firstInvalidScalar(outsideProtectedValuesIn: fragment.replacingOccurrences(of: "v", with: "\u{0}")),
+                           fragment.contains("v") ? "\u{0}" : nil, fragment)
+        }
+        XCTAssertNil(XMLText.firstInvalidScalar(outsideProtectedValuesIn: #"<Value a="1" Protected="TRUE">\#u{0}</Value>"#))
+    }
+
+    func test_arranged_putsChildrenInOrderAndDropsUnlistedNames() {
+        let children = ["B", "Unlisted", "A", "B"].map { name in TypedChild(name) { _ in } }
+        XCTAssertEqual(ChildOrder.arranged(children, in: ["A", "C", "B"]).map(\.name), ["A", "B", "B"])
+        XCTAssertEqual(ChildOrder.arranged(Array(children.prefix(1)), in: ["A", "B"]).map(\.name), ["B"])
+    }
+
     func test_protectedValuesInterleaveWithTypedFieldsInDocumentOrder() throws {
         var value = KDBXDocument.Entry(uuid: TestID.entry, strings: [
             .init(key: "A", value: "one", isProtected: true),

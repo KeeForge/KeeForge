@@ -77,6 +77,7 @@ struct SettingsView: View {
                     quickUnlockPasswordInterval: $settings.quickUnlockPasswordInterval,
                     autoUnlockWithFaceID: $settings.autoUnlockWithFaceID,
                     blockScreenCapture: $settings.blockScreenCapture,
+                    searchProtectedFields: $settings.searchProtectedFields,
                     biometricType: biometricType
                 )
             } label: {
@@ -194,6 +195,7 @@ struct SecuritySettingsView: View {
     @Binding var quickUnlockPasswordInterval: SettingsService.QuickUnlockPasswordInterval
     @Binding var autoUnlockWithFaceID: Bool
     @Binding var blockScreenCapture: Bool
+    @Binding var searchProtectedFields: Bool
     let biometricType: BiometricService.BiometricType
 
     var body: some View {
@@ -257,6 +259,13 @@ struct SecuritySettingsView: View {
             }
 
             Section {
+                Toggle("Search Protected Fields", isOn: $searchProtectedFields)
+                    .accessibilityIdentifier("settings.security.search-protected-fields-toggle")
+            } footer: {
+                Text("Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them.")
+            }
+
+            Section {
                 Toggle("Hide During Screen Recording and Sharing", isOn: $blockScreenCapture)
                     .accessibilityIdentifier("settings.block-screen-capture.toggle")
             } footer: {
@@ -282,7 +291,6 @@ private struct AutoFillSettingsView: View {
     let clearEntries: () -> Void
     @State private var isClearEntriesConfirmationPresented = false
     @State private var selectionAlert: DocumentPickerService.SelectionAlert?
-    @Environment(\.scenePhase) private var scenePhase
 
     private var isProviderEnabled: Bool? { listViewModel.isAutoFillProviderEnabled }
 
@@ -510,10 +518,6 @@ private struct DisplaySettingsView: View {
                 .accessibilityIdentifier("settings.display.usage-stats-toggle")
         } header: {
             Text("Privacy")
-        } footer: {
-            if PlatformDesign.followsIOSDesign == false {
-                Text("When off, KeeForge hides last-opened activity from the locked database list.")
-            }
         }
     }
 

@@ -788,8 +788,8 @@ struct GroupListView: View {
     ) -> some View {
         let row = EntryRow(
             entry: entry,
-            username: viewModel.resolvingFieldReferences(entry.username),
-            customIconData: viewModel.customIconData(for: entry),
+            username: viewModel.resolvingFieldReferences(of: .username, in: entry),
+            customIcon: viewModel.customIcon(for: entry),
             folderPath: showsFolderPath ? viewModel.folderPath(forEntryID: entry.id) : nil,
             recycleBinDetail: recycleBinDetail(for: .entry(entry.id))
         )
@@ -811,7 +811,7 @@ struct GroupListView: View {
             if showsVerificationCode, let config = entry.totpConfig, let sessionKey = viewModel.sessionKey {
                 VerificationCodeRow(
                     entry: entry,
-                    customIconData: viewModel.customIconData(for: entry),
+                    customIcon: viewModel.customIcon(for: entry),
                     title: entry.title.isEmpty ? String(localized: "(untitled)") : entry.title,
                     detail: verificationCodeDetail(for: entry),
                     config: config,
@@ -888,7 +888,7 @@ struct GroupListView: View {
     }
 
     private func verificationCodeDetail(for entry: KPEntry) -> String {
-        [viewModel.resolvingFieldReferences(entry.username), viewModel.folderPath(forEntryID: entry.id) ?? ""]
+        [viewModel.resolvingFieldReferences(of: .username, in: entry), viewModel.folderPath(forEntryID: entry.id) ?? ""]
             .filter { $0.isEmpty == false }
             .joined(separator: " · ")
     }
@@ -1152,7 +1152,7 @@ struct EntryRow: View {
     /// The subtitle to show; callers pass the entry's username with field
     /// references resolved.
     var username: String
-    var customIconData: Data? = nil
+    var customIcon: PlatformImage? = nil
     var folderPath: String? = nil
     /// A recycled entry's origin and deletion date.
     var recycleBinDetail: String? = nil
@@ -1165,7 +1165,7 @@ struct EntryRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.iconText) {
-            FaviconEntryIconView(entry: entry, customIconData: customIconData, size: iconSize)
+            FaviconEntryIconView(entry: entry, customIcon: customIcon, size: iconSize)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
                 Text(title)

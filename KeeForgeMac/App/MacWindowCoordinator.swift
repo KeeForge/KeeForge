@@ -255,7 +255,7 @@ final class MacWindowCoordinator {
     }
 
     func dockReopen(hasVisibleWindows: Bool) {
-        apply(routing.dockReopen(hasVisibleWindows: hasVisibleWindows))
+        apply(routing.ensureVisibleWindow(hasVisibleWindows: hasVisibleWindows))
     }
 
     private func ensureVisibleWindow() {

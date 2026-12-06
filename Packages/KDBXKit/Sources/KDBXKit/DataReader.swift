@@ -11,6 +11,7 @@ struct DataReader {
     }
 
     var hasMore: Bool { offset < data.count }
+    var remainingCount: Int { data.count - offset }
 
     mutating func readUInt8() throws -> UInt8 {
         try readBytes(1)[0]
@@ -41,6 +42,17 @@ struct DataReader {
             throw KDBXContainer.ParseError.truncatedFile
         }
         let result = data.subdata(in: offset..<(offset + count))
+        offset += count
+        return result
+    }
+
+    /// The next `count` bytes as a slice sharing `data`'s storage: not
+    /// zero-based, and not a copy.
+    mutating func readSlice(_ count: Int) throws -> Data {
+        guard count >= 0, count <= data.count - offset else {
+            throw KDBXContainer.ParseError.truncatedFile
+        }
+        let result = data[offset..<(offset + count)]
         offset += count
         return result
     }

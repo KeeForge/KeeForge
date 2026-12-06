@@ -10,11 +10,13 @@ Archived files and folders are prefixed with the date the doc was written. Do no
 
 [browser-bridge-protocol.md](browser-bridge-protocol.md) is **living** too: the wire contract between the browser extension, its native-messaging host and the app: a shared contract plus a transport section per platform (macOS today), changed in the same commit as any side.
 
-The threat model, the browser bridge protocol and the `i18n/` folder have no date prefix. The user-facing privacy policy lives at <https://keeforge.com/privacy> (source in the `keeforge.com` repo); code changes should not contradict it.
+The threat model, the browser bridge protocol, the performance doc and the `i18n/` folder have no date prefix. The user-facing privacy policy lives at <https://keeforge.com/privacy> (source in the `keeforge.com` repo); code changes should not contradict it.
 
 `i18n/` is **living**: it holds the translated `README.<locale>.md` and `CONTRIBUTING.<locale>.md` files for every shipped locale, plus `glossary.md`, the canonical term translations and per-locale style for the String Catalogs. Update the translated files whenever the root `README.md` or `CONTRIBUTING.md` changes, and keep their relative links pointing at repo-root paths through `../../`. Update the glossary when a recurring term or a locale convention changes.
 
 `design-system/` is **living**: it records the shipping iOS design (tokens, design rules and KeeForge's own components) for new screens and the Mac redesign. `KeeForge/Views/Components/Theme.swift`, `KeeForge/Resources/Theme.xcassets` and the views are its source; update it in the same change when they move.
+
+[performance.md](performance.md) is **living**: the open/save benchmark (`scripts/perf/`), its recorded baseline, the release performance gate, and how to profile unlock, save, and lock with the app's signposts and Xcode Organizer. Replace the baseline when a change moves it. [performance-budgets.json](performance-budgets.json) holds the gate's budgets and per-machine baselines.
 
 [cloud-journal-recovery-contract.md](cloud-journal-recovery-contract.md) describes the journal for existing cloud databases and its remaining limits; [local-save-durability-contract.md](local-save-durability-contract.md) remains the local replacement contract.
 

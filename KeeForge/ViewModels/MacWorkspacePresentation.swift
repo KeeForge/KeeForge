@@ -170,8 +170,6 @@ final class MacWorkspacePresentation {
             || passwordImport
     }
 
-    var canSaveEntryEditor: Bool { entryEditor?.canSave == true }
-
     /// File ▸ Save while the editor is open: the editor's Save, which writes the database too.
     @discardableResult
     func saveEntryEditor() -> Task<Void, Never>? {

@@ -194,9 +194,6 @@ final class DatabaseWorkspaceState {
     private(set) var entrySelection: Set<UUID>? {
         didSet { onInteraction?() }
     }
-    var isSearchActive = false {
-        didSet { onInteraction?() }
-    }
     private(set) var newEntryRequestID = 0
     private(set) var newGroupRequestID = 0
     private(set) var editEntryRequestID = 0
@@ -271,7 +268,6 @@ final class DatabaseWorkspaceState {
 
     func resetForLock() {
         resetNavigation()
-        isSearchActive = false
     }
 
     // MARK: - Editors

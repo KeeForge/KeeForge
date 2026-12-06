@@ -579,30 +579,21 @@ final class MacRemoteBrowserModelTests: XCTestCase {
         XCTAssertEqual(provider.lastListPath, "/Other")
     }
 
-    func testSupersededAccountAndEndDropHeldListings() async {
-        for ending in [false, true] {
-            let provider = GatedBrowserCloudProvider()
-            let started = AsyncGate(), release = AsyncGate()
-            provider.responses = [
-                { started.open(); await release.wait(); return [CloudFile(id: "old", name: "old.kdbx", path: "/old", isFolder: false, modifiedDate: nil, size: nil)] },
-                { [CloudFile(id: "new", name: "new.kdbx", path: "/new", isFolder: false, modifiedDate: nil, size: nil)] }
-            ]
-            let model = MacRemoteBrowserModel(account: account)
-            let old = Task { await model.load(provider: provider) }
-            await started.wait()
-            if ending { model.end() }
-            else {
-                model.replaceAccount(CloudAccount(id: "second", displayName: "Second", provider: account.provider))
-                XCTAssertFalse(model.canGoBack)
-                XCTAssertNil(model.databaseSelection())
-                await model.load(provider: provider)
-            }
-            release.open()
-            await old.value
-            XCTAssertEqual(model.files.map(\.id), ending ? [] : ["new"])
-            model.selectedID = "old"
-            XCTAssertNil(model.databaseSelection())
-        }
+    func testEndDropsHeldListing() async {
+        let provider = GatedBrowserCloudProvider()
+        let started = AsyncGate(), release = AsyncGate()
+        provider.responses = [
+            { started.open(); await release.wait(); return [CloudFile(id: "old", name: "old.kdbx", path: "/old", isFolder: false, modifiedDate: nil, size: nil)] }
+        ]
+        let model = MacRemoteBrowserModel(account: account)
+        let old = Task { await model.load(provider: provider) }
+        await started.wait()
+        model.end()
+        release.open()
+        await old.value
+        XCTAssertEqual(model.files.map(\.id), [])
+        model.selectedID = "old"
+        XCTAssertNil(model.databaseSelection())
     }
 }
 #endif

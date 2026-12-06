@@ -152,13 +152,31 @@ final class KPGroup: Identifiable, @unchecked Sendable {
         excludingGroupID excludedGroupID: UUID? = nil,
         inheritedSearchingEnabled: Bool = true
     ) -> [KPEntry] {
-        guard id != excludedGroupID else { return [] }
+        var result: [KPEntry] = []
+        appendAutoFillEntries(
+            to: &result,
+            excludingGroupID: excludedGroupID,
+            inheritedSearchingEnabled: inheritedSearchingEnabled
+        )
+        return result
+    }
+
+    /// One accumulator for the whole walk, in the same pre-order (a group's
+    /// own entries, then each subgroup in turn); concatenating each level's
+    /// arrays copied every entry once per ancestor.
+    private func appendAutoFillEntries(
+        to result: inout [KPEntry],
+        excludingGroupID excludedGroupID: UUID?,
+        inheritedSearchingEnabled: Bool
+    ) {
+        guard id != excludedGroupID else { return }
 
         let isSearchable = searchingEnabled?.boolValue ?? inheritedSearchingEnabled
-        let ownEntries = isSearchable ? entries : []
+        if isSearchable { result.append(contentsOf: entries) }
 
-        return ownEntries + groups.flatMap {
-            $0.autoFillEntries(
+        for group in groups {
+            group.appendAutoFillEntries(
+                to: &result,
                 excludingGroupID: excludedGroupID,
                 inheritedSearchingEnabled: isSearchable
             )
