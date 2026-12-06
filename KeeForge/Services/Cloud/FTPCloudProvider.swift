@@ -123,12 +123,7 @@ final class FTPCloudProvider: CloudProvider, FTPConnecting, Sendable {
         let trimmedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         return files
             .filter { trimmedQuery.isEmpty || $0.name.lowercased().contains(trimmedQuery) }
-            .sorted { lhs, rhs in
-                if lhs.isFolder != rhs.isFolder {
-                    return lhs.isFolder
-                }
-                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            }
+            .sorted(by: CloudFile.folderFirstByName)
     }
 
     // MARK: - Download
@@ -554,7 +549,7 @@ final class FTPCloudProvider: CloudProvider, FTPConnecting, Sendable {
     /// whole seconds, so a stamp-and-size rev misses a same-size write inside
     /// one second; a KDBX re-encryption keeps its length.
     static func rev(of data: Data) -> String {
-        "sha256:" + FileDigest.sha256(data).map { String(format: "%02x", $0) }.joined()
+        "sha256:" + FileDigest.sha256(data).hexString
     }
 
     // MARK: - Paths

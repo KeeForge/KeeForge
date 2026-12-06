@@ -325,7 +325,7 @@ final class MasterKeyChangeViewModel {
         case DatabaseViewModel.RekeyError.missingKeyComponent:
             DatabaseCreationService.CreationError.missingKeyComponent.localizedDescription
         case DatabaseViewModel.RekeyError.pendingUploadsExist:
-            String(localized: "This database has pending AutoFill changes. Let them finish syncing, then try again.")
+            String(localized: "This database has changes waiting to upload. Let them finish uploading, then try again.")
         case DatabaseViewModel.RekeyError.conflict:
             String(localized: "The database file changed since it was opened. Reload the database and try again.")
         default:

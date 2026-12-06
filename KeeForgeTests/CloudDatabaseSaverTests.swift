@@ -122,6 +122,50 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: backupURL), context.currentData)
     }
 
+    func testSaveOfTheSessionVersionTakesItsHeaderWithoutParsingTheCache() async throws {
+        let reference = try makeCloudReference(remoteRev: "rev-A")
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: reference.id) }
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let currentData = try Data(contentsOf: cacheURL)
+        let sessionKey = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: currentData, password: fixturePassword, sessionKey: sessionKey)
+        let draft = try DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey,
+            binaryPoolFields: parsed.header.innerHeaderBinaryFields).apply(.createEntry(
+                parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: parsed.rootGroup),
+                draft: EntryDraftPayload(title: "Cloud Reused Header Entry")))
+        LocalDatabaseSaver.SessionHeaderStore.record(.init(readFrom: parsed.header),
+            fileSHA512: FileDigest.sha512(currentData), databaseID: reference.id)
+        var environment = makeEnvironment(
+            getMetadata: { _ in
+                CloudFileMetadata(modifiedDate: Date(timeIntervalSince1970: 150), contentHash: "remote-hash-A",
+                    size: Int64(currentData.count), rev: "rev-A")
+            },
+            upload: { _, data, _, progress in
+                progress(1)
+                return CloudFileMetadata(modifiedDate: Date(timeIntervalSince1970: 200), contentHash: "remote-hash-B",
+                    size: Int64(data.count), rev: "rev-B")
+            }
+        )
+        environment.extractHeader = { _, _, _ in
+            XCTFail("The session's version must not be parsed for its header.")
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let result = try await CloudDatabaseSaver.save(draft: draft, reference: reference,
+            compositeKey: KDBXCrypto.compositeKey(password: fixturePassword),
+            openTimeSHA512: FileDigest.sha512(currentData), expectedRev: "rev-A", environment: environment)
+
+        guard case .saved(let newSHA512, _, _) = result else { return XCTFail("Expected the save to succeed: \(result)") }
+        let cached = try Data(contentsOf: cacheURL)
+        XCTAssertEqual(FileDigest.sha512(cached), newSHA512)
+        XCTAssertEqual(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: reference.id, fileSHA512: newSHA512),
+            .init(writtenOver: parsed.header))
+        let reparsed = try KDBXParser.parseWithMetaAndHeader(data: cached, password: fixturePassword,
+            sessionKey: SymmetricKey(size: .bits256))
+        XCTAssertTrue(reparsed.rootGroup.allEntries.contains { $0.title == "Cloud Reused Header Entry" })
+        XCTAssertEqual(reparsed.header.innerHeaderBinaryFields, parsed.header.innerHeaderBinaryFields)
+    }
+
     func testSaveTwofishDatabaseUploadsReparsableCipherPreservingBytes() async throws {
         let loaded = try KDBXCompatibilitySupport.load(
             .syntheticTwofish,
@@ -1807,17 +1851,15 @@ final class CloudDatabaseSaverTests: XCTestCase {
 
     func testJournalTransitionTableRejectsEveryUnlistedEffect() {
         let states: [CloudJournalDecision.State] = [.legacy, .prepared, .ready, .attempting, .confirmed, .recoveryRequired, .invalid]
-        let events: [CloudJournalDecision.Event] = [.payloadInstalled, .dispatch, .acknowledged, .rejectedBeforeCommit, .localReconciled, .interruption]
+        let events: [CloudJournalDecision.Event] = [.dispatch, .acknowledged, .rejectedBeforeCommit, .localReconciled]
         for state in states {
             for event in events {
                 let expected: CloudJournalDecision.Transition?
                 switch (state, event) {
-                case (.prepared, .payloadInstalled): expected = .init(state: .ready, effects: [.persist, .publishReference])
                 case (.ready, .dispatch): expected = .init(state: .attempting, effects: [.persist, .upload])
                 case (.ready, .acknowledged), (.attempting, .acknowledged): expected = .init(state: .confirmed, effects: [.persist, .publishReference])
                 case (.attempting, .rejectedBeforeCommit): expected = .init(state: .ready, effects: [.persist])
                 case (.confirmed, .localReconciled): expected = .init(state: .confirmed, effects: [.retire])
-                case (.attempting, .interruption): expected = .init(state: .attempting, effects: [.retainForRecovery])
                 default: expected = nil
                 }
                 XCTAssertEqual(CloudJournalDecision.transition(from: state, on: event), expected)
@@ -1906,6 +1948,40 @@ final class CloudDatabaseSaverTests: XCTestCase {
         var published = false
         XCTAssertThrowsError(try DatabaseListStore.withCloudKeyPublication(for: reference, sha512: FileDigest.sha512(bytes), permit: .init(actionID: UUID(), lockCycleID: 0)) { published = true })
         XCTAssertFalse(published)
+    }
+
+    func testJournalDecisionAwaitsOnlyOrdinaryUploadAttempts() throws {
+        let reference = try makeCloudReference(remoteRev: "rev-A")
+        let bytes = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
+        let prepared = try PendingUploadQueue.withCommitLock(for: reference.id) {
+            try PendingUploadQueue.prepare(reference: reference, currentData: bytes, intendedData: bytes,
+                cacheURL: DatabaseListStore.cacheLocation(for: reference))
+        }.marker
+        var ready = prepared
+        ready.isPayloadFinalized = true
+        var attempting = ready
+        attempting.uploadAttemptID = UUID()
+        attempting.attemptIsFenced = false
+        var fenced = attempting
+        fenced.attemptIsFenced = true
+        var confirmed = attempting
+        confirmed.confirmedAt = .now
+        var rekey = attempting
+        rekey.keyChange = .init(keyFileBookmarkData: nil, keyFileFilename: nil)
+        var recovery = ready
+        recovery.requiresLocalRecovery = true
+        var legacy = ready
+        legacy.journalVersion = nil
+        XCTAssertEqual([prepared, ready, attempting, fenced, confirmed, recovery, legacy].map(CloudJournalDecision.state(of:)),
+            [.prepared, .ready, .attempting, .ready, .confirmed, .recoveryRequired, .legacy])
+
+        for markers in [[attempting], [attempting, attempting], [attempting, ready], [attempting, confirmed]] {
+            XCTAssertFalse(CloudJournalDecision.permitsMutation(markers, changingKey: false))
+            XCTAssertTrue(CloudJournalDecision.mutationAwaitsUploadAttempts(markers))
+        }
+        for markers in [[], [ready], [fenced], [confirmed], [rekey], [attempting, prepared], [attempting, recovery], [attempting, rekey], [attempting, legacy]] {
+            XCTAssertFalse(CloudJournalDecision.mutationAwaitsUploadAttempts(markers))
+        }
     }
 
     func testCloudRekeyRejectsOldReadEffectsAndKeepsFreshRestoreSemantics() async throws {

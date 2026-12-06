@@ -121,7 +121,7 @@ final class MacFilePanelsTests: XCTestCase {
         let imported = await panels.chooseImportFile()
         let key = await panels.saveKeyFile(suggestedName: "new.keyx")
         let copy = await panels.saveDatabaseCopy(suggestedName: "copy.kdbx")
-        let created = await panels.saveNewDatabase(suggestedName: "new.kdbx")
+        let created = await panels.saveDatabaseCopy(suggestedName: "new.kdbx")
         XCTAssertEqual([imported, key, copy, created], [url, url, url, url])
         XCTAssertEqual(names, ["new.keyx", "copy.kdbx", "new.kdbx"])
         XCTAssertEqual(types, [[.data], DocumentPickerService.databasePickerContentTypes, DocumentPickerService.databasePickerContentTypes])

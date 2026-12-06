@@ -729,6 +729,41 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cachedURL), try Data(contentsOf: sourceURL))
     }
 
+    /// The cache refresh runs alongside the KDF and parse, but every attempt
+    /// joins it: a failed attempt has refreshed a stale cache by the time it
+    /// reports, read keys publish only after it, and an unchanged cache is
+    /// left unwritten.
+    func testUnlockJoinsTheSharedCacheRefreshAndLeavesAnUnchangedCacheUnwritten() async throws {
+        let reference = try makeReference()
+        let source = try Data(contentsOf: fixtureURL())
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let cacheAtKeyPublication = OSAllocatedUnfairLock<[Data?]>(initialState: [])
+        let vm = DatabaseViewModel(databaseReference: reference, localReadKeyPersistOperation: { _, _, _ in
+            cacheAtKeyPublication.withLock { $0.append(try? Data(contentsOf: cacheURL)) }
+            return true
+        })
+        var stale = source
+        stale[stale.count - 1] ^= 0xFF
+        try writeAtomicallyAndDurably(stale, to: cacheURL, directoryAnchor: AppGroupContainer.url)
+
+        await vm.unlock(password: "wrong password")
+        XCTAssertState(vm.state, is: .error)
+        XCTAssertEqual(try Data(contentsOf: cacheURL), source)
+
+        try writeAtomicallyAndDurably(stale, to: cacheURL, directoryAnchor: AppGroupContainer.url)
+        await vm.unlock(password: fixturePassword)
+        XCTAssertState(vm.state, is: .unlocked)
+        XCTAssertEqual(cacheAtKeyPublication.withLock { $0 }, [source])
+
+        let inode = { try FileManager.default.attributesOfItem(atPath: cacheURL.path)[.systemFileNumber] as? NSNumber }
+        let refreshed = try inode()
+        vm.lock()
+        await vm.unlock(password: fixturePassword)
+        XCTAssertState(vm.state, is: .unlocked)
+        XCTAssertEqual(try inode(), refreshed, "An unchanged cache is not rewritten")
+        XCTAssertEqual(try Data(contentsOf: cacheURL), source)
+    }
+
     func testUnlockCapturesOpenTimeSHA512() async throws {
         let vm = try makeViewModel()
         let expectedHash = FileDigest.sha512(try Data(contentsOf: fixtureURL()))
@@ -736,6 +771,25 @@ final class DatabaseViewModelTests: XCTestCase {
         await vm.unlock(password: fixturePassword)
 
         XCTAssertEqual(vm.openTimeSHA512, expectedHash)
+    }
+
+    func testUnlockRecordsTheSessionHeaderAndLockForgetsIt() async throws {
+        let vm = try makeViewModel()
+        let databaseID = vm.databaseReference.id
+        defer { LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: databaseID) }
+
+        await vm.unlock(password: fixturePassword)
+        let openedSHA512 = try XCTUnwrap(vm.openTimeSHA512)
+        XCTAssertNotNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: openedSHA512))
+
+        vm.lock()
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: openedSHA512))
+
+        // A save that finishes after the lock records the version it wrote
+        // through `advance`, which must not re-create the forgotten entry.
+        let written = Data(repeating: 0xC3, count: 64)
+        LocalDatabaseSaver.Environment.live.recordSessionHeader(.init(streamID: 3, unknownFields: []), written, databaseID)
+        XCTAssertNil(LocalDatabaseSaver.SessionHeaderStore.fields(databaseID: databaseID, fileSHA512: written))
     }
 
     func testAttachmentDataReturnsNilBeforeUnlockAndForDanglingRefAfterUnlock() async throws {
@@ -1497,6 +1551,176 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(editCounts, [3], "one save must write all three moves")
         XCTAssertFalse(vm.isDirty)
         XCTAssertNil(vm.saveError)
+    }
+
+    // MARK: - Derived state rebuilds
+
+    private struct DerivedStateSnapshot: Equatable {
+        let allEntryIDs: [UUID]
+        let tags: [String]
+        let tagEntryIDs: [[UUID]]
+        let counts: DatabaseCollectionCounts
+        let groupEntryCounts: [Int]
+        let folderPaths: [String?]
+        let searchResultIDs: [UUID]
+    }
+
+    private func derivedStateSnapshot(_ vm: DatabaseViewModel) -> DerivedStateSnapshot {
+        let tags = vm.allTags.sorted()
+        let entries = vm.allEntries
+        func groupIDs(in group: KPGroup) -> [UUID] { [group.id] + group.groups.flatMap(groupIDs(in:)) }
+        let groupIDs = vm.currentRootGroup.map(groupIDs(in:)) ?? []
+        return DerivedStateSnapshot(
+            allEntryIDs: entries.map(\.id),
+            tags: tags,
+            tagEntryIDs: tags.map { vm.entries(withTag: $0).map(\.id) },
+            counts: vm.collectionCounts,
+            groupEntryCounts: groupIDs.map(vm.entryCount(forGroupID:)),
+            folderPaths: entries.map { vm.folderPath(forEntryID: $0.id) },
+            searchResultIDs: vm.entries(matching: "e").map(\.id)
+        )
+    }
+
+    /// Rebuilds the derived state from scratch and returns what it reads then.
+    private func freshlyRebuiltSnapshot(_ vm: DatabaseViewModel) -> DerivedStateSnapshot {
+        vm.searchesProtectedFields.toggle()
+        vm.searchesProtectedFields.toggle()
+        return derivedStateSnapshot(vm)
+    }
+
+    func testUnlockAppliesIndexesBuiltWithTheParseInsteadOfRebuilding() async throws {
+        let vm = try makeViewModel()
+        await vm.unlock(password: fixturePassword)
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertEqual(vm.derivedStateRebuildCount, 0)
+        XCTAssertFalse(vm.allEntries.isEmpty)
+        let unlocked = derivedStateSnapshot(vm)
+        XCTAssertEqual(unlocked, freshlyRebuiltSnapshot(vm))
+    }
+
+    /// The unlock reads the setting before the read and parse, so a change
+    /// while the read is held leaves its prebuilt indexes stale: they must be
+    /// rebuilt rather than search protected fields the user just excluded, or
+    /// miss ones they just included.
+    func testUnlockRebuildsWhenProtectedFieldSearchChangedDuringTheParse() async throws {
+        let key = try KDBXTestFixture.test.compositeKey(in: Bundle(for: Self.self))
+        let session = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: Data(contentsOf: fixtureURL()), compositeKey: key, sessionKey: session)
+        let root = parsed.rootGroup
+        let visible = TestDatabaseSupport.visibleRootGroupID(in: root) == root.id ? root : root.groups[0]
+        let protectedEntry = KPEntry(title: "Zq Bank", username: "zq-protected-user", notes: "zq protected note",
+                                     protectedStringKeys: ["UserName", "Notes"])
+        visible.entries.append(protectedEntry)
+        let data = try KDBXWriter.write(rootGroup: root, meta: parsed.meta, compositeKey: key,
+                                        header: parsed.header, sessionKey: session, kdfPolicy: .mainApp)
+        let url = try fixtureURL()
+
+        for searchedAtStart in [true, false] {
+            let gate = OpenGate()
+            let vm = DatabaseViewModel(
+                databaseReference: try makeReference(),
+                localDatabaseReadOperation: { _ in
+                    await gate.hold()
+                    return DatabaseViewModel.LocalDatabaseReadResult(url: url, data: data)
+                }
+            )
+            vm.searchesProtectedFields = searchedAtStart
+            let unlock = Task { await vm.unlock(password: fixturePassword) }
+            await gate.waitUntilHeld()
+            vm.searchesProtectedFields = !searchedAtStart
+            await gate.release()
+            await unlock.value
+
+            XCTAssertEqual(vm.state, .unlocked)
+            XCTAssertEqual(vm.derivedStateRebuildCount, 1, "stale prebuilt indexes must be rebuilt once")
+            let expected = searchedAtStart ? [] : [protectedEntry.id]
+            for query in ["zq-protected-user", "zq protected note"] {
+                XCTAssertEqual(vm.entries(matching: query).map(\.id), expected, "\(query), setting now \(!searchedAtStart)")
+            }
+            XCTAssertEqual(vm.entries(matching: "Zq Bank").map(\.id), [protectedEntry.id])
+            XCTAssertEqual(derivedStateSnapshot(vm), freshlyRebuiltSnapshot(vm))
+            vm.lock()
+        }
+    }
+
+    func testSaveReusesTheIndexesBuiltWhenTheEditWasStaged() async throws {
+        let vm = try makeViewModel(localSaveOperation: { _, _, _, _, _, _, _ in .saved(newSHA512: Data("saved".utf8)) })
+        await vm.unlock(password: fixturePassword)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        let rebuildsBefore = vm.derivedStateRebuildCount
+
+        let entryID = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Staged entry"))
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore + 1)
+        let staged = derivedStateSnapshot(vm)
+        let revision = vm.contentRevision
+
+        try await vm.save()
+
+        XCTAssertFalse(vm.isDirty)
+        XCTAssertNil(vm.draft)
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore + 1, "a save must not rebuild the tree it just indexed")
+        XCTAssertGreaterThan(vm.contentRevision, revision)
+        XCTAssertEqual(vm.entry(withID: entryID)?.title, "Staged entry")
+        XCTAssertEqual(derivedStateSnapshot(vm), staged)
+        XCTAssertEqual(staged, freshlyRebuiltSnapshot(vm))
+    }
+
+    func testSaveRebuildsForEditsStagedWhileItWasInFlight() async throws {
+        let gate = AsyncGate()
+        let started = expectation(description: "save started")
+        let recorder = SavedDraftRecorder()
+        let vm = try makeViewModel(localSaveOperation: { draft, _, _, _, _, _, _ in
+            await recorder.record(editCount: draft.pendingEdits.count)
+            if draft.pendingEdits.count == 1 { await gate.pause(started: started) }
+            return .saved(newSHA512: Data("saved".utf8))
+        })
+        await vm.unlock(password: fixturePassword)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        _ = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "First"))
+        let save = Task { try await vm.save() }
+        await fulfillment(of: [started], timeout: 5)
+        let lateID = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Late"))
+        await gate.resume()
+        try await save.value
+
+        XCTAssertFalse(vm.isDirty)
+        let editCounts = await recorder.editCounts
+        XCTAssertEqual(editCounts, [1, 2])
+        XCTAssertEqual(vm.entry(withID: lateID)?.title, "Late")
+        XCTAssertEqual(derivedStateSnapshot(vm), freshlyRebuiltSnapshot(vm))
+    }
+
+    func testDiscardRebuildsOnceOverTheSavedTree() async throws {
+        let vm = try makeViewModel()
+        await vm.unlock(password: fixturePassword)
+        let saved = derivedStateSnapshot(vm)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        _ = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Discarded"))
+        let rebuildsBefore = vm.derivedStateRebuildCount
+
+        vm.discardDraft()
+
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore + 1)
+        XCTAssertEqual(derivedStateSnapshot(vm), saved)
+    }
+
+    func testLockDoesNotRebuildTheTreeItIsTearingDown() async throws {
+        let vm = try makeViewModel()
+        await vm.unlock(password: fixturePassword)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        _ = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Unsaved"))
+        let rebuildsBefore = vm.derivedStateRebuildCount
+        let revision = vm.contentRevision
+
+        vm.lockRequest(force: true)
+
+        XCTAssertEqual(vm.state, .locked)
+        XCTAssertEqual(vm.derivedStateRebuildCount, rebuildsBefore)
+        XCTAssertGreaterThan(vm.contentRevision, revision)
+        XCTAssertTrue(vm.allEntries.isEmpty)
+        XCTAssertTrue(vm.allTags.isEmpty)
+        XCTAssertTrue(vm.entries(matching: "e").isEmpty)
     }
 
     func testMoveEntriesKeepsTheTreeOrderWhateverOrderTheyWerePickedIn() async throws {
@@ -2711,6 +2935,33 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.searchResults.map(\.id), [entry.id])
     }
 
+    func testSearchProtectedFieldsSwitchDecidesWhetherSearchMatchesProtectedStandardFields() async throws {
+        let entry = KPEntry(title: "Bank", username: "alice", url: "https://secret.example", notes: "vault note",
+                            protectedStringKeys: ["UserName", "URL", "Notes"])
+        let vm = try await makeInjectedViewModel(rootGroup: KPGroup(name: "Root", entries: [entry]))
+        vm.searchesProtectedFields = true
+
+        for query in ["alice", "secret.example", "vault note"] {
+            vm.searchText = query
+            XCTAssertEqual(vm.searchResults.map(\.id), [entry.id], "\(query): matched by default")
+        }
+
+        vm.searchText = "alice"
+        vm.searchesProtectedFields = false
+        XCTAssertEqual(vm.searchResults, [], "Turning the switch off refreshes the open search")
+        for query in ["secret.example", "vault note"] {
+            XCTAssertEqual(vm.entries(matching: query), [], "\(query): not searched when switched off")
+        }
+        XCTAssertEqual(vm.entries(matching: "bank").map(\.id), [entry.id], "The title is always searched")
+
+        let picker = AutoFillSearchResults(entries: [], searchIndex: EntrySearchIndex(entries: [entry]),
+                                           possibleEntries: [], query: "alice", hasExpandedSearch: true)
+        XCTAssertEqual(picker.entries.map(\.id), [entry.id], "The AutoFill picker always searches protected fields")
+
+        vm.searchesProtectedFields = true
+        XCTAssertEqual(vm.searchResults.map(\.id), [entry.id])
+    }
+
     func testSearchResultsFollowTheSortOrderAndResortWhenItChanges() async throws {
         let root = KPGroup(name: "Root", groups: [
             KPGroup(name: "B", entries: [KPEntry(title: "Shared Zulu")]),
@@ -3700,6 +3951,201 @@ final class DatabaseViewModelTests: XCTestCase {
         fake.onMutation = nil
     }
 
+    /// A lock publishes nothing: it neither republishes the tree it tears
+    /// down nor claims the active AutoFill pointer, so it takes no owner or
+    /// list lock on the main actor (iOS backgrounding included).
+    func testLockRequestLeavesTheCredentialStoreAndActivePointerAlone() async throws {
+        let reference = try makeReference()
+        let vm = try makeViewModel(reference: reference)
+        await unlockAwaitingInitialPopulate(vm)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
+        let otherDatabaseID = UUID()
+        DatabaseListStore.activeAutoFillDatabaseID = otherDatabaseID
+        CredentialIdentityStoreManager.populateObserver = { _, _ in
+            XCTFail("Locking must not republish the credential store")
+        }
+
+        vm.lockRequest(manuallyTriggered: true)
+
+        XCTAssertState(vm.state, is: .locked)
+        try? await Task.sleep(for: .milliseconds(200))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, otherDatabaseID)
+    }
+
+    /// A staged edit is published at once, so dropping it at lock puts the
+    /// saved tree's identities back, off the main actor, and the lock still
+    /// clears the draft and everything that hangs off it.
+    func testLockDroppingAPublishedDraftRepublishesTheSavedTree() async throws {
+        let reference = try makeReference()
+        let vm = try makeViewModel(reference: reference)
+        await unlockAwaitingInitialPopulate(vm)
+        let savedEntryIDs = Set(DatabaseViewModel.credentialStoreEntries(from: try XCTUnwrap(vm.rootGroup)).map(\.id))
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
+        var publishedDraft: [KPEntry] = []
+        let draftPublished = expectation(description: "Staged draft published")
+        CredentialIdentityStoreManager.populateObserver = { _, entries in
+            publishedDraft = entries
+            draftPublished.fulfill()
+        }
+        let unsavedID = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(
+            title: "Unsaved", username: "unsaved-user", password: "unsaved-password",
+            url: "https://unsaved.example.com"
+        ))
+        await fulfillment(of: [draftPublished], timeout: 10)
+        XCTAssertTrue(publishedDraft.contains { $0.id == unsavedID })
+        let republished = expectation(description: "Saved identities republished after the lock")
+        CredentialIdentityStoreManager.populateObserver = { databaseID, entries in
+            XCTAssertEqual(databaseID, reference.id)
+            XCTAssertEqual(Set(entries.map(\.id)), savedEntryIDs)
+            republished.fulfill()
+        }
+
+        vm.lockRequest(force: true, manuallyTriggered: true)
+
+        XCTAssertState(vm.state, is: .locked)
+        XCTAssertNil(vm.draft)
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertNil(vm.mergeFailure)
+        XCTAssertNil(vm.rootGroup)
+        XCTAssertNil(vm.sessionKey)
+        XCTAssertNil(vm.binaryPool)
+        XCTAssertFalse(vm.isDirty)
+        await fulfillment(of: [republished], timeout: 10)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
+    }
+
+    /// On an incremental store every database keeps its own identities, so
+    /// another database owning the pointer is no reason to keep the draft's:
+    /// Lock and Discard drops them without claiming the pointer, even when
+    /// the session is released right after the lock (a Mac window closed with
+    /// Don't Save).
+    func testLockAndDiscardDropsThePublishedDraftWhileAnotherDatabaseOwnsThePointer() async throws {
+        let fake = FakeCredentialIdentityStore()
+        CredentialIdentityStoreManager.storeProviderOverride = fake
+        let sessions = DatabaseSessionStore()
+        let referenceA = try makeReference()
+        var sessionA: DatabaseViewModel? = sessions.adopt(try makeViewModel(reference: referenceA))
+        let unsavedID = try await unlockWithPublishedDraft(try XCTUnwrap(sessionA), in: fake)
+        let referenceB = try makeReference()
+        await unlockAwaitingInitialPopulate(sessions.adopt(try makeViewModel(reference: referenceB)))
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+        try await awaitStoredDatabaseIDs(in: fake, toEqual: [referenceA.id, referenceB.id])
+        XCTAssertTrue(storedEntryIDs(in: fake, database: referenceA.id).contains(unsavedID))
+
+        try XCTUnwrap(sessionA).lockRequest(force: true, manuallyTriggered: true)
+        XCTAssertState(try XCTUnwrap(sessionA).state, is: .locked)
+        XCTAssertTrue(sessions.retire(referenceA.id, force: true))
+        sessionA = nil
+
+        let deadline = ContinuousClock.now + .seconds(10)
+        while storedEntryIDs(in: fake, database: referenceA.id).contains(unsavedID), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        let identitiesOfA = storedEntryIDs(in: fake, database: referenceA.id)
+        XCTAssertFalse(identitiesOfA.contains(unsavedID), "The discarded draft's identity must not stay in the store")
+        XCTAssertFalse(identitiesOfA.isEmpty, "The saved tree's identities must be put back")
+        XCTAssertFalse(storedEntryIDs(in: fake, database: referenceB.id).isEmpty)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+    }
+
+    /// A store without incremental updates holds one database alone; a lock
+    /// of a database that no longer owns it must not take it over.
+    func testLockAndDiscardLeavesAWholeStoreOwnedByAnotherDatabase() async throws {
+        let fake = FakeCredentialIdentityStore()
+        fake.supportsIncrementalUpdatesValue = false
+        CredentialIdentityStoreManager.storeProviderOverride = fake
+        let referenceA = try makeReference()
+        let sessionA = try makeViewModel(reference: referenceA)
+        _ = try await unlockWithPublishedDraft(sessionA, in: fake)
+        let referenceB = try makeReference()
+        await unlockAwaitingInitialPopulate(try makeViewModel(reference: referenceB))
+        try await awaitStoredDatabaseIDs(in: fake, toEqual: [referenceB.id])
+        let republishSkipped = expectation(description: "Republish reached the manager")
+        CredentialIdentityStoreManager.populateObserver = { databaseID, _ in
+            XCTAssertEqual(databaseID, referenceA.id)
+            republishSkipped.fulfill()
+        }
+        let callsBeforeLock = fake.calls
+
+        sessionA.lockRequest(force: true, manuallyTriggered: true)
+
+        await fulfillment(of: [republishSkipped], timeout: 10)
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls, callsBeforeLock, "A lock must not rewrite a store another database owns")
+        XCTAssertEqual(storedDatabaseIDs(in: fake), [referenceB.id])
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+    }
+
+    /// Unlocks, stages a new entry and waits until the store shows it.
+    private func unlockWithPublishedDraft(
+        _ viewModel: DatabaseViewModel, in fake: FakeCredentialIdentityStore
+    ) async throws -> UUID {
+        await unlockAwaitingInitialPopulate(viewModel)
+        let databaseID = viewModel.databaseReference.id
+        let parent = try XCTUnwrap(viewModel.visibleRootGroup?.groups.first { $0.name == "Work" })
+        let unsavedID = try viewModel.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(
+            title: "Unsaved", username: "unsaved-user", password: "unsaved-password",
+            url: "https://unsaved.example.com"
+        ))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !storedEntryIDs(in: fake, database: databaseID).contains(unsavedID), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(storedEntryIDs(in: fake, database: databaseID).contains(unsavedID), "The staged draft must be published")
+        return unsavedID
+    }
+
+    private func storedRecordIdentifiers(in fake: FakeCredentialIdentityStore) -> [CredentialRecordIdentifier] {
+        fake.stored.compactMap { identity in
+            guard let recordIdentifier = identity.recordIdentifier,
+                  case .current(let parsed) = CredentialRecordIdentifier.parse(recordIdentifier)
+            else { return nil }
+            return parsed
+        }
+    }
+
+    private func storedEntryIDs(in fake: FakeCredentialIdentityStore, database: UUID) -> Set<UUID> {
+        Set(storedRecordIdentifiers(in: fake).filter { $0.databaseID == database }.map(\.entryID))
+    }
+
+    private func storedDatabaseIDs(in fake: FakeCredentialIdentityStore) -> Set<UUID> {
+        Set(storedRecordIdentifiers(in: fake).map(\.databaseID))
+    }
+
+    /// Mac system sleep locks every window's session; whichever locks last
+    /// must not take the AutoFill pointer from the database that last
+    /// published.
+    func testSystemLockOfSeveralSessionsKeepsTheActiveAutoFillDatabase() async throws {
+        #if os(iOS)
+        let lockOnBackground = SettingsService.lockOnBackground
+        SettingsService.lockOnBackground = true
+        defer { SettingsService.lockOnBackground = lockOnBackground }
+        #endif
+        let store = DatabaseSessionStore()
+        let referenceB = try makeReference()
+        let sessionB = store.adopt(try makeViewModel(reference: referenceB))
+        await unlockAwaitingInitialPopulate(sessionB)
+        let referenceA = try makeReference()
+        let sessionA = store.adopt(try makeViewModel(reference: referenceA))
+        await unlockAwaitingInitialPopulate(sessionA)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceA.id)
+        // B published last; the fan-out locks A after it.
+        sessionB.populateCredentialStoreIfUnlocked()
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+        CredentialIdentityStoreManager.populateObserver = { _, _ in
+            XCTFail("A system lock must not republish any session")
+        }
+
+        store.handleAppDidEnterBackground()
+
+        XCTAssertState(sessionA.state, is: .locked)
+        XCTAssertState(sessionB.state, is: .locked)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
+    }
+
     /// Polls the fake store until the set of database ids owning its tagged
     /// identities equals `expected`. The manager's writes are fire-and-forget
     /// `Task`s, so the store settles a little after `populateObserver` fires.
@@ -3729,6 +4175,53 @@ final class DatabaseViewModelTests: XCTestCase {
             file: file,
             line: line
         )
+    }
+
+    /// Most edits change no credential identity: staging and saving them must
+    /// leave the system store alone, while an edit that does change the set
+    /// is still published at once.
+    func testEditsThatChangeNoIdentityDoNotRepublishTheStore() async throws {
+        let fake = FakeCredentialIdentityStore()
+        CredentialIdentityStoreManager.storeProviderOverride = fake
+        let reference = try makeReference()
+        let vm = try makeViewModel(reference: reference)
+        await unlockAwaitingInitialPopulate(vm)
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 1, "The unlock publishes")
+
+        let entry = try XCTUnwrap(vm.rootGroup?.allEntries.first)
+        try vm.applyEntryEdit(.setEntryIcon(entryID: entry.id, icon: .standard(iconID: 7)))
+        try await vm.save()
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 1, "An icon edit and its save change no identity")
+
+        let rootGroupID = try XCTUnwrap(vm.visibleRootGroupID)
+        try vm.applyEntryEdit(.createEntry(
+            parentGroupID: rootGroupID,
+            draft: EntryDraftPayload(title: "New Site", username: "new-user", password: "secret",
+                                     url: "https://new-site.example.com")
+        ))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 2, "A staged entry with a credential is published at once")
+        XCTAssertTrue(fake.stored.contains {
+            ($0 as? ASPasswordCredentialIdentity)?.serviceIdentifier.identifier == "https://new-site.example.com"
+        })
+
+        try await vm.save()
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 2, "Saving the published draft republishes nothing")
+
+        // A refresh that takes the active pointer over always writes.
+        DatabaseListStore.activeAutoFillDatabaseID = nil
+        try vm.applyEntryEdit(.setEntryIcon(entryID: entry.id, icon: .standard(iconID: 9)))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 3)
+        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
+
+        // An explicit refresh always writes.
+        vm.populateCredentialStoreIfUnlocked()
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(fake.calls.count, 4)
     }
 
     func testGlobalToggleOnRefreshesOnlyUnlockedEnabledDatabase() async throws {
@@ -5940,7 +6433,7 @@ final class DatabaseViewModelTests: XCTestCase {
             }
         )
         await vm.unlock(password: fixturePassword)
-        XCTAssertEqual(vm.binaryPool?.count, 0, "Fixture precondition: the opened database has no attachments")
+        XCTAssertEqual(vm.binaryPool?.rawFields.count, 0, "Fixture precondition: the opened database has no attachments")
         try addUnsavedAttachment(in: vm, name: "local.txt", bytes: Data("local-bytes".utf8))
         try await vm.save()
         XCTAssertNotNil(vm.saveConflict)
@@ -5982,7 +6475,7 @@ final class DatabaseViewModelTests: XCTestCase {
             }
         )
         await vm.unlock(password: fixturePassword)
-        XCTAssertEqual(vm.binaryPool?.count, 0, "Fixture precondition: the opened database has no attachments")
+        XCTAssertEqual(vm.binaryPool?.rawFields.count, 0, "Fixture precondition: the opened database has no attachments")
         let entry = try XCTUnwrap(vm.currentRootGroup?.allEntries.first)
         try vm.applyEntryEdit(.updateEntry(
             entryID: entry.id,

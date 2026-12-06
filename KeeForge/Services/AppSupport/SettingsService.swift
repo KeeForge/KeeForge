@@ -12,6 +12,7 @@ enum SettingsService {
         static let autoUnlockWithFaceID = "KeeForge.autoUnlockWithFaceID"
         static let quickUnlockPasswordInterval = "KeeForge.quickUnlockPasswordInterval"
         static let showWebsiteIcons = "KeeForge.showWebsiteIcons"
+        static let searchProtectedFields = "KeeForge.searchProtectedFields"
         static let showDatabaseUsageStats = "KeeForge.showDatabaseUsageStats"
         static let showPasswordStrengthInLists = "KeeForge.showPasswordStrengthInLists"
         static let showWhatsNewAfterUpdates = "KeeForge.showWhatsNewAfterUpdates"
@@ -428,6 +429,19 @@ enum SettingsService {
         }
         set {
             sharedDefaults.set(newValue, forKey: Key.showWebsiteIcons)
+        }
+    }
+
+    /// In-app search only; the AutoFill picker always searches protected fields.
+    static var searchProtectedFields: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: Key.searchProtectedFields) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: Key.searchProtectedFields)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Key.searchProtectedFields)
         }
     }
 

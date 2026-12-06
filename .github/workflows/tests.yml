@@ -2,7 +2,7 @@ name: Tests
 
 # One workflow for every GitHub test lane; .github/AGENTS.md has the gate map.
 #   pull_request   unit-tests + macos-unit-tests (the required checks) + browser-extension
-#   rc/* tag push  macos-unit-tests + browser-extension + the RC test schemes (ios-rc-tests.yml)
+#   rc/* tag push  macos-unit-tests + browser-extension + perf-gate + the RC test schemes (ios-rc-tests.yml)
 #   dispatch       the rc/* set against `ref`
 #
 # The job ids `unit-tests` and `macos-unit-tests` are the ruleset's required
@@ -39,9 +39,9 @@ jobs:
   unit-tests:
     if: github.event_name == 'pull_request'
     runs-on: macos-26
-    # The suite itself takes about half this; the rest is headroom for slow
-    # runners, which have taken the same commit from 28 to over 41 minutes.
-    timeout-minutes: 180
+    # The job takes about 36 minutes; slow runners have taken the same commit
+    # up to half again as long, and the rest is headroom.
+    timeout-minutes: 75
     env:
       SCHEME: KeeForge
       PROJECT: KeeForge.xcodeproj
@@ -68,6 +68,8 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
+      # GCC_OPTIMIZATION_LEVEL=s optimizes only C (Argon2, Twofish), which the
+      # fixtures' real KDF runs about 6x slower at Debug's -O0; Swift stays -Onone.
       - name: Build for testing
         run: |
           set -o pipefail
@@ -77,6 +79,7 @@ jobs:
             -scheme "$SCHEME" \
             -destination "$DESTINATION" \
             -skipPackagePluginValidation \
+            GCC_OPTIMIZATION_LEVEL=s \
             2>&1 | tee build/build-for-testing.log | xcpretty
 
       - name: Run unit tests
@@ -128,7 +131,8 @@ jobs:
     # macos-26 tops out at Xcode 26.6, whose Swift 6.3 compiler crashes on the
     # Mac app. xcode-27 is the only GitHub image with Xcode 27.
     runs-on: xcode-27
-    timeout-minutes: 180
+    # About 39 minutes; headroom as for unit-tests.
+    timeout-minutes: 75
     env:
       SCHEME: KeeForgeMac
       PROJECT: KeeForge.xcodeproj
@@ -189,7 +193,8 @@ jobs:
 
       # Runners have no signing account, so the app is ad-hoc signed with no
       # entitlements (unsandboxed). Local runs keep automatic signing with the
-      # full sandbox entitlements — see project.yml.
+      # full sandbox entitlements — see project.yml. C is optimized as in
+      # unit-tests.
       - name: Run macOS unit tests
         if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
         run: |
@@ -209,6 +214,7 @@ jobs:
             -retry-tests-on-failure \
             -test-iterations 3 \
             -resultBundlePath "$result" \
+            GCC_OPTIMIZATION_LEVEL=s \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \
             CODE_SIGN_ENTITLEMENTS= \
@@ -267,6 +273,37 @@ jobs:
           path: |
             BrowserExtension/build/ci
             BrowserExtension/build/*.zip
+          if-no-files-found: warn
+          retention-days: 14
+
+  # The release performance gate (ci_scripts/run_perf_gate.sh). A hosted runner
+  # has no recorded baseline, so only the absolute budgets apply here (about 4x
+  # the M4 numbers): it catches a gross slowdown early. The candidate's
+  # `perf` manifest gate is the owner's run against the baseline machine.
+  perf-gate:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false)
+    # The benchmark compiles the app's model files; same image as macos-unit-tests.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Record the tested commit
+        run: |
+          echo "Tested commit: $(git rev-parse HEAD)"
+          echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
+
+      - name: Run the performance gate
+        run: ci_scripts/run_perf_gate.sh --output-dir build/perf-gate
+
+      - name: Upload the gate's summary and results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-gate-results
+          path: build/perf-gate
           if-no-files-found: warn
           retention-days: 14
 

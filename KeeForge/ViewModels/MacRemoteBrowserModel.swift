@@ -10,7 +10,7 @@ final class MacRemoteBrowserModel {
         let name: String
     }
     let mode: Mode
-    private(set) var account: CloudAccount
+    let account: CloudAccount
     private(set) var pathComponents: [Folder] = [Folder(path: nil, name: "/")]
     private var history: [[Folder]] = []
     private var forwardHistory: [[Folder]] = []
@@ -61,12 +61,6 @@ final class MacRemoteBrowserModel {
         pathComponents = next
         resetListing()
     }
-    func replaceAccount(_ account: CloudAccount) {
-        self.account = account
-        pathComponents = [Folder(path: nil, name: "/")]
-        history = []; forwardHistory = []
-        resetListing()
-    }
     func end() { ended = true; generation = UUID(); files = []; selectedID = nil; isLoading = false }
     func load(provider: any CloudProvider) async {
         guard !ended else { return }
@@ -76,7 +70,7 @@ final class MacRemoteBrowserModel {
         let listing = folder
         isLoading = true
         await listing.load(provider: provider, accountID: accountID, includesAllFiles: true)
-        guard generation == token, account.id == accountID, !Task.isCancelled else { return }
+        guard generation == token, !Task.isCancelled else { return }
         files = listing.files
         errorMessage = listing.errorMessage
         isLoading = false

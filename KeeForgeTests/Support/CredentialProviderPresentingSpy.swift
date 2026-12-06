@@ -112,8 +112,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
     /// `onUnlockErrorPresented` — lets async flows (a real unlock task)
     /// await the re-presented search with an expectation.
     var onSearchViewPresented: (() -> Void)?
-    var onPasskeyCreatorPresented: (() -> Void)?
-    var onEntryCreatorPresented: (() -> Void)?
     /// Fired before `completedRegistration` is recorded so ordering-sensitive
     /// tests can log the completion against other observed events.
     var onCompleteRegistrationRequest: ((ASPasskeyRegistrationCredential) -> Void)?
@@ -168,7 +166,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
             onSave: onSave,
             onCancel: onCancel
         )
-        onEntryCreatorPresented?()
     }
 
     func presentPasskeyCreator(
@@ -177,7 +174,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
         onCancel: @escaping () -> Void
     ) {
         passkeyCreator = PasskeyCreator(context: context, onSave: onSave, onCancel: onCancel)
-        onPasskeyCreatorPresented?()
     }
 
     func presentPasskeyRegistrationFailure(

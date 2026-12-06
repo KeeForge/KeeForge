@@ -294,6 +294,9 @@ final class DatabaseViewModel {
         /// A newer copy reached the cache, but the YubiKey answered the old
         /// copy's challenge; only a fresh unlock can open the new one.
         case updateWaitsForUnlock
+        /// The cloud copy is still the queued changes' base, but the drainer
+        /// could not deliver them; they stay queued on this device.
+        case uploadsPending
         case failed(String)
 
         var message: String {
@@ -306,6 +309,8 @@ final class DatabaseViewModel {
                 String(localized: "A newer copy was downloaded. When you save, KeeForge will ask how to combine it with your changes.")
             case .updateWaitsForUnlock:
                 String(localized: "A newer copy was downloaded. Lock the database and unlock it again with your YubiKey to open it.")
+            case .uploadsPending:
+                String(localized: "Some changes couldn’t be uploaded yet. They’re still saved on this device.")
             case .failed(let message):
                 message
             }
@@ -429,6 +434,8 @@ final class DatabaseViewModel {
         case title = "Title"
         case createdDate = "Date Created"
         case modifiedDate = "Date Modified"
+        /// The order the KDBX file stores, as KeePass 2's "No Sort".
+        case databaseOrder = "Database Order"
 
         /// Localized display text. `rawValue` is persisted in `UserDefaults`
         /// and must stay stable (English) across locales.
@@ -440,8 +447,12 @@ final class DatabaseViewModel {
                 String(localized: "Date Created")
             case .modifiedDate:
                 String(localized: "Date Modified")
+            case .databaseOrder:
+                String(localized: "Database Order")
             }
         }
+
+        var usesDirection: Bool { self != .databaseOrder }
     }
 
     typealias CloudSyncOperation = @Sendable (
@@ -565,7 +576,9 @@ final class DatabaseViewModel {
     }
 
     private(set) var rootGroup: KPGroup? {
-        didSet { rebuildDerivedState() }
+        // A draft's tree takes precedence, so the saved tree changing under
+        // one leaves the derived state as it is.
+        didSet { if draft == nil { rebuildDerivedState() } else { noteUnchangedDerivedTree() } }
     }
     private(set) var openedFormatVersion: KDBXContainer.FileVersion?
     private(set) var inactivityTimer: Timer?
@@ -583,6 +596,14 @@ final class DatabaseViewModel {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     let workspace = DatabaseWorkspaceState()
+    /// Search Protected Fields: whether search matches a User Name, URL or
+    /// Notes the database marks protected. Results show them concealed either way.
+    var searchesProtectedFields = SettingsService.searchProtectedFields {
+        didSet {
+            guard oldValue != searchesProtectedFields else { return }
+            rebuildDerivedState()
+        }
+    }
     var sortOrder: SortOrder {
         didSet {
             Self.persistSortOrder(sortOrder)
@@ -591,6 +612,30 @@ final class DatabaseViewModel {
     }
     /// Settings fans this out to every session (`DatabaseSessionStore`).
     var showsPasswordStrengthInLists = SettingsService.showPasswordStrengthInLists
+
+    /// Root tiles the user hid on iPhone and iPad; each stays reachable from
+    /// the root's More menu.
+    var hiddenVaultTiles: Set<DatabaseCollection> = HiddenVaultTilesStore.load() {
+        didSet { HiddenVaultTilesStore.save(hiddenVaultTiles) }
+    }
+
+    var visibleVaultTiles: [DatabaseCollection] {
+        DatabaseCollection.vaultTiles(hiding: hiddenVaultTiles)
+    }
+
+    /// The hidden tiles in tile order.
+    var hiddenVaultTilesInOrder: [DatabaseCollection] {
+        DatabaseCollection.vaultTiles.filter(hiddenVaultTiles.contains)
+    }
+
+    func setVaultTile(_ collection: DatabaseCollection, isVisible: Bool) {
+        guard DatabaseCollection.vaultTiles.contains(collection) else { return }
+        if isVisible {
+            hiddenVaultTiles.remove(collection)
+        } else {
+            hiddenVaultTiles.insert(collection)
+        }
+    }
 
     private(set) var failedAttempts = 0
     private(set) var lockoutUntil: Date?
@@ -631,9 +676,27 @@ final class DatabaseViewModel {
     /// applies the auto-lock timeout as it does for one already unlocked.
     @ObservationIgnored private var unlockAttemptBackgroundedAt: Date?
     var draft: DatabaseDraft? {
-        didSet { rebuildDerivedState() }
+        didSet {
+            if oldValue == nil, draft == nil { return }
+            if skipsNextDraftRebuild {
+                skipsNextDraftRebuild = false
+                noteUnchangedDerivedTree()
+            } else {
+                rebuildDerivedState()
+            }
+        }
     }
+    /// Set for one draft assignment that needs no rebuild: a save's own tree
+    /// replacing its draft.
+    @ObservationIgnored private var skipsNextDraftRebuild = false
+    /// The credential store last received this session's draft tree rather
+    /// than the saved one, so dropping the draft must republish.
+    @ObservationIgnored private var credentialStoreShowsDraft = false
     private(set) var contentRevision = 0
+    @ObservationIgnored private var sortedEntryOrders = SortedOrderCache()
+    @ObservationIgnored private var sortedGroupOrders = SortedOrderCache()
+    /// Decoded custom icons for the list rows; the view layer decodes.
+    @ObservationIgnored let customIconImages = CustomIconDecodeCache()
     private(set) var searchResults: [KPEntry] = []
     private(set) var openTimeSHA512: Data?
     private(set) var authenticatedLocalCiphertext: Data?
@@ -726,6 +789,10 @@ final class DatabaseViewModel {
     /// Changes saved through AutoFill that have not reached the cloud yet, as
     /// of the last open or Sync Now.
     private(set) var hasPendingCloudUploads = false
+    /// Hands Sync Now's upload of queued AutoFill changes to the database
+    /// list's drainer, the only uploader. Installed by `DatabaseSessionStore`.
+    @ObservationIgnored var pendingUploadDrain: (@MainActor (DatabaseReference) async -> Void)?
+    @ObservationIgnored private var isAdoptingChangedCloudCache = false
     private(set) var unlockStatusMessage: String
     private var entryIndex: [UUID: KPEntry] = [:]
     /// Built on first use over `currentRootGroup` + `sessionKey`; dropped with
@@ -733,10 +800,9 @@ final class DatabaseViewModel {
     @ObservationIgnored private var fieldReferenceResolver: FieldReferenceResolver?
     private var groupIndex: [UUID: KPGroup] = [:]
     private var groupEntryCounts: [UUID: Int] = [:]
-    private var searchableEntries: [KPEntry] = []
-    private var searchableEntryText: [UUID: String] = [:]
+    private var searchIndex = EntrySearchIndex(includesProtectedFields: true)
     /// Every entry outside the recycle bin, in tree order. Unlike
-    /// `searchableEntries` it keeps entries in groups hidden from search.
+    /// `searchIndex` it keeps entries in groups hidden from search.
     private var liveEntries: [KPEntry] = []
     /// Groups below the visible root, outside the recycle bin.
     private var liveGroupCount = 0
@@ -1131,11 +1197,7 @@ final class DatabaseViewModel {
     /// synthetic wrapper has one child — the actual visible root. Show that
     /// child's contents directly, skipping the wrapper level.
     var visibleRootGroupID: UUID? {
-        guard let root = currentRootGroup else { return nil }
-        if root.entries.isEmpty, root.groups.count == 1 {
-            return root.groups[0].id
-        }
-        return root.id
+        currentRootGroup.map(Self.visibleRootGroupID(of:))
     }
 
     /// The group the workspace selects and creates in when nothing else is
@@ -1312,17 +1374,6 @@ final class DatabaseViewModel {
         }
     }
 
-    var biometricCaption: String {
-        #if os(macOS)
-        switch (BiometricService.availableType, BiometricService.isCompanionAvailable) {
-        case (.touchID, true): return String(localized: "Touch ID or Apple Watch unlock")
-        case (.none, true): return String(localized: "Apple Watch unlock")
-        default: break
-        }
-        #endif
-        return String(localized: "Biometric unlock")
-    }
-
     var biometricIcon: String {
         #if os(macOS)
         if BiometricService.availableType == .none, BiometricService.isCompanionAvailable {
@@ -1340,11 +1391,6 @@ final class DatabaseViewModel {
     private var lockoutDelay: TimeInterval {
         guard failedAttempts >= 3 else { return 0 }
         return min(30, pow(2, Double(failedAttempts - 2)))
-    }
-
-    var lockoutRemaining: TimeInterval {
-        guard let until = lockoutUntil else { return 0 }
-        return max(0, until.timeIntervalSinceNow)
     }
 
     func unlock(password: String, keyFileData: Data? = nil) async {
@@ -1365,16 +1411,21 @@ final class DatabaseViewModel {
         }
 
         let attempt = prepareForUnlock()
+        // Rebuilt on the main actor instead if the setting changes before the tree is applied.
+        let includesProtectedFields = searchesProtectedFields
 
         var encryptedData: Data?
         var cloudSyncStatus: CloudSyncResolution.Status?
+        var cachePublication: Task<Void, Never>?
+        var cloudReadReference: PendingCloudReadReference?
 
         do {
             let readResult = try await readDatabaseData(attempt: attempt)
             let data = readResult.data
             encryptedData = data
             cloudSyncStatus = readResult.cloudSyncStatus
-            await cacheDatabaseCopyForLocalDatabase(data, lease: readResult.cacheLease)
+            cloudReadReference = readResult.cloudReference
+            cachePublication = startLocalCachePublication(data, sha512: readResult.sha512, lease: readResult.cacheLease)
 
             let hardwareKey = databaseReference.hardwareKey
             let compositeKey: SymmetricKey
@@ -1396,11 +1447,15 @@ final class DatabaseViewModel {
 
             let unlockPayload = try await Self.openForUnlock(
                 data: data,
+                sha512: readResult.sha512,
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: nil,
-                usesHardwareKey: hardwareKey != nil
+                usesHardwareKey: hardwareKey != nil,
+                includesProtectedFields: includesProtectedFields
             )
+            await cachePublication?.value
+            try await applyCloudReadReference(cloudReadReference)
 
             guard finishUnlockAttempt(attempt) else { return }
             let readCycle = lockCycleID
@@ -1425,6 +1480,8 @@ final class DatabaseViewModel {
                   keyCommitPublicationActionID == attempt else { return }
             if completed { await mergePendingLocalSaves() }
         } catch {
+            await cachePublication?.value
+            try? await applyCloudReadReference(cloudReadReference)
             guard finishUnlockAttempt(attempt) else { return }
             let diagnostics = makeUnlockDiagnostics(
                 unlockMethod: .password,
@@ -1444,9 +1501,13 @@ final class DatabaseViewModel {
         guard QuickUnlockKeychain.expireIfDue(databaseReference) == false else { return .passwordFallback }
         let failedAttemptsBeforeAttempt = failedAttempts
         let attempt = prepareForUnlock()
+        // Rebuilt on the main actor instead if the setting changes before the tree is applied.
+        let includesProtectedFields = searchesProtectedFields
 
         var encryptedData: Data?
         var cloudSyncStatus: CloudSyncResolution.Status?
+        var cachePublication: Task<Void, Never>?
+        var cloudReadReference: PendingCloudReadReference?
 
         do {
             let hardwareKey = databaseReference.hardwareKey
@@ -1483,7 +1544,8 @@ final class DatabaseViewModel {
             let data = readResult.data
             encryptedData = data
             cloudSyncStatus = readResult.cloudSyncStatus
-            await cacheDatabaseCopyForLocalDatabase(data, lease: readResult.cacheLease)
+            cloudReadReference = readResult.cloudReference
+            cachePublication = startLocalCachePublication(data, sha512: readResult.sha512, lease: readResult.cacheLease)
             let compositeKey = if let hardwareKey {
                 try await hardwareKeyCompositeKey(
                     preKey: storedKey,
@@ -1498,11 +1560,15 @@ final class DatabaseViewModel {
 
             let unlockPayload = try await Self.openForUnlock(
                 data: data,
+                sha512: readResult.sha512,
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: quickUnlockKeys.expressKey,
-                usesHardwareKey: hardwareKey != nil
+                usesHardwareKey: hardwareKey != nil,
+                includesProtectedFields: includesProtectedFields
             )
+            await cachePublication?.value
+            try await applyCloudReadReference(cloudReadReference)
 
             // A superseded attempt unlocked nothing; the lock that ended it
             // owns the screen.
@@ -1520,12 +1586,15 @@ final class DatabaseViewModel {
             )
             let completed = await publishReadKeys(readResult.readProof,
                 keys: QuickUnlockKeys(storedKey: storedKey, expressKey: hardwareKey == nil ? unlockPayload.expressKey : nil),
-                masterKeyEntered: false, actionID: attempt, expectedCycle: readCycle)
+                masterKeyEntered: false, usedCachedExpressKey: hardwareKey == nil && unlockPayload.usedCachedExpressKey,
+                actionID: attempt, expectedCycle: readCycle)
             guard readCycle == lockCycleID, case .unlocked = state,
                   keyCommitPublicationActionID == attempt else { return .failed }
             if completed { await mergePendingLocalSaves() }
             return .unlocked
         } catch {
+            await cachePublication?.value
+            try? await applyCloudReadReference(cloudReadReference)
             guard finishUnlockAttempt(attempt) else { return .failed }
             if let outcome = Self.biometricOutcomeLeavingDatabaseLocked(for: error) {
                 canRemoveMissingDocumentsFile = false
@@ -1611,6 +1680,20 @@ final class DatabaseViewModel {
     /// reaches a protected value shows as the concealed-field mask.
     func resolvingFieldReferences(_ raw: String) -> String {
         fieldReferenceResolution(of: raw).value ?? PasswordVisualStyle.concealedText
+    }
+
+    /// `fieldReferenceResolution(of:)` for a standard field: one the entry marks
+    /// protected needs the gate like a reference that reaches a protected value.
+    func fieldReferenceResolution(
+        of field: ProtectedStandardField, in entry: KPEntry
+    ) -> FieldReferenceResolver.Resolution {
+        entry.isProtected(field) ? .needsProtectedValue : fieldReferenceResolution(of: field.value(in: entry))
+    }
+
+    /// `resolvingFieldReferences(_:)` for a standard field; a protected one shows as the mask, an empty one as empty.
+    func resolvingFieldReferences(of field: ProtectedStandardField, in entry: KPEntry) -> String {
+        guard field.value(in: entry).isEmpty == false else { return "" }
+        return fieldReferenceResolution(of: field, in: entry).value ?? PasswordVisualStyle.concealedText
     }
 
     /// Resolves through protected values too. Only for a disclosure that has
@@ -2679,6 +2762,8 @@ final class DatabaseViewModel {
     /// It is recorded only when an open session locks, so a cancelled or
     /// failed attempt keeps the cause the window was already showing.
     func lock(manuallyTriggered: Bool = false, preservingClipboard: Bool = false, cause: LockCause? = nil) {
+        let signpost = PerformanceSignpost.begin(.lock)
+        defer { signpost.end() }
         if isSessionOpen {
             lastLockCause = resolvedLockCause(cause, manuallyTriggered: manuallyTriggered)
         }
@@ -2718,7 +2803,12 @@ final class DatabaseViewModel {
         unlockedMeta = nil
         binaryPool = nil
         draft = nil
+        sortedEntryOrders.removeAll()
+        sortedGroupOrders.removeAll()
+        customIconImages.removeAll()
+        credentialStoreShowsDraft = false
         openTimeSHA512 = nil
+        LocalDatabaseSaver.SessionHeaderStore.forget(databaseID: databaseReference.id)
         AttachmentPreviewFileStore.clear(owner: attachmentPreviewOwnerID)
         saveError = nil
         saveConflict = nil
@@ -2768,8 +2858,7 @@ final class DatabaseViewModel {
         }
 
         if force {
-            discardDraft()
-            lock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
+            discardDraftAndLock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
             return
         }
 
@@ -2781,8 +2870,7 @@ final class DatabaseViewModel {
 
         // A reload in flight is already discarding the draft.
         if isDirty == false || isReplacingOpenDatabase {
-            discardDraft()
-            lock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
+            discardDraftAndLock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
             return
         }
 
@@ -2972,6 +3060,28 @@ final class DatabaseViewModel {
         resetInactivityTimer()
     }
 
+    /// Drops the draft a save just wrote. While the draft still holds the
+    /// saved snapshot's own tree and `rootGroup` is that save's copy of it,
+    /// the derived state already describes the tree left showing.
+    private func clearDraft(saved snapshot: DatabaseDraft, as savedRoot: KPGroup) {
+        guard let draft else { return }
+        skipsNextDraftRebuild = rootGroup === savedRoot && draft.hasSameCurrentTree(as: snapshot)
+        self.draft = nil
+        skipsNextDraftRebuild = false
+    }
+
+    /// The draft goes with the session: `lock()` clears it with `saveConflict`
+    /// and `mergeFailure`. Unlike `discardDraft()` this republishes nothing on
+    /// the main actor, so a lock (iOS backgrounding included) takes no
+    /// list or owner lock; only a draft the credential store shows is put
+    /// right, off the main actor.
+    private func discardDraftAndLock(manuallyTriggered: Bool, preservingClipboard: Bool, cause: LockCause?) {
+        revokePendingCloudRekey()
+        republishSavedIdentitiesReplacingDraft()
+        lock(manuallyTriggered: manuallyTriggered, preservingClipboard: preservingClipboard, cause: cause)
+    }
+
+    /// Discard, chosen while the session stays unlocked.
     func discardDraft() {
         revokePendingCloudRekey()
         draft = nil
@@ -3019,6 +3129,8 @@ final class DatabaseViewModel {
         }
 
         let followsSaveError = lastSaveAttemptFailed || saveError != nil || saveConflict != nil
+        let signpost = PerformanceSignpost.begin(.save)
+        defer { signpost.end() }
         let cloudKeyAction = databaseReference.isCloudBacked ? UUID() : nil
         if let cloudKeyAction {
             keyCommitPublicationPermit?.close()
@@ -3093,7 +3205,8 @@ final class DatabaseViewModel {
                  .committedWithoutConfirmedDurability(let newSHA512, let expressKey, let localCommit, _):
                 if !databaseReference.isCloudBacked { replaceExpressUnlockKeyAfterSave(with: expressKey, sha512: newSHA512) }
                 rememberCommittedCiphertext(localCommit)
-                rootGroup = snapshot.rootGroup
+                let savedRoot = snapshot.rootGroup
+                rootGroup = savedRoot
                 unlockedMeta = snapshot.meta
                 binaryPool = snapshot.binaryPoolFields.map(BinaryPool.init(rawFields:)) ?? binaryPool
                 self.openTimeSHA512 = newSHA512
@@ -3105,19 +3218,19 @@ final class DatabaseViewModel {
                   cloudKeyAction == nil || keyCommitPublicationActionID == cloudKeyAction else { return }
                 }
                 refreshDatabaseReference()
-                populateCredentialStoreIfNeeded(root: snapshot.rootGroup)
+                populateCredentialStoreIfNeeded(root: savedRoot, skippingUnchangedPublication: true)
                 // The saver drops pending uploads this save already contains.
                 refreshPendingUploadConflict()
 
                 if saveResult.hasUnconfirmedDurability {
-                    if self.draft?.pendingEdits == snapshot.pendingEdits { self.draft = nil }
+                    if self.draft?.pendingEdits == snapshot.pendingEdits { clearDraft(saved: snapshot, as: savedRoot) }
                     lastSaveAttemptFailed = false
                     if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
                     throw SaveDurabilityWarning(scope: saveResult.warningScope)
                 }
 
                 guard let grown = self.draft, grown.pendingEdits != snapshot.pendingEdits else {
-                    self.draft = nil
+                    clearDraft(saved: snapshot, as: savedRoot)
                     lastSaveAttemptFailed = false
                     ReviewPromptService.noteSuccessfulSave(followsError: followsSaveError)
                     return
@@ -3180,8 +3293,8 @@ final class DatabaseViewModel {
         guard newPassword?.isEmpty == false || newKeyFileData != nil else {
             throw RekeyError.missingKeyComponent
         }
-        // Pending AutoFill upload markers hold ciphertext under the old key;
-        // draining them after a rekey would resurrect it on the remote.
+        // Pending upload markers hold ciphertext under the old key; draining
+        // them after a rekey would resurrect it on the remote.
         if databaseReference.isCloudBacked, pendingUploadMarkerCheck(databaseReference) {
             throw RekeyError.pendingUploadsExist
         }
@@ -3660,8 +3773,8 @@ final class DatabaseViewModel {
         guard draft == nil || draft?.isDirty == false else {
             throw EncryptionSettingsError.unsavedChanges
         }
-        // Pending AutoFill upload markers hold bytes written under the old
-        // settings; draining them afterwards would silently revert the remote.
+        // Pending upload markers hold bytes written under the old settings;
+        // draining them afterwards would silently revert the remote.
         if databaseReference.isCloudBacked, pendingUploadMarkerCheck(databaseReference) {
             throw EncryptionSettingsError.pendingUploadsExist
         }
@@ -4056,7 +4169,7 @@ final class DatabaseViewModel {
                 try await Task.detached { try mergeContext.consume(sha512: newSHA512, onFailure: failure) }.value
             }
             refreshDatabaseReference()
-            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup)
+            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup, skippingUnchangedPublication: true)
             refreshPendingUploadConflict()
             if saveResult.hasUnconfirmedDurability { if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
                     throw SaveDurabilityWarning(scope: saveResult.warningScope) }
@@ -4207,7 +4320,7 @@ final class DatabaseViewModel {
                   cloudKeyAction == nil || keyCommitPublicationActionID == cloudKeyAction else { return }
             }
             refreshDatabaseReference()
-            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup)
+            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup, skippingUnchangedPublication: true)
             refreshPendingUploadConflict()
             if saveResult.hasUnconfirmedDurability { if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
                     throw SaveDurabilityWarning(scope: saveResult.warningScope) }
@@ -4381,7 +4494,7 @@ final class DatabaseViewModel {
                 databaseReference.bookmarkData = renewal.after.bookmarkData
                 completedMergeReference = databaseReference
             }
-            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup)
+            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup, skippingUnchangedPublication: true)
             if saveResult.hasUnconfirmedDurability {
                 pendingUploadMergeFailure = saveResult.warningScope == .recoveryRecord ? .localSaveBookkeeping : .localSaveDurability
                 return .settledOrDeferred
@@ -4611,7 +4724,6 @@ final class DatabaseViewModel {
         mergeSummaryMessage = nil
         workspace.resetNavigation()
         searchText = ""
-        workspace.isSearchActive = false
         let expectedLockCycleID = lockCycleID
         state = .unlocking
         isReplacingOpenDatabase = true
@@ -4711,9 +4823,16 @@ final class DatabaseViewModel {
     /// Checks the cloud for a newer copy whatever the sync policy says, and
     /// replaces the open database with it when it differs from what was
     /// opened. Refuses while edits are unsaved, so a sync never discards
-    /// them. Uploads are left to the pending-upload drainer; this only
-    /// reports whether any are still waiting.
+    /// them. Queued AutoFill changes are handed to the pending-upload drainer
+    /// first; any it could not deliver stay queued and stay open here.
     func syncCloudNow() async {
+        await performCloudSyncNow()
+        if cloudSyncOutcome == .uploadsPending {
+            await adoptChangedCloudCacheIfPossible()
+        }
+    }
+
+    private func performCloudSyncNow() async {
         revokePendingCloudRekey()
         guard canSyncCloudNow, compositeKey != nil else { return }
 
@@ -4724,6 +4843,11 @@ final class DatabaseViewModel {
             if lockCycleID == expectedLockCycleID {
                 isSyncingCloud = false
             }
+        }
+
+        if let pendingUploadDrain, pendingUploadMarkerCheck(databaseReference) {
+            await pendingUploadDrain(databaseReference)
+            guard lockCycleID == expectedLockCycleID else { return }
         }
 
         // A save that finishes during the round trip is newer than what was
@@ -4772,7 +4896,16 @@ final class DatabaseViewModel {
                 cloudSyncOutcome = .failed(CloudSaveRecoveryWarning().localizedDescription)
                 return
             }
-            saveConflict = SaveConflict(remoteSHA512: FileDigest.sha512(resolution.data), remoteData: resolution.data)
+            // Queued changes built on the copy the cloud still holds are only
+            // waiting to upload; offering to merge or reload them is wrong.
+            let remoteSHA512 = FileDigest.sha512(resolution.data)
+            if resolution.pendingUploadSources.allSatisfy({
+                $0.marker.isConflicted == false && $0.marker.remoteBaseSHA512 == remoteSHA512
+            }) {
+                cloudSyncOutcome = .uploadsPending
+                return
+            }
+            saveConflict = SaveConflict(remoteSHA512: remoteSHA512, remoteData: resolution.data)
             cloudSyncOutcome = .updateWaitsForSave
             return
         }
@@ -4827,10 +4960,98 @@ final class DatabaseViewModel {
         cloudSyncOutcome = .updated
     }
 
+    /// Opens the shared cached copy in place of the open tree when something
+    /// outside this session replaced it, such as an AutoFill save. Only
+    /// a session with nothing unsaved is replaced; the cache is exactly what a
+    /// fresh unlock would open, queued AutoFill changes included.
+    @discardableResult
+    func adoptChangedCloudCacheIfPossible() async -> Bool {
+        guard case .unlocked = state, databaseReference.isCloudBacked, isAdoptingChangedCloudCache == false,
+              isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
+              saveConflict == nil, sessionUsesHardwareKey == false, let compositeKey else { return false }
+        let expectedLockCycleID = lockCycleID
+        let observedReference = databaseReference
+        let observedOpenTimeSHA512 = openTimeSHA512
+        isAdoptingChangedCloudCache = true
+        defer { isAdoptingChangedCloudCache = false }
+
+        let cacheURL = DatabaseListStore.cacheLocation(for: observedReference)
+        // The commit lock is held by every save that replaces the cache and
+        // publishes its head, so the bytes and the stored head read together.
+        let cached = await Task.detached(priority: .userInitiated) { () -> (data: Data, sha512: Data, stored: DatabaseReference)? in
+            try? PendingUploadQueue.withCommitLock(for: observedReference.id) {
+                guard let stored = DatabaseListStore.databases.first(where: { $0.id == observedReference.id }) else { return nil }
+                let data = try CoordinatedFileReader.readData(from: cacheURL)
+                return (data, FileDigest.sha512(data), stored)
+            }
+        }.value
+        guard let cached, cached.sha512 != observedOpenTimeSHA512,
+              Self.cloudIdentityMatches(cached.stored, observedReference),
+              lockCycleID == expectedLockCycleID, case .unlocked = state,
+              databaseReference == observedReference, openTimeSHA512 == observedOpenTimeSHA512,
+              isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
+              saveConflict == nil else { return false }
+
+        // Replaced the way Sync Now does it, so no editor outlives the tree.
+        state = .unlocking
+        isReplacingOpenDatabase = true
+        unlockStatusMessage = Self.decryptingStatusMessage
+        let reloaded: ReloadedDatabase
+        do {
+            reloaded = try await Self.parseReloadedDatabase(
+                data: cached.data,
+                reference: observedReference,
+                compositeKey: compositeKey,
+                cloudSyncStatus: nil
+            )
+        } catch {
+            guard lockCycleID == expectedLockCycleID else { return false }
+            isReplacingOpenDatabase = false
+            state = .unlocked
+            return false
+        }
+        guard lockCycleID == expectedLockCycleID else { return false }
+
+        // The stored head and revision describe the adopted bytes, as on unlock.
+        var adoptedReference = databaseReference
+        adoptedReference.source = cached.stored.source
+        isReplacingOpenDatabase = false
+        applyReloadedDatabase(reloaded)
+        databaseReference = adoptedReference
+        state = .unlocked
+        synchronizeSelections()
+        refreshCredentialStoreForCurrentTreeIfNeeded()
+        refreshPendingUploadState()
+        return true
+    }
+
+    /// Same cloud file and master-key epoch: a rekey or relink elsewhere
+    /// needs a fresh unlock, not an adopted cache.
+    private static func cloudIdentityMatches(_ stored: DatabaseReference, _ session: DatabaseReference) -> Bool {
+        guard let storedMetadata = stored.cloudSyncMetadata, let sessionMetadata = session.cloudSyncMetadata else { return false }
+        return stored.id == session.id
+            && storedMetadata.provider == sessionMetadata.provider
+            && storedMetadata.accountId == sessionMetadata.accountId
+            && storedMetadata.fileId == sessionMetadata.fileId
+            && storedMetadata.keyEpoch == sessionMetadata.keyEpoch
+            && stored.lastMasterKeyChangeAt == session.lastMasterKeyChangeAt
+    }
+
     func waitForInFlightSave() async {
         while isSaving {
             await withCheckedContinuation { saveCompletionWaiters.append($0) }
         }
+    }
+
+    /// Sync Now's result in words. A cloud copy with nothing newer is not
+    /// "up to date" while this device still holds changes it lacks.
+    var cloudSyncOutcomeMessage: String? {
+        guard let cloudSyncOutcome else { return nil }
+        if cloudSyncOutcome == .upToDate, hasPendingCloudUploads {
+            let providerName = databaseReference.cloudProviderKind?.displayName ?? String(localized: "cloud")
+            return String(localized: "No newer copy on \(providerName).")
+        }
+        return cloudSyncOutcome.message
     }
 
     func dismissCloudSyncOutcome() {
@@ -5121,27 +5342,36 @@ final class DatabaseViewModel {
         }
     }
 
+    /// Every tree change bumps `contentRevision`, so an order cached under the
+    /// same revision, sort and listed IDs is still the order a sort would give.
+    private var sortGeneration: SortedOrderCache.Generation {
+        SortedOrderCache.Generation(contentRevision: contentRevision, sortOrder: sortOrder, ascending: sortAscending)
+    }
+
+    /// `groups` must come from the current tree: the order is cached by their IDs.
     func sortedGroups(_ groups: [KPGroup]) -> [KPGroup] {
         let asc = sortAscending
         let ordered: [KPGroup]
         switch sortOrder {
         case .title:
-            ordered = groups.sorted {
+            ordered = sortedGroupOrders.sorted(groups, generation: sortGeneration) {
                 let result = $0.name.localizedCaseInsensitiveCompare($1.name)
                 return asc ? result == .orderedAscending : result == .orderedDescending
             }
         case .createdDate:
-            ordered = groups.sorted {
+            ordered = sortedGroupOrders.sorted(groups, generation: sortGeneration) {
                 let first = $0.creationTime ?? .distantPast
                 let second = $1.creationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
         case .modifiedDate:
-            ordered = groups.sorted {
+            ordered = sortedGroupOrders.sorted(groups, generation: sortGeneration) {
                 let first = $0.lastModificationTime ?? .distantPast
                 let second = $1.lastModificationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
+        case .databaseOrder:
+            ordered = groups
         }
         return Self.pinningRecycleBinLast(ordered, recycleBinID: currentRootGroup?.recycleBinUUID)
     }
@@ -5160,11 +5390,12 @@ final class DatabaseViewModel {
         return pinned
     }
 
+    /// `entries` must come from the current tree: the order is cached by their IDs.
     func sortedEntries(_ entries: [KPEntry]) -> [KPEntry] {
         let asc = sortAscending
         switch sortOrder {
         case .title:
-            return entries.sorted {
+            return sortedEntryOrders.sorted(entries, generation: sortGeneration) {
                 var result = $0.title.localizedCaseInsensitiveCompare($1.title)
                 if result == .orderedSame {
                     result = $0.username.localizedCaseInsensitiveCompare($1.username)
@@ -5172,18 +5403,24 @@ final class DatabaseViewModel {
                 return asc ? result == .orderedAscending : result == .orderedDescending
             }
         case .createdDate:
-            return entries.sorted {
+            return sortedEntryOrders.sorted(entries, generation: sortGeneration) {
                 let first = $0.creationTime ?? .distantPast
                 let second = $1.creationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
         case .modifiedDate:
-            return entries.sorted {
+            return sortedEntryOrders.sorted(entries, generation: sortGeneration) {
                 let first = $0.lastModificationTime ?? .distantPast
                 let second = $1.lastModificationTime ?? .distantPast
                 return asc ? first < second : first > second
             }
+        case .databaseOrder:
+            return entries
         }
+    }
+
+    var cachedSortOrderCount: Int {
+        sortedEntryOrders.count + sortedGroupOrders.count
     }
 
     func populateCredentialStoreIfUnlocked() {
@@ -5196,7 +5433,7 @@ final class DatabaseViewModel {
         return groupEntryCounts[groupID] ?? 0
     }
 
-    static func credentialStoreEntries(from root: KPGroup) -> [KPEntry] {
+    nonisolated static func credentialStoreEntries(from root: KPGroup) -> [KPEntry] {
         let entries = root.autoFillEntries(excludingGroupID: root.recycleBinUUID)
         return entries.filter { !$0.isExpired() && ($0.hasPassword || $0.hasPasskey) }
     }
@@ -5236,17 +5473,27 @@ final class DatabaseViewModel {
         let openTimeSHA512: Data
         let binaryPool: BinaryPool
         var expressKey: ExpressUnlockKey?
+        /// The stored express key opened this version, so the stored key opens it too.
+        var usedCachedExpressKey = false
         var encryptedSnapshot: Data? = nil
+        var derivedIndexes: DerivedIndexes? = nil
+        /// What a save of this version reuses instead of parsing it again.
+        var innerHeader: LocalDatabaseSaver.InnerHeaderFields? = nil
     }
 
     nonisolated private static func openForUnlock(
         data: Data,
+        sha512: Data?,
         compositeKey: SymmetricKey,
         sessionKey: SymmetricKey,
         expressKey: ExpressUnlockKey?,
-        usesHardwareKey: Bool
+        usesHardwareKey: Bool,
+        includesProtectedFields: Bool
     ) async throws -> UnlockPayload {
         try await Task.detached(priority: .userInitiated) {
+            let signpost = PerformanceSignpost.begin(.unlockDecryptAndParse)
+            defer { signpost.end() }
+            let openTimeSHA512 = sha512 ?? FileDigest.sha512(data)
             // A hardware-key composite key carries the YubiKey response. Its
             // KDF output is never reused or stored, or quick unlock would
             // open the database without the YubiKey.
@@ -5261,8 +5508,10 @@ final class DatabaseViewModel {
                     rootGroup: parsed.rootGroup,
                     meta: parsed.meta,
                     formatVersion: parsed.header.formatVersion,
-                    openTimeSHA512: FileDigest.sha512(data),
-                    binaryPool: BinaryPool(rawFields: parsed.header.innerHeaderBinaryFields), encryptedSnapshot: data
+                    openTimeSHA512: openTimeSHA512,
+                    binaryPool: BinaryPool(rawFields: parsed.header.innerHeaderBinaryFields), encryptedSnapshot: data,
+                    derivedIndexes: buildDerivedIndexes(root: parsed.rootGroup, includesProtectedFields: includesProtectedFields),
+                    innerHeader: .init(readFrom: parsed.header)
                 )
             }
 
@@ -5277,9 +5526,11 @@ final class DatabaseViewModel {
                 rootGroup: opened.rootGroup,
                 meta: opened.meta,
                 formatVersion: opened.header.formatVersion,
-                openTimeSHA512: FileDigest.sha512(data),
+                openTimeSHA512: openTimeSHA512,
                 binaryPool: BinaryPool(rawFields: opened.header.innerHeaderBinaryFields),
-                expressKey: opened.keyToStore, encryptedSnapshot: data
+                expressKey: opened.keyToStore, usedCachedExpressKey: opened.usedCachedKey, encryptedSnapshot: data,
+                derivedIndexes: buildDerivedIndexes(root: opened.rootGroup, includesProtectedFields: includesProtectedFields),
+                innerHeader: .init(readFrom: opened.header)
             )
         }.value
     }
@@ -5292,45 +5543,94 @@ final class DatabaseViewModel {
         lockCycleID += 1
     }
 
+    /// The search, tag, path and AutoFill-exclusion indexes over one tree.
+    /// A pure value, so unlock builds it off the main actor with the parse.
+    struct DerivedIndexes: Sendable {
+        var entryIndex: [UUID: KPEntry] = [:]
+        var groupIndex: [UUID: KPGroup] = [:]
+        var groupEntryCounts: [UUID: Int] = [:]
+        var searchIndex: EntrySearchIndex
+        var liveEntries: [KPEntry] = []
+        var liveGroupCount = 0
+        var tagEntryIDs: [String: [UUID]] = [:]
+        var groupInheritedTags: [UUID: [String]] = [:]
+        var entryParentGroupIDs: [UUID: UUID] = [:]
+        var entryFolderPaths: [UUID: [String]] = [:]
+        var recycleBinEntryIDs = Set<UUID>()
+        var recycleBinGroupIDs = Set<UUID>()
+        var autoFillExcludedGroupIDs = Set<UUID>()
+
+        init(includesProtectedFields: Bool) {
+            searchIndex = EntrySearchIndex(includesProtectedFields: includesProtectedFields)
+        }
+    }
+
+    /// Indexes built off the main actor for the tree the next rebuild will
+    /// see, used only while that tree and the protected-fields setting match.
+    @ObservationIgnored private var prebuiltDerivedIndexes: (root: KPGroup, indexes: DerivedIndexes)?
+    /// Full index builds on this session's main actor, for tests.
+    @ObservationIgnored private(set) var derivedStateRebuildCount = 0
+
     private func rebuildDerivedState() {
+        let signpost = PerformanceSignpost.begin(.derivedStateRebuild)
+        defer { signpost.end() }
         fieldReferenceResolver = nil
+        let prebuilt = prebuiltDerivedIndexes
+        prebuiltDerivedIndexes = nil
         guard let root = currentRootGroup else {
-            entryIndex = [:]
-            groupIndex = [:]
-            groupEntryCounts = [:]
-            searchableEntries = []
-            searchableEntryText = [:]
-            liveEntries = []
-            liveGroupCount = 0
-            tagEntryIDs = [:]
-            groupInheritedTags = [:]
-            entryParentGroupIDs = [:]
-            entryFolderPaths = [:]
-            recycleBinEntryIDs = []
-            recycleBinGroupIDs = []
-            autoFillExcludedGroupIDs = []
+            applyDerivedIndexes(DerivedIndexes(includesProtectedFields: searchesProtectedFields))
             searchResults = []
             contentRevision += 1
             workspace.clearSelection()
             return
         }
 
-        var nextEntryIndex: [UUID: KPEntry] = [:]
-        var nextGroupIndex: [UUID: KPGroup] = [:]
-        var nextGroupEntryCounts: [UUID: Int] = [:]
-        var nextSearchableEntries: [KPEntry] = []
-        var nextSearchableEntryText: [UUID: String] = [:]
-        var nextLiveEntries: [KPEntry] = []
-        var nextLiveGroupCount = 0
-        var nextTagEntryIDs: [String: [UUID]] = [:]
-        var nextGroupInheritedTags: [UUID: [String]] = [:]
-        var nextEntryParentGroupIDs: [UUID: UUID] = [:]
-        var nextEntryFolderPaths: [UUID: [String]] = [:]
-        var nextRecycleBinEntryIDs = Set<UUID>()
-        var nextRecycleBinGroupIDs = Set<UUID>()
-        var nextAutoFillExcludedGroupIDs = Set<UUID>()
+        if let prebuilt, draft == nil, prebuilt.root === root,
+           prebuilt.indexes.searchIndex.includesProtectedFields == searchesProtectedFields {
+            applyDerivedIndexes(prebuilt.indexes)
+        } else {
+            derivedStateRebuildCount += 1
+            applyDerivedIndexes(Self.buildDerivedIndexes(root: root, includesProtectedFields: searchesProtectedFields))
+        }
+        contentRevision += 1
+        synchronizeSelections()
+        updateSearchResults()
+    }
+
+    /// The tree behind the derived state changed without a rebuild because
+    /// the indexes already describe it: observers still see a new revision.
+    private func noteUnchangedDerivedTree() {
+        fieldReferenceResolver = nil
+        contentRevision += 1
+    }
+
+    private func applyDerivedIndexes(_ indexes: DerivedIndexes) {
+        entryIndex = indexes.entryIndex
+        groupIndex = indexes.groupIndex
+        groupEntryCounts = indexes.groupEntryCounts
+        searchIndex = indexes.searchIndex
+        liveEntries = indexes.liveEntries
+        liveGroupCount = indexes.liveGroupCount
+        tagEntryIDs = indexes.tagEntryIDs
+        groupInheritedTags = indexes.groupInheritedTags
+        entryParentGroupIDs = indexes.entryParentGroupIDs
+        entryFolderPaths = indexes.entryFolderPaths
+        recycleBinEntryIDs = indexes.recycleBinEntryIDs
+        recycleBinGroupIDs = indexes.recycleBinGroupIDs
+        autoFillExcludedGroupIDs = indexes.autoFillExcludedGroupIDs
+    }
+
+    nonisolated private static func visibleRootGroupID(of root: KPGroup) -> UUID {
+        if root.entries.isEmpty, root.groups.count == 1 {
+            return root.groups[0].id
+        }
+        return root.id
+    }
+
+    nonisolated static func buildDerivedIndexes(root: KPGroup, includesProtectedFields: Bool) -> DerivedIndexes {
+        var next = DerivedIndexes(includesProtectedFields: includesProtectedFields)
         let recycleBinID = root.recycleBinUUID
-        let visibleRootID = visibleRootGroupID
+        let visibleRootID = visibleRootGroupID(of: root)
 
         @discardableResult
         func index(
@@ -5340,19 +5640,19 @@ final class DatabaseViewModel {
             inheritedTags: [String],
             folderPath: [String]
         ) -> Int {
-            nextGroupIndex[group.id] = group
+            next.groupIndex[group.id] = group
             if includeInSearch == false, group.id != recycleBinID {
-                nextRecycleBinGroupIDs.insert(group.id)
+                next.recycleBinGroupIDs.insert(group.id)
             }
             if includeInSearch, group.id != root.id, group.id != visibleRootID {
-                nextLiveGroupCount += 1
+                next.liveGroupCount += 1
             }
 
             // Mirrors `KPGroup.autoFillEntries`: an absent element or `.inherit`
             // takes the parent's answer, an explicit value overrides it.
             let resolvedAutoFillEnabled = group.searchingEnabled?.boolValue ?? autoFillEnabled
             if resolvedAutoFillEnabled == false {
-                nextAutoFillExcludedGroupIDs.insert(group.id)
+                next.autoFillExcludedGroupIDs.insert(group.id)
             }
 
             // Group tags resolve once per GROUP, never per entry: this group's
@@ -5368,33 +5668,32 @@ final class DatabaseViewModel {
             // only, and skipping them would need a second condition to earn
             // nothing.
             if accumulatedTags.isEmpty == false {
-                nextGroupInheritedTags[group.id] = accumulatedTags
+                next.groupInheritedTags[group.id] = accumulatedTags
             }
 
             var totalEntryCount = 0
             for entry in group.entries {
-                nextEntryIndex[entry.id] = entry
-                nextEntryParentGroupIDs[entry.id] = group.id
+                next.entryIndex[entry.id] = entry
+                next.entryParentGroupIDs[entry.id] = group.id
                 if folderPath.isEmpty == false {
-                    nextEntryFolderPaths[entry.id] = folderPath
+                    next.entryFolderPaths[entry.id] = folderPath
                 }
                 totalEntryCount += 1
                 if includeInSearch {
-                    nextLiveEntries.append(entry)
+                    next.liveEntries.append(entry)
                     let tags = Self.effectiveTags(for: entry, inheritedGroupTags: accumulatedTags)
                     // A disabled `<EnableSearching>` hides the entry from the
                     // search corpus (KeePass's reading of the flag) as well as
                     // AutoFill; the tag index and browsing deliberately keep
                     // it, and recycle-bin state is never involved.
                     if resolvedAutoFillEnabled {
-                        nextSearchableEntries.append(entry)
-                        nextSearchableEntryText[entry.id] = Self.searchText(for: entry, tags: tags)
+                        next.searchIndex.append(entry, tags: tags)
                     }
                     for tag in tags {
-                        nextTagEntryIDs[tag, default: []].append(entry.id)
+                        next.tagEntryIDs[tag, default: []].append(entry.id)
                     }
                 } else {
-                    nextRecycleBinEntryIDs.insert(entry.id)
+                    next.recycleBinEntryIDs.insert(entry.id)
                 }
             }
 
@@ -5412,29 +5711,12 @@ final class DatabaseViewModel {
                 )
             }
 
-            nextGroupEntryCounts[group.id] = totalEntryCount
+            next.groupEntryCounts[group.id] = totalEntryCount
             return totalEntryCount
         }
 
         index(group: root, includeInSearch: true, autoFillEnabled: true, inheritedTags: [], folderPath: [])
-
-        entryIndex = nextEntryIndex
-        groupIndex = nextGroupIndex
-        groupEntryCounts = nextGroupEntryCounts
-        searchableEntries = nextSearchableEntries
-        searchableEntryText = nextSearchableEntryText
-        liveEntries = nextLiveEntries
-        liveGroupCount = nextLiveGroupCount
-        tagEntryIDs = nextTagEntryIDs
-        groupInheritedTags = nextGroupInheritedTags
-        entryParentGroupIDs = nextEntryParentGroupIDs
-        entryFolderPaths = nextEntryFolderPaths
-        recycleBinEntryIDs = nextRecycleBinEntryIDs
-        recycleBinGroupIDs = nextRecycleBinGroupIDs
-        autoFillExcludedGroupIDs = nextAutoFillExcludedGroupIDs
-        contentRevision += 1
-        synchronizeSelections()
-        updateSearchResults()
+        return next
     }
 
     private func updateSearchResults() {
@@ -5446,15 +5728,7 @@ final class DatabaseViewModel {
     /// search field. Empty while locked, because the index is.
     func entries(matching rawQuery: String) -> [KPEntry] {
         _ = contentRevision
-        let trimmedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedQuery.isEmpty == false else { return [] }
-
-        let query = trimmedQuery
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            .lowercased()
-        return searchableEntries.filter { entry in
-            searchableEntryText[entry.id]?.contains(query) == true
-        }
+        return searchIndex.entries(matching: rawQuery)
     }
 
     private func synchronizeSelections() {
@@ -5540,6 +5814,7 @@ final class DatabaseViewModel {
         masterKeyEntered: Bool,
         localRead: PendingLocalSaveStore.ReadKeyPublication? = nil
     ) {
+        prebuiltDerivedIndexes = payload.derivedIndexes.map { (payload.rootGroup, $0) }
         self.rootGroup = payload.rootGroup
         self.compositeKey = compositeKey
         self.masterKeyComposition = nil
@@ -5548,6 +5823,9 @@ final class DatabaseViewModel {
         self.unlockedMeta = payload.meta
         self.openedFormatVersion = payload.formatVersion
         self.openTimeSHA512 = payload.openTimeSHA512
+        if let innerHeader = payload.innerHeader {
+            LocalDatabaseSaver.SessionHeaderStore.record(innerHeader, fileSHA512: payload.openTimeSHA512, databaseID: databaseReference.id)
+        }
         authenticatedLocalCiphertext = databaseReference.isCloudBacked ? nil : payload.encryptedSnapshot
         if let localRead, localRead.lease.bookmarkRenewal != nil, let actionID = keyCommitPublicationActionID,
            localRead.sha512 == payload.openTimeSHA512, localRead.encryptedSnapshot == payload.encryptedSnapshot {
@@ -5584,11 +5862,16 @@ final class DatabaseViewModel {
         ReviewPromptService.noteSuccessfulUnlock(followsError: followsFailedAttempt)
     }
 
+    /// `usedCachedExpressKey`: the stored express key opened this version,
+    /// so a quick unlock may skip writing back the items it just read
+    /// (`QuickUnlockKeychain.isRewriteRedundant`).
     private func publishReadKeys(
         _ read: PendingLocalSaveStore.ReadKeyPublication?, keys: QuickUnlockKeys,
-        masterKeyEntered: Bool, actionID: UUID, expectedCycle: Int
+        masterKeyEntered: Bool, usedCachedExpressKey: Bool = false, actionID: UUID, expectedCycle: Int
     ) async -> Bool {
         guard databaseReference.isCloudBacked || read != nil else { return true }
+        let signpost = PerformanceSignpost.begin(.unlockKeychainPublish)
+        defer { signpost.end() }
         guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID,
               case .unlocked = state else { return false }
         let reference = databaseReference
@@ -5600,24 +5883,31 @@ final class DatabaseViewModel {
         let authenticatedSHA = openTimeSHA512
         let io = localReadPublicationIO
         var stored = false
+        // A bookmark renewal still has to be published under the fence.
+        let rewriteIsRedundant = !masterKeyEntered && usedCachedExpressKey && read?.lease.bookmarkRenewal == nil
+            && QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: reference)
         do {
-            stored = try await CoordinatedFileReader.performBlocking(timeout: localReadPublicationTimeout,
-                onInterruption: { permit.close() }) {
-                defer { io.didFinish(); permit.finishWorker() }
-                let stored: Bool
-                if reference.isCloudBacked {
-                    guard let sha = read?.sha512 ?? authenticatedSHA else { throw SaveError.saveContextUnavailable }
-                    stored = try DatabaseListStore.withCloudKeyPublication(for: reference, sha512: sha, permit: permit, io: io) {
-                        effect(keys, reference, masterKeyEntered)
+            if rewriteIsRedundant {
+                stored = true
+            } else {
+                stored = try await CoordinatedFileReader.performBlocking(timeout: localReadPublicationTimeout,
+                    onInterruption: { permit.close() }) {
+                    defer { io.didFinish(); permit.finishWorker() }
+                    let stored: Bool
+                    if reference.isCloudBacked {
+                        guard let sha = read?.sha512 ?? authenticatedSHA else { throw SaveError.saveContextUnavailable }
+                        stored = try DatabaseListStore.withCloudKeyPublication(for: reference, sha512: sha, permit: permit, io: io) {
+                            effect(keys, reference, masterKeyEntered)
+                        }
+                    } else {
+                        guard let read else { throw SaveError.saveContextUnavailable }
+                        stored = try DatabaseListStore.withLocalReadKeyPublication(for: reference, read: read, permit: permit, io: io) {
+                            effect(keys, reference, masterKeyEntered)
+                        }
                     }
-                } else {
-                    guard let read else { throw SaveError.saveContextUnavailable }
-                    stored = try DatabaseListStore.withLocalReadKeyPublication(for: reference, read: read, permit: permit, io: io) {
-                        effect(keys, reference, masterKeyEntered)
-                    }
+                    if stored { _ = DatabaseListStore.clearLegacyKeychainFilename(for: read?.lease.bookmarkRenewal?.after ?? reference) }
+                    return stored
                 }
-                if stored { _ = DatabaseListStore.clearLegacyKeychainFilename(for: read?.lease.bookmarkRenewal?.after ?? reference) }
-                return stored
             }
         } catch {
             let interrupted = error is CoordinatedFileReader.TimeoutError || error is CancellationError
@@ -5656,8 +5946,13 @@ final class DatabaseViewModel {
             if pendingBookmarkRead?.actionID == actionID { pendingBookmarkRead = nil }
         }
         quickUnlockItemHoldsSessionKey = stored && !sessionUsesHardwareKey
-        DatabaseListStore.markDatabaseOpened(id: reference.id, observed: databaseReference)
-        if let current = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
+        let opened = databaseReference
+        let current = await Task.detached(priority: .userInitiated) {
+            DatabaseListStore.markDatabaseOpened(id: reference.id, observed: opened)
+            return DatabaseListStore.databases.first(where: { $0.id == reference.id })
+        }.value
+        guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = state else { return false }
+        if databaseReference == opened, let current,
            PendingLocalSaveStore.PreferenceObservation(databaseReference).matches(current),
            databaseReference.hardwareKey == current.hardwareKey,
            current.cloudSyncMetadata?.keyEpoch == reference.cloudSyncMetadata?.keyEpoch {
@@ -5849,20 +6144,8 @@ final class DatabaseViewModel {
     /// both readers go through, so the index and search can never disagree
     /// about an entry's tags. Slice 04's suggestion exclusions consume this
     /// same own-first ordering.
-    private static func effectiveTags(for entry: KPEntry, inheritedGroupTags: [String]) -> [String] {
+    nonisolated private static func effectiveTags(for entry: KPEntry, inheritedGroupTags: [String]) -> [String] {
         TagNormalizer.tags(from: entry.tags + inheritedGroupTags)
-    }
-
-    private static func searchText(for entry: KPEntry, tags: [String]) -> String {
-        ([
-            entry.title,
-            entry.username,
-            entry.url,
-            entry.notes,
-        ] + entry.additionalURLs + tags)
-        .joined(separator: "\n")
-        .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-        .lowercased()
     }
 
     private func makeWorkingDraft() throws -> DatabaseDraft {
@@ -5927,6 +6210,25 @@ final class DatabaseViewModel {
         return try await syncCloudCopyForOpen(progressID: progressID)
     }
 
+    /// A cloud read's registry write, started before the parse and joined
+    /// after it by `applyCloudReadReference`.
+    private struct PendingCloudReadReference {
+        let task: Task<DatabaseReference, Never>
+        let observed: DatabaseReference
+        let cycle: Int
+    }
+
+    /// Bytes read for one reference never open under another: a lock or a
+    /// reference change since the read cancels the attempt. A list refresh
+    /// that only echoed this write back is not a change.
+    private func applyCloudReadReference(_ pending: PendingCloudReadReference?) async throws {
+        guard let pending else { return }
+        let reference = await pending.task.value
+        guard pending.cycle == lockCycleID,
+              databaseReference == pending.observed || databaseReference == reference else { throw CancellationError() }
+        databaseReference = reference
+    }
+
     nonisolated private static func publishCloudReadMetadata(
         _ resolution: CloudSyncResolution, observed: DatabaseReference, io: DurableFileWriteIO
     ) -> DatabaseReference? {
@@ -5960,7 +6262,9 @@ final class DatabaseViewModel {
     private func readDatabaseData(
         attempt: UUID,
         prefetchedCloudResolution: CloudSyncResolution? = nil
-    ) async throws -> (url: URL, data: Data, cloudSyncStatus: CloudSyncResolution.Status?, cacheLease: PendingLocalSaveStore.CacheReadLease?, readProof: PendingLocalSaveStore.ReadKeyPublication?) {
+    ) async throws -> (url: URL, data: Data, cloudSyncStatus: CloudSyncResolution.Status?, cacheLease: PendingLocalSaveStore.CacheReadLease?, readProof: PendingLocalSaveStore.ReadKeyPublication?, sha512: Data?, cloudReference: PendingCloudReadReference?) {
+        let signpost = PerformanceSignpost.begin(.unlockFileRead)
+        defer { signpost.end() }
         if databaseReference.isCloudBacked {
             let observedReference = databaseReference
             let observedCycle = lockCycleID
@@ -5979,12 +6283,12 @@ final class DatabaseViewModel {
             openingSyncReachedCloud = Self.reachedCloud(resolution.status)
             hasPendingCloudUploads = pendingUploadMarkerCheck(resolution.reference)
             unlockStatusMessage = Self.decryptingStatusMessage
-            let readReference = await Task.detached { [cloudMetadataWriteIO] in
+            // The registry write needs no key, so it overlaps the KDF and parse.
+            let readReference = Task.detached(priority: .userInitiated) { [cloudMetadataWriteIO] in
                 Self.publishCloudReadMetadata(resolution, observed: observedReference, io: cloudMetadataWriteIO) ?? observedReference
-            }.value
-            guard observedCycle == lockCycleID, databaseReference == observedReference else { throw CancellationError() }
-            databaseReference = readReference
-            return (resolution.localURL, resolution.data, resolution.status, nil, nil)
+            }
+            return (resolution.localURL, resolution.data, resolution.status, nil, nil, nil,
+                    PendingCloudReadReference(task: readReference, observed: observedReference, cycle: observedCycle))
         }
 
         cloudSyncBannerText = nil
@@ -5995,12 +6299,12 @@ final class DatabaseViewModel {
         let result = try await localDatabaseReadOperation(reference)
         guard activeUnlockAttempt == attempt else { throw CancellationError() }
         lease?.bookmarkRenewal = result.bookmarkRenewal
+        let sha = await Task.detached { FileDigest.sha512(result.data) }.value
         let proof: PendingLocalSaveStore.ReadKeyPublication?
         if let lease, let target = result.sourceIdentity {
-            let sha = await Task.detached { FileDigest.sha512(result.data) }.value
             proof = .init(lease: lease, target: target, sha512: sha, sharedCopy: reference.bookmarkData == nil, encryptedSnapshot: result.data)
         } else { proof = nil }
-        return (result.url, result.data, nil, lease, proof)
+        return (result.url, result.data, nil, lease, proof, sha, nil)
     }
 
     nonisolated static func readLocalDatabase(
@@ -6037,24 +6341,82 @@ final class DatabaseViewModel {
         }
     }
 
-    private func populateCredentialStoreIfNeeded(root: KPGroup) {
-        guard SettingsService.quickAutoFillEnabled else { return }
-        if !databaseReference.isCloudBacked {
-            guard let sha = openTimeSHA512, PendingLocalSaveStore.permitsPublishingReadCopy(sha512: sha, for: databaseReference.id) else { return }
+    /// Returns whether it published (or found the identical set already
+    /// published). The entry walk and identity build run in the manager's
+    /// queue, off the main actor.
+    ///
+    /// `skippingUnchangedPublication` is for in-session refreshes (an edit
+    /// staged, discarded, saved, merged or reloaded): the manager leaves the
+    /// store alone when it already holds exactly this identity set from this
+    /// process and nothing has written to it since. It applies only while the
+    /// active pointer already named this database, so a refresh that takes
+    /// the pointer over always writes. An unlock or an explicit refresh never
+    /// skips.
+    @discardableResult
+    private func populateCredentialStoreIfNeeded(root: KPGroup, skippingUnchangedPublication: Bool = false) -> Bool {
+        guard Self.permitsPublishingIdentities(for: databaseReference, openTimeSHA512: openTimeSHA512) else { return false }
+        let pointerAlreadyNamedDatabase = DatabaseListStore.activeAutoFillDatabaseID == databaseReference.id
+        DatabaseListStore.activeAutoFillDatabaseID = databaseReference.id
+        let signpost = PerformanceSignpost.begin(.credentialStoreRefresh)
+        defer { signpost.end() }
+        CredentialIdentityStoreManager.populate(
+            fromTree: root,
+            entries: { DatabaseViewModel.credentialStoreEntries(from: $0) },
+            for: databaseReference.id,
+            skippingUnchangedPublication: skippingUnchangedPublication && pointerAlreadyNamedDatabase
+        )
+        credentialStoreShowsDraft = false
+        return true
+    }
+
+    /// Blocks on the owner lock for a local database and decodes the registry,
+    /// so a lock calls it only off the main actor.
+    nonisolated private static func permitsPublishingIdentities(
+        for reference: DatabaseReference, openTimeSHA512: Data?
+    ) -> Bool {
+        guard SettingsService.quickAutoFillEnabled else { return false }
+        if !reference.isCloudBacked {
+            guard let openTimeSHA512,
+                  PendingLocalSaveStore.permitsPublishingReadCopy(sha512: openTimeSHA512, for: reference.id) else { return false }
         }
         // Check the persisted registry (not just the in-memory copy, which can
         // be stale after the list screen toggles the flag): a database with
         // AutoFill disabled must neither claim the active pointer nor publish
         // identities — whatever database last populated the credential store
         // keeps its suggestions untouched.
-        let currentReference = DatabaseListStore.databases
-            .first { $0.id == databaseReference.id } ?? databaseReference
-        guard currentReference.autoFillEnabled else { return }
-        DatabaseListStore.activeAutoFillDatabaseID = databaseReference.id
-        CredentialIdentityStoreManager.populate(
-            with: Self.credentialStoreEntries(from: root),
-            for: databaseReference.id
-        )
+        let currentReference = DatabaseListStore.databases.first { $0.id == reference.id } ?? reference
+        return currentReference.autoFillEnabled
+    }
+
+    /// A lock that drops a draft the credential store shows (a staged edit is
+    /// published at once) puts the saved tree's identities back, as
+    /// `discardDraft()` does, but checks the gates off the main actor, never
+    /// claims the active pointer, and publishes only while this session is
+    /// still locked in the cycle the lock starts (a later unlock republishes
+    /// by itself). An incremental store refreshes this database's identities
+    /// whoever owns the pointer; a whole-store write happens only while the
+    /// pointer still names this database (decided in the manager's queue).
+    ///
+    /// The task holds the view model strongly: a Mac window closed with
+    /// Don't Save releases its session right after the lock, and by then the
+    /// view model holds no secrets.
+    private func republishSavedIdentitiesReplacingDraft() {
+        guard credentialStoreShowsDraft else { return }
+        credentialStoreShowsDraft = false
+        guard let root = rootGroup else { return }
+        let reference = databaseReference
+        let sha = openTimeSHA512
+        let lockedCycle = lockCycleID + 1
+        Task.detached(priority: .utility) {
+            guard Self.permitsPublishingIdentities(for: reference, openTimeSHA512: sha) else { return }
+            await MainActor.run {
+                guard self.lockCycleID == lockedCycle, self.state == .locked else { return }
+                CredentialIdentityStoreManager.populate(
+                    fromTree: root, entries: { DatabaseViewModel.credentialStoreEntries(from: $0) },
+                    for: reference.id, onlyWhileActiveWithoutIncrementalUpdates: true
+                )
+            }
+        }
     }
 
     /// Refreshes the shared AutoFill cache after an unlock read — local
@@ -6068,14 +6430,22 @@ final class DatabaseViewModel {
     /// AutoFill save the file does not, and replacing it would hide that save
     /// from AutoFill until it is merged. `mergePendingLocalSaves` refreshes it
     /// once the file holds the save.
-    private func cacheDatabaseCopyForLocalDatabase(_ data: Data, lease: PendingLocalSaveStore.CacheReadLease?) async {
-        guard !databaseReference.isCloudBacked, let lease else { return }
+    ///
+    /// It needs no key, so it runs alongside the KDF and parse. The unlock
+    /// joins it before publishing read keys or merging pending saves, and
+    /// before reporting a failure, so no publication outlives the attempt.
+    private func startLocalCachePublication(
+        _ data: Data, sha512: Data?, lease: PendingLocalSaveStore.CacheReadLease?
+    ) -> Task<Void, Never>? {
+        guard !databaseReference.isCloudBacked, let lease else { return nil }
         let reference = databaseReference
         let failure = localPublicationFailure
-        await Task.detached {
-            try? LocalDatabaseSaver.cacheLocalSnapshot(data, for: reference, lease: lease,
+        return Task.detached(priority: .userInitiated) {
+            let signpost = PerformanceSignpost.begin(.unlockCachePublish)
+            defer { signpost.end() }
+            _ = try? LocalDatabaseSaver.cacheLocalSnapshot(data, for: reference, lease: lease, sha512: sha512,
                 onFailure: { stage, error in failure("read-cache-" + stage.rawValue, error) })
-        }.value
+        }
     }
 
     private func refreshCredentialStoreIfStillUnlocked(with root: KPGroup, expectedLockCycleID: Int) {
@@ -6087,7 +6457,9 @@ final class DatabaseViewModel {
     private func refreshCredentialStoreForCurrentTreeIfNeeded() {
         guard case .unlocked = state else { return }
         guard let currentRootGroup else { return }
-        populateCredentialStoreIfNeeded(root: currentRootGroup)
+        if populateCredentialStoreIfNeeded(root: currentRootGroup, skippingUnchangedPublication: true) {
+            credentialStoreShowsDraft = draft != nil
+        }
     }
 
     func conflictCopyFilename(for filename: String) -> String {

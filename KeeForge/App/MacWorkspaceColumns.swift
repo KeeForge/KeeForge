@@ -100,14 +100,12 @@ private struct MacEntrySelectionSummaryView: View {
 
     private var icons: some View {
         let entries = summary.iconEntryIDs.compactMap { viewModel.entry(withID: $0) }
-        let customIcons = viewModel.currentMeta?.customIcons ?? [:]
         let fan: [(offset: CGFloat, angle: Double, size: CGFloat)] = [(-36, -8, 60), (0, 0, 68), (36, 8, 60)]
         return ZStack {
             // The second icon is drawn last, in front of the other two.
             ForEach([0, 2, 1].filter { $0 < entries.count }, id: \.self) { index in
                 let entry = entries[index]
-                EntryIconView(entry: entry, customIconData: entry.customIconUUID.flatMap { customIcons[$0] },
-                              size: fan[index].size)
+                EntryIconView(entry: entry, customIcon: viewModel.customIcon(for: entry), size: fan[index].size)
                     .shadow(color: .black.opacity(0.1), radius: 6, y: 3)
                     .rotationEffect(.degrees(fan[index].angle))
                     .offset(x: fan[index].offset)

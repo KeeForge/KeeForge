@@ -386,7 +386,7 @@ final class MacWorkspaceAlerts {
             session.dismissCloudSyncOutcome()
             guard let provider, response == .alertFirstButtonReturn else { return }
             MacDatabaseStatusActions(session: session, presentation: presentation)
-                .perform(MacDatabaseStatus.Action.reconnect(provider: provider), from: window())
+                .perform(MacDatabaseStatus.Action.reconnect(provider: provider))
         case .pushFailure(let failure):
             presentation.dismissPushAlert()
             guard response == .alertFirstButtonReturn else { return }
@@ -394,9 +394,9 @@ final class MacWorkspaceAlerts {
             switch failure.kind {
             case .writeScopeRequired, .notAuthenticated:
                 guard let provider = session.databaseReference.cloudProviderKind?.displayName else { return }
-                actions.perform(MacDatabaseStatus.Action.reconnect(provider: provider), from: window())
+                actions.perform(MacDatabaseStatus.Action.reconnect(provider: provider))
             case .conflict:
-                actions.perform(MacDatabaseStatus.Notice.Action.mergePendingUploads, from: window())
+                actions.perform(MacDatabaseStatus.Notice.Action.mergePendingUploads)
             case .message:
                 break
             }

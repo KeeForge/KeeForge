@@ -120,7 +120,7 @@ final class BrowserBridgeRequestHandler {
 
     /// A password made with the generator settings the user chose in the app, off the main actor.
     static func generatedPassword() async -> String {
-        let options = SettingsService.passwordGeneratorOptions
+        let options = PasswordGenerator.unattended(SettingsService.passwordGeneratorOptions)
         return await Task.detached { PasswordGenerator.generate(options: options) }.value
     }
 

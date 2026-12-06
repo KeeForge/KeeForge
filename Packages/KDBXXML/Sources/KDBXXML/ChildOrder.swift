@@ -38,6 +38,17 @@ enum ChildOrder {
     /// `children` in `order`, each name's children as given. A name missing
     /// from `order` is a writer bug that the writer tests catch: it is dropped.
     static func arranged(_ children: [TypedChild], in order: [String]) -> [TypedChild] {
+        // The layouts build their children in order, so this usually only checks.
+        var position = 0
+        let inOrder = children.allSatisfy { child in
+            while position < order.count, order[position] != child.name {
+                position += 1
+            }
+            return position < order.count
+        }
+        if inOrder {
+            return children
+        }
         let byName = Dictionary(grouping: children, by: \.name)
         return order.flatMap { byName[$0] ?? [] }
     }
@@ -47,11 +58,11 @@ enum ChildOrder {
 /// values keep document order.
 struct TypedChild {
     let name: String
-    let xml: (DocumentWriter) -> String
+    let write: (DocumentWriter) -> Void
 
-    init(_ name: String, _ xml: @escaping (DocumentWriter) -> String) {
+    init(_ name: String, _ write: @escaping (DocumentWriter) -> Void) {
         self.name = name
-        self.xml = xml
+        self.write = write
     }
 }
 

@@ -68,7 +68,8 @@ final class MacWorkspacePresentation {
         openEntryEditor(EntryEditViewModel(
             createIn: targetID,
             knownTags: database.tagsInDisplayOrder,
-            inheritedTags: database.inheritedTags(forGroupID: targetID)
+            inheritedTags: database.inheritedTags(forGroupID: targetID),
+            offersTemplates: true
         ), in: database)
     }
 
@@ -169,8 +170,6 @@ final class MacWorkspacePresentation {
         isShowingNewGroupSheet || entryIconID != nil || groupEditor != nil || pendingMove != nil || isShowingDatabaseDetails
             || passwordImport
     }
-
-    var canSaveEntryEditor: Bool { entryEditor?.canSave == true }
 
     /// File ▸ Save while the editor is open: the editor's Save, which writes the database too.
     @discardableResult

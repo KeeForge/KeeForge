@@ -111,7 +111,10 @@ public enum KDBXContainerWriter {
         header: KDBXContainer.Header,
         transformedKey provideTransformedKey: (_ kdfParameters: KDBXVariantMap) throws -> Data
     ) throws -> Data {
-        var payload = innerHeader(of: header)
+        let innerHeader = innerHeader(of: header)
+        var payload = Data()
+        payload.reserveCapacity(innerHeader.count + xml.count)
+        payload.append(innerHeader)
         payload.append(xml)
 
         if header.compressionFlags == KDBXContainer.Compression.gzip.rawValue {
@@ -128,13 +131,18 @@ public enum KDBXContainerWriter {
         )
         defer { keys.wipe() }
 
-        let encryptedPayload = try cipher.encrypt(data: payload, key: keys.masterKey, iv: header.encryptionIV)
+        let encryptedPayload = try cipher.encrypt(data: consume payload, key: keys.masterKey, iv: header.encryptionIV)
         let outerHeader = outerHeader(of: header)
 
-        var output = outerHeader
+        var output = Data()
+        // Header, its hash and HMAC, then the payload with 36 bytes of framing
+        // per block and the empty terminating block.
+        let blockCount = encryptedPayload.count / hmacBlockSize + 2
+        output.reserveCapacity(outerHeader.count + 64 + encryptedPayload.count + 36 * blockCount)
+        output.append(outerHeader)
         output.append(KDBXCrypto.sha256(outerHeader))
         output.append(keys.headerHMAC(for: outerHeader))
-        output.append(hmacBlocks(encryptedPayload, baseKey: keys.hmacBaseKey))
+        appendHMACBlocks(encryptedPayload, baseKey: keys.hmacBaseKey, to: &output)
         return output
     }
 
@@ -183,20 +191,20 @@ public enum KDBXContainerWriter {
         data.append(value)
     }
 
-    /// Ends with the empty terminating block.
-    private static func hmacBlocks(_ data: Data, baseKey: Data) -> Data {
-        var framed = Data()
+    /// Ends with the empty terminating block. Blocks are slices of `data`,
+    /// not copies.
+    private static func appendHMACBlocks(_ data: Data, baseKey: Data, to framed: inout Data) {
         var blockIndex: UInt64 = 0
-        var offset = 0
+        var offset = data.startIndex
 
         while true {
-            let blockSize = min(hmacBlockSize, data.count - offset)
-            let block = data.subdata(in: offset..<(offset + blockSize))
+            let blockSize = min(hmacBlockSize, data.endIndex - offset)
+            let block = data[offset..<(offset + blockSize)]
             framed.append(KDBXContainer.blockHMAC(blockIndex: blockIndex, block: block, baseKey: baseKey))
             framed.appendLittleEndian(Int32(blockSize))
             framed.append(block)
             if block.isEmpty {
-                return framed
+                return
             }
             offset += blockSize
             blockIndex += 1

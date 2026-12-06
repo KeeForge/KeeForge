@@ -33,7 +33,12 @@ enum MacSidebarSelection: Hashable {
 extension DatabaseViewModel {
     /// The entries a sidebar selection lists, in display order.
     func entries(for selection: MacSidebarSelection) -> [KPEntry] {
-        let entries: [KPEntry] = switch selection {
+        sortedEntries(unsortedEntries(for: selection))
+    }
+
+    /// The entries a sidebar selection lists, in tree order, for checks that need no sort.
+    func unsortedEntries(for selection: MacSidebarSelection) -> [KPEntry] {
+        switch selection {
         case .collection(.allEntries): allEntries
         case .collection(.verificationCodes): verificationCodeEntries
         case .collection(.passkeys): passkeyEntries
@@ -42,7 +47,6 @@ extension DatabaseViewModel {
         case .group(let groupID): group(withID: groupID)?.entries ?? []
         case .tag(let tag): entries(withTag: tag)
         }
-        return sortedEntries(entries)
     }
 }
 

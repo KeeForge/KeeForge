@@ -26,6 +26,42 @@ public struct OpaqueXMLNodes: Sendable, Hashable {
         /// The outermost start tag's name, or `nil` for a fragment that does
         /// not begin with one (comment, processing instruction, text).
         public var elementName: String? {
+            var xml = xml
+            let ascii = xml.withUTF8(Self.asciiElementName)
+            return ascii.decided ? ascii.name : characterElementName
+        }
+
+        /// `elementName` read byte by byte. Bytes and `Character`s agree only
+        /// while the bytes are ASCII, since a combining mark joins the
+        /// character before it, so a name, or the byte after it, that is not
+        /// ASCII leaves it undecided.
+        private static func asciiElementName(_ bytes: UnsafeBufferPointer<UInt8>) -> (decided: Bool, name: String?) {
+            guard bytes.first == UInt8(ascii: "<") else { return (true, nil) }
+            var end = 1
+            while end < bytes.count, bytes[end] < 0x80, !isNameEnd(bytes[end]), end > 1 || !isMarkupStart(bytes[end]) {
+                end += 1
+            }
+            guard end == bytes.count || bytes[end] < 0x80, end + 1 >= bytes.count || bytes[end + 1] < 0x80 else {
+                return (false, nil)
+            }
+            guard end > 1 else { return (true, nil) }
+            return (true, String(decoding: UnsafeBufferPointer(rebasing: bytes[1..<end]), as: UTF8.self))
+        }
+
+        /// ASCII whitespace, `>`, and `/`.
+        private static func isNameEnd(_ byte: UInt8) -> Bool {
+            switch byte {
+            case 0x09...0x0D, 0x20, UInt8(ascii: ">"), UInt8(ascii: "/"): true
+            default: false
+            }
+        }
+
+        /// `!` and `?`, which start a comment or processing instruction.
+        private static func isMarkupStart(_ byte: UInt8) -> Bool {
+            byte == UInt8(ascii: "!") || byte == UInt8(ascii: "?")
+        }
+
+        private var characterElementName: String? {
             guard xml.hasPrefix("<") else { return nil }
             let body = xml.dropFirst()
             guard let first = body.first, first != "/", first != "!", first != "?" else {
@@ -76,14 +112,6 @@ public struct OpaqueXMLNodes: Sendable, Hashable {
         nodes
             .filter { $0.path == path && $0.insertionIndex == insertionIndex }
             .map(\.xml)
-    }
-
-    /// The highest position under `path`, or 0 when there is none.
-    func maxInsertionIndex(path: [String] = []) -> Int {
-        nodes
-            .filter { $0.path == path }
-            .map(\.insertionIndex)
-            .max() ?? 0
     }
 
     func contains(path: [String]) -> Bool {

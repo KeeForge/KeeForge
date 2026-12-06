@@ -100,7 +100,7 @@ final class CredentialProviderSaveTests: XCTestCase {
             compositeKey: SymmetricKey(size: .bits256), openTimeSHA512: Data("baseline".utf8),
             environment: makeEnvironment(recorder: recorder, saveDraft: { draft, _, _, _ in
                 .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                    newSHA512: Data("installed".utf8), enqueuedPendingUpload: false, warningScope: .sharedCopy))
+                    newSHA512: Data("installed".utf8), warningScope: .sharedCopy))
             }))
         guard case .committedWithoutConfirmedDurability(let outcome) = result else { return XCTFail("Expected committed warning") }
         XCTAssertEqual(outcome.newSHA512, Data("installed".utf8))
@@ -136,7 +136,6 @@ final class CredentialProviderSaveTests: XCTestCase {
             return XCTFail("Expected save to succeed")
         }
 
-        XCTAssertFalse(outcome.enqueuedPendingUpload)
         XCTAssertEqual(outcome.savedRootGroup.allEntries.count, 1)
         XCTAssertEqual(outcome.savedRootGroup.allEntries.first?.title, "Example")
         XCTAssertEqual(outcome.savedRootGroup.allEntries.first?.username, "alex")
@@ -169,13 +168,12 @@ final class CredentialProviderSaveTests: XCTestCase {
                     return .saved(
                         AutoFillSaveCoordinator.SaveOutcome(
                             savedRootGroup: draft.rootGroup,
-                            newSHA512: newSHA512,
-                            enqueuedPendingUpload: false
+                            newSHA512: newSHA512
                         )
                     )
                 case .committedWithoutConfirmedDurability(let sha, _, _, let scope):
                     return .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                        newSHA512: sha, enqueuedPendingUpload: false, warningScope: scope))
+                        newSHA512: sha, warningScope: scope))
                 case .indeterminate(let scope): return .indeterminate(scope)
                 case .conflict:
                     return .conflict
@@ -238,7 +236,6 @@ final class CredentialProviderSaveTests: XCTestCase {
         guard case .saved(let saved) = outcome else { return XCTFail("Expected durable local save") }
         let installed = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
         let finalized = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertTrue(saved.enqueuedPendingUpload)
         XCTAssertEqual(saved.newSHA512, FileDigest.sha512(installed))
         XCTAssertEqual(probe.snapshot.ciphertexts, [installed])
         XCTAssertEqual(probe.snapshot.prepared.map(\.id), [finalized.id])
@@ -297,6 +294,84 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertTrue(saved.savedRootGroup.allEntries.contains { $0.title == "First Save" })
         XCTAssertTrue(saved.savedRootGroup.allEntries.contains { $0.title == "Second Save" })
         XCTAssertEqual(recorder.saveCalls.count, 2)
+    }
+
+    /// The extension cannot tell the app's live upload from one left uncertain, so both refuse alike until the attempt ends.
+    func test_saveNewEntry_cloudSource_duringUploadAttempt_refusesWithoutWritingUntilTheAttemptEnds() async throws {
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
+        let reference = try registerCloud(loaded)
+        let recorder = SaveRecorder()
+        let environment = makeLiveCloudEnvironment(local: .autoFillExtension, recorder: recorder)
+        guard case .saved = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData,
+            title: "First Save", environment: environment) else { return XCTFail("Expected first save") }
+        let attempting = try markAttempting(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first))
+        let nextReference = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let source = try Data(contentsOf: cacheURL)
+        let backups = DatabaseListStore.recentBackups(for: reference)
+
+        for _ in 0..<2 {
+            do {
+                _ = try await saveCloudEntry(to: nextReference, loaded: loaded, source: source,
+                    title: "Second Save", environment: environment)
+                return XCTFail("Expected the save to be refused while the attempt is unsettled")
+            } catch let failure as LocalSaveBeforeReplacementFailure {
+                XCTAssertTrue(failure.underlying is CloudUploadInProgress, "\(failure.underlying)")
+                XCTAssertEqual(failure.localizedDescription, String(localized: "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge."))
+            }
+            XCTAssertEqual(try Data(contentsOf: cacheURL), source)
+            XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.marker), [attempting.marker])
+            XCTAssertEqual(DatabaseListStore.recentBackups(for: reference), backups)
+        }
+        XCTAssertEqual(recorder.populatedEntryTitles.count, 1)
+
+        var confirmed = attempting
+        confirmed.marker.confirmedAt = .now
+        _ = try PendingUploadQueue.update(confirmed)
+        guard case .saved(let saved) = try await saveCloudEntry(to: nextReference, loaded: loaded, source: source,
+            title: "Second Save", environment: environment) else { return XCTFail("Expected the retry to save once the attempt ended") }
+        XCTAssertTrue(saved.savedRootGroup.allEntries.contains { $0.title == "Second Save" })
+        XCTAssertEqual(FileDigest.sha512(try Data(contentsOf: cacheURL)), saved.newSHA512)
+    }
+
+    func test_saveNewEntry_cloudSource_uploadAttemptBesideAnotherBlocker_keepsTheGenericRefusal() async throws {
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
+        let reference = try registerCloud(loaded)
+        let environment = makeLiveCloudEnvironment(local: .autoFillExtension, recorder: SaveRecorder())
+        guard case .saved = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData,
+            title: "First Save", environment: environment) else { return XCTFail("Expected first save") }
+        let earlier = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+        let secondReference = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        guard case .saved = try await saveCloudEntry(to: secondReference, loaded: loaded,
+            source: try PendingUploadQueue.readImmutablePayload(earlier), title: "Second Save",
+            environment: environment) else { return XCTFail("Expected descendant save") }
+        let markers = try PendingUploadQueue.readJournal(for: reference.id)
+        _ = try markAttempting(XCTUnwrap(markers.first { $0.id == earlier.id }))
+        var descendant = try XCTUnwrap(markers.first { $0.id != earlier.id })
+        descendant.marker.requiresLocalRecovery = true
+        _ = try PendingUploadQueue.update(descendant)
+        let latestReference = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let source = try Data(contentsOf: cacheURL)
+
+        do {
+            _ = try await saveCloudEntry(to: latestReference, loaded: loaded, source: source,
+                title: "Third Save", environment: environment)
+            XCTFail("Expected the save to be refused")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            XCTAssertEqual(failure.underlying as? SaveError, .saveContextUnavailable)
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), source)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 2)
+    }
+
+    private func markAttempting(_ stored: PendingUploadQueue.StoredMarker) throws -> PendingUploadQueue.StoredMarker {
+        var stored = stored
+        stored.marker.uploadAttemptID = UUID()
+        stored.marker.attemptIsFenced = false
+        let updated = try PendingUploadQueue.update(stored)
+        XCTAssertEqual(CloudJournalDecision.state(of: updated.marker), .attempting)
+        return updated
     }
 
     func test_saveNewEntry_cloudSource_finalizeLosingCASRace_reusesTheDurableJournal() async throws {
@@ -447,10 +522,10 @@ final class CredentialProviderSaveTests: XCTestCase {
             switch try await LocalDatabaseSaver.save(draft: draft, reference: reference, compositeKey: key,
                 openTimeSHA512: sha, kdfPolicy: .autoFillExtension, environment: local) {
             case .saved(let newSHA, _, _):
-                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: newSHA, enqueuedPendingUpload: true))
+                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: newSHA))
             case .committedWithoutConfirmedDurability(let newSHA, _, _, let scope):
                 return .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                    newSHA512: newSHA, enqueuedPendingUpload: true, warningScope: scope))
+                    newSHA512: newSHA, warningScope: scope))
             case .indeterminate(let scope): return .indeterminate(scope)
             case .conflict: return .conflict
             }
@@ -817,8 +892,7 @@ final class CredentialProviderSaveTests: XCTestCase {
                 return .saved(
                     AutoFillSaveCoordinator.SaveOutcome(
                         savedRootGroup: draft.rootGroup,
-                        newSHA512: Data("new-sha".utf8),
-                        enqueuedPendingUpload: false
+                        newSHA512: Data("new-sha".utf8)
                     )
                 )
             },

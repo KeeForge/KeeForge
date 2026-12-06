@@ -29,11 +29,4 @@ enum DistributionChannel {
     static var supportsStoreKit: Bool {
         current == .appStore
     }
-
-    /// Only the direct build updates itself; the App Store build is updated by
-    /// the App Store, and shipping a user-reachable updater there is grounds
-    /// for rejection.
-    static var supportsInAppUpdates: Bool {
-        current == .directDownload
-    }
 }

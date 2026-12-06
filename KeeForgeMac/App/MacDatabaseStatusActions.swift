@@ -7,7 +7,7 @@ struct MacDatabaseStatusActions {
     let session: DatabaseViewModel
     let presentation: MacWorkspacePresentation
 
-    func perform(_ action: MacDatabaseStatus.Action, from window: NSWindow?) {
+    func perform(_ action: MacDatabaseStatus.Action) {
         switch action {
         case .retrySave:
             let session = session
@@ -22,7 +22,7 @@ struct MacDatabaseStatusActions {
         }
     }
 
-    func perform(_ action: MacDatabaseStatus.Notice.Action, from window: NSWindow?) {
+    func perform(_ action: MacDatabaseStatus.Notice.Action) {
         switch action {
         case .reconnect:
             reconnect()

@@ -769,7 +769,7 @@ final class MasterKeyChangeViewModelTests: XCTestCase {
         )
         XCTAssertEqual(
             MasterKeyChangeViewModel.message(for: DatabaseViewModel.RekeyError.pendingUploadsExist),
-            "This database has pending AutoFill changes. Let them finish syncing, then try again."
+            "This database has changes waiting to upload. Let them finish uploading, then try again."
         )
         XCTAssertEqual(
             MasterKeyChangeViewModel.message(for: DatabaseViewModel.RekeyError.conflict),
