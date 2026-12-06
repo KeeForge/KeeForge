@@ -6,7 +6,7 @@ final class AppSettingsViewModelTests: XCTestCase {
     private let keys = [
         "autoLockTimeout", "lockOnBackground", "clipboardTimeout", "authenticationGracePeriod",
         "autoUnlockWithFaceID",
-        "showWebsiteIcons", "showDatabaseUsageStats", "showWhatsNewAfterUpdates", "appearanceMode", "appAccentColor",
+        "showWebsiteIcons", "showDatabaseUsageStats", "showPasswordStrengthInLists", "showWhatsNewAfterUpdates", "appearanceMode", "appAccentColor",
         "quickAutoFillEnabled", "autoFillCopyTOTP", "sortOrder", "sortAscending",
         "macLockPolicy", "macBackgroundLockDelay", "blockScreenCapture", "searchProtectedFields",
     ].map { "KeeForge.\($0)" }
@@ -98,6 +98,7 @@ final class AppSettingsViewModelTests: XCTestCase {
             refreshCredentials: { effects += 1 },
             sortOrderChanged: { _ in effects += 1 },
             sortDirectionChanged: { _ in effects += 1 },
+            passwordStrengthInListsChanged: { _ in effects += 1 },
             clearCredentialStore: { effects += 1 },
             capturePolicyDidChange: { effects += 1 },
             authenticationGracePeriodDidChange: { effects += 1 },
@@ -114,6 +115,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         SettingsService.appearanceMode = .dark
         DatabaseViewModel.persistSortOrder(.modifiedDate)
         DatabaseViewModel.persistSortAscending(false)
+        SettingsService.showPasswordStrengthInLists = true
         accounts = [CloudAccount(id: "account", displayName: "Account", provider: "dropbox")]
 
         model.reload()
@@ -126,6 +128,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         XCTAssertEqual(model.appearanceMode, .dark)
         XCTAssertEqual(model.sortOrder, .modifiedDate)
         XCTAssertFalse(model.sortAscending)
+        XCTAssertTrue(model.showPasswordStrengthInLists)
         XCTAssertEqual(model.cloudAccounts, accounts)
         XCTAssertEqual(effects, 0)
     }
@@ -250,6 +253,34 @@ final class AppSettingsViewModelTests: XCTestCase {
         model.sortOrder = .title
         XCTAssertEqual(second.sortOrder, .modifiedDate)
         XCTAssertEqual(DatabaseViewModel.savedSortOrder(), .title)
+    }
+
+    func testPasswordStrengthInListsIsOffByDefaultAndReachesEverySessionAfterPersisting() {
+        XCTAssertFalse(SettingsService.showPasswordStrengthInLists)
+        func reference() -> DatabaseReference {
+            DatabaseReference(
+                id: UUID(), nickname: nil, filename: "settings-test.kdbx", bookmarkData: nil,
+                keyFileBookmarkData: nil, keyFileFilename: nil, isQuickLaunch: false,
+                lastOpenedAt: nil, addedAt: Date(), colorTag: nil, legacyKeychainFilename: nil
+            )
+        }
+        let sessions = [DatabaseViewModel(databaseReference: reference()), DatabaseViewModel(databaseReference: reference())]
+        let store = DatabaseSessionStore()
+        for session in sessions { store.adopt(session) }
+        let model = AppSettingsViewModel()
+        model.connect(to: store)
+        XCTAssertFalse(model.showPasswordStrengthInLists)
+        XCTAssertEqual(sessions.map(\.showsPasswordStrengthInLists), [false, false])
+
+        model.showPasswordStrengthInLists = true
+        XCTAssertTrue(SettingsService.showPasswordStrengthInLists)
+        XCTAssertEqual(sessions.map(\.showsPasswordStrengthInLists), [true, true])
+        XCTAssertTrue(DatabaseViewModel(databaseReference: reference()).showsPasswordStrengthInLists,
+                      "A session opened later starts from the stored choice")
+
+        model.showPasswordStrengthInLists = false
+        XCTAssertFalse(SettingsService.showPasswordStrengthInLists)
+        XCTAssertEqual(sessions.map(\.showsPasswordStrengthInLists), [false, false])
     }
 
     func testSettingsEffectsReachEverySessionOpenedAfterConnecting() async throws {

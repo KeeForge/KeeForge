@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import KeeForge
 
@@ -64,6 +65,29 @@ final class ListDisplayCachesTests: XCTestCase {
         }
     }
 
+    // MARK: - PasswordStrengthCache
+
+    func testARatingIsReusedUntilTheRevisionChanges() {
+        var cache = PasswordStrengthCache()
+        let first = UUID(), second = UUID()
+        var ratings = 0
+        let rate: () -> PasswordStrengthEstimate.Level? = { ratings += 1; return .weak }
+        let rateNothing: () -> PasswordStrengthEstimate.Level? = { ratings += 1; return nil }
+
+        XCTAssertEqual(cache.level(for: first, contentRevision: 1, rate: rate), .weak)
+        XCTAssertEqual(cache.level(for: first, contentRevision: 1, rate: rate), .weak)
+        XCTAssertNil(cache.level(for: second, contentRevision: 1, rate: rateNothing))
+        XCTAssertNil(cache.level(for: second, contentRevision: 1, rate: rateNothing), "a nil rating is remembered")
+        XCTAssertEqual(ratings, 2, "a hit must not rate again")
+
+        XCTAssertEqual(cache.level(for: first, contentRevision: 2, rate: rate), .weak)
+        XCTAssertEqual(ratings, 3, "a new revision rates again")
+        XCTAssertEqual(cache.count, 1, "an old revision's ratings are dropped")
+
+        cache.removeAll()
+        XCTAssertEqual(cache.count, 0)
+    }
+
     // MARK: - DatabaseViewModel
 
     func testAnEditReordersACachedListAndLockClearsTheCaches() async throws {
@@ -96,6 +120,35 @@ final class ListDisplayCachesTests: XCTestCase {
         vm.lockRequest(force: true)
         XCTAssertEqual(vm.cachedSortOrderCount, 0)
         XCTAssertEqual(vm.customIconImages.count, 0)
+    }
+
+    func testARedrawReusesTheRowRatingsUntilAnEditAndLockClearsThem() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let weak = KPEntry(title: "Weak", password: try EncryptedValue.encrypt("hunter2", using: key))
+        let other = KPEntry(title: "Other", password: try EncryptedValue.encrypt("t7#Qv!9zL2@xW4&mR8pK", using: key))
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: KPGroup(name: "Root", entries: [weak, other]), key: key, bundle: Bundle(for: Self.self)
+        )
+        defer { session.lock() }
+        session.showsPasswordStrengthInLists = true
+
+        for _ in 0..<3 {
+            XCTAssertEqual(session.listPasswordStrength(for: weak), .veryWeak)
+            _ = session.listPasswordStrength(for: other)
+        }
+        XCTAssertEqual(session.listPasswordStrengthRatingCount, 2, "a redraw without changes decrypts nothing again")
+        XCTAssertEqual(session.cachedPasswordStrengthCount, 2)
+
+        let form = EntryEditViewModel(editing: weak, sessionKey: key)
+        form.password = "t7#Qv!9zL2@xW4&mR8pK-longer"
+        try session.applyEntryEdit(.updateEntry(entryID: weak.id, draft: form.entryDraftPayload))
+        let edited = try XCTUnwrap(session.entry(withID: weak.id))
+        XCTAssertEqual(session.listPasswordStrength(for: edited),
+                       PasswordStrengthEstimator.estimate("t7#Qv!9zL2@xW4&mR8pK-longer")?.level)
+        XCTAssertEqual(session.listPasswordStrengthRatingCount, 3, "an edit bumps the revision, so the row is rated again")
+
+        session.lock()
+        XCTAssertEqual(session.cachedPasswordStrengthCount, 0, "nothing survives a lock")
     }
 
     // MARK: - CustomIconDecodeCache

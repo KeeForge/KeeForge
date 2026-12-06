@@ -10962,6 +10962,49 @@ final class DatabaseViewModelTests: XCTestCase {
     /// front of the view model: they are read-only (parsed from KDBX 4.1
     /// files), so neither `DatabaseCreationService` nor any KeeForge edit can
     /// author one.
+    func testListPasswordStrengthStaysOffUntilChosenAndMatchesTheDetailRating() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let weak = KPEntry(title: "Weak", password: try EncryptedValue.encrypt("hunter2", using: key))
+        let strong = KPEntry(title: "Strong", password: try EncryptedValue.encrypt("t7#Qv!9zL2@xW4&mR8pK", using: key))
+        let empty = KPEntry(title: "Passkey only")
+        let reference = KPEntry(
+            title: "Alias",
+            password: try EncryptedValue.encrypt("{REF:P@I:\(weak.id.kdbxHexString)}", using: key)
+        )
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: KPGroup(name: "Root", entries: [weak, strong, empty, reference]), key: key,
+            bundle: Bundle(for: Self.self)
+        )
+        defer { session.lock() }
+
+        session.showsPasswordStrengthInLists = false
+        for entry in [weak, strong, empty, reference] {
+            XCTAssertNil(session.listPasswordStrength(for: entry), "Off: \(entry.title)")
+        }
+
+        session.showsPasswordStrengthInLists = true
+        XCTAssertEqual(session.listPasswordStrength(for: weak), PasswordStrengthEstimator.estimate("hunter2")?.level)
+        XCTAssertEqual(session.listPasswordStrength(for: weak), .veryWeak)
+        XCTAssertEqual(session.listPasswordStrength(for: strong),
+                       PasswordStrengthEstimator.estimate("t7#Qv!9zL2@xW4&mR8pK")?.level)
+        XCTAssertNil(session.listPasswordStrength(for: empty), "Nothing to rate")
+        XCTAssertNil(session.listPasswordStrength(for: reference), "A row never resolves a protected reference")
+    }
+
+    func testListPasswordStrengthEndsWithTheLock() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let entry = KPEntry(title: "Weak", password: try EncryptedValue.encrypt("hunter2", using: key))
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: KPGroup(name: "Root", entries: [entry]), key: key, bundle: Bundle(for: Self.self)
+        )
+        session.showsPasswordStrengthInLists = true
+        XCTAssertEqual(session.listPasswordStrength(for: entry), .veryWeak)
+
+        session.lock()
+
+        XCTAssertNil(session.listPasswordStrength(for: entry))
+    }
+
     private func makeInjectedViewModel(rootGroup: KPGroup) async throws -> DatabaseViewModel {
         let vm = try makeViewModel(
             reloadOperation: { reference, _ in

@@ -113,6 +113,12 @@ final class DatabaseSessionStore {
         }
     }
 
+    func setShowsPasswordStrengthInLists(_ shows: Bool) {
+        for session in openSessions {
+            session.showsPasswordStrengthInLists = shows
+        }
+    }
+
     func setSearchesProtectedFields(_ searchesProtectedFields: Bool) {
         for session in openSessions {
             session.searchesProtectedFields = searchesProtectedFields

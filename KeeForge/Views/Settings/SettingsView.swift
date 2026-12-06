@@ -116,6 +116,7 @@ struct SettingsView: View {
                 DisplaySettingsView(
                     showWebsiteIcons: $settings.showWebsiteIcons,
                     showDatabaseUsageStats: $settings.showDatabaseUsageStats,
+                    showPasswordStrengthInLists: $settings.showPasswordStrengthInLists,
                     showWhatsNewAfterUpdates: $settings.showWhatsNewAfterUpdates,
                     appearanceMode: $settings.appearanceMode,
                     appAccentColor: $settings.appAccentColor,
@@ -453,9 +454,10 @@ private struct AutoFillSettingsView: View {
     }
 }
 
-private struct DisplaySettingsView: View {
+struct DisplaySettingsView: View {
     @Binding var showWebsiteIcons: Bool
     @Binding var showDatabaseUsageStats: Bool
+    @Binding var showPasswordStrengthInLists: Bool
     @Binding var showWhatsNewAfterUpdates: Bool
     @Binding var appearanceMode: SettingsService.AppearanceMode
     @Binding var appAccentColor: SettingsService.AppAccentColor?
@@ -542,7 +544,7 @@ private struct DisplaySettingsView: View {
     }
 
     private var sortSection: some View {
-        Section("Entry List") {
+        Section {
             Picker("Default Sort Order", selection: $sortOrder) {
                 ForEach(DatabaseViewModel.SortOrder.allCases, id: \.self) { order in
                     Text(order.title).tag(order)
@@ -554,6 +556,13 @@ private struct DisplaySettingsView: View {
                 Text("Descending").tag(false)
             }
             .disabled(!sortOrder.usesDirection)
+
+            Toggle("Show Password Strength", isOn: $showPasswordStrengthInLists)
+                .accessibilityIdentifier("settings.display.password-strength-toggle")
+        } header: {
+            Text("Entry List")
+        } footer: {
+            Text("Rows show each password's rating without asking you to authenticate, so anyone who can see your screen can see it.")
         }
     }
 }

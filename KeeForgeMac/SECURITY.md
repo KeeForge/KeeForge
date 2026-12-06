@@ -487,6 +487,17 @@ has to cover it. It applies Block Screen Capture to itself when it is created,
 before it is first shown, since the key-window sweep would only reach it once
 it is key; the same best-effort limits apply.
 
+With Settings ▸ General ▸ Show Password Strength on (off by default), each
+entry-list row shows its password's rating as four segments, with the level in
+its tooltip and VoiceOver label, and no reveal gate. A row decrypts its password
+once per database change, the session keeps nothing but the level until the
+next change or lock, and a row never shows the password or the estimated bits;
+a password holding a field reference gets no rating, so a row never resolves a
+protected value
+([DatabaseViewModel.listPasswordStrength](../KeeForge/ViewModels/DatabaseViewModel.swift)).
+Anyone who can see the screen sees the levels, which tell an onlooker which
+entries have weak passwords.
+
 The History sheet ([MacEntryHistorySession](../KeeForge/ViewModels/MacEntryHistorySession.swift))
 compares the selected stored version with the current entry. Protected values
 (and values reached through a protected field reference) are decrypted in memory

@@ -14,6 +14,7 @@ enum SettingsService {
         static let showWebsiteIcons = "KeeForge.showWebsiteIcons"
         static let searchProtectedFields = "KeeForge.searchProtectedFields"
         static let showDatabaseUsageStats = "KeeForge.showDatabaseUsageStats"
+        static let showPasswordStrengthInLists = "KeeForge.showPasswordStrengthInLists"
         static let showWhatsNewAfterUpdates = "KeeForge.showWhatsNewAfterUpdates"
         static let quickAutoFillEnabled = "KeeForge.quickAutoFillEnabled"
         static let autoFillCopyTOTP = "KeeForge.autoFillCopyTOTP"
@@ -453,6 +454,16 @@ enum SettingsService {
         }
         set {
             UserDefaults.standard.set(newValue, forKey: Key.showDatabaseUsageStats)
+        }
+    }
+
+    /// Off unless chosen: a row's rating is shown without the reveal gate.
+    static var showPasswordStrengthInLists: Bool {
+        get {
+            UserDefaults.standard.bool(forKey: Key.showPasswordStrengthInLists)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Key.showPasswordStrengthInLists)
         }
     }
 
