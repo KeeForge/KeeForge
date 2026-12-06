@@ -40,7 +40,7 @@
 
 ### Custom icons
 
-- `CustomIconsView` is shared by the entry picker and Database Details → General. The session stages rename/delete edits and uses its ordinary save/conflict path. Rename cancellation stages nothing; deletion requires confirmation that live items and history fall back to defaults. Read-only sessions expose no mutations.
+- `CustomIconsView` is shared by the entry picker and Database Details → General. iOS pushes it; both Mac hosts present it in a sheet, so on Mac it carries its own Done (`custom-icons.done`), disabled while a save runs. The session stages rename/delete edits and uses its ordinary save/conflict path. Rename cancellation stages nothing; deletion requires confirmation that live items and history fall back to defaults. Read-only sessions expose no mutations.
 - Icon names are database content, not app preferences; naming upgrades KDBX 4.0 to 4.1 and the rename form explains this.
 
 ### Secrets, values, attachments
@@ -64,6 +64,7 @@
 - `EntryEditView.body` is at the limit of what the CI Xcode type-checks. Put a new presentation in a `ViewModifier` (as `EntryAttachmentImporter` does), not inline, or the build fails only on CI.
 - Every site that builds an `EntryEditViewModel` passes `knownTags` and the location's inherited tags. Both default to empty, so a missed site compiles and silently loses tag suggestions.
 - Save and Save and Lock stay disabled while attachment files are being read, and while `canSave` is false; the lock prompt must never write an invalid form.
+- A blank New Entry form (the iOS add menu, Mac New Entry) offers Type (`entry-edit.template`) over `EntryTemplate`; a duplicate, a code setup and an edit do not. A template only seeds custom fields under English names (keepassxc#8228's where it has one) and records nothing in the entry. Its unfilled fields are placeholders: they write nothing and another choice swaps them out. The form hides the login fields for a template without them only while they are empty (`showsLoginFields`), so nothing hidden is ever saved. While the chosen template has fields, the custom fields sit right after the title (iOS) or the first card (Mac).
 - Edit-mode reveals and turning off custom-field protection are gated by `secretAccess`; a create-mode value was typed this session and stays ungated. Turning protection on conceals any revealed value. On Mac these gates are `MacEntryEditorSession`'s, and closing or locking drops every reveal.
 
 ### Mac inline editor
@@ -81,6 +82,7 @@
 - History: `EntryHistoryUITests` on iOS. Mac: `MacEntryHistorySessionTests` (comparison, gating, separate ticks, every close trigger, restore) and `EntryVersionComparisonTests`; the sheet is captured as `08b-entry-history` in `MacScreenshotAuditUITests`. Generator panel: `MacPasswordGeneratorPanelControllerTests`, menu item in `MacMainMenuTests`.
 - Editor saves keep passkey data and unknown XML the Mac editor does not show: `MacEntryEditorSessionTests`.
 - Held completion behind a save conflict: `SaveConflictMergeUITests`.
+- Entry templates: `EntryEditViewModelTests` (seeding, placeholders, switching, login fields) and `KDBXCompatibilityTests` (write and reload as ordinary protected fields).
 
 ## See also
 

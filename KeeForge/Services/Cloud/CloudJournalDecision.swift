@@ -10,8 +10,8 @@ enum CloudJournalDecision {
         return marker.uploadRecoveryIssue ?? .uploadResponseLost
     }
 
-    enum Event { case payloadInstalled, dispatch, acknowledged, rejectedBeforeCommit, localReconciled, interruption }
-    enum Effect: Equatable { case persist, replaceCache, upload, publishReference, retire, retainForRecovery }
+    enum Event { case dispatch, acknowledged, rejectedBeforeCommit, localReconciled }
+    enum Effect: Equatable { case persist, upload, publishReference, retire }
     struct Transition: Equatable {
         let state: State
         let effects: [Effect]
@@ -35,12 +35,10 @@ enum CloudJournalDecision {
 
     static func transition(from state: State, on event: Event) -> Transition? {
         switch (state, event) {
-        case (.prepared, .payloadInstalled): .init(state: .ready, effects: [.persist, .publishReference])
         case (.ready, .dispatch): .init(state: .attempting, effects: [.persist, .upload])
         case (.attempting, .acknowledged), (.ready, .acknowledged): .init(state: .confirmed, effects: [.persist, .publishReference])
         case (.attempting, .rejectedBeforeCommit): .init(state: .ready, effects: [.persist])
         case (.confirmed, .localReconciled): .init(state: .confirmed, effects: [.retire])
-        case (.attempting, .interruption): .init(state: .attempting, effects: [.retainForRecovery])
         default: nil
         }
     }
@@ -123,6 +121,13 @@ enum CloudJournalDecision {
                 || (state(of: $0) == .legacy && $0.isPayloadFinalized != true)
         }) else { return false }
         return !changingKey || markers.isEmpty
+    }
+
+    /// Refused only by ordinary upload attempts. Admits nothing: a live attempt and an uncertain one look alike.
+    static func mutationAwaitsUploadAttempts(_ markers: [PendingUploadQueue.Marker]) -> Bool {
+        let remaining = markers.filter { state(of: $0) != .attempting || $0.keyChange != nil }
+        return remaining.count < markers.count && permitsMutation(remaining, changingKey: false)
+            && !remaining.contains { $0.journalVersion == nil }
     }
 
     static func trustedBaseUnchanged(

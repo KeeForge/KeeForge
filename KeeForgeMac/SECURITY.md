@@ -488,9 +488,9 @@ database is unlocked. Copy goes through `ClipboardService` (concealed marker,
 clear timer, clear on lock). It applies Block Screen Capture to itself when it
 is created, like the Large Type panel.
 
-The Verification Codes list shows each entry's live code; only the codes on
-screen are kept, and that cache is cleared when the list stops showing or the
-database locks.
+The Verification Codes list, and a group's rows outside the recycle bin, show
+each entry's live code; only the codes on screen are kept, and that cache is
+cleared when the list stops showing or the database locks.
 
 Custom-field drag reordering uses a native list of field names. Field values
 are not displayed in that list or its drag previews.
@@ -554,6 +554,16 @@ another unlocked database. Locking that database therefore empties it. Closing
 a database window locks its session, so quick search needs that window open or
 minimized.
 
+Closing the panel on a search keeps the query and the selected result's ID for
+60 seconds, so the next field of the same entry is one shortcut away. The next
+opening shows them only while the same session of the same database has stayed
+focused and unlocked since; a switch to another database ends them even if the
+focus comes back before the panel reopens. Otherwise, and after a close on an
+empty search or a locked database, the field starts empty. To check this the
+panel keeps that session's identity and lock cycle, never a reference to it. A kept
+search lists its results as soon as the panel opens, which shows anyone at the
+Mac what typing the query again would show them.
+
 Each result carries the ID of the database it came from. A copy is refused
 unless that database is still the focused one and unlocked. Open in KeeForge
 asks the app to front that database's window and selects the entry only there,
@@ -571,8 +581,8 @@ through `ClipboardService`, with its concealed marker, clear timer, and
 clear-on-lock.
 
 A new panel presentation invalidates an earlier pending password copy. Losing
-focus to the authentication prompt may hide the panel and clear its query without
-invalidating that copy; the focused database, its session, lock cycle, and
+focus to the authentication prompt may hide the panel without invalidating that
+copy; the focused database, its session, lock cycle, and
 content must still match, so a focus change while the prompt is up cancels it.
 
 The panel is a non-activating, borderless `NSPanel`. It cannot become a main
@@ -587,7 +597,9 @@ itself when shown, with the same best-effort limits as the other windows.
 The optional SSH agent
 ([MacSSHAgentController](../KeeForge/Services/SSHAgent/MacSSHAgentController.swift))
 is off by default. While it is on, it listens on `ssh-agent.sock` in the app's
-container home. The socket is created mode 0600 inside a container directory only
+container home, or on `ssh.sock` in the browser group container (below) when the
+container-home path does not fit the 103 bytes of a socket address, as with a
+UUID-named container and a long account name. The socket is created mode 0600 inside a container directory only
 the user can enter, and every connection is checked with `getpeereid` against the
 app's own user. At most 64 connections are open at once, since each one costs the
 app a thread; a further one takes the place of the connection that has gone longest
@@ -812,7 +824,9 @@ password or Fill verification code from the browser's own context menu on a
 field (`contextMenus`), the content script sends nothing to the
 extension's background or to the app, and the button looks the same on every
 site whatever the vault holds. The one exception is a trusted `submit` of a
-form with a filled password: the content script then reads that form's password
+form with a filled password within a second of the user's own click on one of
+its buttons or Enter in one of its fields (page script can raise a trusted
+`submit` itself): the content script then reads that form's password
 and user name, never those of another form or frame and never a form with both a
 current and a new password (a change of password, which would update an entry),
 and hands them to the background. The background keeps them in memory only, at

@@ -42,6 +42,13 @@ final class AppSettingsViewModel {
             SettingsService.autoUnlockWithFaceID = autoUnlockWithFaceID
         }
     }
+    var searchProtectedFields = SettingsService.searchProtectedFields {
+        didSet {
+            guard !isReloading, oldValue != searchProtectedFields else { return }
+            SettingsService.searchProtectedFields = searchProtectedFields
+            searchProtectedFieldsChanged(searchProtectedFields)
+        }
+    }
     var showWebsiteIcons = SettingsService.showWebsiteIcons {
         didSet {
             guard !isReloading, oldValue != showWebsiteIcons else { return }
@@ -133,6 +140,7 @@ final class AppSettingsViewModel {
     @ObservationIgnored private var refreshCredentials: () -> Void
     @ObservationIgnored private var sortOrderChanged: (DatabaseViewModel.SortOrder) -> Void
     @ObservationIgnored private var sortDirectionChanged: (Bool) -> Void
+    @ObservationIgnored private var searchProtectedFieldsChanged: (Bool) -> Void
     @ObservationIgnored private let clearCredentialStore: () -> Void
     @ObservationIgnored private let clearFaviconCacheOperation: () -> Void
     @ObservationIgnored private let capturePolicyDidChange: () -> Void
@@ -147,6 +155,7 @@ final class AppSettingsViewModel {
         refreshCredentials: @escaping () -> Void = {},
         sortOrderChanged: @escaping (DatabaseViewModel.SortOrder) -> Void = { _ in },
         sortDirectionChanged: @escaping (Bool) -> Void = { _ in },
+        searchProtectedFieldsChanged: @escaping (Bool) -> Void = { _ in },
         clearCredentialStore: @escaping () -> Void = { CredentialIdentityStoreManager.clearStore() },
         clearFaviconCache: @escaping () -> Void = { FaviconService.clearCache() },
         capturePolicyDidChange: @escaping () -> Void = {
@@ -177,6 +186,7 @@ final class AppSettingsViewModel {
         self.refreshCredentials = refreshCredentials
         self.sortOrderChanged = sortOrderChanged
         self.sortDirectionChanged = sortDirectionChanged
+        self.searchProtectedFieldsChanged = searchProtectedFieldsChanged
         self.clearCredentialStore = clearCredentialStore
         self.clearFaviconCacheOperation = clearFaviconCache
         self.capturePolicyDidChange = capturePolicyDidChange
@@ -193,6 +203,7 @@ final class AppSettingsViewModel {
         refreshCredentials = { [weak store] in store?.refreshCredentials() }
         sortOrderChanged = { [weak store] in store?.setSortOrder($0) }
         sortDirectionChanged = { [weak store] in store?.setSortAscending($0) }
+        searchProtectedFieldsChanged = { [weak store] in store?.setSearchesProtectedFields($0) }
     }
 
     func reload() {
@@ -205,6 +216,7 @@ final class AppSettingsViewModel {
         authenticationGracePeriod = SettingsService.authenticationGracePeriod
         quickUnlockPasswordInterval = SettingsService.quickUnlockPasswordInterval
         autoUnlockWithFaceID = SettingsService.autoUnlockWithFaceID
+        searchProtectedFields = SettingsService.searchProtectedFields
         showWebsiteIcons = SettingsService.showWebsiteIcons
         showDatabaseUsageStats = SettingsService.showDatabaseUsageStats
         showWhatsNewAfterUpdates = SettingsService.showWhatsNewAfterUpdates

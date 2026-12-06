@@ -82,11 +82,13 @@ struct EntryEditView: View {
                 }
             }
 
-            Section("One-Time Password") {
-                if isTOTPConfigurationVisible {
-                    totpConfigurationRows
-                } else {
-                    totpEntryPathRows
+            if formViewModel.showsLoginFields {
+                Section("One-Time Password") {
+                    if isTOTPConfigurationVisible {
+                        totpConfigurationRows
+                    } else {
+                        totpEntryPathRows
+                    }
                 }
             }
 
@@ -96,7 +98,9 @@ struct EntryEditView: View {
                     .accessibilityIdentifier("entry-edit.notes-field")
             }
 
-            customFieldsSection
+            if leadsWithTemplateFields == false {
+                customFieldsSection
+            }
 
             EntryEditAttachmentsSection(
                 formViewModel: formViewModel,
@@ -904,10 +908,18 @@ struct EntryEditView: View {
     @ViewBuilder
     private var basicsSections: some View {
         Section("Basics") {
+            if formViewModel.offersTemplates {
+                templatePicker
+            }
             identityFields
         }
-        Section {
-            urlFields
+        if leadsWithTemplateFields {
+            customFieldsSection
+        }
+        if formViewModel.showsLoginFields {
+            Section {
+                urlFields
+            }
         }
         Section("Tags") {
             tagFieldContent
@@ -922,6 +934,30 @@ struct EntryEditView: View {
                 .accessibilityIdentifier("entry-edit.title-field")
         }
 
+        if formViewModel.showsLoginFields {
+            loginFields
+        }
+    }
+
+    /// A template's own fields are what the entry is for, so they come right after the title.
+    private var leadsWithTemplateFields: Bool {
+        formViewModel.template.fields.isEmpty == false
+    }
+
+    private var templatePicker: some View {
+        Picker("Type", selection: Binding(
+            get: { formViewModel.template },
+            set: { formViewModel.applyTemplate($0) }
+        )) {
+            ForEach(EntryTemplate.allCases) { template in
+                Text(template.displayName).tag(template)
+            }
+        }
+        .accessibilityIdentifier("entry-edit.template")
+    }
+
+    @ViewBuilder
+    private var loginFields: some View {
         basicFieldRow("Username", inline: true) {
             TextField("Username", text: $formViewModel.username)
                 .textInputAutocapitalization(.never)

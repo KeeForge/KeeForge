@@ -62,7 +62,6 @@ extension NSColor {
     static var systemBackground: NSColor { .windowBackgroundColor }
     static var secondarySystemBackground: NSColor { .underPageBackgroundColor }
     static var systemGroupedBackground: NSColor { .windowBackgroundColor }
-    static var secondarySystemGroupedBackground: NSColor { .controlBackgroundColor }
     static var separator: NSColor { .separatorColor }
     static var placeholderText: NSColor { .placeholderTextColor }
 }
@@ -70,7 +69,6 @@ extension NSColor {
 // MARK: - Navigation bar title display mode (no-op on macOS)
 
 enum PlatformTitleDisplayModeCompat {
-    case automatic
     case inline
     case large
 }
@@ -127,8 +125,6 @@ enum PlatformKeyboardTypeCompat {
 enum PlatformAutocapitalizationCompat {
     case never
     case words
-    case sentences
-    case characters
 }
 
 extension View {

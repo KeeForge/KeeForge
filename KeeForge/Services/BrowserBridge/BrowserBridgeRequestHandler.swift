@@ -120,7 +120,7 @@ final class BrowserBridgeRequestHandler {
 
     /// A password made with the generator settings the user chose in the app, off the main actor.
     static func generatedPassword() async -> String {
-        let options = SettingsService.passwordGeneratorOptions
+        let options = PasswordGenerator.unattended(SettingsService.passwordGeneratorOptions)
         return await Task.detached { PasswordGenerator.generate(options: options) }.value
     }
 
@@ -172,6 +172,11 @@ final class BrowserBridgeRequestHandler {
     func response(to request: BrowserBridgeRequest) async -> BrowserBridgeReply {
         func reply(_ result: BrowserBridgeReply.Result) -> BrowserBridgeReply { .init(id: request.id, result: result) }
         guard (0...9_007_199_254_740_991).contains(request.id), !activeIDs.contains(request.id) else {
+            return reply(.failure(.badRequest))
+        }
+        // The page chose these values, and a fill resolves references against the whole database.
+        if case .save(_, let username, let password) = request.operation,
+           FieldReferenceResolver.containsReference(username) || FieldReferenceResolver.containsReference(password) {
             return reply(.failure(.badRequest))
         }
         guard activeIDs.count < 16 else { return reply(.failure(.rateLimited)) }

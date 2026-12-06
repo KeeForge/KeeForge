@@ -2,31 +2,34 @@
 # Every extension check, in the order CI runs them: Node tests (zero skips), content sync, deterministic build, the
 # shipped archive, icons, then real headless Chrome and Firefox against build/chrome and build/firefox.
 # Usage: tools/ci.sh [stage ...]. Logs and screenshots go to $CI_OUT (default build/ci). Exits nonzero if any stage fails.
+# With no stages named, independent stages run in parallel lanes (CI_SERIAL=1 runs them one by one): the quick static
+# checks beside the build, then, once the build passes, inline-chrome alone (its click and visibility timing is the most
+# load-sensitive) beside fill-chrome, ui-chrome and firefox. Each browser check uses its own profile and ephemeral ports.
 set -uo pipefail
 set -m # each stage gets its own process group, so a timeout also stops its browsers and mock hosts
 extension_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$extension_dir"
 unset NODE_USE_SYSTEM_CA
 out="${CI_OUT:-$extension_dir/build/ci}"
-rm -rf "$out" && mkdir -p "$out"
+[ -n "${CI_LANE:-}" ] || { rm -rf "$out" && mkdir -p "$out"; }
 failed=() summary=()
 
 stage() { # name timeout-seconds command...
   local name="$1" limit="$2"; shift 2
   [ -n "$only" ] && [[ " $only " != *" $name "* ]] && return
   local log="$out/$name.log" start=$SECONDS
-  echo "::group::$name"
+  [ -n "${CI_LANE:-}" ] || echo "::group::$name"
   "$@" > "$log" 2>&1 &
   local pid=$!
   ( sleep "$limit"; echo "TIMEOUT after ${limit}s" >> "$log"; kill -TERM -- -"$pid" 2>/dev/null; sleep 5; kill -KILL -- -"$pid" 2>/dev/null ) &
   local watchdog=$!
   wait "$pid"; local status=$?
   kill -- -"$watchdog" 2>/dev/null; kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
-  cat "$log"
-  echo "::endgroup::"
+  [ -n "${CI_LANE:-}" ] || { cat "$log"; echo "::endgroup::"; }
   local result="PASS"
   [ "$status" -eq 0 ] || { result="FAIL"; failed+=("$name"); }
   summary+=("$(printf '%s  %-14s %4ss  %s' "$result" "$name" "$((SECONDS - start))" "$(tail -n 1 "$log" | cut -c1-110)")")
+  printf '%s\n' "${summary[@]: -1}" > "$out/$name.result"
   echo "$result $name (exit $status, $((SECONDS - start))s)"
 }
 
@@ -63,7 +66,32 @@ versions() {
   echo "$firefox"; "$firefox" --version || return 1
 }
 
+all_stages=(versions node-tests sync-content build check-build icons fill-chrome inline-chrome ui-chrome firefox)
 only="${*:-}"
+
+if [ -z "$only" ] && [ -z "${CI_LANE:-}" ] && [ "${CI_SERIAL:-}" != 1 ]; then
+  lane() { CI_LANE=1 CI_OUT="$out" bash "$extension_dir/tools/$(basename "$0")" "$@"; } # a fresh bash per lane keeps job control, so timeouts kill process groups
+  start=$SECONDS
+  lane versions node-tests sync-content icons & static=$!
+  if lane build check-build; then
+    lane inline-chrome & inline=$!
+    lane fill-chrome ui-chrome firefox; wait "$inline"
+  else
+    for name in fill-chrome inline-chrome ui-chrome firefox; do printf 'FAIL  %-14s %4ss  %s\n' "$name" 0 "not run: the build failed" > "$out/$name.result"; done
+  fi
+  wait "$static"
+  for name in "${all_stages[@]}"; do
+    echo "::group::$name"; cat "$out/$name.log" 2>/dev/null; echo "::endgroup::"
+    summary+=("$(cat "$out/$name.result" 2>/dev/null || printf 'FAIL  %-14s %4ss  %s' "$name" 0 "no result")")
+    [[ "${summary[@]: -1}" == PASS* ]] || failed+=("$name")
+  done
+  echo
+  printf '%s\n' "${summary[@]}" "wall time $((SECONDS - start))s" | tee "$out/summary.txt"
+  if [ "${#failed[@]}" -gt 0 ]; then echo "FAILED: ${failed[*]} (logs in $out)"; exit 1; fi
+  echo "All browser-extension checks passed (logs in $out)"
+  exit 0
+fi
+
 stage versions        30 versions
 stage node-tests     120 node_tests
 stage sync-content    30 node tools/sync-content.mjs --check
@@ -75,6 +103,7 @@ stage inline-chrome  300 env EXTENSION_DIR=build/chrome SHOTS="$out/inline-shots
 stage ui-chrome      300 env EXTENSION_DIR=build/chrome node tools/screenshot-ui.mjs "$out/ui-shots"
 stage firefox        120 env EXTENSION_DIR=build/firefox node tools/firefox-check.mjs
 
+[ -n "${CI_LANE:-}" ] && { [ "${#failed[@]}" -eq 0 ]; exit; }
 echo
 printf '%s\n' "${summary[@]}" | tee "$out/summary.txt"
 if [ "${#failed[@]}" -gt 0 ]; then echo "FAILED: ${failed[*]} (logs in $out)"; exit 1; fi

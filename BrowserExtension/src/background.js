@@ -1,7 +1,7 @@
 import { chooseFrame, probeFrame } from './frames.js';
 import { injectCredential, injectGenerated } from './fill.js';
 import { Connection } from './connection.js';
-import { ProtocolError, SAVED_FIELD_LIMIT, origin, requireThat, integer, object } from './protocol.js';
+import { ProtocolError, origin, requireThat, integer, object, savableValue } from './protocol.js';
 
 // Runs in the isolated world; neither result comes from a page-defined property.
 export function inspectDocument() {
@@ -122,7 +122,6 @@ export class Background {
         }
         case 'reveal': return this.connection.request('reveal', { entry: message.entry, db: message.db });
         case 'unlock': return this.connection.request('unlock', message.db === undefined ? {} : { db: message.db });
-        case 'forgetPairing': await this.connection.forgetPairing(); return this.connection.getState();
         default: throw new ProtocolError();
       }
     });
@@ -247,14 +246,19 @@ export class Background {
   async loginSubmitted(message, sender) {
     requireThat(sender.id === this.api.runtime.id && integer(sender.tab?.id) && integer(sender.frameId), 'bad-origin');
     const { username, password, generated } = message;
-    requireThat(typeof username === 'string' && [...username].length <= SAVED_FIELD_LIMIT && typeof password === 'string' && password.length > 0 && [...password].length <= SAVED_FIELD_LIMIT && typeof generated === 'boolean');
+    requireThat(savableValue(username) && savableValue(password) && password.length > 0 && typeof generated === 'boolean');
     const tabId = sender.tab.id;
     const senderOrigin = deriveOrigin({ href: sender.url, origin: sender.origin ?? new URL(sender.url).origin });
     this.dropCapture(tabId);
     // An unpaired profile never starts the native host for this.
     if (!(await this.connection.isPaired())) return { ok: true };
-    const target = await targetDocument(this.api, tabId, sender.frameId);
-    requireThat(target.origin === senderOrigin && target.documentId === sender.documentId, 'bad-origin');
+    // A page may navigate as soon as it submits, so an injection can race the commit once and then reach the next document.
+    const inspect = () => targetDocument(this.api, tabId, sender.frameId);
+    const target = await inspect().catch(inspect);
+    if (target.documentId === sender.documentId) requireThat(target.origin === senderOrigin, 'bad-origin');
+    // The frame already shows another document: the browser's own record of the sender (origin and document ID, set when
+    // it sent the submission) stands for the document that is gone. Firefox before 153 has no document IDs, so never gets here.
+    else requireThat(typeof sender.documentId === 'string' && typeof target.documentId === 'string' && typeof sender.origin === 'string', 'bad-origin');
     const capture = { frameId: sender.frameId, documentId: sender.documentId, origin: senderOrigin, username, password, generated };
     capture.timer = this.timers.setTimeout(() => this.dropCapture(tabId, capture), CAPTURE_MS);
     this.captures.set(tabId, capture);

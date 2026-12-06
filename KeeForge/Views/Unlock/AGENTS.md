@@ -33,7 +33,7 @@
 
 ### Biometrics, hardware key
 
-- The password form and explicit biometric unlock stay available while locked. The app shell owns opt-in automatic prompting; these views never start a lifecycle prompt, and the Mac Touch ID button is the form model's only way to prompt. Button text comes from `DatabaseViewModel.biometricLabel` / `biometricCaption`.
+- The password form and explicit biometric unlock stay available while locked. The app shell owns opt-in automatic prompting; these views never start a lifecycle prompt, and the Mac Touch ID button is the form model's only way to prompt. Button text comes from `DatabaseViewModel.biometricLabel`.
 - The iOS Hardware Key row appears only when the device offers a transport or the database already has one stored. A YubiKey alone is a valid key, so Unlock is enabled with no password or key file. Cancel during a challenge cancels only the YubiKey request.
 
 ## Tests

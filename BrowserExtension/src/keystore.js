@@ -1,6 +1,6 @@
 import { staticKeyPair } from './crypto.js';
 
-// Storage implements read(), write(record), clear(); one record is committed atomically.
+// Storage implements read(), write(record); one record is committed atomically.
 export class IndexedDBStorage {
   constructor(indexedDB = globalThis.indexedDB) { this.indexedDB = indexedDB; }
   async transaction(mode, action) {
@@ -22,7 +22,6 @@ export class IndexedDBStorage {
   }
   read() { return this.transaction('readonly', store => store.get('pairing')); }
   write(record) { return this.transaction('readwrite', store => store.put(record, 'pairing')); }
-  clear() { return this.transaction('readwrite', store => store.clear()); }
 }
 export class KeyStore {
   constructor(storage = new IndexedDBStorage()) { this.storage = storage; this.queue = Promise.resolve(); }
@@ -45,5 +44,4 @@ export class KeyStore {
       await this.storage.write({ ...record, app: new Uint8Array(app) });
     });
   }
-  forget() { return this.serial(() => this.storage.clear()); }
 }

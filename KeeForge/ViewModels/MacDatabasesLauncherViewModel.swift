@@ -313,12 +313,6 @@ final class MacDatabasesLauncherViewModel {
         beginRemoval(selectedDatabase)
     }
 
-    func confirmRemoval() async {
-        guard let pendingRemoval else { return }
-        self.pendingRemoval = nil
-        await remove(pendingRemoval)
-    }
-
     /// Checked again on confirmation: the window may have gained unsaved work meanwhile.
     func remove(_ reference: DatabaseReference) async {
         guard requestRemoval(reference) else { return }
@@ -333,7 +327,8 @@ final class MacDatabasesLauncherViewModel {
 
     /// The caption under Connect to Server…: the server types it offers.
     var connectCaption: String {
-        connectProviders.map(\.displayName).joined(separator: ", ")
+        connectProviders.flatMap { $0 == .webDAV ? ["Nextcloud", $0.displayName] : [$0.displayName] }
+            .joined(separator: ", ")
     }
 
     func requestCloudRecovery() {

@@ -33,6 +33,73 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(storedReferences.first?.filename, "personal.kdbx")
     }
 
+    // MARK: - Registry snapshot cache
+
+    func testRepeatedReadsDecodeTheUnchangedRegistryOnce() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "cached.kdbx"))
+        _ = DatabaseListStore.databases
+        let decodes = DatabaseListStore.registrySnapshotDecodeCount
+
+        for _ in 0..<5 {
+            XCTAssertEqual(DatabaseListStore.databases.map(\.id), [reference.id])
+            XCTAssertEqual(DatabaseListStore.autoFillEnabledDatabases.map(\.id), [reference.id])
+        }
+
+        XCTAssertEqual(DatabaseListStore.registrySnapshotDecodeCount, decodes)
+    }
+
+    func testThisProcessesRegistryWriteIsSeenByTheNextRead() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "nickname.kdbx"))
+        XCTAssertNil(DatabaseListStore.databases.first?.nickname)
+
+        XCTAssertTrue(DatabaseListStore.setNickname("Renamed", for: reference.id))
+
+        XCTAssertEqual(DatabaseListStore.databases.first?.nickname, "Renamed")
+    }
+
+    /// The AutoFill extension writes the registry from its own process, by
+    /// renaming a new file into place.
+    func testARegistryReplacedByAnotherProcessIsReread() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "external.kdbx"))
+        XCTAssertTrue(DatabaseListStore.databases.first?.autoFillEnabled == true)
+        let url = AppGroupContainer.url.appendingPathComponent("database-list.json")
+
+        var changed = reference
+        changed.autoFillEnabled = false
+        try JSONEncoder().encode([changed]).write(to: url, options: .atomic)
+
+        XCTAssertEqual(DatabaseListStore.databases.first?.autoFillEnabled, false)
+        XCTAssertTrue(DatabaseListStore.autoFillEnabledDatabases.isEmpty)
+    }
+
+    func testARegistryRewrittenInPlaceIsReread() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "in-place.kdbx"))
+        _ = DatabaseListStore.databases
+        let url = AppGroupContainer.url.appendingPathComponent("database-list.json")
+
+        var changed = reference
+        changed.nickname = "Changed in place"
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: JSONEncoder().encode([changed]))
+        try handle.close()
+
+        XCTAssertEqual(DatabaseListStore.databases.first?.nickname, "Changed in place")
+    }
+
+    func testAMissingOrCorruptRegistryReadsAsEmptyAndIsNotCached() throws {
+        _ = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "removed.kdbx"))
+        XCTAssertEqual(DatabaseListStore.databases.count, 1)
+        let url = AppGroupContainer.url.appendingPathComponent("database-list.json")
+
+        try FileManager.default.removeItem(at: url)
+        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
+
+        try Data("{broken".utf8).write(to: url)
+        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
+        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
+    }
+
     func testInitializationCreatesMissingRegistryAndPreservesExistingRegistry() throws {
         guard case .initialized = DatabaseListStore.initializeRegistry() else { return XCTFail("Expected initialization") }
         let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "initialized.kdbx"))

@@ -3158,6 +3158,96 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         XCTAssertEqual(persisted.last?.expressKey, expressKey)
     }
 
+    /// Once the interval has started, a quick unlock the express key opened
+    /// would store back exactly what it read, so it writes nothing.
+    func test_biometricUnlock_expressKeyWithTheIntervalStarted_skipsTheKeychainRewrite() async throws {
+        let bundle = Bundle(for: Self.self)
+        let (coordinator, presenter) = makeCoordinator()
+        let database = try seedResolvableDefaultDatabase()
+        let data = try KDBXTestFixture.test.data(in: bundle)
+        try seedDatabaseBytes(data, for: database)
+        let compositeKey = KDBXCrypto.compositeKey(password: "testpassword123")
+        let expressKey = try XCTUnwrap(ExpressUnlock.parse(
+            data: data, compositeKey: compositeKey, cachedKey: nil,
+            sessionKey: SymmetricKey(size: .bits256), kdfPolicy: .autoFillExtension
+        ).keyToStore)
+        QuickUnlockKeychain.recordMasterKeyEntry(for: database.id)
+        defer { QuickUnlockKeychain.removeMasterKeyEntry(for: database.id) }
+        let derivations = DerivationCounter()
+        let persisted = PersistedQuickUnlockKeys()
+        configureQuickUnlock(
+            coordinator,
+            keys: QuickUnlockKeys(storedKey: compositeKey, expressKey: expressKey),
+            derivations: derivations,
+            persisted: persisted
+        )
+
+        try await unlockWithBiometricsAndPresentSearch(coordinator, presenter)
+
+        XCTAssertEqual(derivations.count, 0)
+        XCTAssertNil(persisted.last, "An unchanged quick unlock must not rewrite the Keychain items")
+        XCTAssertTrue(QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: database))
+        SettingsService.quickUnlockPasswordInterval = .always
+        XCTAssertFalse(QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: database),
+                       "Always must still expire the items")
+    }
+
+    /// The database is read while the biometric prompt is up, and the
+    /// unlock opens the bytes read then.
+    func test_biometricUnlock_readsTheDatabaseWhileThePromptIsUp() async throws {
+        let bundle = Bundle(for: Self.self)
+        let (coordinator, presenter) = makeCoordinator()
+        let database = try seedResolvableDefaultDatabase()
+        try seedDatabaseBytes(KDBXTestFixture.test.data(in: bundle), for: database)
+        let derivations = DerivationCounter()
+        configureQuickUnlock(
+            coordinator,
+            keys: QuickUnlockKeys(storedKey: KDBXCrypto.compositeKey(password: "testpassword123")),
+            derivations: derivations,
+            persisted: PersistedQuickUnlockKeys()
+        )
+        coordinator.biometricQuickUnlockKeys = { [weak coordinator] _, _ in
+            let prefetch = try XCTUnwrap(coordinator?.unlockPrefetchForTesting)
+            await prefetch.completion.value
+            XCTAssertFalse(prefetch.isCancelled())
+            try self.seedDatabaseBytes(Data("not a database".utf8), for: database)
+            return QuickUnlockKeys(storedKey: KDBXCrypto.compositeKey(password: "testpassword123"))
+        }
+
+        try await unlockWithBiometricsAndPresentSearch(coordinator, presenter)
+
+        XCTAssertEqual(derivations.count, 1)
+        XCTAssertFalse(try XCTUnwrap(presenter.searchView).searchEntries.isEmpty)
+    }
+
+    /// A failed prompt cancels the read it started and writes nothing.
+    func test_silentFill_failedPrompt_cancelsTheDatabaseRead() async throws {
+        SettingsService.quickAutoFillEnabled = true
+        let database = try seedResolvableDefaultDatabase()
+        try seedDatabaseBytes(KDBXTestFixture.test.data(in: Bundle(for: Self.self)), for: database)
+        let registryBefore = DatabaseListStore.databases
+        let (coordinator, presenter) = makeCoordinator()
+        coordinator.hasQuickUnlockKey = { _ in true }
+        coordinator.expireQuickUnlockIfDue = { _ in false }
+        coordinator.biometricQuickUnlockKeys = { _, _ in throw CancellationError() }
+        let cancelled = expectation(description: "request cancelled")
+        presenter.onCancelRequest = { _ in cancelled.fulfill() }
+
+        coordinator.provideCredentialWithoutUserInteraction(
+            for: makePasswordIdentity(
+                recordIdentifier: CredentialRecordIdentifier(databaseID: database.id, entryID: UUID()).encoded
+            )
+        )
+        await fulfillment(of: [cancelled], timeout: 10)
+
+        let prefetch = try XCTUnwrap(coordinator.unlockPrefetchForTesting)
+        XCTAssertTrue(prefetch.isCancelled())
+        await prefetch.completion.value
+        XCTAssertEqual(presenter.cancelledError?.code, .userInteractionRequired)
+        XCTAssertEqual(DatabaseListStore.databases, registryBefore)
+        assertCleanedUp(coordinator)
+    }
+
     /// A key for an older version, or one whose bytes do not open the file,
     /// costs only the KDF: the unlock succeeds without a prompt or error and
     /// stores the current version's key.

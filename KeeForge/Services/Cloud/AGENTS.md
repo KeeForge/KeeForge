@@ -8,7 +8,7 @@
 - `CloudSyncModels`: the persisted shapes. Concurrency uses one opaque `rev`; each provider maps its own validator onto it (Dropbox rev, OneDrive cTag/eTag, WebDAV ETag, FTP `sha256:` of the bytes).
 - Pure journal decisions gate delivery and confirmed reconciliation; the saver executes their declared effects against actual storage and provider observations.
 - `CloudSyncCoordinator`: when an open contacts the provider, and every replacement of a cloud cache file (`downloadLatestCopy` and confirmed journal recovery).
-- `PendingUploadQueue` (compiled into the extensions): marker storage. `PendingUploadDrainer` (app only): the only uploader of markers. Draining goes through `DatabaseListViewModel.drainPendingUploadsOnAppActive()`; the second instance the app owner holds (`KeeForgeApp` on iOS, `AppDelegate` on Mac) only observes the AutoFill notification. `PendingUploadRecovery`: finds a conflicted marker's bytes for a merge.
+- `PendingUploadQueue` (compiled into the extensions): marker storage. `PendingUploadDrainer` (app only): the only uploader of markers. Draining goes through `DatabaseListViewModel.drainPendingUploadsOnAppActive()` and `pushPendingChanges(for:)`, which Sync Now calls first; the second instance the app owner holds (`KeeForgeApp` on iOS, `AppDelegate` on Mac) only observes the AutoFill notification. `PendingUploadRecovery`: finds a conflicted marker's bytes for a merge.
 
 ## Invariants
 
@@ -32,6 +32,7 @@
 - The app save rebases instead of conflicting only when the remote bytes hash to a state `SaveBaseline` covers, at the divergence gate and after a provider 412, with exactly one retry. The retry's rev is read before the byte check so an edit in between fails `If-Match`. Bytes that differ always conflict.
 - The pending-upload push uses the plain gate; it has no baseline.
 - The backup is written before the upload, so a local failure cannot leave the remote advanced and the save reported as failed.
+- `CloudDatabaseSaver` reads the cached copy's header through `LocalDatabaseSaver.saveHeader` like the local saver: the session's recorded version skips the full parse, and a merge (`mergeContext` or `reconciledRemoteSHA512`) always parses in full. Only a replaced cache from an ordinary save advances the recorded version, and only while the session's entry still exists (not after a lock); a rekey leaves the cache to delivery and records nothing.
 - Known residue, not hidden: WebDAV sends `If-Match` only for strong ETags; a OneDrive upload session (over 4 MiB) checks it at session creation, not commit; FTP has no conditional write. Google Drive requires a readable revision history ending at the observed revision before comparing the journal-approved revision and MD5 immediately before dispatch. New selections require readable revision history. A history failure before dispatch keeps an existing save queued and reports why it could not be sent. After the write, revision history and the current head must confirm delivery. A concurrent revision can be overwritten before detection. Conflicts after dispatch, missing receipts and unverified revision history retain the fenced journal and immutable export; no automatic resend or clean confirmation follows. Read the site comment before attempting a fix.
 
 ### Opening and cache replacement

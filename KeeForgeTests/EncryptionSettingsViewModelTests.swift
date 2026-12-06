@@ -150,7 +150,7 @@ final class EncryptionSettingsViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.isWorking)
         XCTAssertEqual(
             viewModel.changeError,
-            EncryptionSettingsViewModel.message(for: DatabaseViewModel.EncryptionSettingsError.pendingUploadsExist)
+            "This database has changes waiting to upload. Let them finish uploading, then try again."
         )
 
         viewModel.cipher = .chacha20

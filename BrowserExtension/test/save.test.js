@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { Background, CAPTURE_MS } from '../src/background.js';
 import { FakeTimers, Event } from './fakes.js';
 // A content script's submitted login: held only in memory, sent to the app only after the page shows the outcome.
-function setup({ paired = true, features = ['generate', 'save'] } = {}) {
+function setup({ paired = true, features = ['generate', 'save'], inspect = null } = {}) {
   const timers = new FakeTimers(), requests = [];
   const sender = { id: 'self', tab: { id: 7 }, frameId: 3, documentId: 'doc', url: 'https://example.com/login', origin: 'https://example.com' };
   let documentId = 'doc';
   const api = {
     runtime: { id: 'self', getURL: path => 'chrome-extension://self/' + path, onMessage: new Event() },
     tabs: { get: async () => ({ url: 'https://example.com/login' }), onRemoved: new Event() },
-    scripting: { executeScript: async ({ target }) => [{ frameId: target.frameIds[0], documentId, result: { origin: 'https://example.com', href: 'https://example.com/login', token: 'pin' } }] }
+    scripting: { executeScript: async ({ target }) => inspect?.(target) ?? [{ frameId: target.frameIds[0], documentId, result: { origin: 'https://example.com', href: 'https://example.com/login', token: 'pin' } }] }
   };
   const connection = {
     state: 'ready', features, opened: 0, pairedChecks: 0,
@@ -63,14 +63,23 @@ test('only the submitting document reports its outcome, and a submission must co
   await s.submit();
   for (const patch of [{ documentId: 'other' }, { frameId: 4 }, { id: 'other' }, { tab: { id: 8 } }]) await assert.rejects(s.outcome(true, { ...s.sender, ...patch }), undefined, JSON.stringify(patch));
   assert.deepEqual(s.requests, []);
+  s = setup({ inspect: ({ frameIds }) => [{ frameId: frameIds[0], documentId: 'doc', result: { origin: 'https://evil.example', href: 'https://evil.example/', token: 'pin' } }] });
+  await assert.rejects(s.submit(), { code: 'bad-origin' }, 'the inspected document disagrees with the sender');
+  s = setup({ inspect: ({ frameIds }) => [{ frameId: frameIds[0], documentId: 'doc', result: { origin: 'null', href: 'https://example.com/login', token: 'pin' } }] });
+  await assert.rejects(s.submit(), { code: 'bad-origin' }, 'the inspected document is opaque');
+  s = setup({ inspect: () => { throw new Error('No frame with id 3'); } });
+  await assert.rejects(s.submit(), undefined, 'a frame that cannot be inspected keeps nothing');
+  assert.equal(s.b.captures.size, 0);
   s = setup(); s.replaceDocument();
-  await assert.rejects(s.submit(), { code: 'bad-origin' }, 'the inspected document is another one');
+  for (const patch of [{ documentId: undefined }, { origin: undefined }]) await assert.rejects(s.submit({}, { ...s.sender, ...patch }), { code: 'bad-origin' }, 'a replaced document needs the browser record ' + JSON.stringify(patch));
+  assert.equal(s.b.captures.size, 0);
   for (const patch of [{ origin: 'https://evil.example' }, { url: 'http://example.com/', origin: 'http://example.com' }, { id: 'other' }, { tab: undefined }]) {
     s = setup(); await assert.rejects(s.submit({}, { ...s.sender, ...patch }), undefined, JSON.stringify(patch)); assert.equal(s.b.captures.size, 0);
   }
 });
 test('malformed submissions are refused before anything is kept', async () => {
-  for (const fields of [{ password: '' }, { password: 'x'.repeat(1025) }, { username: 'u'.repeat(1025) }, { username: 7 }, { generated: 'yes' }, { password: undefined }]) {
+  for (const fields of [{ password: '' }, { password: 'x'.repeat(1025) }, { username: 'u'.repeat(1025) }, { username: 7 }, { generated: 'yes' }, { password: undefined },
+    { password: '{REF:P@T:Bank}' }, { password: 'x{ref:n@t:wallet}' }, { username: '{Ref:U@I:0123456789abcdef0123456789abcdef}' }]) {
     const s = setup(); await assert.rejects(s.submit(fields), { code: 'bad-request' }, JSON.stringify(fields));
     assert.equal(s.b.captures.size, 0); assert.equal(s.connection.pairedChecks, 0);
   }
@@ -84,5 +93,25 @@ test('content-script messages reach the flow through the listener, and closing t
   s.api.tabs.onRemoved.emit(7);
   assert.equal(s.b.captures.size, 0);
   assert.deepEqual(await send({ type: 'loginOutcome', succeeded: true }), { ok: false, error: 'target-required' });
+  assert.deepEqual(s.requests, []);
+});
+test('a page that navigates as soon as it submits still has its login offered, for the submitting document only', async () => {
+  // The inspection reaches the frame only after it shows the next page, possibly another site; once, it races the commit and fails.
+  for (const failFirst of [false, true]) {
+    let calls = 0;
+    const s = setup({ inspect: ({ frameIds }) => {
+      if (failFirst && !calls++) throw new Error('Frame with ID 3 was removed.');
+      return [{ frameId: frameIds[0], documentId: 'next', result: { origin: 'https://other.example', href: 'https://other.example/welcome', token: 'next-pin' } }];
+    } });
+    assert.deepEqual(await s.submit(), { ok: true });
+    await assert.rejects(s.outcome(true, { ...s.sender, documentId: 'next', url: 'https://other.example/welcome', origin: 'https://other.example' }), { code: 'target-required' }, 'the next page cannot report the outcome');
+    assert.deepEqual(await s.outcome(true), { ok: true });
+    assert.deepEqual(s.requests, [{ type: 'save', fields: { origin: 'https://example.com', username: 'demo', password: 'secret' } }], String(failFirst));
+  }
+  const s = setup(); s.replaceDocument();
+  await s.submit(); await s.outcome(false);
+  assert.deepEqual(s.requests, [], 'a typed password whose sign-in failed is still dropped');
+  await s.submit(); s.timers.fire(CAPTURE_MS);
+  await assert.rejects(s.outcome(true), { code: 'target-required' }, 'and the login still expires');
   assert.deepEqual(s.requests, []);
 });

@@ -44,6 +44,7 @@ Apple renames some of these, and KeeForge follows Apple:
 | cloud recovery | Cloud-Wiederherstellung | récupération cloud | recuperación en la nube | recupero cloud | восстановление облака | クラウドの復旧 | 云端恢复 | 雲端復原 |
 | snapshot | Momentaufnahme | instantané | instantánea | istantanea | снимок | スナップショット | 快照 | 快照 |
 | database file | Datenbankdatei | fichier de base de données | archivo de la base de datos | file del database | файл базы данных | データベースファイル | 数据库文件 | 資料庫檔案 |
+| Database Order (sort choice: the order stored in the file) | Datenbankreihenfolge | Ordre de la base de données | Orden de la base de datos | Ordine del database | Порядок в базе данных | データベースの順序 | 数据库顺序 | 資料庫順序 |
 | entry | Eintrag | entrée | entrada | voce | запись | エントリ | 条目 | 項目 |
 | group | Gruppe | groupe | grupo | gruppo | группа | グループ | 群组 | 群組 |
 | subgroup | Untergruppe | sous-groupe | subgrupo | sottogruppo | подгруппа | サブグループ | 子群组 | 子群組 |
@@ -58,6 +59,10 @@ Apple renames some of these, and KeeForge follows Apple:
 | website | Website | site web | sitio web | sito web | сайт | Web サイト | 网站 | 網站 |
 | notes | Notizen | notes | notas | note | заметки | メモ | 备注 | 備註 |
 | tag | Tag | tag | etiqueta | tag | тег | タグ | 标签 | 標籤 |
+| credit card (entry template) | Kreditkarte | carte de crédit | tarjeta de crédito | carta di credito | кредитная карта | クレジットカード | 信用卡 | 信用卡 |
+| bank account (entry template) | Bankkonto | compte bancaire | cuenta bancaria | conto bancario | банковский счёт | 銀行口座 | 银行账户 | 銀行帳戶 |
+| identity document (entry template) | Ausweisdokument | pièce d'identité | documento de identidad | documento d'identità | удостоверение личности | 身分証明書 | 身份证件 | 身分證件 |
+| secure note (entry template) | sichere Notiz | note sécurisée | nota segura | nota sicura | защищённая заметка | セキュアメモ | 安全备注 | 安全備註 |
 | Library (Mac sidebar section: All Entries, Verification Codes) | Bibliothek | Bibliothèque | Biblioteca | Libreria | Библиотека | ライブラリ | 资料库 | 總覽 (not 資料庫, which is database) |
 | attachment | Anhang | pièce jointe | archivo adjunto | allegato | вложение | 添付ファイル | 附件 | 附件 |
 | icon | Symbol | icône | icono | icona | значок | アイコン | 图标 | 圖示 |
@@ -150,6 +155,7 @@ In French, write `Remplissage automatique` capitalized at the start of a label a
 | digits / symbols | Ziffern / Symbole | chiffres / symboles | dígitos / símbolos | cifre / simboli | цифры / символы | 数字 / 記号 | 数字 / 符号 | 數字 / 符號 |
 | separator | Trennzeichen | séparateur | separador | separatore | разделитель | 区切り文字 | 分隔符 | 分隔符號 |
 | suggest a strong password | starkes Passwort vorschlagen | suggérer un mot de passe fort | sugerir una contraseña segura | suggerisci una password complessa | предложить надёжный пароль | 強力なパスワードを提案 | 建议强密码 | 建議高強度密碼 |
+| exclude (characters) | ausschließen | exclure | excluir | escludere | исключить | 除外 | 排除 | 排除 |
 | strength | Stärke | robustesse | seguridad | robustezza | надёжность | 強度 | 强度 | 強度 |
 
 ## Common Actions

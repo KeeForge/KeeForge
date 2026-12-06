@@ -182,7 +182,7 @@ final class MacDatabasesSheets: NSObject {
             } else {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    let created = await model.createLocal { [weak self] name in await self?.panels.saveNewDatabase(suggestedName: name) }
+                    let created = await model.createLocal { [weak self] name in await self?.panels.saveDatabaseCopy(suggestedName: name) }
                     guard self.generation == token else { return }
                     if let created { self.finishCreation(created) }
                 }

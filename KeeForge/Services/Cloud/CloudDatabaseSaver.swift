@@ -342,6 +342,8 @@ enum CloudDatabaseSaver {
         var synchronizeCacheFile: @Sendable (URL) throws -> Void = CloudDatabaseSaver.synchronizeCacheFile
         var synchronizeCacheDirectory: @Sendable (URL) throws -> Void = synchronizeDirectory
         var installMissingCache: @Sendable (Data, URL) throws -> Bool = CloudDatabaseSaver.installMissingCache
+        var sessionHeaderFields: @Sendable (UUID, Data) -> LocalDatabaseSaver.InnerHeaderFields? = LocalDatabaseSaver.Environment.live.sessionHeaderFields
+        var recordSessionHeader: @Sendable (LocalDatabaseSaver.InnerHeaderFields, Data, UUID) -> Void = LocalDatabaseSaver.Environment.live.recordSessionHeader
         static let live = Environment(
             beginBackgroundTask: LocalDatabaseSaver.Environment.live.beginBackgroundTask,
             endBackgroundTask: LocalDatabaseSaver.Environment.live.endBackgroundTask,
@@ -538,7 +540,12 @@ enum CloudDatabaseSaver {
             }
         }
 
-        var header = try environment.extractHeader(currentData, compositeKey, kdfPolicy)
+        // A merge parses the cached copy in full (`LocalDatabaseSaver.saveHeader`).
+        let sessionFields = mergeContext == nil && baseline.reconciledRemoteSHA512 == nil
+            ? environment.sessionHeaderFields(reference.id, currentSHA512) : nil
+        var header = try LocalDatabaseSaver.saveHeader(for: draft, currentData: currentData, sessionFields: sessionFields) {
+            try environment.extractHeader(currentData, compositeKey, kdfPolicy)
+        }
         guard header.formatVersion.requiresReadOnlyMode == false else {
             throw SaveError.databaseIsReadOnly
         }
@@ -625,6 +632,7 @@ enum CloudDatabaseSaver {
         if case .changed(let bytes) = replacement { return .conflict(remoteSHA512: FileDigest.sha512(bytes), remoteData: bytes) }
         guard let intent else { throw SaveError.saveContextUnavailable }
         if case .indeterminate = replacement { return .indeterminate(scope: .sharedCopy) }
+        if keyChange == nil { environment.recordSessionHeader(.init(writtenOver: header), FileDigest.sha512(newData), reference.id) }
         if keyChange != nil {
             guard let result = try await deliver(intent, reference: reference, environment: environment) else {
                 if DatabaseListStore.databases.first(where: { $0.id == reference.id })?.cloudSyncMetadata?.keyEpoch == keyChange?.epoch {

@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "about": "Release performance gate budgets (ci_scripts/run_perf_gate.sh, docs/performance.md). absoluteBudgetMs applies on every machine and is about 4x the Apple M4 numbers after the 2026 performance work; a baseline applies only to its machine class. Record a baseline with run_perf_gate.sh --record-baseline.",
+  "benchmark": {
+    "sizes": "2000,10000,2000+att",
+    "runs": 5,
+    "cipher": "aes"
+  },
+  "regressionLimit": 0.25,
+  "noiseFloorMs": 2,
+  "phases": {
+    "10000/open.total": {
+      "label": "Open 10,000 entries, total",
+      "absoluteBudgetMs": 3200
+    },
+    "10000/open.document": {
+      "label": "Open 10,000: XML -> KDBXDocument",
+      "absoluteBudgetMs": 2800
+    },
+    "10000/open.model": {
+      "label": "Open 10,000: app model",
+      "absoluteBudgetMs": 300
+    },
+    "10000/open.searchIndex": {
+      "label": "Open 10,000: EntrySearchIndex",
+      "absoluteBudgetMs": 80
+    },
+    "10000/save.total": {
+      "label": "Save 10,000 entries, total",
+      "absoluteBudgetMs": 1200
+    },
+    "10000/save.document": {
+      "label": "Save 10,000: model -> KDBXDocument",
+      "absoluteBudgetMs": 150
+    },
+    "10000/save.serialize": {
+      "label": "Save 10,000: XML serialize",
+      "absoluteBudgetMs": 500
+    },
+    "10000/save.gzip": {
+      "label": "Save 10,000: gzip",
+      "absoluteBudgetMs": 500
+    },
+    "2000/open.total": {
+      "label": "Open 2,000 entries, total",
+      "absoluteBudgetMs": 650
+    },
+    "2000/save.total": {
+      "label": "Save 2,000 entries, total",
+      "absoluteBudgetMs": 250
+    },
+    "2000+att/open.total": {
+      "label": "Open 2,000 entries + 20x500 KB attachments, total",
+      "absoluteBudgetMs": 700
+    },
+    "2000+att/save.total": {
+      "label": "Save 2,000 entries + 20x500 KB attachments, total",
+      "absoluteBudgetMs": 750
+    },
+    "kdf.balanced": {
+      "label": "Argon2id 64 MiB x10 (Balanced preset)",
+      "absoluteBudgetMs": 400
+    }
+  },
+  "baselines": [
+    {
+      "machineClass": "Apple M4, 10 cores (4P+6E)",
+      "machine": "Apple M4, 10 cores (4P+6E), 24 GiB",
+      "os": "Version 27.2.1 (Build 26B131)",
+      "commit": "63606604 (uncommitted changes)",
+      "date": "2026-12-06T01:27:43Z",
+      "medianMs": {
+        "10000/open.total": 805.84,
+        "10000/open.document": 700.09,
+        "10000/open.model": 69.17,
+        "10000/open.searchIndex": 14.96,
+        "10000/save.total": 175.11,
+        "10000/save.document": 30.07,
+        "10000/save.serialize": 116.1,
+        "10000/save.gzip": 21.12,
+        "2000/open.total": 160.9,
+        "2000/save.total": 37.15,
+        "2000+att/open.total": 166.2,
+        "2000+att/save.total": 65.63,
+        "kdf.balanced": 80.91
+      }
+    }
+  ]
+}

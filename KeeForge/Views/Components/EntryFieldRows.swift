@@ -42,27 +42,34 @@ struct FieldRow: View {
     }
 }
 
-/// A field that is not protected itself shows and copies as a protected one
-/// when its `{REF:…}` reaches a password or protected field: concealed, and
-/// revealed or copied only behind the device-owner gate.
+/// A field shows and copies as a protected one when the entry marks it
+/// protected or its `{REF:…}` reaches a password or protected field:
+/// concealed, and revealed or copied only behind the device-owner gate.
 struct ReferenceAwareFieldRow<Plain: View>: View {
     let label: String
     let raw: String
+    var isStoredProtected = false
+    /// False inside a section whose header already names the field, such as Notes.
+    var showsLabel = true
     let viewModel: DatabaseViewModel
+    /// The protected row's locale-independent identifier key, as `FieldRow.accessibilityKey`.
+    var accessibilityKey: String?
     var accessibilityPrefix: String = "entry"
     let isCurrent: @MainActor () -> Bool
     @ViewBuilder let plain: (String) -> Plain
 
     var body: some View {
-        switch viewModel.fieldReferenceResolution(of: raw) {
+        switch isStoredProtected ? .needsProtectedValue : viewModel.fieldReferenceResolution(of: raw) {
         case .resolved(let value):
             plain(value)
         case .needsProtectedValue:
             ProtectedFieldRow(
                 label: label,
                 value: raw,
+                showsLabel: showsLabel,
                 secretAccess: viewModel.secretAccess,
                 resolveReferences: viewModel.resolvingFieldReferencesIncludingProtectedValues,
+                accessibilityKey: accessibilityKey,
                 accessibilityPrefix: accessibilityPrefix,
                 isCurrent: isCurrent
             )
@@ -73,10 +80,13 @@ struct ReferenceAwareFieldRow<Plain: View>: View {
 struct ProtectedFieldRow: View {
     let label: String
     let value: String
+    /// False inside a section whose header already names the field; the label still names the controls.
+    var showsLabel = true
     let secretAccess: SecretAccessGate
     /// Applied when the value is revealed or copied, behind the gate, so a
     /// `{REF:…}` shows and copies as what it points at.
     var resolveReferences: (String) -> String = { $0 }
+    var accessibilityKey: String?
     var accessibilityPrefix: String = "entry"
     var isCurrent: @MainActor () -> Bool
     @State private var revealed = false
@@ -93,9 +103,11 @@ struct ProtectedFieldRow: View {
     private var cardRow: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
             if revealed {
-                Text(label)
-                    .font(Theme.Font.footnote)
-                    .foregroundStyle(Theme.labelSecondary)
+                if showsLabel {
+                    Text(label)
+                        .font(Theme.Font.footnote)
+                        .foregroundStyle(Theme.labelSecondary)
+                }
                 HStack(spacing: 0) {
                     Text(resolveReferences(value))
                         .font(.body.monospaced())
@@ -104,7 +116,7 @@ struct ProtectedFieldRow: View {
                     Spacer(minLength: Theme.Spacing.iconText)
                     controls
                 }
-            } else {
+            } else if showsLabel {
                 LabeledContent {
                     HStack(spacing: 0) {
                         PasswordConcealedText(accessibilityLabel: String(localized: "Hidden protected field"))
@@ -112,6 +124,12 @@ struct ProtectedFieldRow: View {
                     }
                 } label: {
                     Text(label)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    PasswordConcealedText(accessibilityLabel: String(localized: "Hidden protected field"))
+                    Spacer(minLength: Theme.Spacing.iconText)
+                    controls
                 }
             }
         }
@@ -140,7 +158,7 @@ struct ProtectedFieldRow: View {
     }
 
     private var normalizedLabel: String {
-        label.lowercased().replacingOccurrences(of: " ", with: "_")
+        accessibilityKey ?? label.lowercased().replacingOccurrences(of: " ", with: "_")
     }
 
     private func toggleReveal() {
