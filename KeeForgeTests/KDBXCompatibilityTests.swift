@@ -2057,3 +2057,114 @@ extension KDBXCompatibilityTests {
             (fixtureTitles + ["First AutoFill entry", "Second AutoFill entry"]).sorted())
     }
 }
+
+extension KDBXCompatibilityTests {
+    /// A cloud save made while this process is still uploading the previous one writes nothing, then commits
+    /// once that upload ends; the cached copy and the uploaded file both reopen with every entry.
+    @MainActor
+    func test_cloudSaveDuringAnUploadWaitsThenReopensWithBothChanges() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll() }
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: bundle)
+        let base = loaded.sourceData
+        var reference = try DatabaseListStore.addCloud(provider: CloudProviderKind.dropbox.rawValue,
+            accountId: "test-account", file: CloudFile(id: "/Fixture.kdbx", name: "Fixture.kdbx",
+                path: "/Fixture.kdbx", isFolder: false, modifiedDate: .now, size: Int64(base.count)))
+        reference.updateCloudSyncMetadata {
+            $0.remoteRev = "rev-A"
+            $0.remoteContentHash = "remote-hash-rev-A"
+        }
+        DatabaseListStore.testUpsert(reference)
+        try DatabaseListStore.cacheDatabaseCopy(base, for: reference)
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+
+        let remote = CompatibilityRemote(rev: "rev-A")
+        let firstUpload = SaveGate()
+        var environment = CloudDatabaseSaver.Environment.live
+        environment.beginBackgroundTask = { _ in .invalid }
+        environment.endBackgroundTask = { _ in }
+        environment.getMetadata = { _ in await remote.metadata }
+        environment.upload = { _, data, _, _ in
+            if await remote.uploadCount == 0 {
+                await firstUpload.signalStarted()
+                await firstUpload.waitUntilOpen()
+            }
+            return await remote.store(data)
+        }
+        environment.revisionIdentifiesContent = { _, revision in revision?.isEmpty == false }
+
+        func save(_ title: String, over source: Data, reference: DatabaseReference) async throws -> SaveResult {
+            let parsed = try KDBXParser.parseWithMeta(data: source, compositeKey: loaded.compositeKey,
+                sessionKey: loaded.sessionKey)
+            let draft = try DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: loaded.sessionKey)
+                .apply(.createEntry(parentGroupID: parsed.rootGroup.id,
+                    draft: EntryDraftPayload(title: title, username: "fixture", password: "synthetic")))
+            return try await CloudDatabaseSaver.save(draft: draft, reference: reference, compositeKey: loaded.compositeKey,
+                openTimeSHA512: FileDigest.sha512(source), expectedRev: reference.expectedCloudRevision,
+                kdfPolicy: .mainApp, environment: environment)
+        }
+        func titles(_ data: Data) throws -> [String] {
+            try KDBXParser.parseWithMeta(data: data, compositeKey: loaded.compositeKey,
+                sessionKey: loaded.sessionKey).rootGroup.allEntries.map(\.title).sorted()
+        }
+        func current() throws -> DatabaseReference {
+            try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        }
+
+        guard case .saved = try await save("First cloud edit", over: base, reference: reference) else {
+            return XCTFail("Expected the first save to commit locally")
+        }
+        let firstPayload = try Data(contentsOf: cacheURL)
+        let queued = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
+        let sending = try current()
+        let delivery = Task { try await CloudDatabaseSaver.deliver(queued, reference: sending, environment: environment) }
+        await firstUpload.waitUntilStarted()
+
+        do {
+            _ = try await save("Second cloud edit", over: firstPayload, reference: try current())
+            return XCTFail("A save behind this process's upload must wait for it")
+        } catch {
+            XCTAssertTrue(error is CloudSaveAwaitsUpload, "\(error)")
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), firstPayload, "A waiting save writes nothing")
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [queued.id])
+
+        await firstUpload.open()
+        guard case .saved? = try await delivery.value else { return XCTFail("Expected the held upload to be delivered") }
+        await CloudDatabaseSaver.LiveUploads.shared.waitUntilIdle(database: reference.id)
+
+        guard case .saved = try await save("Second cloud edit", over: firstPayload, reference: try current()) else {
+            return XCTFail("The waiting save must commit once the upload ended")
+        }
+        let second = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
+        guard case .saved? = try await CloudDatabaseSaver.deliver(second, reference: try current(), environment: environment) else {
+            return XCTFail("Expected the second change to be delivered")
+        }
+
+        let expected = (loaded.rootGroup.allEntries.map(\.title) + ["First cloud edit", "Second cloud edit"]).sorted()
+        let cached = try Data(contentsOf: cacheURL)
+        XCTAssertEqual(try titles(cached), expected)
+        let uploaded = await remote.lastUpload
+        XCTAssertEqual(uploaded, cached, "The provider holds the bytes the cache reopens")
+        let uploadCount = await remote.uploadCount
+        XCTAssertEqual(uploadCount, 2)
+    }
+}
+
+private actor CompatibilityRemote {
+    private(set) var metadata: CloudFileMetadata
+    private(set) var uploadCount = 0
+    private(set) var lastUpload: Data?
+
+    init(rev: String) {
+        metadata = CloudFileMetadata(modifiedDate: .now, contentHash: "remote-hash-\(rev)", size: 1, rev: rev)
+    }
+
+    func store(_ data: Data) -> CloudFileMetadata {
+        uploadCount += 1
+        lastUpload = data
+        let rev = "rev-\(uploadCount + 1)"
+        metadata = CloudFileMetadata(modifiedDate: .now, contentHash: "remote-hash-\(rev)", size: Int64(data.count), rev: rev)
+        return metadata
+    }
+}
