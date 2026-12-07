@@ -2059,10 +2059,10 @@ extension KDBXCompatibilityTests {
 }
 
 extension KDBXCompatibilityTests {
-    /// A cloud save made while this process is still uploading the previous one writes nothing, then commits
-    /// once that upload ends; the cached copy and the uploaded file both reopen with every entry.
+    /// A cloud save made while this process is still uploading the previous one commits behind it at once and is
+    /// uploaded after it; the cached copy and the uploaded file both reopen with every entry.
     @MainActor
-    func test_cloudSaveDuringAnUploadWaitsThenReopensWithBothChanges() async throws {
+    func test_cloudSaveDuringAnUploadChainsBehindItThenReopensWithBothChanges() async throws {
         DatabaseListStore.clearAll()
         defer { DatabaseListStore.clearAll() }
         let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: bundle)
@@ -2120,23 +2120,20 @@ extension KDBXCompatibilityTests {
         let delivery = Task { try await CloudDatabaseSaver.deliver(queued, reference: sending, environment: environment) }
         await firstUpload.waitUntilStarted()
 
-        do {
-            _ = try await save("Second cloud edit", over: firstPayload, reference: try current())
-            return XCTFail("A save behind this process's upload must wait for it")
-        } catch {
-            XCTAssertTrue(error is CloudSaveAwaitsUpload, "\(error)")
+        guard case .saved = try await save("Second cloud edit", over: firstPayload, reference: try current()) else {
+            await firstUpload.open()
+            return XCTFail("A save behind this process's upload commits locally")
         }
-        XCTAssertEqual(try Data(contentsOf: cacheURL), firstPayload, "A waiting save writes nothing")
-        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [queued.id])
+        let chained = try PendingUploadQueue.readJournal(for: reference.id)
+        XCTAssertEqual(chained.count, 2)
+        XCTAssertEqual(chained.last?.marker.predecessorOperationID, queued.id)
+        XCTAssertEqual(try titles(Data(contentsOf: cacheURL)),
+            (loaded.rootGroup.allEntries.map(\.title) + ["First cloud edit", "Second cloud edit"]).sorted())
 
         await firstUpload.open()
         guard case .saved? = try await delivery.value else { return XCTFail("Expected the held upload to be delivered") }
-        await CloudDatabaseSaver.LiveUploads.shared.waitUntilIdle(database: reference.id)
-
-        guard case .saved = try await save("Second cloud edit", over: firstPayload, reference: try current()) else {
-            return XCTFail("The waiting save must commit once the upload ended")
-        }
         let second = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
+        XCTAssertEqual(second.id, chained.last?.id)
         guard case .saved? = try await CloudDatabaseSaver.deliver(second, reference: try current(), environment: environment) else {
             return XCTFail("Expected the second change to be delivered")
         }

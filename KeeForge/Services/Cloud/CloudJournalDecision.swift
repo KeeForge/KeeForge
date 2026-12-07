@@ -115,12 +115,31 @@ enum CloudJournalDecision {
             && PendingUploadQueue.hasBoundAuthority(source, reference: reference)
     }
 
-    static func permitsMutation(_ markers: [PendingUploadQueue.Marker], changingKey: Bool) -> Bool {
-        guard !markers.contains(where: {
+    /// An ordinary commit may chain onto `liveAttempts`, the attempts this process is still sending; an attempt that ended uncertain still blocks.
+    static func permitsMutation(
+        _ markers: [PendingUploadQueue.Marker], changingKey: Bool, chainingOnto liveAttempts: Set<UUID> = []
+    ) -> Bool {
+        let blocking = changingKey ? markers : markers.filter { !isLiveOrdinaryAttempt($0, liveAttempts) }
+        guard !blocking.contains(where: {
             [.invalid, .prepared, .attempting, .recoveryRequired].contains(state(of: $0)) || $0.keyChange != nil
                 || (state(of: $0) == .legacy && $0.isPayloadFinalized != true)
         }) else { return false }
         return !changingKey || markers.isEmpty
+    }
+
+    static func isLiveOrdinaryAttempt(_ marker: PendingUploadQueue.Marker, _ liveAttempts: Set<UUID>) -> Bool {
+        state(of: marker) == .attempting && marker.keyChange == nil && marker.uploadAttemptID.map(liveAttempts.contains) == true
+    }
+
+    /// A commit chained onto live attempts must descend from each, so it inherits their remote ancestry and waits for their outcome.
+    static func descends(from ancestors: [PendingUploadQueue.StoredMarker], predecessor: PendingUploadQueue.StoredMarker?,
+                         journal: [PendingUploadQueue.StoredMarker]) -> Bool {
+        var lineage = Set<UUID>()
+        var hop = predecessor
+        while let current = hop, lineage.insert(current.id).inserted {
+            hop = current.marker.predecessorOperationID.flatMap { id in journal.first { $0.id == id } }
+        }
+        return ancestors.allSatisfy { lineage.contains($0.id) }
     }
 
     /// Refused only by ordinary upload attempts. Admits nothing: a live attempt and an uncertain one look alike.

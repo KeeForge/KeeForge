@@ -164,7 +164,6 @@ struct MacDatabaseStatus: Equatable {
         var storage = Storage.local(filename: "")
         var isReadOnly = false
         var isSaving = false
-        var isSaveWaitingForUpload = false
         var isDirty = false
         var hasSaveConflict = false
         var needsReconnect = false
@@ -214,7 +213,6 @@ struct MacDatabaseStatus: Equatable {
             }
             isReadOnly = session.isReadOnly
             isSaving = session.isSaving
-            isSaveWaitingForUpload = session.isSaveWaitingForUpload && session.isDirty
             isDirty = session.isDirty
             hasSaveConflict = session.saveConflict != nil
             // WebDAV and FTP report a changed password as notAuthenticated, never writeScopeRequired.
@@ -285,9 +283,6 @@ struct MacDatabaseStatus: Equatable {
 
         if state.isSaving {
             return (Line(storage: storage, state: String(localized: "Saving…"), dot: .neutral), nil)
-        }
-        if state.isSaveWaitingForUpload {
-            return (Line(storage: storage, state: String(localized: "Waiting for upload…"), dot: .neutral), nil)
         }
         if state.hasSaveConflict {
             return (warning(String(localized: "Save conflict")), .resolveConflict)
