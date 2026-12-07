@@ -296,7 +296,7 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(recorder.saveCalls.count, 2)
     }
 
-    /// The extension cannot tell the app's live upload from one left uncertain, so both refuse alike until the attempt ends.
+    /// An attempt nobody holds a lease for, whether left uncertain or sent by an app that died, refuses until it ends.
     func test_saveNewEntry_cloudSource_duringUploadAttempt_refusesWithoutWritingUntilTheAttemptEnds() async throws {
         let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
         let reference = try registerCloud(loaded)
@@ -334,6 +334,83 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(FileDigest.sha512(try Data(contentsOf: cacheURL)), saved.newSHA512)
     }
 
+    /// The app holds a lease while it sends an attempt, so an AutoFill save chains behind it as an app save does;
+    /// once the app lets go, the same attempt refuses the next save.
+    func test_saveNewEntry_cloudSource_duringALeasedUploadAttempt_chainsBehindItUntilTheLeaseEnds() async throws {
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
+        let reference = try registerCloud(loaded)
+        let environment = makeLiveCloudEnvironment(local: .autoFillExtension, recorder: SaveRecorder())
+        guard case .saved = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData,
+            title: "First Save", environment: environment) else { return XCTFail("Expected first save") }
+        let attempt = UUID()
+        let lease = try XCTUnwrap(PendingUploadQueue.acquireAttemptLease(attempt))
+        defer { lease.release() }
+        let parent = try markAttempting(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first), attempt: attempt)
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let source = try Data(contentsOf: cacheURL)
+
+        guard case .saved(let saved) = try await saveCloudEntry(to: XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id }),
+            loaded: loaded, source: source, title: "Second Save", environment: environment) else {
+            return XCTFail("Expected the save to chain behind the leased attempt")
+        }
+        let journal = try PendingUploadQueue.readJournal(for: reference.id)
+        XCTAssertEqual(journal.count, 2)
+        XCTAssertEqual(journal.first { $0.id == parent.id }?.marker, parent.marker, "The attempt in flight is untouched")
+        let child = try XCTUnwrap(journal.first { $0.id != parent.id })
+        XCTAssertEqual(child.marker.predecessorOperationID, parent.id)
+        XCTAssertEqual(child.marker.predecessorSHA512, FileDigest.sha512(source))
+        XCTAssertNil(child.marker.uploadAttemptID)
+        let installed = try Data(contentsOf: cacheURL)
+        XCTAssertEqual(FileDigest.sha512(installed), saved.newSHA512)
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(child), installed)
+        XCTAssertEqual(DatabaseListStore.databases.first { $0.id == reference.id }?.cloudSyncMetadata?.localHeadOperationID, child.id)
+
+        lease.release()
+        do {
+            _ = try await saveCloudEntry(to: XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id }),
+                loaded: loaded, source: installed, title: "Third Save", environment: environment)
+            return XCTFail("Expected an attempt without a lease to refuse the save")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            XCTAssertTrue(failure.underlying is CloudUploadInProgress, "\(failure.underlying)")
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), installed)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.marker), journal.map(\.marker))
+    }
+
+    /// The early check saw the app still sending, but the attempt ended uncertain while AutoFill encrypted: the
+    /// commit-lock check refuses with the same message and leaves the shared copy and journal as they were.
+    func test_saveNewEntry_cloudSource_leaseEndingWhileEncrypting_refusesUnderTheCommitLockWithoutWriting() async throws {
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
+        let reference = try registerCloud(loaded)
+        guard case .saved = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "First Save",
+            environment: makeLiveCloudEnvironment(local: .autoFillExtension, recorder: SaveRecorder())) else {
+            return XCTFail("Expected first save")
+        }
+        let attempt = UUID()
+        let lease = try XCTUnwrap(PendingUploadQueue.acquireAttemptLease(attempt))
+        defer { lease.release() }
+        let parent = try markAttempting(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first), attempt: attempt)
+        var local = LocalDatabaseSaver.Environment.autoFillExtension
+        let encrypt = local.encryptDraft
+        local.encryptDraft = { draft, key, header, policy in
+            lease.release()
+            return try encrypt(draft, key, header, policy)
+        }
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let source = try Data(contentsOf: cacheURL)
+
+        do {
+            _ = try await saveCloudEntry(to: XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id }),
+                loaded: loaded, source: source, title: "Second Save",
+                environment: makeLiveCloudEnvironment(local: local, recorder: SaveRecorder()))
+            return XCTFail("Expected the save to be refused once the attempt was no longer sent")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            XCTAssertTrue(failure.underlying is CloudUploadInProgress, "\(failure.underlying)")
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), source)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.marker), [parent.marker])
+    }
+
     func test_saveNewEntry_cloudSource_uploadAttemptBesideAnotherBlocker_keepsTheGenericRefusal() async throws {
         let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
         let reference = try registerCloud(loaded)
@@ -365,9 +442,10 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 2)
     }
 
-    private func markAttempting(_ stored: PendingUploadQueue.StoredMarker) throws -> PendingUploadQueue.StoredMarker {
+    private func markAttempting(_ stored: PendingUploadQueue.StoredMarker,
+                                attempt: UUID = UUID()) throws -> PendingUploadQueue.StoredMarker {
         var stored = stored
-        stored.marker.uploadAttemptID = UUID()
+        stored.marker.uploadAttemptID = attempt
         stored.marker.attemptIsFenced = false
         let updated = try PendingUploadQueue.update(stored)
         XCTAssertEqual(CloudJournalDecision.state(of: updated.marker), .attempting)

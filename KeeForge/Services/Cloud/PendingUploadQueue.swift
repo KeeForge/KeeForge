@@ -474,19 +474,22 @@ enum PendingUploadQueue {
         return records.sorted { $0.marker.createdAt == $1.marker.createdAt ? $0.id.uuidString < $1.id.uuidString : $0.marker.createdAt < $1.marker.createdAt }
     }
 
-    /// `liveAttempts` is read after the journal, so an attempt it lists was still being sent when its marker was read.
-    /// One that ended in between looks unregistered; reading once more sees its final marker.
+    /// `liveAttempts` is asked about the journal's attempting markers after reading it, so an attempt it lists was still
+    /// being sent when its marker was read. One that ended in between looks unregistered; reading once more sees its final marker.
     static func readWithLiveAttempts(
-        _ read: () throws -> [StoredMarker], liveAttempts: (() -> Set<UUID>)?
+        _ read: () throws -> [StoredMarker], liveAttempts: ((Set<UUID>) -> Set<UUID>)?
     ) throws -> (journal: [StoredMarker], live: Set<UUID>) {
+        func attempting(_ journal: [StoredMarker]) -> Set<UUID> {
+            Set(journal.compactMap { CloudJournalDecision.state(of: $0.marker) == .attempting ? $0.marker.uploadAttemptID : nil })
+        }
         let first = try read()
         guard let liveAttempts else { return (first, []) }
-        let live = liveAttempts()
+        let live = liveAttempts(attempting(first))
         guard first.contains(where: {
             CloudJournalDecision.state(of: $0.marker) == .attempting && !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
         }) else { return (first, live) }
         let second = try read()
-        return (second, liveAttempts())
+        return (second, liveAttempts(attempting(second)))
     }
 
     static func drop(_ storedMarker: StoredMarker) throws {
@@ -742,6 +745,84 @@ enum PendingUploadQueue {
         return try body()
     }
 
+    /// The app holds one for each upload attempt it is sending, so another process can tell that attempt from one left uncertain.
+    /// The kernel drops the lock when the holder closes it or dies; nobody ever waits on it.
+    final class AttemptLease: @unchecked Sendable {
+        let attemptID: UUID
+        private let url: URL
+        private let lock = NSLock()
+        private var descriptor: Int32
+
+        fileprivate init(attemptID: UUID, url: URL, descriptor: Int32) {
+            self.attemptID = attemptID
+            self.url = url
+            self.descriptor = descriptor
+        }
+
+        deinit { release() }
+
+        /// Unlinks first, so a probe finds either no file or a file whose lock has gone.
+        func release() {
+            lock.withLock {
+                guard descriptor >= 0 else { return }
+                _ = Darwin.unlink(url.path)
+                _ = Darwin.close(descriptor)
+                descriptor = -1
+            }
+        }
+    }
+
+    static let attemptLeaseSuffix = ".attempt.lock"
+
+    private static func attemptLeaseDirectory(_ environment: Environment) -> URL {
+        environment.appGroupContainerURL().appendingPathComponent("pending-upload-locks", isDirectory: true)
+    }
+
+    private static func attemptLeaseURL(_ attemptID: UUID, _ environment: Environment) -> URL {
+        attemptLeaseDirectory(environment).appendingPathComponent(attemptID.uuidString + attemptLeaseSuffix)
+    }
+
+    /// Nil when the lease cannot be taken; the attempt then reads as not live, which only refuses more.
+    static func acquireAttemptLease(_ attemptID: UUID, environment: Environment = .live) -> AttemptLease? {
+        guard (try? environment.createDirectory(attemptLeaseDirectory(environment))) != nil else { return nil }
+        let url = attemptLeaseURL(attemptID, environment)
+        // CLOEXEC: a spawned helper must not inherit the lock and outlive the app with it.
+        let fd = Darwin.open(url.path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else { return nil }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            _ = Darwin.unlink(url.path)
+            _ = Darwin.close(fd)
+            return nil
+        }
+        return AttemptLease(attemptID: attemptID, url: url, descriptor: fd)
+    }
+
+    /// The attempts among `candidates` whose sender still holds its lease. A probe never creates a file or keeps a lock,
+    /// and takes a shared lock so concurrent probes never read each other as a holder.
+    static func leasedAttempts(_ candidates: Set<UUID>, environment: Environment = .live) -> Set<UUID> {
+        candidates.filter { attemptID in
+            let fd = Darwin.open(attemptLeaseURL(attemptID, environment).path, O_RDONLY | O_CLOEXEC)
+            guard fd >= 0 else { return false }
+            defer { Darwin.close(fd) }
+            guard flock(fd, LOCK_SH | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }
+            flock(fd, LOCK_UN)
+            return false
+        }
+    }
+
+    /// Removes leases a dead process left behind. Unlinking without locking can only make a probe read not live.
+    static func sweepAttemptLeases(keeping held: Set<UUID>, environment: Environment = .live) {
+        guard let files = try? environment.listDirectory(attemptLeaseDirectory(environment)) else { return }
+        for file in files where file.lastPathComponent.hasSuffix(attemptLeaseSuffix) {
+            guard let attemptID = UUID(uuidString: String(file.lastPathComponent.dropLast(attemptLeaseSuffix.count))),
+                  !held.contains(attemptID) else { continue }
+            _ = Darwin.unlink(file.path)
+        }
+    }
+
+    /// `prepare` refused an ordinary commit only because of upload attempts not known to be live, before writing anything.
+    struct AwaitsUploadAttempts: Error {}
+
     static func hasRekeyJournal(for databaseID: UUID, environment: Environment = .live) -> Bool {
         (try? readJournal(for: databaseID, environment: environment).contains { $0.marker.keyChange != nil }) ?? true
     }
@@ -751,7 +832,7 @@ enum PendingUploadQueue {
         reference: DatabaseReference, currentData: Data, intendedData: Data,
         cacheURL: URL, keyChange: KeyChange? = nil,
         remoteBaseSHA512: Data? = nil, authenticatedMergeSources: [StoredMarker]? = nil,
-        operationID: UUID = UUID(), liveAttempts: (() -> Set<UUID>)? = nil, environment: Environment = .live
+        operationID: UUID = UUID(), liveAttempts: ((Set<UUID>) -> Set<UUID>)? = nil, environment: Environment = .live
     ) throws -> StoredMarker {
         let binding = try JournalBinding.capture(reference: reference, operationID: operationID, keyChange: keyChange)
         guard let current = try DatabaseListStore.readDatabasesStrict().first(where: { $0.id == reference.id }),
@@ -776,7 +857,8 @@ enum PendingUploadQueue {
                     authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true
                         && CloudJournalDecision.permitsAuthenticatedMergeSource(marker, reference: reference)
                 }) else {
-            throw SaveError.saveContextUnavailable
+            throw keyChange == nil && CloudJournalDecision.mutationAwaitsUploadAttempts(markers.map(\.marker), chainingOnto: live)
+                ? AwaitsUploadAttempts() : SaveError.saveContextUnavailable
         }
         if let keyChange {
             guard markers.isEmpty, keyChange.epoch != reference.cloudSyncMetadata?.keyEpoch else {
