@@ -475,6 +475,40 @@ final class PendingUploadDrainerTests: XCTestCase {
         return reference
     }
 
+    func test_drain_backgroundTaskExpiryEndsTheTaskOnceAndTheUploadStillCompletes() async throws {
+        let context = try makeContext()
+        let uploadStarted = XCTestExpectation(description: "Journal upload entered")
+        let resumeUpload = AsyncSignal()
+        let transport = CloudJournalTransport(beforeUpload: {
+            uploadStarted.fulfill()
+            await resumeUpload.wait()
+        })
+        let tasks = RecordingBackgroundTaskSystem()
+        let manager = AppBackgroundTaskManager(system: tasks.system)
+        let drainEnded = XCTestExpectation(description: "The drain ended its background task")
+        var environment = context.drainerEnvironment(saver: context.environment(transport: transport))
+        environment.beginBackgroundTask = { manager.begin(named: $0) }
+        environment.endBackgroundTask = { handle in
+            manager.end(handle)
+            drainEnded.fulfill()
+        }
+        let drainer = PendingUploadDrainer(environment: environment)
+
+        let drain = Task { await drainer.drainAll() }
+        await fulfillment(of: [uploadStarted], timeout: 5)
+        XCTAssertEqual(tasks.started, [1])
+        tasks.expire(1)
+        XCTAssertEqual(tasks.ended, [1])
+        resumeUpload.signal()
+        let outcome = await drain.value
+        await fulfillment(of: [drainEnded], timeout: 5)
+
+        XCTAssertEqual(tasks.ended, [1])
+        XCTAssertEqual(outcome.drainedDatabaseIDs, [context.reference.id])
+        XCTAssertEqual(transport.effects.uploads, [.init(bytes: context.payload, revision: "rev-1")])
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: context.reference.id).isEmpty)
+    }
+
     private func makeContext(install: Bool = true) throws -> CloudJournalTestContext {
         try CloudJournalTestContext(reference: registeredReference(), install: install)
     }

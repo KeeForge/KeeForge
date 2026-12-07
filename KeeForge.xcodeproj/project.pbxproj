@@ -288,6 +288,7 @@
 		31F2445E8B8081A4A129B7C8 /* DatabaseViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A9DF17FFAE21E9E974D8B3 /* DatabaseViewModelTests.swift */; };
 		32CB3BAD3281B7D0708212D6 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF8AB5C04C7CCC28C03F51B /* SettingsView.swift */; };
 		32D16DF765D8EA40CA44D02E /* MacBrowserBridgeSettingsModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAF8D316CD60359A97B99518 /* MacBrowserBridgeSettingsModelTests.swift */; };
+		330616B6D8FBD0B0868129BB /* BackgroundTaskTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC296D8296691349FFE7B6F5 /* BackgroundTaskTestSupport.swift */; };
 		33354A226010DF9553193BE7 /* KeeForgeMacAutoFill.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F132E57F847216618151EAF4 /* KeeForgeMacAutoFill.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		3377C978F525C6F67D987F49 /* LocalSocketServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43B7EA78A9FEC8E8026EDE1B /* LocalSocketServerTests.swift */; };
 		33C044F8ACF9D784F8E27C77 /* TipBannerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CFF7FAC1CC9C3AFB5891053 /* TipBannerCard.swift */; };
@@ -1027,6 +1028,7 @@
 		BEA7CF4FC9DDC7B42398DAA5 /* PendingUploadQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6B7062FC711FD8F8EA1BEE3 /* PendingUploadQueue.swift */; };
 		BEB5A614DD49992B5C45A80B /* PasswordGeneratorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60F6233A5A7173BAA633FF6A /* PasswordGeneratorSheet.swift */; };
 		BED9E471BE35247840681EC2 /* DatabaseExportServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB7846C0D51BFF3B0340550C /* DatabaseExportServiceTests.swift */; };
+		BF99992D236DDF9C057F7CDC /* BackgroundTaskTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC296D8296691349FFE7B6F5 /* BackgroundTaskTestSupport.swift */; };
 		BFA3725153EF5A3C0BECC4DF /* foreign-twofish.kdbx in Resources */ = {isa = PBXBuildFile; fileRef = E38AF9B69C365E5B0B3029D1 /* foreign-twofish.kdbx */; };
 		BFAC75E3B9EC2BB3E1B11FAB /* KeychainMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0BB465F403FF88189ACE559 /* KeychainMigrationTests.swift */; };
 		BFB9B3CB53F5C29E4AB01037 /* KDBXParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 012690B5F23A7226C211D172 /* KDBXParserTests.swift */; };
@@ -2126,6 +2128,7 @@
 		FB5F72F121C368E2521E7319 /* MacEntryListViewControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacEntryListViewControllerTests.swift; sourceTree = "<group>"; };
 		FB771146F2B327CB67076403 /* KDBXParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KDBXParser.swift; sourceTree = "<group>"; };
 		FB9EC69F8D792749FB4B1712 /* BrowserBridgeMessages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserBridgeMessages.swift; sourceTree = "<group>"; };
+		FC296D8296691349FFE7B6F5 /* BackgroundTaskTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTaskTestSupport.swift; sourceTree = "<group>"; };
 		FC41BE38D387242D08AB7810 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		FCA0C8011120C0638C6D7062 /* MacEntryListModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacEntryListModelTests.swift; sourceTree = "<group>"; };
 		FD06FD75C4769929A64951F0 /* CloudDatabaseSaverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDatabaseSaverTests.swift; sourceTree = "<group>"; };
@@ -2730,6 +2733,7 @@
 		B4F570F62D2573CE7218C152 /* Support */ = {
 			isa = PBXGroup;
 			children = (
+				FC296D8296691349FFE7B6F5 /* BackgroundTaskTestSupport.swift */,
 				544A5991AD5C5DE193103D6C /* BrowserBridgeTestClient.swift */,
 				954FD9102A68A39D0AA7D09F /* BundledFixtureGuard.swift */,
 				08D68A5E18ACAEA659D650C0 /* CloudJournalTestSupport.swift */,
@@ -3798,6 +3802,7 @@
 				03C0392B0DD10CAF15FBB775 /* AutoFillStatusServiceTests.swift in Sources */,
 				04421AEC9D8A96A6A75F82C9 /* AutoFillStoreInspectorGroupingTests.swift in Sources */,
 				AC3A4F535475A40584132682 /* AutoLockTests.swift in Sources */,
+				BF99992D236DDF9C057F7CDC /* BackgroundTaskTestSupport.swift in Sources */,
 				4234514CE7E6C3692EE6FD33 /* BiometricServiceTests.swift in Sources */,
 				1CD916AC1127CFFEFA1CF8F9 /* BrowserBridgeFixtureTests.swift in Sources */,
 				43FD0F45BBF562F6CABF5736 /* BrowserBridgeProtocolTests.swift in Sources */,
@@ -4709,6 +4714,7 @@
 				0E00E166755E9935BA8C31C4 /* AutoFillStatusServiceTests.swift in Sources */,
 				259148A788E9ADCD6DB573A1 /* AutoFillStoreInspectorGroupingTests.swift in Sources */,
 				593F3597EC5E308BE2BA67BC /* AutoLockTests.swift in Sources */,
+				330616B6D8FBD0B0868129BB /* BackgroundTaskTestSupport.swift in Sources */,
 				5E734E964EB6EE2D055E8DA2 /* BiometricServiceTests.swift in Sources */,
 				110272F29EFF3FCB56CE9393 /* BrowserBridgeFixtureTests.swift in Sources */,
 				55E6ABFC3098B2D8936D5784 /* BrowserBridgeProtocolTests.swift in Sources */,

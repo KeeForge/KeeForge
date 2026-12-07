@@ -2920,6 +2920,52 @@ extension LocalDatabaseSaverTests {
         XCTAssertEqual(try Data(contentsOf: databaseURL), originalData)
     }
 
+    @MainActor
+    func testBackgroundTaskExpiryEndsItOnceAndItsCallerEndDoesNothing() {
+        let tasks = RecordingBackgroundTaskSystem()
+        let manager = AppBackgroundTaskManager(system: tasks.system)
+        let expiring = manager.begin(named: "DatabaseSaving")
+        let finishing = manager.begin(named: "DatabaseSaving")
+
+        tasks.expire(expiring.identifier)
+        XCTAssertEqual(tasks.ended, [expiring.identifier])
+        manager.end(expiring)
+        tasks.expire(expiring.identifier)
+        XCTAssertEqual(tasks.ended, [expiring.identifier])
+
+        manager.end(finishing)
+        tasks.expire(finishing.identifier)
+        manager.end(finishing)
+        XCTAssertEqual(tasks.ended, [expiring.identifier, finishing.identifier])
+    }
+
+    @MainActor
+    func testBackgroundTaskExpiringWhileItStartsIsEndedAndNeverEndedAgain() {
+        let tasks = RecordingBackgroundTaskSystem()
+        tasks.expiresWhileStarting = true
+        let manager = AppBackgroundTaskManager(system: tasks.system)
+
+        let handle = manager.begin(named: "DatabaseSaving")
+        manager.end(handle)
+
+        XCTAssertEqual(handle, .invalid)
+        XCTAssertEqual(tasks.started, [1])
+        XCTAssertEqual(tasks.ended, [1])
+    }
+
+    @MainActor
+    func testUnavailableBackgroundTaskIsInvalidAndNeverEnded() {
+        let tasks = RecordingBackgroundTaskSystem()
+        tasks.isAvailable = false
+        let manager = AppBackgroundTaskManager(system: tasks.system)
+
+        let handle = manager.begin(named: "DatabaseSaving")
+        manager.end(handle)
+
+        XCTAssertEqual(handle, .invalid)
+        XCTAssertTrue(tasks.ended.isEmpty)
+    }
+
     private func makePooledSaveContext(data: Data, entryTitle: String) throws
         -> (draft: DatabaseDraft, compositeKey: SymmetricKey, openTimeSHA512: Data, header: KDBXContainer.Header) {
         let sessionKey = SymmetricKey(size: .bits256)
