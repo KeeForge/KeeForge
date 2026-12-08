@@ -33,7 +33,9 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
     private(set) lazy var removalAlerts = window.map { MacAlertQueue(window: $0) }
     let filePanels: MacFilePanels
     /// The locked pages' form, kept across the locked, opening and error pages.
-    private(set) lazy var unlockForm = MacUnlockFormModel(session: session, filePicker: filePanels)
+    private(set) lazy var unlockForm = MacUnlockFormModel(session: session, filePicker: filePanels,
+                                                          rememberKeyFile: rememberKeyFile)
+    let rememberKeyFile: @MainActor (URL, DatabaseReference) async -> Void
     private let windowRegistry: MacDatabaseWindowRegistry
     private let enrollment: TOTPEnrollmentCoordinator
     private let passkeyImport: PasskeyImportCoordinator
@@ -83,10 +85,12 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         previewPanel: any MacPreviewPanelPresenting = MacSystemPreviewPanel(),
         largeType: MacLargeTypePanelController = .shared,
         filePanels: MacFilePanels = MacFilePanels(),
+        rememberKeyFile: @escaping @MainActor (URL, DatabaseReference) async -> Void = { _, _ in },
         requestClose: @escaping @MainActor (NSWindow) -> Void = { $0.performClose(nil) }
     ) {
         self.session = session
         self.filePanels = filePanels
+        self.rememberKeyFile = rememberKeyFile
         self.previewPanel = previewPanel
         self.largeType = largeType
         self.windowRegistry = windowRegistry
