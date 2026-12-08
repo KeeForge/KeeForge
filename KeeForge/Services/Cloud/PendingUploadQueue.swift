@@ -474,6 +474,21 @@ enum PendingUploadQueue {
         return records.sorted { $0.marker.createdAt == $1.marker.createdAt ? $0.id.uuidString < $1.id.uuidString : $0.marker.createdAt < $1.marker.createdAt }
     }
 
+    /// `liveAttempts` is read after the journal, so an attempt it lists was still being sent when its marker was read.
+    /// One that ended in between looks unregistered; reading once more sees its final marker.
+    static func readWithLiveAttempts(
+        _ read: () throws -> [StoredMarker], liveAttempts: (() -> Set<UUID>)?
+    ) throws -> (journal: [StoredMarker], live: Set<UUID>) {
+        let first = try read()
+        guard let liveAttempts else { return (first, []) }
+        let live = liveAttempts()
+        guard first.contains(where: {
+            CloudJournalDecision.state(of: $0.marker) == .attempting && !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
+        }) else { return (first, live) }
+        let second = try read()
+        return (second, liveAttempts())
+    }
+
     static func drop(_ storedMarker: StoredMarker) throws {
         try drop(storedMarker, environment: .live)
     }
@@ -736,7 +751,7 @@ enum PendingUploadQueue {
         reference: DatabaseReference, currentData: Data, intendedData: Data,
         cacheURL: URL, keyChange: KeyChange? = nil,
         remoteBaseSHA512: Data? = nil, authenticatedMergeSources: [StoredMarker]? = nil,
-        operationID: UUID = UUID(), environment: Environment = .live
+        operationID: UUID = UUID(), liveAttempts: (() -> Set<UUID>)? = nil, environment: Environment = .live
     ) throws -> StoredMarker {
         let binding = try JournalBinding.capture(reference: reference, operationID: operationID, keyChange: keyChange)
         guard let current = try DatabaseListStore.readDatabasesStrict().first(where: { $0.id == reference.id }),
@@ -751,8 +766,11 @@ enum PendingUploadQueue {
         }
         try preserveLegacyPayloads(for: reference, environment: environment)
         let currentSHA = FileDigest.sha512(currentData)
-        let markers = try readJournal(for: reference.id, environment: environment).map { try recoverPrepared($0, environment: environment) }
-        guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil),
+        let readMarkers = { () throws -> [StoredMarker] in
+            try readJournal(for: reference.id, environment: environment).map { try recoverPrepared($0, environment: environment) }
+        }
+        let (markers, live) = try readWithLiveAttempts(readMarkers, liveAttempts: liveAttempts)
+        guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil, chainingOnto: live),
               !markers.contains(where: { $0.marker.journalVersion == nil })
                 || (authenticatedMergeSources?.count == markers.count && markers.allSatisfy { marker in
                     authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true
@@ -766,6 +784,10 @@ enum PendingUploadQueue {
             }
         }
         let predecessor = markers.last { $0.marker.isPayloadFinalized == true && $0.marker.openTimeSHA512 == currentSHA }
+        guard CloudJournalDecision.descends(from: markers.filter { CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live) },
+                                            predecessor: predecessor, journal: markers) else {
+            throw SaveError.saveContextUnavailable
+        }
         let directory = queueDirectoryURL(for: reference.id, environment: environment)
         try environment.createDirectory(directory)
         let payloadURL = directory.appendingPathComponent("\(operationID.uuidString).kdbx")

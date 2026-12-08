@@ -671,17 +671,6 @@ final class MacDatabaseStatusTests: MacSidebarSessionTestCase {
         XCTAssertEqual(status.notices.map(\.kind), [], "The upload notice waits for the save")
     }
 
-    func testASaveWaitingForItsUploadSaysSoWithoutRetryOrBlockingTheLock() {
-        let status = MacDatabaseStatus(cloudState {
-            $0.isSaveWaitingForUpload = true
-            $0.isDirty = true
-        })
-
-        XCTAssertEqual(status.line, .init(storage: "WebDAV", state: String(localized: "Waiting for upload…"), dot: .neutral))
-        XCTAssertNil(status.action)
-        XCTAssertTrue(status.canLock)
-    }
-
     func testASaveConflictOffersResolve() {
         let status = MacDatabaseStatus(cloudState {
             $0.hasSaveConflict = true
