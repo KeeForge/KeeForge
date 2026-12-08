@@ -158,6 +158,7 @@ private final class PanelSession: MacUnlockSession {
     var biometricUnlockAvailability: DatabaseViewModel.BiometricUnlockAvailability = .none
     var canRelinkDatabaseFile = false
     var keyFileAssociation: MacKeyFileAssociation?
+    var databaseReference = MacLockedPageFixtures.reference(filename: "vault.kdbx")
     private(set) var relinked: [URL] = []
     private(set) var unlockedWith: [(password: String, keyFileData: Data?)] = []
 

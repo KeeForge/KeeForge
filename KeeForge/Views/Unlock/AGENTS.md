@@ -38,7 +38,7 @@
 
 ## Tests
 
-- `MacUnlockPasswordFieldTests` (focus, focus requests, field-editor routing, completion and pasteboard rules), `MacFilePanelsTests`, `MacUnlockFormModelTests`, `MacDatabaseOpenPageTests`, `UnlockKeyFileSelectionTests`, `HardwareKeyUnlockTests`, `DatabaseOpeningStepTests`, `MacServerReconnectTests` (Reconnect against the real WebDAV and FTP providers). The window's form lifetime and the missing toolbar: `DatabaseWindowControllerTests`; Remove from List, and a key file picked on the form saved for the database through the real list: `MacWindowCoordinatorTests`.
+- `MacUnlockPasswordFieldTests` (focus, focus requests, field-editor routing, completion and pasteboard rules), `MacFilePanelsTests`, `MacUnlockFormModelTests`, `MacDatabaseOpenPageTests`, `UnlockKeyFileSelectionTests`, `HardwareKeyUnlockTests`, `DatabaseOpeningStepTests`, `MacServerReconnectTests` (Reconnect against the real WebDAV and FTP providers). The window's form lifetime and the missing toolbar: `DatabaseWindowControllerTests`; Remove from List, and a key file picked on the form saved for the database through the real list, never over a later rekey or Set Key File: `MacWindowCoordinatorTests`.
 - UI: `UnlockFlowUITests`, `KeyFileUnlockUITests`, `LockUnlockUITests`, `BackoffUITests`; Mac: `MacSmokeUITests` (focus, Return, the key-file sheet, a wrong attempt, Escape), `MacWindowLifecycleUITests` (independent windows, Lock All), `MacDatabaseListUITests` (recovery page Remove from List), audit captures `02`–`02e`.
 - Visual: `ViewRenderTests.testUnlockFailureCards` renders `UnlockFailureCard` in each shipped language (`scripts/render-views.sh`).
 

@@ -176,6 +176,21 @@ final class MacUnlockFormModelTests: XCTestCase {
         XCTAssertEqual(remembered.urls, [url])
     }
 
+    func testRememberingIsBoundToTheReferenceTheAttemptStartedFrom() async {
+        let remembered = RememberedKeyFiles()
+        let (session, _, model) = makeModel(readData: { _ in Data([1]) }, rememberKeyFile: remembered.record)
+        let before = session.databaseReference
+        var rekeyed = before
+        rekeyed.lastMasterKeyChangeAt = .now
+        session.onUnlock = { session.databaseReference = rekeyed }
+        await model.useKeyFile(at: URL(fileURLWithPath: "/tmp/personal.keyx"))
+        model.password = "secret"
+
+        await model.submit()
+
+        XCTAssertEqual(remembered.references, [before], "A change made while the attempt ran is never taken as its own")
+    }
+
     func testAnAssociatedOrUnusedKeyFileIsNotRemembered() async {
         let remembered = RememberedKeyFiles()
         let (session, _, model) = makeModel(readData: { _ in Data([1]) }, rememberKeyFile: remembered.record)
@@ -744,7 +759,7 @@ final class MacUnlockFormModelTests: XCTestCase {
 
     private func makeModel(
         readData: @escaping @Sendable (URL) async throws -> Data = { _ in Data() },
-        rememberKeyFile: @escaping @MainActor (URL) async -> Void = { _ in }
+        rememberKeyFile: @escaping @MainActor (URL, DatabaseReference) async -> Void = { _, _ in }
     ) -> (FakeUnlockSession, FakeFilePicker, MacUnlockFormModel) {
         let session = FakeUnlockSession()
         let picker = FakeFilePicker()
@@ -757,7 +772,11 @@ final class MacUnlockFormModelTests: XCTestCase {
 @MainActor
 private final class RememberedKeyFiles {
     private(set) var urls: [URL] = []
-    func record(_ url: URL) async { urls.append(url) }
+    private(set) var references: [DatabaseReference] = []
+    func record(_ url: URL, _ reference: DatabaseReference) async {
+        urls.append(url)
+        references.append(reference)
+    }
 }
 
 @MainActor
@@ -766,6 +785,7 @@ private final class FakeUnlockSession: MacUnlockSession {
     var biometricUnlockAvailability: DatabaseViewModel.BiometricUnlockAvailability = .none
     var canRelinkDatabaseFile = false
     var keyFileAssociation: MacKeyFileAssociation?
+    var databaseReference = MacLockedPageFixtures.reference(filename: "vault.kdbx")
     var unlockResult: DatabaseViewModel.State = .unlocked
     var biometricOutcome: DatabaseViewModel.BiometricUnlockOutcome = .cancelled
     var associatedKeyFile: (Data, String)?

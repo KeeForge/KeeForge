@@ -28,8 +28,10 @@ association, every lock of that session (including Cancel while opening) and
 closing the window wipe them with `SecureWipe`. Once a key file picked in the
 form has itself unlocked the database, the form saves it as the database's key
 file the way Set Key File does: a read-only bookmark and the file's name in the
-database list, never its bytes. A failed or superseded attempt, a Touch ID
-unlock, or Clear for that attempt saves nothing.
+database list, never its bytes. It saves only while the list still holds the
+key file and master-key change the attempt started from, so a Change Master
+Key or a newer key-file choice is never overwritten. A failed or superseded
+attempt, a Touch ID unlock, or Clear for that attempt saves nothing.
 
 Reconnect for a WebDAV or FTP database (recovery page, status card, notice,
 including a cached copy opened while the saved sign-in is rejected) shows the Connect to Server form as a sheet on that window, prefilled with the

@@ -10,6 +10,7 @@ protocol MacUnlockSession: AnyObject {
     var biometricUnlockAvailability: DatabaseViewModel.BiometricUnlockAvailability { get }
     var canRelinkDatabaseFile: Bool { get }
     var keyFileAssociation: MacKeyFileAssociation? { get }
+    var databaseReference: DatabaseReference { get }
     /// Whether this attempt, not a later or superseding one, unlocked the database.
     func unlock(password: String, keyFileData: Data?) async -> Bool
     func unlockWithBiometrics() async -> DatabaseViewModel.BiometricUnlockOutcome
@@ -97,14 +98,15 @@ final class MacUnlockFormModel {
     private let session: any MacUnlockSession
     private let filePicker: any MacUnlockFilePicking
     private let keyFileSelection: UnlockKeyFileSelection
-    private let rememberKeyFile: @MainActor (URL) async -> Void
+    private let rememberKeyFile: @MainActor (URL, DatabaseReference) async -> Void
 
-    /// `rememberKeyFile` saves a key file picked here as the database's own, once it has unlocked the database.
+    /// `rememberKeyFile` saves a key file picked here as the database's own once it has unlocked the database,
+    /// only while the reference the attempt started from is still current.
     init(
         session: any MacUnlockSession,
         filePicker: any MacUnlockFilePicking,
         keyFileSelection: UnlockKeyFileSelection = UnlockKeyFileSelection(),
-        rememberKeyFile: @escaping @MainActor (URL) async -> Void = { _ in }
+        rememberKeyFile: @escaping @MainActor (URL, DatabaseReference) async -> Void = { _, _ in }
     ) {
         self.session = session
         self.filePicker = filePicker
@@ -146,6 +148,7 @@ final class MacUnlockFormModel {
         let password = password
         let keyFileData = keyFile?.data
         let pickedKeyFileURL = keyFile?.isAssociated == false ? keyFile?.url : nil
+        let unlockedReference = session.databaseReference
         self.password = ""
         let generation = generation
         let didUnlock = await session.unlock(password: password, keyFileData: keyFileData)
@@ -160,7 +163,7 @@ final class MacUnlockFormModel {
             }
         }
         // The window clears the form as soon as the session unlocks, so this cannot wait on `generation`.
-        if didUnlock, let pickedKeyFileURL { await rememberKeyFile(pickedKeyFileURL) }
+        if didUnlock, let pickedKeyFileURL { await rememberKeyFile(pickedKeyFileURL, unlockedReference) }
     }
 
     /// Only ever called from the Touch ID button; the form never prompts by itself.

@@ -235,6 +235,45 @@ final class MacWindowCoordinatorTests: XCTestCase {
         XCTAssertEqual(associated?.filename, "demo-keyfile.key")
     }
 
+    func testAKeyFileRememberedLateNeverReplacesARekeySinceTheUnlock() async throws {
+        let (databaseURL, keyFileURL) = try temporaryKeyFileDatabase()
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        list.reload()
+        start()
+        coordinator.open(reference)
+        let controller = try XCTUnwrap(coordinator.databaseWindows[reference.id])
+        let unlockedReference = controller.session.databaseReference
+        let didUnlock = await controller.session.unlock(password: "demo", keyFileData: try Data(contentsOf: keyFileURL))
+        XCTAssertTrue(didUnlock)
+        try await controller.session.changeMasterKey(newPassword: "rekeyed without a key file", newKeyFileData: nil,
+            newKeyFileBookmarkData: nil, newKeyFileFilename: nil)
+        list.reload()
+        let rekeyed = try storedReference(reference.id)
+
+        await controller.rememberKeyFile(keyFileURL, unlockedReference)
+
+        let stored = try storedReference(reference.id)
+        XCTAssertNil(stored.keyFileBookmarkData, "The removed key file must not come back")
+        XCTAssertNil(stored.keyFileFilename)
+        XCTAssertEqual(stored.lastMasterKeyChangeAt, rekeyed.lastMasterKeyChangeAt)
+    }
+
+    func testAKeyFileRememberedLateNeverReplacesANewerSetKeyFile() async throws {
+        let (databaseURL, keyFileURL) = try temporaryKeyFileDatabase()
+        let otherKeyFileURL = keyFileURL.deletingLastPathComponent().appendingPathComponent("chosen-later.key")
+        try FileManager.default.copyItem(at: keyFileURL, to: otherKeyFileURL)
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        list.reload()
+        start()
+        coordinator.open(reference)
+        let controller = try XCTUnwrap(coordinator.databaseWindows[reference.id])
+        let unlockedReference = controller.session.databaseReference
+        try await list.setKeyFile(url: otherKeyFileURL, for: reference)
+
+        await controller.rememberKeyFile(keyFileURL, unlockedReference)
+
+        XCTAssertEqual(try storedReference(reference.id).keyFileFilename, "chosen-later.key")
+    }
 
     // MARK: - Closing
 
