@@ -201,6 +201,41 @@ final class MacWindowCoordinatorTests: XCTestCase {
         await save.value
     }
 
+    // MARK: - Unlock form key file
+
+    func testKeyFilePickedOnTheUnlockFormIsRememberedOnlyOnceItUnlocks() async throws {
+        let (databaseURL, keyFileURL) = try temporaryKeyFileDatabase()
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        list.reload()
+        start()
+        coordinator.open(reference)
+        let controller = try XCTUnwrap(coordinator.databaseWindows[reference.id])
+        let form = controller.unlockForm
+        await form.useKeyFile(at: keyFileURL)
+        XCTAssertEqual(form.keyLine, .picked("demo-keyfile.key"))
+
+        form.password = "wrong password"
+        await form.submit()
+        XCTAssertNotEqual(controller.session.state, .unlocked)
+        XCTAssertNil(try storedReference(reference.id).keyFileBookmarkData, "A failed attempt saves nothing")
+
+        form.password = "demo"
+        await form.submit()
+        XCTAssertEqual(controller.session.state, .unlocked)
+        let stored = try storedReference(reference.id)
+        XCTAssertEqual(stored.keyFileFilename, "demo-keyfile.key")
+        XCTAssertEqual(DatabaseListStore.resolveKeyFileURL(for: stored)?.resolvingSymlinksInPath(),
+                       keyFileURL.resolvingSymlinksInPath())
+        XCTAssertEqual(controller.session.keyFileAssociation, MacKeyFileAssociation(reference: stored))
+
+        // What a later launch's unlock form reads for this database.
+        let relaunched = DatabaseViewModel(databaseReference: stored)
+        let associated = await relaunched.loadAssociatedKeyFile()
+        XCTAssertEqual(associated?.data, try Data(contentsOf: keyFileURL))
+        XCTAssertEqual(associated?.filename, "demo-keyfile.key")
+    }
+
+
     // MARK: - Closing
 
     func testCommittedCloseRetiresOnlyItsSessionAndReleasesItsController() async throws {
@@ -1295,6 +1330,24 @@ final class MacWindowCoordinatorTests: XCTestCase {
 
     private func item(_ selector: String) -> NSMenuItem {
         NSMenuItem(title: "", action: NSSelectorFromString(selector), keyEquivalent: "")
+    }
+
+    private func storedReference(_ id: UUID) throws -> DatabaseReference {
+        try XCTUnwrap(DatabaseListStore.readDatabasesStrict().first { $0.id == id })
+    }
+
+    /// `demo-keyfile.kdbx` (password `demo`) and its key file, side by side in a throwaway folder.
+    private func temporaryKeyFileDatabase() throws -> (database: URL, keyFile: URL) {
+        let bundle = Bundle(for: Self.self)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let database = directory.appendingPathComponent("demo-keyfile.kdbx")
+        let keyFile = directory.appendingPathComponent("demo-keyfile.key")
+        try FileManager.default.copyItem(at: TestDatabaseSupport.fixtureURL(named: "demo-keyfile", bundle: bundle), to: database)
+        try FileManager.default.copyItem(
+            at: TestDatabaseSupport.fixtureURL(named: "demo-keyfile", extension: "key", bundle: bundle), to: keyFile)
+        return (database, keyFile)
     }
 
     private func temporaryCopyOfFixture(named name: String) throws -> URL {

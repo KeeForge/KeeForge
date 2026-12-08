@@ -161,11 +161,12 @@ private final class PanelSession: MacUnlockSession {
     private(set) var relinked: [URL] = []
     private(set) var unlockedWith: [(password: String, keyFileData: Data?)] = []
 
-    func unlock(password: String, keyFileData: Data?) async {
+    func unlock(password: String, keyFileData: Data?) async -> Bool {
         unlockedWith.append((password, keyFileData))
         state = .error(DatabaseOpenFailure(title: "Couldn't Unlock Database", summary: "Wrong key", technicalDetails: "",
             errorCode: "auth.invalid_credentials", category: .authentication, countsTowardFailedAttempts: true,
             canChooseDifferentFile: false))
+        return false
     }
 
     func unlockWithBiometrics() async -> DatabaseViewModel.BiometricUnlockOutcome { .cancelled }

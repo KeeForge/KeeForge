@@ -10,7 +10,8 @@ protocol MacUnlockSession: AnyObject {
     var biometricUnlockAvailability: DatabaseViewModel.BiometricUnlockAvailability { get }
     var canRelinkDatabaseFile: Bool { get }
     var keyFileAssociation: MacKeyFileAssociation? { get }
-    func unlock(password: String, keyFileData: Data?) async
+    /// Whether this attempt, not a later or superseding one, unlocked the database.
+    func unlock(password: String, keyFileData: Data?) async -> Bool
     func unlockWithBiometrics() async -> DatabaseViewModel.BiometricUnlockOutcome
     func loadAssociatedKeyFile() async -> (data: Data, filename: String)?
     func relinkDatabaseFile(to url: URL) throws
@@ -69,6 +70,8 @@ final class MacUnlockFormModel {
         let name: String
         var data: Data
         let isAssociated: Bool
+        /// Where a file picked in this form was read from.
+        var url: URL?
     }
 
     var password = "" {
@@ -94,15 +97,19 @@ final class MacUnlockFormModel {
     private let session: any MacUnlockSession
     private let filePicker: any MacUnlockFilePicking
     private let keyFileSelection: UnlockKeyFileSelection
+    private let rememberKeyFile: @MainActor (URL) async -> Void
 
+    /// `rememberKeyFile` saves a key file picked here as the database's own, once it has unlocked the database.
     init(
         session: any MacUnlockSession,
         filePicker: any MacUnlockFilePicking,
-        keyFileSelection: UnlockKeyFileSelection = UnlockKeyFileSelection()
+        keyFileSelection: UnlockKeyFileSelection = UnlockKeyFileSelection(),
+        rememberKeyFile: @escaping @MainActor (URL) async -> Void = { _ in }
     ) {
         self.session = session
         self.filePicker = filePicker
         self.keyFileSelection = keyFileSelection
+        self.rememberKeyFile = rememberKeyFile
     }
 
     var layout: Layout {
@@ -138,18 +145,22 @@ final class MacUnlockFormModel {
         guard canSubmit else { return }
         let password = password
         let keyFileData = keyFile?.data
+        let pickedKeyFileURL = keyFile?.isAssociated == false ? keyFile?.url : nil
         self.password = ""
         let generation = generation
-        await session.unlock(password: password, keyFileData: keyFileData)
-        guard generation == self.generation else { return }
-        switch session.state {
-        case .unlocked:
-            clearSecrets()
-        case .error(let failure):
-            showsFieldError = failure.isAuthenticationFailure
-        case .locked, .unlocking:
-            break
+        let didUnlock = await session.unlock(password: password, keyFileData: keyFileData)
+        if generation == self.generation {
+            switch session.state {
+            case .unlocked:
+                clearSecrets()
+            case .error(let failure):
+                showsFieldError = failure.isAuthenticationFailure
+            case .locked, .unlocking:
+                break
+            }
         }
+        // The window clears the form as soon as the session unlocks, so this cannot wait on `generation`.
+        if didUnlock, let pickedKeyFileURL { await rememberKeyFile(pickedKeyFileURL) }
     }
 
     /// Only ever called from the Touch ID button; the form never prompts by itself.
@@ -180,7 +191,7 @@ final class MacUnlockFormModel {
         guard let result = await keyFileSelection.read(url: url), generation == self.generation else { return }
         switch result {
         case .success(let data):
-            keyFile = KeyFile(name: url.lastPathComponent, data: data, isAssociated: false)
+            keyFile = KeyFile(name: url.lastPathComponent, data: data, isAssociated: false, url: url)
         case .failure(let error):
             selectionAlert = DocumentPickerService.fileAccessFailureAlert(for: error)
         }

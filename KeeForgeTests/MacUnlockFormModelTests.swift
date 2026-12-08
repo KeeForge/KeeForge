@@ -157,6 +157,84 @@ final class MacUnlockFormModelTests: XCTestCase {
         XCTAssertFalse(model.showsFieldError)
     }
 
+    // MARK: - Remembering a picked key file
+
+    func testAPickedKeyFileIsRememberedOnlyOnceItUnlocks() async {
+        let remembered = RememberedKeyFiles()
+        let (session, _, model) = makeModel(readData: { _ in Data([1]) }, rememberKeyFile: remembered.record)
+        let url = URL(fileURLWithPath: "/tmp/personal.keyx")
+        await model.useKeyFile(at: url)
+        session.unlockResult = .error(wrongKey)
+        model.password = "wrong"
+
+        await model.submit()
+        XCTAssertEqual(remembered.urls, [], "A failed attempt saves nothing")
+
+        session.unlockResult = .unlocked
+        model.password = "right"
+        await model.submit()
+        XCTAssertEqual(remembered.urls, [url])
+    }
+
+    func testAnAssociatedOrUnusedKeyFileIsNotRemembered() async {
+        let remembered = RememberedKeyFiles()
+        let (session, _, model) = makeModel(readData: { _ in Data([1]) }, rememberKeyFile: remembered.record)
+        session.keyFileAssociation = association("associated.keyx")
+        session.associatedKeyFile = (Data([5]), "associated.keyx")
+        await model.loadAssociatedKeyFileIfNeeded()
+        model.password = "secret"
+        await model.submit()
+        XCTAssertEqual(session.unlockCalls.last?.keyFileData, Data([5]))
+
+        session.state = .locked
+        await model.useKeyFile(at: URL(fileURLWithPath: "/tmp/cleared.keyx"))
+        model.clearKeyFile()
+        model.password = "secret"
+        await model.submit()
+        XCTAssertNil(session.unlockCalls.last?.keyFileData)
+
+        session.state = .locked
+        session.biometricUnlockAvailability = .available
+        session.biometricOutcome = .unlocked
+        await model.useKeyFile(at: URL(fileURLWithPath: "/tmp/unused.keyx"))
+        await model.unlockWithBiometrics()
+
+        XCTAssertEqual(remembered.urls, [])
+    }
+
+    func testAKeyFileIsRememberedEvenThoughTheWindowClearsTheFormOnUnlock() async {
+        let remembered = RememberedKeyFiles()
+        let (session, _, model) = makeModel(readData: { _ in Data([1]) }, rememberKeyFile: remembered.record)
+        session.onUnlockFinished = { [weak model] in model?.clearSecrets() }
+        let url = URL(fileURLWithPath: "/tmp/personal.keyx")
+        await model.useKeyFile(at: url)
+        model.password = "secret"
+
+        await model.submit()
+
+        XCTAssertEqual(model.keyLine, .none)
+        XCTAssertEqual(remembered.urls, [url])
+    }
+
+    func testAnAttemptThatDidNotItselfUnlockRemembersNothing() async {
+        let remembered = RememberedKeyFiles()
+        let (session, _, model) = makeModel(readData: { _ in Data([1]) }, rememberKeyFile: remembered.record)
+        let gate = Gate()
+        session.onUnlock = { await gate.wait() }
+        session.attemptUnlocked = false
+        await model.useKeyFile(at: URL(fileURLWithPath: "/tmp/personal.keyx"))
+        model.password = "secret"
+
+        let submitting = Task { await model.submit() }
+        await gate.waitUntilWaiting()
+        model.clearSecrets()
+        gate.open()
+        await submitting.value
+
+        XCTAssertEqual(session.state, .unlocked, "Another attempt unlocked the session meanwhile")
+        XCTAssertEqual(remembered.urls, [])
+    }
+
     // MARK: - Key files
 
     func testAssociatedKeyFileLoadsWhenNothingWasPicked() async {
@@ -665,14 +743,21 @@ final class MacUnlockFormModelTests: XCTestCase {
     // MARK: - Helpers
 
     private func makeModel(
-        readData: @escaping @Sendable (URL) async throws -> Data = { _ in Data() }
+        readData: @escaping @Sendable (URL) async throws -> Data = { _ in Data() },
+        rememberKeyFile: @escaping @MainActor (URL) async -> Void = { _ in }
     ) -> (FakeUnlockSession, FakeFilePicker, MacUnlockFormModel) {
         let session = FakeUnlockSession()
         let picker = FakeFilePicker()
         let model = MacUnlockFormModel(session: session, filePicker: picker,
-            keyFileSelection: UnlockKeyFileSelection(readData: readData))
+            keyFileSelection: UnlockKeyFileSelection(readData: readData), rememberKeyFile: rememberKeyFile)
         return (session, picker, model)
     }
+}
+
+@MainActor
+private final class RememberedKeyFiles {
+    private(set) var urls: [URL] = []
+    func record(_ url: URL) async { urls.append(url) }
 }
 
 @MainActor
@@ -685,6 +770,10 @@ private final class FakeUnlockSession: MacUnlockSession {
     var biometricOutcome: DatabaseViewModel.BiometricUnlockOutcome = .cancelled
     var associatedKeyFile: (Data, String)?
     var onUnlock: (@MainActor () async -> Void)?
+    /// Runs once the state is set, as the window's own observation does.
+    var onUnlockFinished: (@MainActor () -> Void)?
+    /// What `unlock` reports; nil reports whether `unlockResult` is unlocked.
+    var attemptUnlocked: Bool?
     var onLoadAssociated: (@MainActor () async -> Void)?
     var onBiometric: (@MainActor () -> Void)?
     private(set) var unlockCalls: [(password: String, keyFileData: Data?)] = []
@@ -693,11 +782,13 @@ private final class FakeUnlockSession: MacUnlockSession {
     private(set) var relinked: [URL] = []
     private(set) var dismissCount = 0
 
-    func unlock(password: String, keyFileData: Data?) async {
+    func unlock(password: String, keyFileData: Data?) async -> Bool {
         unlockCalls.append((password, keyFileData))
         state = .unlocking
         await onUnlock?()
         state = unlockResult
+        onUnlockFinished?()
+        return attemptUnlocked ?? (unlockResult == .unlocked)
     }
 
     func unlockWithBiometrics() async -> DatabaseViewModel.BiometricUnlockOutcome {

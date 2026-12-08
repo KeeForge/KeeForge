@@ -359,6 +359,11 @@ final class MacWindowCoordinator {
         let presenter = self.presenter
         let controller = DatabaseWindowController(session: session, windowRegistry: registry, enrollment: enrollment,
             passkeyImport: passkeyImport, persistsLayout: persistsLayout, initialContentSize: databaseWindowContentSize,
+            rememberKeyFile: { [weak list = listViewModel] url in
+                guard let list, let reference = list.databases.first(where: { $0.id == databaseID }) else { return }
+                // The database is already unlocked; if this is refused, Set Key File in the Databases window remains.
+                try? await list.setKeyFile(url: url, for: reference)
+            },
             requestClose: { presenter.requestClose($0) })
         controller.isCommandTarget = { [weak self, weak controller] in
             guard let self, let controller else { return false }
