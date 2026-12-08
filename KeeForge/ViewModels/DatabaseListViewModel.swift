@@ -237,8 +237,12 @@ final class DatabaseListViewModel {
     }
 
     /// `onlyIfUnchanged` publishes only while the stored reference still has `reference`'s key file, master-key
-    /// change and target, instead of applying the choice to the list's latest copy.
+    /// change and target, instead of applying the choice to the list's latest copy, and is refused rather than
+    /// cancelling a choice for the same database that is still running.
     func setKeyFile(url: URL?, for reference: DatabaseReference, onlyIfUnchanged: Bool = false) async throws {
+        if onlyIfUnchanged, keyFileRequests[reference.id] != nil {
+            throw DatabaseListStore.KeyFilePreferenceError(outcome: .rejected)
+        }
         let observed = onlyIfUnchanged ? reference : databases.first(where: { $0.id == reference.id }) ?? reference
         let request = KeyFilePreferenceRequest()
         keyFileRequests[reference.id]?.cancel()

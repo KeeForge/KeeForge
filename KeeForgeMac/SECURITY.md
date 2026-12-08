@@ -30,7 +30,8 @@ form has itself unlocked the database, the form saves it as the database's key
 file the way Set Key File does: a read-only bookmark and the file's name in the
 database list, never its bytes. It saves only while the list still holds the
 key file and master-key change the attempt started from, so a Change Master
-Key or a newer key-file choice is never overwritten. A failed or superseded
+Key or a newer key-file choice, finished or still running, is never
+overwritten. A failed or superseded
 attempt, a Touch ID unlock, or Clear for that attempt saves nothing.
 
 Reconnect for a WebDAV or FTP database (recovery page, status card, notice,
