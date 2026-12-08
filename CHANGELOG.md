@@ -32,6 +32,7 @@
 
 ### Fixes
 
+- On Mac, a key file you choose on a database's unlock screen is now remembered for that database once it unlocks it, so you no longer pick it again after quitting KeeForge (#374). A key file that didn't unlock the database is never saved. Clear Key File in the Databases window still removes it.
 - Fix saving a database whose text has `<` or `&` followed by an accent or other combining mark, or that keeps a protected value KeeForge doesn't show starting with one, which made the saved file fail to open.
 - On Mac, the SSH agent now starts for accounts with long names (#309). When the socket path in the app's container would be longer than macOS allows, the agent uses a shorter location, and Settings → SSH Agent says when the path is still too long. Existing `~/.ssh/config` lines keep working.
 - A login created with AutoFill's Create Login for This Site now shows up in KeeForge as soon as you return to an unlocked cloud database (#323). Sync Now uploads waiting AutoFill changes first, no longer offers to merge a change that is only waiting to upload, and says plainly when changes are saved on this device but not uploaded yet (#324).

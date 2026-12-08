@@ -158,14 +158,16 @@ private final class PanelSession: MacUnlockSession {
     var biometricUnlockAvailability: DatabaseViewModel.BiometricUnlockAvailability = .none
     var canRelinkDatabaseFile = false
     var keyFileAssociation: MacKeyFileAssociation?
+    var databaseReference = MacLockedPageFixtures.reference(filename: "vault.kdbx")
     private(set) var relinked: [URL] = []
     private(set) var unlockedWith: [(password: String, keyFileData: Data?)] = []
 
-    func unlock(password: String, keyFileData: Data?) async {
+    func unlock(password: String, keyFileData: Data?) async -> Bool {
         unlockedWith.append((password, keyFileData))
         state = .error(DatabaseOpenFailure(title: "Couldn't Unlock Database", summary: "Wrong key", technicalDetails: "",
             errorCode: "auth.invalid_credentials", category: .authentication, countsTowardFailedAttempts: true,
             canChooseDifferentFile: false))
+        return false
     }
 
     func unlockWithBiometrics() async -> DatabaseViewModel.BiometricUnlockOutcome { .cancelled }

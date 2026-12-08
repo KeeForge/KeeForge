@@ -1398,7 +1398,9 @@ final class DatabaseViewModel {
         return min(30, pow(2, Double(failedAttempts - 2)))
     }
 
-    func unlock(password: String, keyFileData: Data? = nil) async {
+    /// Whether this attempt unlocked the database; false when it failed or another attempt or a lock superseded it.
+    @discardableResult
+    func unlock(password: String, keyFileData: Data? = nil) async -> Bool {
         let failedAttemptsBeforeAttempt = failedAttempts
         if let until = lockoutUntil, Date.now < until {
             let seconds = Int(ceil(until.timeIntervalSinceNow))
@@ -1412,7 +1414,7 @@ final class DatabaseViewModel {
             )
             canRemoveMissingDocumentsFile = false
             state = .error(lockoutFailure(seconds: seconds, diagnostics: diagnostics))
-            return
+            return false
         }
 
         let attempt = prepareForUnlock()
@@ -1462,7 +1464,7 @@ final class DatabaseViewModel {
             await cachePublication?.value
             try await applyCloudReadReference(cloudReadReference)
 
-            guard finishUnlockAttempt(attempt) else { return }
+            guard finishUnlockAttempt(attempt) else { return false }
             let readCycle = lockCycleID
             sessionKeyFileData = keyFileData
             keyCommitPublicationPermit?.close()
@@ -1482,12 +1484,13 @@ final class DatabaseViewModel {
                 keys: QuickUnlockKeys(storedKey: quickLaunchKey, expressKey: hardwareKey == nil ? unlockPayload.expressKey : nil),
                 masterKeyEntered: true, actionID: attempt, expectedCycle: readCycle)
             guard readCycle == lockCycleID, case .unlocked = state,
-                  keyCommitPublicationActionID == attempt else { return }
+                  keyCommitPublicationActionID == attempt else { return true }
             if completed { await mergePendingLocalSaves() }
+            return true
         } catch {
             await cachePublication?.value
             try? await applyCloudReadReference(cloudReadReference)
-            guard finishUnlockAttempt(attempt) else { return }
+            guard finishUnlockAttempt(attempt) else { return false }
             let diagnostics = makeUnlockDiagnostics(
                 unlockMethod: .password,
                 passwordSupplied: password.isEmpty == false,
@@ -1497,6 +1500,7 @@ final class DatabaseViewModel {
                 cloudSyncStatus: cloudSyncStatus
             )
             handleUnlockFailure(error, diagnostics: diagnostics)
+            return false
         }
     }
 

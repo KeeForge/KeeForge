@@ -295,7 +295,8 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.lockCycleID, cycle + 1)
         XCTAssertNil(vm.lastLockCause, "A session that never opened has no lock cause")
         await gate.release()
-        await unlock.value
+        let didUnlock = await unlock.value
+        XCTAssertFalse(didUnlock, "A cancelled attempt does not report an unlock")
         XCTAssertState(vm.state, is: .locked)
         XCTAssertNil(vm.rootGroup)
         XCTAssertNil(vm.compositeKey)
@@ -371,8 +372,11 @@ final class DatabaseViewModelTests: XCTestCase {
     func testUnlockWithCorrectPasswordTransitionsToUnlocked() async throws {
         let vm = try makeViewModel()
 
-        await vm.unlock(password: fixturePassword)
+        let wrongAttemptUnlocked = await vm.unlock(password: "wrong")
+        let didUnlock = await vm.unlock(password: fixturePassword)
 
+        XCTAssertFalse(wrongAttemptUnlocked)
+        XCTAssertTrue(didUnlock)
         XCTAssertState(vm.state, is: .unlocked)
         XCTAssertNotNil(vm.rootGroup)
         XCTAssertFalse(vm.rootGroup?.allEntries.isEmpty ?? true)

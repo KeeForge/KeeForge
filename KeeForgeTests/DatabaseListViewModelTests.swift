@@ -241,6 +241,34 @@ final class DatabaseListViewModelTests: XCTestCase {
         }
     }
 
+    func testAKeyFileRememberedAfterUnlockNeverCancelsAChoiceStillRunning() async throws {
+        let setup = try await makePreferenceDatabase()
+        defer { setup.database.lock() }
+        let gate = InFlightSaveGate()
+        let list = DatabaseListViewModel(keyFileBookmarkOperation: { url in
+            await gate.parkFirstCall()
+            return try await Task.detached { try SecurityScopedBookmarkManager.makeBookmarkData(for: url, readOnly: true) }.value
+        })
+        let explicit = Task { try await list.setKeyFile(url: setup.secondKeyURL, for: setup.reference) }
+        do {
+            try await gate.firstCallStarted(for: explicit)
+            do {
+                try await list.setKeyFile(url: setup.firstKeyURL, for: setup.reference, onlyIfUnchanged: true)
+                XCTFail("Remembering must yield to a choice that is still running")
+            } catch {
+                XCTAssertEqual((error as? DatabaseListStore.KeyFilePreferenceError)?.outcome, .rejected)
+            }
+            await gate.releaseFirstCall()
+            try await explicit.value
+            XCTAssertEqual(DatabaseListStore.databases.first { $0.id == setup.reference.id }?.keyFileFilename,
+                           setup.secondKeyURL.lastPathComponent)
+        } catch {
+            await gate.releaseFirstCall()
+            _ = await explicit.result
+            throw error
+        }
+    }
+
     func testAutomaticBookmarkRenewalCannotRevertASelectionPublishedDuringResolution() async throws {
         let setup = try await makePreferenceDatabase()
         defer { setup.database.lock() }
