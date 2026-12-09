@@ -798,7 +798,7 @@ final class MacSSHAgentControllerTests: XCTestCase {
     /// The team-prefixed group container path is 73 bytes plus the account
     /// name, which fits names of up to 30 bytes.
     func testALongAccountNameMovesTheSocketToTheGroupContainer() {
-        for (account, fits) in [(String(repeating: "a", count: 21), true), (String(repeating: "a", count: 30), true), (String(repeating: "a", count: 31), false)] {
+        for (account, fits) in [(String(repeating: "a", count: 21), true), (String(repeating: "a", count: 34), true), (String(repeating: "a", count: 35), false)] {
             XCTAssertFalse(LocalSocketServer.fitsAddress(Self.uuidContainerHome(account) + "/ssh-agent.sock"))
 
             let path = MacSSHAgentController.socketPath(home: Self.uuidContainerHome(account), groupContainer: Self.groupContainer(account))

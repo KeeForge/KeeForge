@@ -130,7 +130,7 @@ try:
         actual = plistlib.load(source)
     expected = {
         "com.apple.security.app-sandbox": True,
-        "com.apple.security.application-groups": [sys.argv[2] + ".com.keevault.browser"],
+        "com.apple.security.application-groups": [sys.argv[2] + ".com.keevault.app"],
     }
     if actual != expected or actual["com.apple.security.app-sandbox"] is not True:
         sys.exit(1)
@@ -148,8 +148,8 @@ import plistlib, sys
 try:
     with open(sys.argv[1], "rb") as source:
         groups = plistlib.load(source).get("com.apple.security.application-groups")
-    browser = [g for g in groups if isinstance(g, str) and g.endswith("com.keevault.browser")]
-    if browser != [sys.argv[2] + ".com.keevault.browser"]:
+    browser = [g for g in groups if isinstance(g, str) and g.endswith(".com.keevault.app")]
+    if browser != [sys.argv[2] + ".com.keevault.app"]:
         sys.exit(1)
 except Exception:
     sys.exit(1)

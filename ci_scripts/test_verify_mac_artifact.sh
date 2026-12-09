@@ -31,10 +31,10 @@ for CASE in valid missing signature runtime sandbox group extra cs debug malform
 import plistlib, sys
 case = sys.argv[2]
 host_team = "OTHER" if case == "host-team" else "FIXTURE"
-e = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": [host_team + ".com.keevault.browser"]}
-app = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": ["group.com.keevault.shared", "FIXTURE.com.keevault.browser"]}
+e = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": [host_team + ".com.keevault.app"]}
+app = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": ["group.com.keevault.shared", "FIXTURE.com.keevault.app"]}
 if case == "app-missing-group": app["com.apple.security.application-groups"] = ["group.com.keevault.shared"]
-if case == "app-other-group": app["com.apple.security.application-groups"].append("OTHER.com.keevault.browser")
+if case == "app-other-group": app["com.apple.security.application-groups"].append("OTHER.com.keevault.app")
 with open(sys.argv[3], "wb") as f:
     plistlib.dump(app, f)
 if case == "sandbox": e["com.apple.security.app-sandbox"] = False
