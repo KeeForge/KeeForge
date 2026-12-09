@@ -85,9 +85,9 @@ final class DropboxCloudProviderTests: XCTestCase {
                 }
             }
             let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
             for _ in 0..<2 {
-                guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+                guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
                     return XCTFail("Unknown SDK request must never be sent again")
                 }
             }

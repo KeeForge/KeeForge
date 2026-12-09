@@ -311,7 +311,7 @@ final class FTPCloudProviderTests: XCTestCase {
                 } else { XCTAssertNil(error as? CloudUploadFailure) }
             }
             let owner = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), preflightMismatch ? .ready : .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), preflightMismatch ? .ready : .unresolved)
             XCTAssertEqual(owner.marker.attemptIsFenced == true, preflightMismatch)
             XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(owner), context.payload)
             XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
@@ -328,7 +328,7 @@ final class FTPCloudProviderTests: XCTestCase {
             } else {
                 XCTAssertEqual(server.file("journal.kdbx")?.data, context.payload)
                 for _ in 0..<2 {
-                    guard case .retained? = try await CloudDatabaseSaver.deliver(owner, reference: reference, environment: environment) else {
+                    guard case .conflict? = try await CloudDatabaseSaver.deliver(owner, reference: reference, environment: environment) else {
                         return XCTFail("Lost install reply remains uncertain")
                     }
                 }

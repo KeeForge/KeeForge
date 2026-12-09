@@ -8,7 +8,7 @@ enum CloudJournalDecision {
     static func driveUploadRecoveryIssue(for marker: PendingUploadQueue.Marker) -> CloudSyncIssue? {
         guard marker.binding?.provider == CloudProviderKind.googleDrive.rawValue,
               marker.uploadAttemptID != nil, marker.attemptIsFenced != true,
-              marker.confirmedAt == nil, marker.attemptOutcomeUnknown != true else { return nil }
+              marker.confirmedAt == nil else { return nil }
         return marker.uploadRecoveryIssue ?? .uploadResponseLost
     }
 

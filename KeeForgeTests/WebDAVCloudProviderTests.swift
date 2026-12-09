@@ -289,15 +289,16 @@ final class WebDAVCloudProviderTests: XCTestCase {
                 else { XCTAssertNil(error as? CloudUploadFailure) }
             }
             let owner = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), .unresolved, "No status after dispatch proves the PUT did not commit")
+            XCTAssertTrue(owner.marker.isConflicted)
             XCTAssertFalse(owner.marker.attemptIsFenced == true)
             XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(owner), context.payload)
             XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
             XCTAssertEqual(puts.value, 1)
             if status == 412 { XCTAssertEqual(hiddenCommits.bytes, context.payload) }
             for _ in 0..<2 {
-                guard case .retained? = try await CloudDatabaseSaver.deliver(owner, reference: reference, environment: environment) else {
-                    return XCTFail("Unknown PUT remains owned")
+                guard case .conflict? = try await CloudDatabaseSaver.deliver(owner, reference: reference, environment: environment) else {
+                    return XCTFail("Unknown PUT remains owned and is never resent")
                 }
             }
             XCTAssertEqual(puts.value, 1)
