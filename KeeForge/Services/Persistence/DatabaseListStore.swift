@@ -610,6 +610,7 @@ enum DatabaseListStore {
                     QuickUnlockKeychain.removeMasterKeyEntry(for: removed.id)
                     try? FileManager.default.removeItem(at: cacheLocation(for: removed))
                     try? FileManager.default.removeItem(at: databaseBackupDirectoryURL(for: removed))
+                    if removed.isCloudBacked { try? PendingUploadQueue.retireCreations(forDatabase: removed.id) }
                     if activeAutoFillDatabaseID == removed.id { activeAutoFillDatabaseID = nil }
                     CredentialIdentityStoreManager.removeIdentities(forDatabase: removed.id, includingLegacyIdentifiers: receipt.wasActive)
                     return .removed

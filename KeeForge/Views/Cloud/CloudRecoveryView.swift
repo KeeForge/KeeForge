@@ -129,6 +129,7 @@ struct CloudRecoveryView: View {
         failure = nil
         do {
             let listing = try await Task.detached {
+                try? CloudFileCreationCoordinator.completeRegisteredCreations()
                 try? PendingUploadQueue.cleanCompletedCreationPayloads()
                 try? PendingUploadQueue.cleanCompletedConflictCopyAttempts()
                 return try PendingUploadQueue.listCreationsForRecovery()
