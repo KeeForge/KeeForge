@@ -3892,10 +3892,11 @@ final class DatabaseViewModel {
     }
 
     func refreshLocalConflictRecovery() async {
-        guard let observed = saveConflict, !databaseReference.isCloudBacked else { return }
+        // A save acting on the conflict holds its own admission until it settles; that is not pending recovery.
+        guard let observed = saveConflict, !databaseReference.isCloudBacked, !isSaving else { return }
         let cycle = lockCycleID
         let required = await localConflictRequiresRecovery()
-        guard cycle == lockCycleID, saveConflict == observed else { return }
+        guard cycle == lockCycleID, saveConflict == observed, !isSaving else { return }
         var current = observed
         current.requiresLocalRecovery = required
         saveConflict = current

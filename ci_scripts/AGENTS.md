@@ -25,7 +25,7 @@
 
 `project.yml` runs both as XcodeGen's `postGenCommand`, so they run on every `xcodegen generate`, locally and in CI.
 
-- `validate_architecture.py` rejects a SwiftUI import under `KeeForge/ViewModels/` and a direct `SettingsService` preference write in `SettingsView.swift`. It is a narrow regression guard, not a review of workflow ownership.
+- `validate_architecture.py` rejects a SwiftUI import under `KeeForge/ViewModels/`, a direct `SettingsService` preference write in `SettingsView.swift`, and any reference to cloud-upload machinery (the upload queue, drainer, cloud saver or sync coordinator, live uploads, a cloud provider, or adding a cloud database) in `KDBXCompatibilityTests.swift`, which keeps the compatibility gate about the KDBX format (`../KeeForgeTests/AGENTS.md`, Compatibility matrix). It is a narrow regression guard, not a review of workflow ownership.
 - `validate_cloud_test_schemes.py` enforces the partition below.
 
 ## RC test partition
@@ -42,7 +42,7 @@ The Xcode Cloud archive workflow is described in `../.agents/skills/prepare-rele
 
 ## KDBX Compatibility Gate
 
-`run_kdbx_compatibility_gate.sh` proves that databases KeeForge writes open correctly in another KeePass implementation. It runs `KDBXCompatibilityTests`, exports every `.kdbx` the suite wrote, and verifies each one with KeePassXC's `keepassxc-cli`.
+`run_kdbx_compatibility_gate.sh` proves that databases KeeForge writes open correctly in another KeePass implementation. It runs `KDBXCompatibilityTests`, exports every `.kdbx` the suite wrote, and verifies each one with KeePassXC's `keepassxc-cli`. A failure there must be a format problem, so the class holds format tests only; cloud and AutoFill save flows live in their own suites.
 
 **When it is required:** before every release candidate, once per platform, and both runs must pass before any external distribution. No CI runs it, because neither GitHub runners nor Xcode Cloud install KeePassXC, so the owner runs it on the designated test machine, or locally as a fallback. Also run it when a change touches the compatibility matrix (see `../KeeForge/AGENTS.md`).
 

@@ -51,7 +51,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
                 XCTFail("Lost acknowledgement cannot settle or be retried internally")
             } catch { XCTAssertNil(error as? CloudUploadFailure, "Post-dispatch uncertainty is not rejection proof") }
             let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
             XCTAssertNotNil(retained.marker.uploadAttemptID)
             XCTAssertFalse(retained.marker.attemptIsFenced == true)
             let before = probe.puts
@@ -59,7 +59,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTAssertEqual(before.first?.value(forHTTPHeaderField: "If-Match"),
                 scenario.0 <= OneDriveCloudProvider.simpleUploadByteLimit && scenario.1 ? "base-rev" : nil)
             for _ in 0..<2 {
-                guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+                guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
                     return XCTFail("An unresolved attempt must remain retained")
                 }
             }
@@ -92,11 +92,11 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTFail("Expected current-request rejection")
         } catch let failure as CloudUploadFailure { XCTAssertEqual(failure.outcome, .uncertain) }
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
         XCTAssertFalse(retained.marker.attemptIsFenced == true)
         XCTAssertEqual(probe.puts.count, 1)
         XCTAssertEqual(probe.acceptedBytes, context.payload)
-        guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+        guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
             return XCTFail("An unobserved commit cannot be retried")
         }
         XCTAssertEqual(probe.puts.count, 1)
