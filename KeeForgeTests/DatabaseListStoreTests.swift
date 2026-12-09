@@ -878,6 +878,26 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, unknownID)
     }
 
+    func testMarkDatabaseOpenedWaitsOutAConcurrentListWriterInsteadOfDroppingTheDate() async throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "opened.kdbx"))
+        // Unlock publishes the AutoFill cache concurrently, holding the list lock while it writes.
+        let held = DispatchSemaphore(value: 0)
+        let holder = Thread {
+            _ = try? DatabaseListStore.withLocalCacheReference(reference, allowNewReference: false) {
+                held.signal()
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        holder.start()
+        XCTAssertEqual(held.wait(timeout: .now() + 5), .success)
+        let openedDate = Date(timeIntervalSince1970: 3_000)
+
+        await Task.detached { DatabaseListStore.markDatabaseOpened(id: reference.id, at: openedDate) }.value
+
+        let stored = try XCTUnwrap(DatabaseListStore.databases.first(where: { $0.id == reference.id }))
+        XCTAssertEqual(stored.lastOpenedAt, openedDate)
+    }
+
     func testMarkDatabaseOpenedOnDisabledDatabaseKeepsPreviousActivePointer() throws {
         let active = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "active.kdbx"))
         DatabaseListStore.markDatabaseOpened(id: active.id)

@@ -1625,7 +1625,8 @@ enum DatabaseListStore {
     }
 
     static func markDatabaseOpened(id: UUID, observed: DatabaseReference? = nil, at date: Date = .now) {
-        let result = mutateRegistry { rows -> RegistryDecision<Bool> in
+        // mutateRegistry only tries the list lock; a concurrent list writer (unlock's cache publication) would drop the date.
+        let result = withStateLock { mutateRegistry { rows -> RegistryDecision<Bool> in
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return .missing }
             rows[index].lastOpenedAt = date
             if let observed, observed.id == id, observed.bookmarkData == rows[index].bookmarkData,
@@ -1633,7 +1634,7 @@ enum DatabaseListStore {
                 rows[index].hasUnverifiedRelink = false
             }
             return .write(rows[index].autoFillEnabled)
-        }
+        } }
         if case .durable(true) = result { activeAutoFillDatabaseID = id }
     }
 
