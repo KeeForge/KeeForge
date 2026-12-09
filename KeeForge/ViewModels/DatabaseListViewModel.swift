@@ -484,7 +484,7 @@ final class DatabaseListViewModel {
                 databaseId: conflictedId,
                 kind: .conflict,
                 title: String(localized: "Pending Upload Conflict"),
-                message: String(localized: "A change saved through AutoFill couldn’t be uploaded because the copy of this database in the cloud changed since. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device.")
+                message: String(localized: "A pending change couldn’t be uploaded, either because the copy of this database in the cloud changed or because KeeForge couldn’t confirm that the upload reached it. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device.")
             )
         }
 

@@ -304,7 +304,11 @@ final class CredentialProviderSaveTests: XCTestCase {
         let environment = makeLiveCloudEnvironment(local: .autoFillExtension, recorder: recorder)
         guard case .saved = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData,
             title: "First Save", environment: environment) else { return XCTFail("Expected first save") }
-        let attempting = try markAttempting(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first))
+        // The host app's drainer would settle an attempt no live upload owns as unresolved.
+        let attemptID = UUID()
+        CloudDatabaseSaver.LiveUploads.shared.begin(attemptID, database: reference.id)
+        defer { CloudDatabaseSaver.LiveUploads.shared.end(attemptID) }
+        let attempting = try markAttempting(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first), attemptID: attemptID)
         let nextReference = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let source = try Data(contentsOf: cacheURL)
@@ -365,9 +369,9 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 2)
     }
 
-    private func markAttempting(_ stored: PendingUploadQueue.StoredMarker) throws -> PendingUploadQueue.StoredMarker {
+    private func markAttempting(_ stored: PendingUploadQueue.StoredMarker, attemptID: UUID = UUID()) throws -> PendingUploadQueue.StoredMarker {
         var stored = stored
-        stored.marker.uploadAttemptID = UUID()
+        stored.marker.uploadAttemptID = attemptID
         stored.marker.attemptIsFenced = false
         let updated = try PendingUploadQueue.update(stored)
         XCTAssertEqual(CloudJournalDecision.state(of: updated.marker), .attempting)

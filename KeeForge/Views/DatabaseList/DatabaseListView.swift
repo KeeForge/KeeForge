@@ -441,7 +441,7 @@ struct DatabaseListView: View {
                 pendingUploadDiscardTarget = nil
             }
         } message: { target in
-            Text("The pending change for “\(target.displayName)” could not be uploaded because the copy in the cloud changed. KeeForge keeps a timestamped backup on this device before discarding it.")
+            Text("The pending change for “\(target.displayName)” couldn’t be uploaded, or KeeForge couldn’t confirm that it was. KeeForge keeps a timestamped backup on this device before discarding it.")
         }
     }
 

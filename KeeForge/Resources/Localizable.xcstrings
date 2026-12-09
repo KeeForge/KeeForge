@@ -5872,110 +5872,6 @@
         }
       }
     },
-    "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine über AutoFill gespeicherte Änderung konnte nicht hochgeladen werden, weil sich die Cloud-Kopie geändert hat. Führe sie in diese Datenbank zusammen, um sie hochzuladen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un cambio guardado mediante el autorrelleno no se pudo cargar porque la copia de la nube cambió. Combínalo con esta base de datos para cargarlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une modification enregistrée via le remplissage automatique n'a pas pu être envoyée, car la copie du cloud a changé. Fusionnez-la dans cette base de données pour l'envoyer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una modifica salvata tramite l'inserimento automatico non è stata caricata perché la copia nel cloud è cambiata. Uniscila a questo database per caricarla."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラウドのコピーが変更されたため、自動入力で保存された変更をアップロードできませんでした。このデータベースにマージしてアップロードしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение, сохранённое через автозаполнение, не удалось отправить, потому что облачная копия изменилась. Объедините его с этой базой данных, чтобы отправить."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由于云端副本已更改，通过自动填充保存的更改无法上传。请将其合并到此数据库中以上传。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由於雲端副本已變更，透過自動填寫儲存的變更無法上傳。請將其合併到此資料庫中以上傳。"
-          }
-        }
-      }
-    },
-    "A change saved through AutoFill couldn’t be uploaded because the copy of this database in the cloud changed since. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine über AutoFill gespeicherte Änderung konnte nicht hochgeladen werden, weil die Kopie dieser Datenbank in der Cloud seitdem geändert wurde. Öffne die Datenbank, um die Änderung darin zusammenzuführen. Du kannst auch eine Kopie exportieren, um sie in einer anderen KeePass-App zusammenzuführen, oder den ausstehenden Upload verwerfen. KeeForge behält eine Sicherungskopie der verworfenen Änderung auf diesem Gerät."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un cambio guardado mediante el autorrelleno no se pudo cargar porque la copia de esta base de datos en la nube cambió desde entonces. Abre la base de datos para combinar el cambio con ella. También puedes exportar una copia para combinarla en otra app de KeePass, o descartar la carga pendiente. KeeForge conserva una copia de seguridad del cambio descartado en este dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une modification enregistrée via le remplissage automatique n'a pas pu être envoyée, car la copie de cette base de données dans le cloud a changé depuis. Ouvrez la base de données pour y fusionner la modification. Vous pouvez aussi exporter une copie pour la fusionner dans une autre app KeePass, ou ignorer l'envoi en attente. KeeForge conserve une sauvegarde de la modification ignorée sur cet appareil."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una modifica salvata tramite l'inserimento automatico non è stata caricata perché nel frattempo la copia di questo database nel cloud è cambiata. Apri il database per unirvi la modifica. Puoi anche esportare una copia per unirla in un'altra app KeePass oppure scartare il caricamento in sospeso. KeeForge conserva su questo dispositivo un backup della modifica scartata."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動入力で保存された変更をアップロードできませんでした。その後にクラウド上のこのデータベースのコピーが変更されたためです。データベースを開いて、変更をマージしてください。コピーを書き出して他の KeePass App でマージするか、保留中のアップロードを破棄することもできます。破棄した変更のバックアップは、このデバイスに保持されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение, сохранённое через автозаполнение, не удалось отправить, потому что копия этой базы данных в облаке с тех пор изменилась. Откройте базу данных, чтобы объединить с ней это изменение. Можно также экспортировать копию и объединить её в другом приложении KeePass или отменить ожидающую отправку. KeeForge сохранит на этом устройстве резервную копию отменённого изменения."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过自动填充保存的更改无法上传，因为此数据库在云端的副本此后已发生变化。请打开数据库以将更改合并进去。你也可以导出副本并在其他 KeePass App 中合并，或放弃待处理的上传。KeeForge 会在此设备上保留已放弃更改的备份。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過自動填寫儲存的變更無法上傳，因為此資料庫在雲端的副本此後已變更。請開啟資料庫以將變更合併進去。你也可以匯出副本並在其他 KeePass App 中合併，或捨棄待處理的上傳。KeeForge 會在此裝置上保留已捨棄變更的備份。"
-          }
-        }
-      }
-    },
     "A clearer Recycle Bin" : {
       "localizations" : {
         "de" : {
@@ -6608,6 +6504,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "某個上層群組已從搜尋與自動填寫中隱藏。關閉此設定即可仍顯示此群組。"
+          }
+        }
+      }
+    },
+    "A pending change couldn’t be uploaded, either because the copy of this database in the cloud changed or because KeeForge couldn’t confirm that the upload reached it. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine ausstehende Änderung konnte nicht hochgeladen werden, entweder weil die Kopie dieser Datenbank in der Cloud geändert wurde oder weil KeeForge nicht bestätigen konnte, dass der Upload angekommen ist. Öffne die Datenbank, um die Änderung darin zusammenzuführen. Du kannst auch eine Kopie exportieren, um sie in einer anderen KeePass-App zusammenzuführen, oder den ausstehenden Upload verwerfen. KeeForge behält eine Sicherungskopie der verworfenen Änderung auf diesem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un cambio pendiente no se pudo cargar, porque la copia de esta base de datos en la nube cambió o porque KeeForge no pudo confirmar que la carga llegara. Abre la base de datos para combinar el cambio con ella. También puedes exportar una copia para combinarla en otra app de KeePass, o descartar la carga pendiente. KeeForge conserva una copia de seguridad del cambio descartado en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une modification en attente n'a pas pu être envoyée, soit parce que la copie de cette base de données dans le cloud a changé, soit parce que KeeForge n'a pas pu confirmer que l'envoi est arrivé. Ouvrez la base de données pour y fusionner la modification. Vous pouvez aussi exporter une copie pour la fusionner dans une autre app KeePass, ou ignorer l'envoi en attente. KeeForge conserve une sauvegarde de la modification ignorée sur cet appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una modifica in sospeso non è stata caricata, perché la copia di questo database nel cloud è cambiata oppure perché KeeForge non ha potuto confermare che il caricamento sia arrivato. Apri il database per unirvi la modifica. Puoi anche esportare una copia per unirla in un'altra app KeePass oppure scartare il caricamento in sospeso. KeeForge conserva su questo dispositivo un backup della modifica scartata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留中の変更をアップロードできませんでした。クラウド上のこのデータベースのコピーが変更されたか、アップロードが届いたことを KeeForge が確認できなかったためです。データベースを開いて、変更をマージしてください。コピーを書き出して他の KeePass App でマージするか、保留中のアップロードを破棄することもできます。破棄した変更のバックアップは、このデバイスに保持されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ожидающее изменение не удалось отправить: либо копия этой базы данных в облаке изменилась, либо KeeForge не смог подтвердить, что отправка дошла. Откройте базу данных, чтобы объединить с ней это изменение. Можно также экспортировать копию и объединить её в другом приложении KeePass или отменить ожидающую отправку. KeeForge сохранит на этом устройстве резервную копию отменённого изменения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待处理的更改无法上传，原因是此数据库在云端的副本已发生变化，或 KeeForge 无法确认上传已送达。请打开数据库以将更改合并进去。你也可以导出副本并在其他 KeePass App 中合并，或放弃待处理的上传。KeeForge 会在此设备上保留已放弃更改的备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待處理的變更無法上傳，原因是此資料庫在雲端的副本已變更，或 KeeForge 無法確認上傳已送達。請開啟資料庫以將變更合併進去。你也可以匯出副本並在其他 KeePass App 中合併，或捨棄待處理的上傳。KeeForge 會在此裝置上保留已捨棄變更的備份。"
+          }
+        }
+      }
+    },
+    "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine ausstehende Änderung konnte nicht hochgeladen werden, oder KeeForge konnte den Upload nicht bestätigen. Führe sie in diese Datenbank zusammen, um sie hochzuladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un cambio pendiente no se pudo cargar, o KeeForge no pudo confirmar que se cargara. Combínalo con esta base de datos para cargarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une modification en attente n'a pas pu être envoyée, ou KeeForge n'a pas pu confirmer son envoi. Fusionnez-la dans cette base de données pour l'envoyer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una modifica in sospeso non è stata caricata, oppure KeeForge non ha potuto confermarne il caricamento. Uniscila a questo database per caricarla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留中の変更をアップロードできなかったか、アップロードされたことを KeeForge が確認できませんでした。このデータベースにマージしてアップロードしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ожидающее изменение не удалось отправить, или KeeForge не смог подтвердить его отправку. Объедините его с этой базой данных, чтобы отправить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待处理的更改无法上传，或 KeeForge 无法确认其已上传。请将其合并到此数据库中以上传。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待處理的變更無法上傳，或 KeeForge 無法確認其已上傳。請將其合併到此資料庫中以上傳。"
           }
         }
       }
@@ -78680,54 +78680,54 @@
         }
       }
     },
-    "The pending change for “%@” could not be uploaded because the copy in the cloud changed. KeeForge keeps a timestamped backup on this device before discarding it." : {
+    "The pending change for “%@” couldn’t be uploaded, or KeeForge couldn’t confirm that it was. KeeForge keeps a timestamped backup on this device before discarding it." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die ausstehende Änderung für „%@“ konnte nicht hochgeladen werden, weil die Kopie in der Cloud geändert wurde. KeeForge behält vor dem Verwerfen eine Sicherungskopie mit Zeitstempel auf diesem Gerät."
+            "value" : "Die ausstehende Änderung für „%@“ konnte nicht hochgeladen werden, oder KeeForge konnte den Upload nicht bestätigen. KeeForge behält vor dem Verwerfen eine Sicherungskopie mit Zeitstempel auf diesem Gerät."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El cambio pendiente de «%@» no se pudo cargar porque la copia en la nube cambió. KeeForge conserva una copia de seguridad con marca de tiempo en este dispositivo antes de descartarlo."
+            "value" : "El cambio pendiente de «%@» no se pudo cargar, o KeeForge no pudo confirmar que se cargara. KeeForge conserva una copia de seguridad con marca de tiempo en este dispositivo antes de descartarlo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La modification en attente pour « %@ » n'a pas pu être envoyée, car la copie dans le cloud a changé. KeeForge conserve une sauvegarde horodatée sur cet appareil avant de l'abandonner."
+            "value" : "La modification en attente pour « %@ » n'a pas pu être envoyée, ou KeeForge n'a pas pu confirmer son envoi. KeeForge conserve une sauvegarde horodatée sur cet appareil avant de l'abandonner."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non è stato possibile caricare la modifica in sospeso per “%@” perché la copia nel cloud è cambiata. KeeForge conserva su questo dispositivo un backup con data e ora prima di scartarla."
+            "value" : "Non è stato possibile caricare la modifica in sospeso per “%@”, oppure KeeForge non ha potuto confermarne il caricamento. KeeForge conserva su questo dispositivo un backup con data e ora prima di scartarla."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "クラウド上のコピーが変更されたため、「%@」の保留中の変更をアップロードできませんでした。破棄する前に、日時を付けたバックアップをこのデバイスに保存します。"
+            "value" : "「%@」の保留中の変更をアップロードできなかったか、アップロードされたことを KeeForge が確認できませんでした。破棄する前に、日時を付けたバックアップをこのデバイスに保存します。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ожидающее изменение для «%@» не удалось отправить, потому что копия в облаке изменилась. Перед отменой KeeForge сохраняет на этом устройстве резервную копию с отметкой времени."
+            "value" : "Ожидающее изменение для «%@» не удалось отправить, или KeeForge не смог подтвердить его отправку. Перед отменой KeeForge сохраняет на этом устройстве резервную копию с отметкой времени."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由于云端的副本已发生变化，“%@”的待处理更改无法上传。KeeForge 会在丢弃该更改前，在此设备上保留带时间戳的备份。"
+            "value" : "“%@”的待处理更改无法上传，或 KeeForge 无法确认其已上传。KeeForge 会在丢弃该更改前，在此设备上保留带时间戳的备份。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由於雲端的副本已變更，「%@」的待處理更動無法上傳。KeeForge 會在捨棄該更動前，在此裝置上保留帶時間戳記的備份。"
+            "value" : "「%@」的待處理更動無法上傳，或 KeeForge 無法確認其已上傳。KeeForge 會在捨棄該更動前，在此裝置上保留帶時間戳記的備份。"
           }
         }
       }
