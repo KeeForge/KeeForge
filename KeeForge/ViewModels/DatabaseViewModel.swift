@@ -3290,7 +3290,10 @@ final class DatabaseViewModel {
         // A pending local save is ciphertext under the old key: it has to be
         // in the file before the key changes, or it can never be merged.
         let pendingMerge = await mergePendingLocalSaves()
-        guard case .unlocked = state, let compositeKey, let openTimeSHA512 else {
+        let databaseID = databaseReference.id
+        // The owner flock can wait on file-provider IO; keep it off the main actor.
+        let hasPendingLocalSaves = await Task.detached { PendingLocalSaveStore.hasSaves(for: databaseID) }.value
+        guard case .unlocked = state, let compositeKey, let openTimeSHA512, databaseReference.id == databaseID else {
             throw RekeyError.sessionUnavailable
         }
         guard isReadOnly == false else {
@@ -3310,7 +3313,7 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked, pendingUploadMarkerCheck(databaseReference) {
             throw RekeyError.pendingUploadsExist
         }
-        guard PendingLocalSaveStore.hasSaves(for: databaseReference.id) == false else {
+        guard hasPendingLocalSaves == false else {
             // A save the changed file is holding up is a conflict to reload
             // out of, not something to wait for.
             if pendingMerge == .fileChangedSinceOpen { throw RekeyError.conflict }
@@ -5267,13 +5270,6 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked, databaseReference.cloudSyncPolicy == .manual {
             return nil
         }
-        // See `cacheDatabaseCopyForLocalDatabase`.
-        if databaseReference.isCloudBacked == false,
-           PendingLocalSaveStore.hasSaves(for: databaseReference.id) {
-            return Task {
-                _ = await mergePendingLocalSaves()
-            }
-        }
         let compositeKeyForStoreRefresh: SymmetricKey?
 
         if case .unlocked = state,
@@ -5285,6 +5281,11 @@ final class DatabaseViewModel {
         }
 
         return Task.detached(priority: .utility) {
+            // See `cacheDatabaseCopyForLocalDatabase`. Checked here because the owner flock can wait on file-provider IO.
+            if databaseReference.isCloudBacked == false, PendingLocalSaveStore.hasSaves(for: databaseReference.id) {
+                _ = await self.mergePendingLocalSaves()
+                return
+            }
             do {
                 let fingerprint = databaseReference.isCloudBacked
                     ? nil

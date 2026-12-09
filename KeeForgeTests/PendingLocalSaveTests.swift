@@ -1910,6 +1910,32 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: databaseURL), original)
     }
 
+    func testSharedCacheRefreshDoesNotWaitOnTheOwnerLockOnTheMainActor() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try TestDatabaseSupport.makeReference(for: databaseURL)
+        DatabaseListStore.testUpsert(reference)
+        let vm = DatabaseViewModel(databaseReference: reference)
+        // Another writer holds the owner flock, as a save does across file-provider IO and fsyncs.
+        let held = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let holder = Thread {
+            _ = try? PendingLocalSaveStore.withRelinkAuthorization(for: reference.id) {
+                held.signal()
+                _ = release.wait(timeout: .now() + 5)
+            }
+        }
+        holder.start()
+        XCTAssertEqual(held.wait(timeout: .now() + 5), .success)
+
+        let started = Date.now
+        let worker = vm.refreshSharedDatabaseCacheIfPossible()
+        let blocked = Date.now.timeIntervalSince(started)
+        release.signal()
+        await worker?.value
+
+        XCTAssertLessThan(blocked, 1, "The main actor waited on the owner lock")
+    }
+
     // MARK: - Helpers
 
     @discardableResult
