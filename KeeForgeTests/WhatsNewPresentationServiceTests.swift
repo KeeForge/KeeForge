@@ -28,7 +28,7 @@ final class WhatsNewPresentationServiceTests: XCTestCase {
             XCTAssertTrue(detail.contains("does not repair already damaged files"))
             XCTAssertTrue(detail.contains("saving entry notes"))
             XCTAssertTrue(detail.contains("readable backup"))
-            XCTAssertEqual(first.link?.url.absoluteString, "https://github.com/KeeForge/kdbx-recovery")
+            XCTAssertEqual(first.links.first?.url.absoluteString, "https://github.com/KeeForge/kdbx-recovery")
 
             let ids = release.features.map(\.id)
             XCTAssertEqual(ids.count, platform == .iOS ? 6 : 7)
@@ -127,7 +127,7 @@ final class WhatsNewPresentationServiceTests: XCTestCase {
         )
         XCTAssertEqual(macOSRelease.features.map(\.id), ["mac-native-app", "mac-multiple-databases"])
         XCTAssertEqual(
-            iOSRelease.features.first?.link?.url.absoluteString,
+            iOSRelease.features.first?.links.first?.url.absoluteString,
             "https://github.com/KeeForge/KeeForge/releases/latest"
         )
         XCTAssertTrue(String(localized: try XCTUnwrap(iOSRelease.features.last).detail).contains("Face ID"))
