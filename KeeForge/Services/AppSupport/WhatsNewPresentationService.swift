@@ -25,7 +25,7 @@ struct WhatsNewFeature: Identifiable, Sendable {
     let detail: LocalizedStringResource
     let systemImage: String
     let platforms: Set<WhatsNewPlatform>
-    let link: WhatsNewFeatureLink?
+    let links: [WhatsNewFeatureLink]
 
     init(
         id: String,
@@ -33,14 +33,14 @@ struct WhatsNewFeature: Identifiable, Sendable {
         detail: LocalizedStringResource,
         systemImage: String,
         platforms: Set<WhatsNewPlatform> = [.iOS, .macOS],
-        link: WhatsNewFeatureLink? = nil
+        links: [WhatsNewFeatureLink] = []
     ) {
         self.id = id
         self.title = title
         self.detail = detail
         self.systemImage = systemImage
         self.platforms = platforms
-        self.link = link
+        self.links = links
     }
 }
 
@@ -61,6 +61,51 @@ enum WhatsNewCatalog {
         let features: [WhatsNewFeature]
 
         switch version {
+        case "1.24.0":
+            features = [
+                WhatsNewFeature(
+                    id: "browser-extension",
+                    title: "Fill passwords in Chrome and Firefox",
+                    detail: "Add the KeeForge extension to Chrome or Firefox to fill your logins in one click, create a strong password when you sign up, and save new logins to KeeForge. Turn it on in Settings → Browsers.",
+                    systemImage: "puzzlepiece.extension",
+                    platforms: [.macOS],
+                    links: [
+                        URL(string: "https://chromewebstore.google.com/detail/jlnelpagadpmiinbcoiiakneicmdplda").map {
+                            WhatsNewFeatureLink(title: "Get the extension for Chrome", url: $0)
+                        },
+                        URL(string: "https://addons.mozilla.org/firefox/addon/keeforge/").map {
+                            WhatsNewFeatureLink(title: "Get the extension for Firefox", url: $0)
+                        },
+                    ].compactMap { $0 }
+                ),
+                WhatsNewFeature(
+                    id: "passkey-exchange-ios",
+                    title: "Bring your passkeys with you",
+                    detail: "Switching password managers? Move your passkeys into KeeForge, or out to another app, without setting each one up again. Moving them in needs iOS 26.4 or later.",
+                    systemImage: "person.badge.key",
+                    platforms: [.iOS]
+                ),
+                WhatsNewFeature(
+                    id: "passkey-exchange-mac",
+                    title: "Bring your passkeys with you",
+                    detail: "Switching password managers? Move your passkeys into KeeForge, or out to another app, without setting each one up again. Moving them in needs macOS 26.4 or later.",
+                    systemImage: "person.badge.key",
+                    platforms: [.macOS]
+                ),
+                WhatsNewFeature(
+                    id: "entry-templates",
+                    title: "Keep cards and IDs organized",
+                    detail: "Save a credit card, bank account, ID or private note with the right fields already set up, and card numbers and PINs hidden until you need them.",
+                    systemImage: "creditcard",
+                    platforms: [.iOS]
+                ),
+                WhatsNewFeature(
+                    id: "faster-and-smoother",
+                    title: "Faster and smoother",
+                    detail: "Large databases open and save much faster, and changes to cloud databases save right away while they upload in the background.",
+                    systemImage: "bolt"
+                ),
+            ]
         case "1.23.0":
             features = [
                 WhatsNewFeature(
@@ -69,9 +114,9 @@ enum WhatsNewCatalog {
                     detail: "KeeForge for Mac is rebuilt from the ground up as a native Mac app. Find it on the Mac App Store or download it from GitHub.",
                     systemImage: "macbook",
                     platforms: [.iOS],
-                    link: URL(string: "https://github.com/KeeForge/KeeForge/releases/latest").map {
-                        WhatsNewFeatureLink(title: "Download the latest release", url: $0)
-                    }
+                    links: URL(string: "https://github.com/KeeForge/KeeForge/releases/latest").map {
+                        [WhatsNewFeatureLink(title: "Download the latest release", url: $0)]
+                    } ?? []
                 ),
                 WhatsNewFeature(
                     id: "mac-native-app",
@@ -243,9 +288,9 @@ enum WhatsNewCatalog {
                     title: "Update entry notes safely",
                     detail: "Updating KeeForge prevents new corruption when saving entry notes but does not repair already damaged files. Restore a readable backup or create a recovered copy with the offline tool.",
                     systemImage: "checkmark.shield",
-                    link: URL(string: "https://github.com/KeeForge/kdbx-recovery").map {
-                        WhatsNewFeatureLink(title: "KeeForge KDBX recovery tool", url: $0)
-                    }
+                    links: URL(string: "https://github.com/KeeForge/kdbx-recovery").map {
+                        [WhatsNewFeatureLink(title: "KeeForge KDBX recovery tool", url: $0)]
+                    } ?? []
                 ),
                 WhatsNewFeature(
                     id: "import-apple-passwords",
