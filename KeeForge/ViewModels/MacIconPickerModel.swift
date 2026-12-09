@@ -11,6 +11,8 @@ final class MacIconPickerModel {
     private(set) var customIcons: [DatabaseViewModel.CustomIcon]
     let standardIconIDs = KPEntry.standardIconNames.keys.sorted()
     let websiteHost: String?
+    /// The host named beside Download Website Icon; nil for a protected URL, which stays concealed.
+    let shownWebsiteHost: String?
     private(set) var isDownloading = false
     var errorMessage: String?
     private var downloadTask: Task<Void, Never>?
@@ -23,12 +25,16 @@ final class MacIconPickerModel {
         }
     }
 
-    init(purpose: Purpose, selection: EntryIconSelection, customIcons: [DatabaseViewModel.CustomIcon] = [], websiteURL: String = "") {
+    init(
+        purpose: Purpose, selection: EntryIconSelection, customIcons: [DatabaseViewModel.CustomIcon] = [],
+        websiteURL: String = "", isWebsiteURLProtected: Bool = false
+    ) {
         self.purpose = purpose
         original = selection
         self.selection = selection
         self.customIcons = purpose == .group ? [] : customIcons
         websiteHost = purpose == .entry ? FaviconService.extractDomain(from: websiteURL) : nil
+        shownWebsiteHost = isWebsiteURLProtected ? nil : websiteHost
     }
 
     func refreshCustomIcons(_ icons: [DatabaseViewModel.CustomIcon]) {

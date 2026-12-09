@@ -253,8 +253,7 @@ struct MacEntryListSnapshot: Equatable {
                 isUsernameProtected: entry.isProtected(.username),
                 folderPath: folderPaths[entry.id],
                 icon: customIcon.map { .custom($0, standardIconID: entry.iconID) } ?? .standard(entry.iconID),
-                faviconDomain: customIcon == nil && showsWebsiteIcons && entry.isProtected(.url) == false
-                    ? FaviconService.extractDomain(from: entry.url) : nil,
+                faviconDomain: customIcon == nil && showsWebsiteIcons ? entry.faviconDomain : nil,
                 isExpired: entry.isExpired(at: now),
                 hasPasskey: entry.hasPasskey,
                 hasVerificationCode: entry.totpConfig != nil,

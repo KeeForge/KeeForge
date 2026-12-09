@@ -289,3 +289,11 @@ enum FaviconService: Sendable {
         try? FileManager.default.removeItem(at: cacheDirectory)
     }
 }
+
+extension KPEntry {
+    /// The domain whose website icon may stand for the entry. A protected URL has none: fetching
+    /// its icon would send the host to the icon service and show it on screen.
+    var faviconDomain: String? {
+        isProtected(.url) ? nil : FaviconService.extractDomain(from: url)
+    }
+}

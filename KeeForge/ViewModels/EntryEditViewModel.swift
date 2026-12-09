@@ -146,6 +146,9 @@ final class EntryEditViewModel {
     private let seededCustomFieldKeys: Set<String>
     private let originalCustomFieldOrder: [String]
     private let originalProtectedStringKeys: Set<String>
+    /// The source entry's protected User Name, URL and Notes: masked in the form behind the reveal
+    /// gate, and kept protected by the save, including a duplicate's.
+    let protectedStandardFields: Set<ProtectedStandardField>
     private let originalSnapshot: Snapshot
     private let decodedTOTPSecret: Data?
     private let keeOTPSource: KeeOTPSource?
@@ -176,6 +179,7 @@ final class EntryEditViewModel {
         preservedCustomFields: [String: String] = [:],
         originalCustomFieldOrder: [String] = [],
         originalProtectedStringKeys: Set<String> = [],
+        protectedStandardFields: Set<ProtectedStandardField> = [],
         totpSecret: String = "",
         totpDecodedSecret: Data? = nil,
         keeOTPSource: KeeOTPSource? = nil,
@@ -204,6 +208,7 @@ final class EntryEditViewModel {
         self.originalCustomFieldOrder = originalCustomFieldOrder
         self.seededCustomFieldKeys = Set(editableCustomFields.map(\.key))
         self.originalProtectedStringKeys = originalProtectedStringKeys
+        self.protectedStandardFields = protectedStandardFields
         self.totpSecret = totpSecret
         self.decodedTOTPSecret = totpDecodedSecret
         self.keeOTPSource = keeOTPSource
@@ -311,6 +316,7 @@ final class EntryEditViewModel {
             preservedCustomFields: preservedCustomFields,
             originalCustomFieldOrder: entry.customFieldOrder,
             originalProtectedStringKeys: entry.protectedStringKeys,
+            protectedStandardFields: Self.protectedStandardFields(of: entry),
             totpSecret: totpSecret,
             totpDecodedSecret: decodedTOTPSecret,
             keeOTPSource: entry.totpConfig?.keeOTPSource,
@@ -355,6 +361,7 @@ final class EntryEditViewModel {
             knownTags: knownTags,
             inheritedTags: inheritedTags,
             editableCustomFields: editableCustomFields,
+            protectedStandardFields: Self.protectedStandardFields(of: entry),
             totpSecret: totpSecret,
             totpPeriod: entry.totpConfig?.period ?? 30,
             totpDigits: entry.totpConfig?.digits ?? 6,
@@ -372,6 +379,10 @@ final class EntryEditViewModel {
         }
         return TOTPGenerator.parameters(for: config, sessionKey: sessionKey)
             .map { Base32.encode($0.secret) } ?? ""
+    }
+
+    private static func protectedStandardFields(of entry: KPEntry) -> Set<ProtectedStandardField> {
+        Set(ProtectedStandardField.allCases.filter(entry.isProtected))
     }
 
     private static func editableCustomFields(of entry: KPEntry) -> [CustomField] {
@@ -506,6 +517,18 @@ final class EntryEditViewModel {
         return isSeededFromExistingEntry
     }
 
+    func isProtected(_ field: ProtectedStandardField) -> Bool {
+        protectedStandardFields.contains(field)
+    }
+
+    func value(of field: ProtectedStandardField) -> String {
+        switch field {
+        case .username: username
+        case .url: url
+        case .notes: notes
+        }
+    }
+
     var entryDraftPayload: EntryDraftPayload {
         EntryDraftPayload(
             title: title,
@@ -516,6 +539,7 @@ final class EntryEditViewModel {
             customFields: mergedCustomFields(),
             customFieldOrder: orderedCustomFieldNames(),
             protectedCustomFieldKeys: protectedCustomFieldKeys(),
+            protectedStandardFields: protectedStandardFields,
             tags: normalizedTags(),
             totpConfig: normalizedTOTPConfiguration(),
             expiry: expires ? .at(expiryDate) : .never,

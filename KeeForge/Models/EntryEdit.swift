@@ -45,6 +45,8 @@ struct EntryDraftPayload: Codable, Sendable, Equatable {
     /// nil preserves existing protection; otherwise this is the complete set
     /// for supplied custom fields. The diverted passkey PEM key also counts.
     var protectedCustomFieldKeys: Set<String>?
+    /// Standard fields the entry marks protected. Adds to an updated entry's own flags, never clears one.
+    var protectedStandardFields: Set<ProtectedStandardField>
     var tags: [String]
     var totpConfig: TOTPConfiguration?
     /// `nil` leaves the entry's stored expiration exactly as it is, so a
@@ -66,6 +68,7 @@ struct EntryDraftPayload: Codable, Sendable, Equatable {
         customFields: [String: String] = [:],
         customFieldOrder: [String]? = nil,
         protectedCustomFieldKeys: Set<String>? = nil,
+        protectedStandardFields: Set<ProtectedStandardField> = [],
         tags: [String] = [],
         totpConfig: TOTPConfiguration? = nil,
         expiry: EntryExpiry? = nil,
@@ -80,6 +83,7 @@ struct EntryDraftPayload: Codable, Sendable, Equatable {
         self.customFields = customFields
         self.customFieldOrder = customFieldOrder
         self.protectedCustomFieldKeys = protectedCustomFieldKeys
+        self.protectedStandardFields = protectedStandardFields
         self.tags = tags
         self.totpConfig = totpConfig
         self.expiry = expiry

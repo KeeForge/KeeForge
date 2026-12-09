@@ -398,7 +398,22 @@ final class ViewRenderTests: XCTestCase {
         let editor = NavigationStack {
             EntryEditView(formViewModel: form, databaseViewModel: DatabaseViewModel(databaseReference: reference("Personal")))
         }
-        try renderScreens([("New entry, filled", AnyView(editor))], named: "entry-editor")
+        let shielded = EntryEditViewModel(
+            mode: .edit(entryID: UUID()),
+            title: "Example",
+            username: "ada@example.com",
+            password: "correct-Horse-battery-staple-42",
+            url: "https://example.com",
+            notes: "Recovery codes in the safe",
+            protectedStandardFields: [.username, .url, .notes]
+        )
+        let protectedEditor = NavigationStack {
+            EntryEditView(formViewModel: shielded, databaseViewModel: DatabaseViewModel(databaseReference: reference("Personal")))
+        }
+        try renderScreens([
+            ("New entry, filled", AnyView(editor)),
+            ("Editing, protected fields", AnyView(protectedEditor)),
+        ], named: "entry-editor")
     }
 
     func testEntryEditorTemplates() throws {
