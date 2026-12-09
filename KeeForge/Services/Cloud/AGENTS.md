@@ -122,7 +122,7 @@
 
 - A durably completed creation retains its receipt as an idempotency record but removes its redundant encrypted copies. Cloud Recovery reconfirms the completed record before retrying interrupted cleanup; unfinished creations retain both copies.
 
-- Recovery lists readable creation records independently, but reports unreadable records and never uses the partial listing to authorize a new creation or retry. Export and confirmed local completion read the selected operation directly; exact record locks and CAS still govern completion.
+- Production code lists creation records through `listCreationsForRecovery`, which returns readable records and unreadable ones separately; one bad record never blocks unrelated work. An unreadable record reserves only the provider/account/target it still names, or its own operation ID; one that names nothing can never be retried or completed. Recovery lists it with its encrypted copy and discards it only while its bytes match what the user saw. Export, retry and confirmed local completion read the selected operation directly; exact record locks and CAS still govern completion.
 
 - Cancellation after recording an attempt but before dispatch restores that exact attempt to prepared; if restoration is not confirmed, it stays uncertain and retains its payload.
 

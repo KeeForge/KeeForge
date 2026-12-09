@@ -77,7 +77,7 @@ enum CloudFileCreationCoordinator {
     static func create(operationID: UUID, provider: String, accountID: String, target: String, bytes: Data,
                        referenceTemplate: DatabaseReference, isConflictCopy: Bool = false, conflictBatchID: UUID? = nil,
                        lifetime: CloudCreationLifetime = CloudCreationLifetime(), environment: Environment = .live) async throws -> DatabaseReference {
-        let existing = try PendingUploadQueue.listCreations(environment: environment.queue).first { $0.intent.operationID == operationID }
+        let existing = try PendingUploadQueue.readCreationIfPresent(operationID, environment: environment.queue)
         let stored: PendingUploadQueue.StoredCreation
         if let existing {
             guard existing.intent.provider == provider, existing.intent.accountID == accountID, existing.intent.target == target,
@@ -146,7 +146,7 @@ enum CloudFileCreationCoordinator {
 
     static func retryPrepared(operationID: UUID, lifetime: CloudCreationLifetime = CloudCreationLifetime(),
                               environment: Environment = .live) async throws -> DatabaseReference {
-        guard let stored = try PendingUploadQueue.listCreations(environment: environment.queue).first(where: { $0.intent.operationID == operationID }),
+        guard let stored = try PendingUploadQueue.readCreationIfPresent(operationID, environment: environment.queue),
               stored.intent.phase == .prepared else { throw RecoveryError.unavailable }
         let bytes = try PendingUploadQueue.readCreationPayload(stored, environment: environment.queue)
         return try await create(operationID: operationID, provider: stored.intent.provider, accountID: stored.intent.accountID,

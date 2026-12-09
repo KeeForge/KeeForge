@@ -41554,6 +41554,64 @@
         }
       }
     },
+    "KeeForge can't read this cloud creation record. Export its encrypted copy if you need it, then discard the record." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge kann diesen Datensatz zur Cloud-Erstellung nicht lesen. Exportiere bei Bedarf seine verschlüsselte Kopie und verwirf dann den Datensatz."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge can't read this cloud creation record. Export its encrypted copy if you need it, then discard the record."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no puede leer este registro de creación en la nube. Exporta su copia cifrada si la necesitas y luego descarta el registro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge ne peut pas lire cet enregistrement de création cloud. Exportez sa copie chiffrée si vous en avez besoin, puis ignorez l'enregistrement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non riesce a leggere questo record di creazione nel cloud. Esporta la sua copia cifrata se ti serve, poi scarta il record."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge はこのクラウドでの作成の記録を読み取れません。必要な場合は暗号化されたコピーを書き出してから、記録を破棄してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не может прочитать эту запись о создании в облаке. При необходимости экспортируйте её зашифрованную копию, затем удалите запись."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法读取此云端创建记录。如有需要，请先导出其加密副本，然后放弃该记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法讀取此雲端建立記錄。如有需要，請先輸出其加密副本，然後捨棄該記錄。"
+          }
+        }
+      }
+    },
     "KeeForge can’t save changes to this file because Google Drive did not provide its revision history." : {
       "localizations" : {
         "de" : {
@@ -89561,6 +89619,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未命名的瀏覽器"
+          }
+        }
+      }
+    },
+    "Unreadable Cloud Creation" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlesbare Cloud-Erstellung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable Cloud Creation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creación en la nube ilegible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Création cloud illisible"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creazione nel cloud illeggibile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み取れないクラウドでの作成"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нечитаемая запись о создании в облаке"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取的云端创建"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取的雲端建立"
           }
         }
       }
