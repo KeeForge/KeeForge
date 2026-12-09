@@ -158,6 +158,13 @@ enum CloudJournalDecision {
             && !remaining.contains { $0.journalVersion == nil }
     }
 
+    /// Refused only by unresolved attempts, which wait for the user's Merge or Discard in the app.
+    static func mutationAwaitsResolution(_ markers: [PendingUploadQueue.Marker]) -> Bool {
+        let remaining = markers.filter { state(of: $0) != .unresolved }
+        return remaining.count < markers.count && permitsMutation(remaining, changingKey: false)
+            && !remaining.contains { $0.journalVersion == nil }
+    }
+
     static func trustedBaseUnchanged(
         marker: PendingUploadQueue.Marker, recorded: CloudSyncMetadata, remote: CloudFileMetadata,
         revisionIsContentIdentity: Bool

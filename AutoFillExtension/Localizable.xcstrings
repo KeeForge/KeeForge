@@ -5436,6 +5436,58 @@
         }
       }
     },
+    "KeeForge couldn’t confirm that an earlier change to this database was uploaded. Open KeeForge to merge or discard it, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge konnte nicht bestätigen, dass eine frühere Änderung an dieser Datenbank hochgeladen wurde. Öffne KeeForge, um sie zusammenzuführen oder zu verwerfen, und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no pudo confirmar que se cargara un cambio anterior en esta base de datos. Abre KeeForge para combinarlo o descartarlo y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge n'a pas pu confirmer l'envoi d'une modification antérieure de cette base de données. Ouvrez KeeForge pour la fusionner ou l'ignorer, puis réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non ha potuto confermare il caricamento di una modifica precedente a questo database. Apri KeeForge per unirla o scartarla, quindi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデータベースへの以前の変更がアップロードされたことを KeeForge が確認できませんでした。KeeForge を開いてマージまたは破棄してから、もう一度お試しください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не смог подтвердить, что предыдущее изменение этой базы данных было отправлено. Откройте KeeForge, чтобы объединить или отменить его, затем повторите попытку."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法确认此数据库之前的更改已上传。请打开 KeeForge 合并或放弃该更改，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法確認此資料庫先前的變更已上傳。請開啟 KeeForge 合併或捨棄該變更，然後再試一次。"
+          }
+        }
+      }
+    },
     "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge." : {
       "localizations" : {
         "de" : {

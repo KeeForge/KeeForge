@@ -38,6 +38,13 @@ struct CloudUploadInProgress: Error, LocalizedError, Sendable {
     }
 }
 
+/// An earlier upload ended without proof of its outcome; only the app's Merge or Discard resolves it.
+struct CloudUploadUnresolved: Error, LocalizedError, Sendable {
+    var errorDescription: String? {
+        String(localized: "KeeForge couldn’t confirm that an earlier change to this database was uploaded. Open KeeForge to merge or discard it, then try again.")
+    }
+}
+
 struct SaveDurabilityWarning: Error, LocalizedError, Sendable {
     var scope: SaveEffectScope = .databaseFile
     var errorDescription: String? {
@@ -434,7 +441,8 @@ enum LocalDatabaseSaver {
         if reference.isCloudBacked {
             let markers = try PendingUploadQueue.readJournal(for: reference.id).map(\.marker)
             guard CloudJournalDecision.permitsMutation(markers, changingKey: false) else {
-                throw CloudJournalDecision.mutationAwaitsUploadAttempts(markers) ? CloudUploadInProgress() : SaveError.saveContextUnavailable
+                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers) { throw CloudUploadInProgress() }
+                throw CloudJournalDecision.mutationAwaitsResolution(markers) ? CloudUploadUnresolved() : SaveError.saveContextUnavailable
             }
         }
 
