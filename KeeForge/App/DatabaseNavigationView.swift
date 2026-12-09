@@ -55,10 +55,11 @@ struct DatabaseNavigationView: View {
                         UnsavedChangesBanner(viewModel: viewModel)
                     }
 
-                    if let issue = viewModel.driveUploadRecoveryIssue, !viewModel.isSaving {
-                        DriveUploadRecoveryBanner(issue: issue)
-                    } else if viewModel.hasPendingUploadConflict && viewModel.isSaving == false {
+                    // An unresolved Drive upload is also a conflict; Merge is how it resolves.
+                    if viewModel.hasPendingUploadConflict && viewModel.isSaving == false {
                         PendingUploadConflictBanner(viewModel: viewModel)
+                    } else if let issue = viewModel.driveUploadRecoveryIssue, !viewModel.isSaving {
+                        DriveUploadRecoveryBanner(issue: issue)
                     }
                 }
                 // The lists scroll under this inset, and the banners are only tinted.
