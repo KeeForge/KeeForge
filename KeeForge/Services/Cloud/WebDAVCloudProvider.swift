@@ -252,6 +252,13 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         catch { throw CloudCreationNotDispatched(underlying: error) }
         let fileURL = Self.url(forFileId: path, base: context.baseURL)
 
+        // URLSession may resend a PUT whose response was lost, so a 412 cannot prove the name
+        // was taken before this write. Only a name found before any PUT proves the conflict.
+        if let probe = try? await client.probe(url: fileURL, credential: context.credential), probe.statusCode == 207,
+           let existing = try? WebDAVPropfindParser.parse(data: probe.data, requestURL: fileURL, includeSelf: true), !existing.isEmpty {
+            throw CloudUploadFailure(underlying: .conflict(remoteRev: nil), outcome: .rejected)
+        }
+
         let response = try await send {
             try await $0.put(
                 url: fileURL,

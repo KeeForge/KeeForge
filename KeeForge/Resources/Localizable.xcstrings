@@ -75792,6 +75792,64 @@
         }
       }
     },
+    "The cloud file may already exist. Discarding deletes this encrypted copy and frees its name on this device. Export it first if you want to keep it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Cloud-Datei existiert möglicherweise bereits. Beim Verwerfen wird diese verschlüsselte Kopie gelöscht und ihr Name auf diesem Gerät wieder freigegeben. Exportiere sie zuerst, wenn du sie behalten möchtest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud file may already exist. Discarding deletes this encrypted copy and frees its name on this device. Export it first if you want to keep it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es posible que el archivo en la nube ya exista. Al descartar, se elimina esta copia cifrada y se libera su nombre en este dispositivo. Expórtala primero si quieres conservarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier cloud existe peut-être déjà. Ignorer supprime cette copie chiffrée et libère son nom sur cet appareil. Exportez-la d'abord si vous souhaitez la conserver."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il file nel cloud potrebbe esistere già. Scartando, questa copia cifrata viene eliminata e il suo nome torna disponibile su questo dispositivo. Esportala prima se vuoi conservarla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウド上のファイルは既に存在する可能性があります。破棄すると、この暗号化されたコピーは削除され、このデバイスでその名前を再び使えるようになります。保持する場合は、先に書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возможно, файл в облаке уже существует. При удалении эта зашифрованная копия будет стёрта, а её имя снова станет доступно на этом устройстве. Сначала экспортируйте её, если хотите сохранить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端文件可能已存在。放弃后，此加密副本将被删除，其名称在此设备上可再次使用。如需保留，请先将其导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端檔案可能已存在。捨棄後，此加密副本將被刪除，其名稱在此裝置上可再次使用。如要保留，請先將其輸出。"
+          }
+        }
+      }
+    },
     "The cloud file was created. Finish recovery to complete this operation." : {
       "localizations" : {
         "de" : {

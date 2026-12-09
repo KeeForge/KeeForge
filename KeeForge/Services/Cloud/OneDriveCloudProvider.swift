@@ -564,7 +564,14 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
                 path: path, expectedRev: expectedRev, conflictBehavior: conflictBehavior, token: token
             )
         } catch let error as CloudProviderError {
-            guard !retriesContent else { throw error }
+            guard !retriesContent else {
+                // No content has been sent before a session exists, so a create-only name conflict
+                // here proves the file was already there; one at a later chunk may be our own commit.
+                if conflictBehavior == "fail", case .conflict = error {
+                    throw CloudUploadFailure(underlying: error, outcome: .rejected)
+                }
+                throw error
+            }
             throw CloudUploadFailure(underlying: error, outcome: .notDispatched)
         }
 

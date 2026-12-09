@@ -85,8 +85,12 @@ struct CloudRecoveryView: View {
         ), presenting: creationToDiscard) { stored in
             Button("Discard Changes", role: .destructive) { discardCreation(stored) }
             Button("Cancel", role: .cancel) { creationToDiscard = nil }
-        } message: { _ in
-            Text("This encrypted copy will be deleted. Export it first if you want to keep it.")
+        } message: { stored in
+            if stored.intent.phase == .attempting {
+                Text("The cloud file may already exist. Discarding deletes this encrypted copy and frees its name on this device. Export it first if you want to keep it.")
+            } else {
+                Text("This encrypted copy will be deleted. Export it first if you want to keep it.")
+            }
         }
         .fileExporter(isPresented: $exporting, document: document,
             contentType: DocumentPickerService.databaseContentType, defaultFilename: filename) { result in
@@ -164,7 +168,7 @@ struct CloudRecoveryView: View {
             do {
                 try await Task.detached {
                     try lifetime.claim()
-                    try PendingUploadQueue.discardPreparedCreation(stored)
+                    try CloudFileCreationCoordinator.discard(stored)
                 }.value
             } catch { failure = error.localizedDescription }
             busy = false

@@ -1209,11 +1209,13 @@ extension PendingUploadQueue {
         }
     }
 
-    static func discardPreparedCreation(_ stored: StoredCreation, environment: Environment = .live) throws {
+    // Explicit discard of an unfinished record the user saw. An attempt still being sent by this
+    // process (`isLive`) belongs to its invocation and stays.
+    static func discardUnfinishedCreation(_ stored: StoredCreation, isLive: (UUID) -> Bool, environment: Environment = .live) throws {
         try withCreationLocks(stored.intent, environment: environment) {
             let id = stored.intent.operationID
             let markerURL = creationURL(id, environment)
-            guard stored.intent.phase == .prepared,
+            guard stored.intent.phase == .prepared || (stored.intent.phase == .attempting && !isLive(id)),
                   try environment.readData(markerURL) == stored.serialized,
                   try decodeCreation(stored.serialized, id: id) == stored.intent else { throw CreationError.changed }
             do {
@@ -1258,7 +1260,7 @@ extension PendingUploadQueue {
             for candidate in records where candidate.intent.phase == .prepared && candidate.intent.isConflictCopy
                 && candidate.intent.conflictBatchID == batch && candidate.intent.provider == completed.intent.provider
                 && candidate.intent.accountID == completed.intent.accountID && candidate.intent.payloadSHA512 == completed.intent.payloadSHA512 {
-                try? discardPreparedCreation(candidate, environment: environment)
+                try? discardUnfinishedCreation(candidate, isLive: { _ in false }, environment: environment)
             }
         }
     }
