@@ -6800,6 +6800,49 @@ final class DatabaseViewModelTests: XCTestCase {
 
     // MARK: - Save serialization and lock safety (M9, L2)
 
+    func testConsecutiveOrdinarySavesBothWriteTheFile() async throws {
+        let vm = try makeViewModel()
+        defer { PendingLocalSaveStore.clearAll() }
+        await vm.unlock(password: fixturePassword)
+
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "First Save")
+        try await vm.save()
+        XCTAssertNil(vm.draft)
+        // The first save replaced the file (a new inode), so its bookmark is stale; a list refresh renews it.
+        _ = DatabaseListStore.resolveDatabaseURL(for: vm.databaseReference, renewBookmark: true)
+        vm.reconcileReference(try XCTUnwrap(DatabaseListStore.databases.first { $0.id == vm.databaseReference.id }))
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Second Save")
+        do { try await vm.save() } catch { XCTFail("Second save: \(error)") }
+
+        XCTAssertNil(vm.draft)
+        XCTAssertNil(vm.saveConflict)
+        let titles = allEntryTitles(in: try XCTUnwrap(vm.rootGroup))
+        XCTAssertTrue(titles.contains("First Save") && titles.contains("Second Save"))
+    }
+
+    func testASaveDoesNotFollowAListBookmarkToADifferentFile() async throws {
+        let vm = try makeViewModel()
+        defer { PendingLocalSaveStore.clearAll() }
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "First Save")
+        try await vm.save()
+
+        let original = try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: vm.databaseReference, renewBookmark: false))
+        let other = original.deletingLastPathComponent().appendingPathComponent("other-\(UUID().uuidString).kdbx")
+        try Data(contentsOf: original).write(to: other)
+        defer { try? FileManager.default.removeItem(at: other) }
+        var relinked = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == vm.databaseReference.id })
+        relinked.bookmarkData = try SecurityScopedBookmarkManager.makeBookmarkData(for: other)
+        DatabaseListStore.testUpsert(relinked)
+        vm.reconcileReference(relinked)
+        let otherBytes = try Data(contentsOf: other)
+
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Second Save")
+        do { try await vm.save(); XCTFail("The save followed a bookmark to another file") } catch {}
+        XCTAssertEqual(try Data(contentsOf: other), otherBytes)
+        XCTAssertNotNil(vm.draft)
+    }
+
     func testSecondSaveWhileTheFirstIsInFlightIsIgnored() async throws {
         let gate = SaveGate()
         let saveCalls = SaveCallCounter()
