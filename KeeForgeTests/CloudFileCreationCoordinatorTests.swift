@@ -190,15 +190,19 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readCreationPayload(stored, environment: queue), Data([1]))
     }
 
-    func testUnreadableCreationDoesNotHideOtherRecoveryOrPermitNewCreation() throws {
+    func testUnreadableCreationDoesNotHideOtherRecoveryOrBlockUnrelatedCreation() throws {
         let (root, queue, reference) = try fixture()
         defer { _ = DatabaseListStore.remove(id: reference.id); try? FileManager.default.removeItem(at: root) }
         let confirmed = try confirmedCreation(queue: queue, reference: reference)
-        let corruptURL = root.appendingPathComponent("cloud-creation-journal/" + UUID().uuidString + ".creation")
+        let corruptName = UUID().uuidString
+        let journal = root.appendingPathComponent("cloud-creation-journal", isDirectory: true)
+        let corruptURL = journal.appendingPathComponent(corruptName + ".creation")
         let corrupt = Data("not a journal".utf8)
         try corrupt.write(to: corruptURL)
+        try Data([9, 9]).write(to: journal.appendingPathComponent(corruptName + ".kdbx"))
         let listing = try PendingUploadQueue.listCreationsForRecovery(environment: queue)
-        XCTAssertTrue(listing.hasUnreadableRecords)
+        XCTAssertEqual(listing.unreadable.map(\.name), [corruptName])
+        XCTAssertEqual(listing.unreadable.first?.hasPayload, true)
         XCTAssertEqual(listing.records.map(\.intent.operationID), [confirmed.intent.operationID])
         var env = CloudFileCreationCoordinator.Environment()
         env.queue = queue
@@ -206,8 +210,35 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         _ = try CloudFileCreationCoordinator.resumeKnownRegistration(operationID: confirmed.intent.operationID, environment: env)
         XCTAssertEqual(try PendingUploadQueue.readCreation(confirmed.intent.operationID, environment: queue).intent.phase, .completed)
         XCTAssertEqual(try Data(contentsOf: corruptURL), corrupt)
-        XCTAssertThrowsError(try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "another",
-            target: "/another", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue))
+        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "another",
+            target: "/another", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
+
+        let record = try XCTUnwrap(listing.unreadable.first)
+        XCTAssertEqual(try PendingUploadQueue.readUnreadableCreationPayload(record, environment: queue), Data([9, 9]))
+        try PendingUploadQueue.removeUnreadableCreation(record, environment: queue)
+        XCTAssertTrue(try PendingUploadQueue.listCreationsForRecovery(environment: queue).unreadable.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journal.appendingPathComponent(corruptName + ".kdbx").path))
+    }
+
+    func testUnreadableCreationStillReservesTheDestinationItNames() throws {
+        let (root, queue, reference) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let name = UUID().uuidString
+        let url = root.appendingPathComponent("cloud-creation-journal", isDirectory: true).appendingPathComponent(name + ".creation")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let future = Data(#"{"version":2,"provider":"webdav","accountID":"account","target":"/vault"}"#.utf8)
+        try future.write(to: url)
+        XCTAssertThrowsError(try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/vault", payload: Data([1]), referenceTemplate: reference, isConflictCopy: false, environment: queue)) {
+            guard case PendingUploadQueue.CreationError.reserved = $0 else { return XCTFail("Expected reserved, got \($0)") }
+        }
+        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/other", payload: Data([1]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
+
+        let record = try XCTUnwrap(PendingUploadQueue.listCreationsForRecovery(environment: queue).unreadable.first)
+        try Data(#"{"version":3}"#.utf8).write(to: url)
+        XCTAssertThrowsError(try PendingUploadQueue.removeUnreadableCreation(record, environment: queue), "A changed record is not the one the user saw")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
     @MainActor
