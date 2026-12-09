@@ -185,7 +185,10 @@ Source preparation persists a provisional owner before publishing ciphertext; sh
 installation and activation are distinct effects. Merge admission precedes its saver,
 and surviving admission prevents automatic reencryption, including of later sources.
 Known committed outcomes retain installed keys and SHA despite failed final sync or
-coordination; unknown outcomes retain recovery ownership. Exact target re-observation
+coordination; unknown outcomes retain recovery ownership. A user-picked file's folder
+sync is best effort: the sandbox grant does not cover the folder and file providers may
+not sync directories, so a refused or unsupported folder sync does not mark the commit
+unconfirmed. Exact target re-observation
 and durable removal of admitted sources precede idle publication. A visible idle
 rename whose final sync fails is reported as bookkeeping uncertainty, not rollback.
 

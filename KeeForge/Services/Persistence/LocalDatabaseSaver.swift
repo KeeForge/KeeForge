@@ -1177,7 +1177,7 @@ enum LocalDatabaseSaver {
 
     struct ReplacementIO: Sendable {
         var stage: @Sendable (Data, URL) throws -> Void = { try writeAtomicallyAndDurably($0, to: $1) }
-        var synchronize: @Sendable (URL) throws -> Void = synchronizeDirectory
+        var synchronize: @Sendable (URL) throws -> Void = synchronizeUserFileDirectory
         // Models a file-provider error reported after its coordinated accessor returns.
         var coordinationCompletion: @Sendable () throws -> Void = {}
         var observedFailure: @Sendable (String, Error) -> Void = { _, _ in }
