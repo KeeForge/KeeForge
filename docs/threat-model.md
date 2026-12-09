@@ -61,7 +61,7 @@ Arrows mark data or authority crossings, not blanket trust. Cloud storage, impor
 
 The per-database AutoFill toggle commits its registry change before scheduling identity removal. The system suggestion index is an asynchronous best-effort derivative, not authority to authenticate or fill; its existing non-incremental fallback may clear suggestions belonging to other databases. Registry publication and the system index are not an atomic cross-process transaction.
 
-Database removal revokes the pending-local owner before publishing the registry change. If registry publication fails or is unconfirmed, KeeForge retains the cache, keys, pending sources and suggestion identities; an observed revocation is not proof that removal completed or that an unresolved owner is usable. An idle owner can be retried with the same captured database identity.
+Database removal revokes the pending-local owner before publishing the registry change. If registry publication fails or is unconfirmed, KeeForge retains the cache, keys, pending sources and suggestion identities; an observed revocation is not proof that removal completed or that an unresolved owner is usable. A registry write proven not to have landed withdraws the revocation, so the still-listed database stays writable; an unconfirmed (possibly visible) write keeps it. An idle owner can be retried with the same captured database identity.
 
 Cloud metadata learned across an await is published only if the captured cloud identity, revision, local head, epoch and reference preferences still match inside coordinated registry access. A visible but unconfirmed registry publication is not a durable receipt for the caller.
 
@@ -172,7 +172,7 @@ Container paths below are relative to the OS-resolved location, not fixed device
 Pending local AutoFill snapshots also live under `pending-local-saves/<database UUID>/`.
 New sources have an exclusive UUID parent and an unchanged timestamp `.kdbx` name;
 legacy flat sources remain readable. `pending-local-save-owners/<database UUID>/`
-contains a stable lock, permanent removal tombstone and versioned nonsecret retirement
+contains a stable lock, a removal tombstone (permanent once the registry drops the row) and versioned nonsecret retirement
 receipts (relative identity, inode and SHA-512). Database removal revokes late local
 writes before registry mutation and refuses to erase unresolved sources implicitly.
 The coordinated replace holds this owner lock through its final receipt/revocation
