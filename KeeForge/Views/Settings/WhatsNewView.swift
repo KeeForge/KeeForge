@@ -79,19 +79,19 @@ struct WhatsNewView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let link = feature.link {
+                ForEach(Array(feature.links.enumerated()), id: \.offset) { index, link in
                     Link(destination: link.url) {
                         Text(link.title)
                     }
                     .font(.body)
                     .padding(.vertical, 6)
-                    .accessibilityIdentifier("whats-new.link.\(feature.id)")
+                    .accessibilityIdentifier(index == 0 ? "whats-new.link.\(feature.id)" : "whats-new.link.\(feature.id).\(index)")
                 }
             }
 
             Spacer(minLength: 0)
         }
-        .accessibilityElement(children: feature.link == nil ? .combine : .contain)
+        .accessibilityElement(children: feature.links.isEmpty ? .combine : .contain)
         .accessibilityIdentifier("whats-new.feature.\(feature.id)")
     }
 }

@@ -101,7 +101,7 @@ struct PendingUploadConflictBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it.")
+            Text("A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it.")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             Button("Merge Changes") {

@@ -593,14 +593,15 @@ enum CloudDatabaseSaver {
                 let live = chainsOntoLiveUploads ? LiveUploads.shared.attempts(database: reference.id) : []
                 requiresRecovery = journal.contains {
                     !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
-                        && ([.prepared, .attempting, .confirmed, .recoveryRequired, .invalid].contains(CloudJournalDecision.state(of: $0.marker))
+                        && ([.prepared, .attempting, .unresolved, .confirmed, .recoveryRequired, .invalid].contains(CloudJournalDecision.state(of: $0.marker))
                             || $0.marker.keyChange != nil)
                 }
             } catch {
                 requiresRecovery = true
             }
             if requiresRecovery { throw CloudSaveRecoveryWarning() }
-            throw error is JournalAdmissionRefused || error is PendingUploadQueue.AwaitsUploadAttempts ? SaveError.saveContextUnavailable : error
+            throw error is JournalAdmissionRefused || error is PendingUploadQueue.AwaitsUploadAttempts
+                || error is PendingUploadQueue.AwaitsResolution ? SaveError.saveContextUnavailable : error
         }
     }
 
@@ -625,7 +626,8 @@ enum CloudDatabaseSaver {
                 try PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue)
             }, liveAttempts: liveAttempts)
         }
-        guard CloudJournalDecision.permitsMutation(existing.map(\.marker), changingKey: keyChange != nil, chainingOnto: live),
+        guard CloudJournalDecision.permitsMutation(existing.map(\.marker), changingKey: keyChange != nil, chainingOnto: live,
+                                                   merging: mergeContext != nil),
               mergeContext != nil || !existing.contains(where: { $0.marker.journalVersion == nil }) else {
             throw JournalAdmissionRefused()
         }
@@ -820,6 +822,13 @@ enum CloudDatabaseSaver {
             }
             return try PendingUploadQueue.recoverPrepared(current, environment: environment.queue)
         }) else { return nil }
+        // Read after the marker, like admission: an attempt missing here has made its last journal effect.
+        if CloudJournalDecision.state(of: stored.marker) == .attempting, stored.marker.keyChange == nil,
+           let attempt = stored.marker.uploadAttemptID, !LiveUploads.shared.attempts(database: reference.id).contains(attempt) {
+            do { try recordUnknownOutcome(stored, environment: environment) }
+            catch is PendingUploadQueue.UpdateError { return .retained(updatedReference: reference) }
+            return .conflict(remoteRev: nil)
+        }
         let isInstalledRekey = stored.marker.confirmedAt.flatMap { date in
             stored.marker.keyChange.flatMap { change in
                 stored.marker.binding?.matchesInstalled(reference: reference, operationID: stored.id, keyChange: change, committedAt: date)
@@ -923,7 +932,8 @@ enum CloudDatabaseSaver {
                     _ = try PendingUploadQueue.update(stored, environment: environment.queue)
                     return .conflict(remoteRev: remoteRevision)
                 default:
-                    _ = try PendingUploadQueue.update(stored, environment: environment.queue)
+                    if stored.marker.keyChange == nil { try recordUnknownOutcome(stored, environment: environment) }
+                    else { _ = try PendingUploadQueue.update(stored, environment: environment.queue) }
                     throw recovery
                 }
             }
@@ -934,6 +944,8 @@ enum CloudDatabaseSaver {
                     stored.marker.attemptIsFenced = true
                     stored = try PendingUploadQueue.update(stored, environment: environment.queue)
                 }
+            } else if stored.marker.keyChange == nil {
+                try recordUnknownOutcome(stored, environment: environment)
             }
             throw error
         }
@@ -952,6 +964,16 @@ enum CloudDatabaseSaver {
             }
         }
         throw SaveError.saveContextUnavailable
+    }
+
+    /// An ordinary attempt that ended without proof of its outcome is never sent again. It and its descendants become
+    /// a conflict the user resolves with Merge, which writes their content over the current remote, or Discard.
+    private static func recordUnknownOutcome(_ snapshot: PendingUploadQueue.StoredMarker, environment: Environment) throws {
+        var stored = snapshot
+        stored.marker.attemptOutcomeUnknown = true
+        stored.marker.isConflicted = true
+        _ = try PendingUploadQueue.update(stored, environment: environment.queue)
+        try PendingUploadQueue.markDatabaseConflicted(for: stored.marker.databaseId, environment: environment.queue)
     }
 
     /// Completes only local reconciliation of an already-confirmed journal; never contacts a provider.

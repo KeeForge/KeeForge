@@ -38,6 +38,13 @@ struct CloudUploadInProgress: Error, LocalizedError, Sendable {
     }
 }
 
+/// An earlier upload ended without proof of its outcome; only the app's Merge or Discard resolves it.
+struct CloudUploadUnresolved: Error, LocalizedError, Sendable {
+    var errorDescription: String? {
+        String(localized: "KeeForge couldn’t confirm that an earlier change to this database was uploaded. Open KeeForge to merge or discard it, then try again.")
+    }
+}
+
 struct SaveDurabilityWarning: Error, LocalizedError, Sendable {
     var scope: SaveEffectScope = .databaseFile
     var errorDescription: String? {
@@ -437,8 +444,8 @@ enum LocalDatabaseSaver {
             }, liveAttempts: leasedAttempts)
             let markers = journal.map(\.marker)
             guard CloudJournalDecision.permitsMutation(markers, changingKey: false, chainingOnto: live) else {
-                throw CloudJournalDecision.mutationAwaitsUploadAttempts(markers, chainingOnto: live)
-                    ? CloudUploadInProgress() : SaveError.saveContextUnavailable
+                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers, chainingOnto: live) { throw CloudUploadInProgress() }
+                throw CloudJournalDecision.mutationAwaitsResolution(markers) ? CloudUploadUnresolved() : SaveError.saveContextUnavailable
             }
         }
 
@@ -549,6 +556,8 @@ enum LocalDatabaseSaver {
                                 intendedData: newData, cacheURL: location.url, liveAttempts: leasedAttempts)
                         } catch is PendingUploadQueue.AwaitsUploadAttempts {
                             throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
+                        } catch is PendingUploadQueue.AwaitsResolution {
+                            throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadUnresolved())
                         }
                         let outcome: ReplaceOutcome
                         do { outcome = try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization) }

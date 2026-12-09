@@ -2001,7 +2001,7 @@ extension KDBXCompatibilityTests {
 #endif
 
 extension KDBXCompatibilityTests {
-    /// An AutoFill save refused while the app is still uploading leaves the encrypted copy as it was, and the
+    /// An AutoFill save refused during an upload it sees no lease for leaves the encrypted copy as it was, and the
     /// retry once that upload ends writes a database that reopens with every earlier entry and the new one.
     @MainActor
     func test_autoFillSaveRefusedDuringUpload_keepsTheCopyAndTheRetryReopens() async throws {
@@ -2035,20 +2035,41 @@ extension KDBXCompatibilityTests {
         let fixtureTitles = loaded.rootGroup.allEntries.map(\.title)
 
         guard case .saved = try await save("First AutoFill entry") else { return XCTFail("Expected the first save") }
+        // The app is sending this attempt; the host app's drainer would settle one no live upload owns as unresolved.
+        let attempt = UUID()
+        await CloudDatabaseSaver.LiveUploads.shared.begin(attempt, database: reference.id)
+        // Without its lease file AutoFill reads the attempt as not live, as once the app's background time ran out.
+        PendingUploadQueue.sweepAttemptLeases(keeping: [])
         var stored = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        stored.marker.uploadAttemptID = UUID()
+        stored.marker.uploadAttemptID = attempt
         stored.marker.attemptIsFenced = false
         stored = try PendingUploadQueue.update(stored)
         let committed = try Data(contentsOf: cacheURL)
 
         do {
             _ = try await save("Second AutoFill entry")
+            CloudDatabaseSaver.LiveUploads.shared.end(attempt)
             return XCTFail("Expected the save to be refused while the upload attempt is unsettled")
         } catch let failure as LocalSaveBeforeReplacementFailure {
             XCTAssertTrue(failure.underlying is CloudUploadInProgress, "\(failure.underlying)")
         }
         XCTAssertEqual(try Data(contentsOf: cacheURL), committed)
         XCTAssertEqual(try reopen(committed).sorted(), (fixtureTitles + ["First AutoFill entry"]).sorted())
+
+        // The attempt ends without a response: AutoFill points the user to Merge or Discard in the app.
+        stored.marker.attemptOutcomeUnknown = true
+        stored.marker.isConflicted = true
+        stored = try PendingUploadQueue.update(stored)
+        CloudDatabaseSaver.LiveUploads.shared.end(attempt)
+        XCTAssertEqual(CloudJournalDecision.state(of: stored.marker), .unresolved)
+        do {
+            _ = try await save("Second AutoFill entry")
+            return XCTFail("Expected the save to be refused while the upload is unresolved")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            XCTAssertTrue(failure.underlying is CloudUploadUnresolved, "\(failure.underlying)")
+            XCTAssertEqual(failure.localizedDescription, CloudUploadUnresolved().localizedDescription)
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), committed)
 
         stored.marker.confirmedAt = .now
         _ = try PendingUploadQueue.update(stored)

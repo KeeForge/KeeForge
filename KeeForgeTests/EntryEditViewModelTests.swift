@@ -1610,6 +1610,40 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.entryDraftPayload.protectedCustomFieldKeys, ["Recovery Code"])
     }
 
+    func testEditingAnEntryMasksItsProtectedStandardFieldsBehindTheRevealGate() {
+        let entry = KPEntry(
+            title: "Bank", username: "alice", url: "https://bank.example", notes: "PIN 1234",
+            protectedStringKeys: ["UserName", "Notes"]
+        )
+
+        let viewModel = EntryEditViewModel(editing: entry, sessionKey: sessionKey)
+
+        XCTAssertTrue(viewModel.isProtected(.username))
+        XCTAssertFalse(viewModel.isProtected(.url))
+        XCTAssertTrue(viewModel.isProtected(.notes))
+        XCTAssertTrue(viewModel.requiresAuthenticationToRevealPassword)
+        XCTAssertEqual(viewModel.value(of: .notes), "PIN 1234")
+    }
+
+    func testDuplicatingEntryKeepsProtectedStandardFieldsProtected() throws {
+        let entry = KPEntry(
+            title: "Bank", username: "alice", url: "https://bank.example", notes: "PIN 1234",
+            protectedStringKeys: ["UserName", "URL", "Notes"]
+        )
+        let parentGroupID = UUID()
+
+        let viewModel = EntryEditViewModel(duplicating: entry, sessionKey: sessionKey, into: parentGroupID)
+
+        XCTAssertEqual(viewModel.protectedStandardFields, [.username, .url, .notes])
+        XCTAssertTrue(viewModel.requiresAuthenticationToRevealPassword, "the copy's protected fields open masked and gated")
+        let draft = DatabaseDraft(rootGroup: KPGroup(id: parentGroupID, name: "Root"), meta: KPMeta(), sessionKey: sessionKey)
+        let saved = try draft.apply(.createEntry(parentGroupID: parentGroupID, draft: viewModel.entryDraftPayload))
+        let copy = try XCTUnwrap(saved.rootGroup.entries.first)
+        XCTAssertTrue(copy.isProtected(.username))
+        XCTAssertTrue(copy.isProtected(.url))
+        XCTAssertTrue(copy.isProtected(.notes))
+    }
+
     func testDuplicatingEntryWithAnEmptyTitleLeavesItEmpty() {
         let viewModel = EntryEditViewModel(
             duplicating: KPEntry(username: "alice"),

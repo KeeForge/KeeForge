@@ -214,9 +214,9 @@ final class PendingUploadRecoveryTests: XCTestCase {
     /// v1.16.0 already enqueued the base hash before the cache write, without
     /// recording the phase. An extension interrupted after the write leaves
     /// the AutoFill save in the cache and the base in a backup; the drainer
-    /// then flags the mismatch. The merge must refuse rather than recover
-    /// the base backup, and the marker must survive for the user to act on.
-    func test_live_interruptedV1_16TwoPhaseSave_isRefusedAndTheMarkerKept() throws {
+    /// then flags the mismatch. The merge must recover the cache, never the
+    /// base backup its recorded hash matches.
+    func test_live_interruptedV1_16TwoPhaseSave_recoversTheCacheNotTheBaseBackup() throws {
         let reference = makeReference()
         DatabaseListStore.testUpsert(reference)
         let base = Data("pre-autofill-base".utf8)
@@ -255,12 +255,16 @@ final class PendingUploadRecoveryTests: XCTestCase {
         XCTAssertNil(upgraded.marker.isPayloadFinalized)
         _ = try PendingUploadQueue.markConflicted(upgraded)
 
-        guard case .unidentified = PendingUploadRecovery.lookUpPayloads(for: reference) else {
-            return XCTFail("The base backup must not be merged as the AutoFill save")
+        guard case .recovered(let payloads) = PendingUploadRecovery.lookUpPayloads(for: reference) else {
+            return XCTFail("The AutoFill save in the cache must be recoverable")
         }
+        XCTAssertEqual(payloads.map(\.data), [autoFillSave], "The base backup must not be merged as the AutoFill save")
         let kept = try XCTUnwrap(PendingUploadQueue.listMarkers(for: reference.id).first)
+        XCTAssertEqual(kept.id, placeholder.id)
         XCTAssertTrue(kept.marker.isConflicted)
-        XCTAssertNil(kept.marker.isPayloadFinalized, "A drainer update must not promote the marker to finalized")
+        XCTAssertEqual(kept.marker.isPayloadFinalized, true)
+        XCTAssertEqual(kept.marker.openTimeSHA512, FileDigest.sha512(autoFillSave))
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(kept), autoFillSave)
     }
 
     // MARK: - Helpers

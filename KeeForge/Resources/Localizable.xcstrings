@@ -5872,110 +5872,6 @@
         }
       }
     },
-    "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine über AutoFill gespeicherte Änderung konnte nicht hochgeladen werden, weil sich die Cloud-Kopie geändert hat. Führe sie in diese Datenbank zusammen, um sie hochzuladen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un cambio guardado mediante el autorrelleno no se pudo cargar porque la copia de la nube cambió. Combínalo con esta base de datos para cargarlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une modification enregistrée via le remplissage automatique n'a pas pu être envoyée, car la copie du cloud a changé. Fusionnez-la dans cette base de données pour l'envoyer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una modifica salvata tramite l'inserimento automatico non è stata caricata perché la copia nel cloud è cambiata. Uniscila a questo database per caricarla."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラウドのコピーが変更されたため、自動入力で保存された変更をアップロードできませんでした。このデータベースにマージしてアップロードしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение, сохранённое через автозаполнение, не удалось отправить, потому что облачная копия изменилась. Объедините его с этой базой данных, чтобы отправить."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由于云端副本已更改，通过自动填充保存的更改无法上传。请将其合并到此数据库中以上传。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由於雲端副本已變更，透過自動填寫儲存的變更無法上傳。請將其合併到此資料庫中以上傳。"
-          }
-        }
-      }
-    },
-    "A change saved through AutoFill couldn’t be uploaded because the copy of this database in the cloud changed since. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine über AutoFill gespeicherte Änderung konnte nicht hochgeladen werden, weil die Kopie dieser Datenbank in der Cloud seitdem geändert wurde. Öffne die Datenbank, um die Änderung darin zusammenzuführen. Du kannst auch eine Kopie exportieren, um sie in einer anderen KeePass-App zusammenzuführen, oder den ausstehenden Upload verwerfen. KeeForge behält eine Sicherungskopie der verworfenen Änderung auf diesem Gerät."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un cambio guardado mediante el autorrelleno no se pudo cargar porque la copia de esta base de datos en la nube cambió desde entonces. Abre la base de datos para combinar el cambio con ella. También puedes exportar una copia para combinarla en otra app de KeePass, o descartar la carga pendiente. KeeForge conserva una copia de seguridad del cambio descartado en este dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une modification enregistrée via le remplissage automatique n'a pas pu être envoyée, car la copie de cette base de données dans le cloud a changé depuis. Ouvrez la base de données pour y fusionner la modification. Vous pouvez aussi exporter une copie pour la fusionner dans une autre app KeePass, ou ignorer l'envoi en attente. KeeForge conserve une sauvegarde de la modification ignorée sur cet appareil."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una modifica salvata tramite l'inserimento automatico non è stata caricata perché nel frattempo la copia di questo database nel cloud è cambiata. Apri il database per unirvi la modifica. Puoi anche esportare una copia per unirla in un'altra app KeePass oppure scartare il caricamento in sospeso. KeeForge conserva su questo dispositivo un backup della modifica scartata."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動入力で保存された変更をアップロードできませんでした。その後にクラウド上のこのデータベースのコピーが変更されたためです。データベースを開いて、変更をマージしてください。コピーを書き出して他の KeePass App でマージするか、保留中のアップロードを破棄することもできます。破棄した変更のバックアップは、このデバイスに保持されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение, сохранённое через автозаполнение, не удалось отправить, потому что копия этой базы данных в облаке с тех пор изменилась. Откройте базу данных, чтобы объединить с ней это изменение. Можно также экспортировать копию и объединить её в другом приложении KeePass или отменить ожидающую отправку. KeeForge сохранит на этом устройстве резервную копию отменённого изменения."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过自动填充保存的更改无法上传，因为此数据库在云端的副本此后已发生变化。请打开数据库以将更改合并进去。你也可以导出副本并在其他 KeePass App 中合并，或放弃待处理的上传。KeeForge 会在此设备上保留已放弃更改的备份。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過自動填寫儲存的變更無法上傳，因為此資料庫在雲端的副本此後已變更。請開啟資料庫以將變更合併進去。你也可以匯出副本並在其他 KeePass App 中合併，或捨棄待處理的上傳。KeeForge 會在此裝置上保留已捨棄變更的備份。"
-          }
-        }
-      }
-    },
     "A clearer Recycle Bin" : {
       "localizations" : {
         "de" : {
@@ -6608,6 +6504,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "某個上層群組已從搜尋與自動填寫中隱藏。關閉此設定即可仍顯示此群組。"
+          }
+        }
+      }
+    },
+    "A pending change couldn’t be uploaded, either because the copy of this database in the cloud changed or because KeeForge couldn’t confirm that the upload reached it. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine ausstehende Änderung konnte nicht hochgeladen werden, entweder weil die Kopie dieser Datenbank in der Cloud geändert wurde oder weil KeeForge nicht bestätigen konnte, dass der Upload angekommen ist. Öffne die Datenbank, um die Änderung darin zusammenzuführen. Du kannst auch eine Kopie exportieren, um sie in einer anderen KeePass-App zusammenzuführen, oder den ausstehenden Upload verwerfen. KeeForge behält eine Sicherungskopie der verworfenen Änderung auf diesem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un cambio pendiente no se pudo cargar, porque la copia de esta base de datos en la nube cambió o porque KeeForge no pudo confirmar que la carga llegara. Abre la base de datos para combinar el cambio con ella. También puedes exportar una copia para combinarla en otra app de KeePass, o descartar la carga pendiente. KeeForge conserva una copia de seguridad del cambio descartado en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une modification en attente n'a pas pu être envoyée, soit parce que la copie de cette base de données dans le cloud a changé, soit parce que KeeForge n'a pas pu confirmer que l'envoi est arrivé. Ouvrez la base de données pour y fusionner la modification. Vous pouvez aussi exporter une copie pour la fusionner dans une autre app KeePass, ou ignorer l'envoi en attente. KeeForge conserve une sauvegarde de la modification ignorée sur cet appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una modifica in sospeso non è stata caricata, perché la copia di questo database nel cloud è cambiata oppure perché KeeForge non ha potuto confermare che il caricamento sia arrivato. Apri il database per unirvi la modifica. Puoi anche esportare una copia per unirla in un'altra app KeePass oppure scartare il caricamento in sospeso. KeeForge conserva su questo dispositivo un backup della modifica scartata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留中の変更をアップロードできませんでした。クラウド上のこのデータベースのコピーが変更されたか、アップロードが届いたことを KeeForge が確認できなかったためです。データベースを開いて、変更をマージしてください。コピーを書き出して他の KeePass App でマージするか、保留中のアップロードを破棄することもできます。破棄した変更のバックアップは、このデバイスに保持されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ожидающее изменение не удалось отправить: либо копия этой базы данных в облаке изменилась, либо KeeForge не смог подтвердить, что отправка дошла. Откройте базу данных, чтобы объединить с ней это изменение. Можно также экспортировать копию и объединить её в другом приложении KeePass или отменить ожидающую отправку. KeeForge сохранит на этом устройстве резервную копию отменённого изменения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待处理的更改无法上传，原因是此数据库在云端的副本已发生变化，或 KeeForge 无法确认上传已送达。请打开数据库以将更改合并进去。你也可以导出副本并在其他 KeePass App 中合并，或放弃待处理的上传。KeeForge 会在此设备上保留已放弃更改的备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待處理的變更無法上傳，原因是此資料庫在雲端的副本已變更，或 KeeForge 無法確認上傳已送達。請開啟資料庫以將變更合併進去。你也可以匯出副本並在其他 KeePass App 中合併，或捨棄待處理的上傳。KeeForge 會在此裝置上保留已捨棄變更的備份。"
+          }
+        }
+      }
+    },
+    "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine ausstehende Änderung konnte nicht hochgeladen werden, oder KeeForge konnte den Upload nicht bestätigen. Führe sie in diese Datenbank zusammen, um sie hochzuladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un cambio pendiente no se pudo cargar, o KeeForge no pudo confirmar que se cargara. Combínalo con esta base de datos para cargarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une modification en attente n'a pas pu être envoyée, ou KeeForge n'a pas pu confirmer son envoi. Fusionnez-la dans cette base de données pour l'envoyer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una modifica in sospeso non è stata caricata, oppure KeeForge non ha potuto confermarne il caricamento. Uniscila a questo database per caricarla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留中の変更をアップロードできなかったか、アップロードされたことを KeeForge が確認できませんでした。このデータベースにマージしてアップロードしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ожидающее изменение не удалось отправить, или KeeForge не смог подтвердить его отправку. Объедините его с этой базой данных, чтобы отправить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待处理的更改无法上传，或 KeeForge 无法确认其已上传。请将其合并到此数据库中以上传。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待處理的變更無法上傳，或 KeeForge 無法確認其已上傳。請將其合併到此資料庫中以上傳。"
           }
         }
       }
@@ -7926,6 +7926,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增標籤 %@"
+          }
+        }
+      }
+    },
+    "Add the KeeForge extension to Chrome or Firefox to fill your logins in one click, create a strong password when you sign up, and save new logins to KeeForge. Turn it on in Settings → Browsers." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Füge die KeeForge-Browsererweiterung zu Chrome oder Firefox hinzu, um deine Logins mit einem Klick auszufüllen, bei der Registrierung ein starkes Passwort zu erstellen und neue Logins in KeeForge zu sichern. Aktiviere sie unter Einstellungen → Browser."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade la extensión de KeeForge a Chrome o Firefox para rellenar tus inicios de sesión con un clic, crear una contraseña segura al registrarte y guardar los nuevos inicios de sesión en KeeForge. Actívala en Ajustes → Navegadores."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez l'extension KeeForge à Chrome ou Firefox pour remplir vos identifiants en un clic, créer un mot de passe robuste lors d'une inscription et enregistrer les nouveaux identifiants dans KeeForge. Activez-la dans Réglages → Navigateurs."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi l'estensione KeeForge a Chrome o Firefox per inserire i tuoi login con un clic, creare una password sicura quando ti registri e salvare i nuovi login in KeeForge. Attivala in Impostazioni → Browser."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome または Firefox に KeeForge 機能拡張を追加すると、ワンクリックでログイン情報を入力し、登録時に強力なパスワードを作成し、新しいログイン情報を KeeForge に保存できます。「設定」→「ブラウザ」でオンにしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавьте расширение KeeForge в Chrome или Firefox, чтобы заполнять данные для входа одним щелчком, создавать надёжный пароль при регистрации и сохранять новые данные для входа в KeeForge. Включите его в разделе Настройки → Браузеры."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 KeeForge 扩展添加到 Chrome 或 Firefox，即可一键填充登录信息、注册时创建强密码，并将新的登录信息存入 KeeForge。在“设置”→“浏览器”中打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 KeeForge 延伸功能加入 Chrome 或 Firefox，即可一鍵填寫登入資訊、註冊時建立強密碼，並將新的登入資訊存入 KeeForge。在「設定」→「瀏覽器」中開啟。"
           }
         }
       }
@@ -13238,6 +13290,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 Apple 密碼匯入 KeeForge"
+          }
+        }
+      }
+    },
+    "Bring your passkeys with you" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimm deine Passkeys mit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llévate tus llaves de acceso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emportez vos clés d'accès"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porta con te le tue passkey"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスキーをそのまま移行"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перенесите свои ключи входа"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "带上你的通行密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帶上你的通行金鑰"
           }
         }
       }
@@ -34878,6 +34982,58 @@
         }
       }
     },
+    "Faster and smoother" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schneller und flüssiger"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más rápido y fluido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus rapide et plus fluide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più veloce e fluido"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "より速く、よりなめらかに"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Быстрее и плавнее"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更快、更流畅"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更快、更流暢"
+          }
+        }
+      }
+    },
     "Favicons off" : {
       "localizations" : {
         "de" : {
@@ -35822,6 +35978,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在瀏覽器中為 %@ 填寫登入資訊"
+          }
+        }
+      }
+    },
+    "Fill passwords in Chrome and Firefox" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwörter in Chrome und Firefox ausfüllen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rellena contraseñas en Chrome y Firefox"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplissez vos mots de passe dans Chrome et Firefox"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci le password in Chrome e Firefox"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome と Firefox でパスワードを入力"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заполнение паролей в Chrome и Firefox"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Chrome 和 Firefox 中填充密码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Chrome 和 Firefox 中填寫密碼"
           }
         }
       }
@@ -37042,6 +37250,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同時取得所有資料庫的建議，選擇自動填寫要使用的資料庫，並且無需離開自動填寫面板即可切換資料庫。"
+          }
+        }
+      }
+    },
+    "Get the extension for Chrome" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erweiterung für Chrome laden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obtener la extensión para Chrome"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obtenir l'extension pour Chrome"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarica l'estensione per Chrome"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome 用の機能拡張を入手"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить расширение для Chrome"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取 Chrome 扩展"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得 Chrome 延伸功能"
+          }
+        }
+      }
+    },
+    "Get the extension for Firefox" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erweiterung für Firefox laden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obtener la extensión para Firefox"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obtenir l'extension pour Firefox"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarica l'estensione per Firefox"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firefox 用の機能拡張を入手"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить расширение для Firefox"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取 Firefox 扩展"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得 Firefox 延伸功能"
           }
         }
       }
@@ -41838,6 +42150,58 @@
         }
       }
     },
+    "KeeForge couldn’t confirm that an earlier change to this database was uploaded. Open KeeForge to merge or discard it, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge konnte nicht bestätigen, dass eine frühere Änderung an dieser Datenbank hochgeladen wurde. Öffne KeeForge, um sie zusammenzuführen oder zu verwerfen, und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no pudo confirmar que se cargara un cambio anterior en esta base de datos. Abre KeeForge para combinarlo o descartarlo y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge n'a pas pu confirmer l'envoi d'une modification antérieure de cette base de données. Ouvrez KeeForge pour la fusionner ou l'ignorer, puis réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non ha potuto confermare il caricamento di una modifica precedente a questo database. Apri KeeForge per unirla o scartarla, quindi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデータベースへの以前の変更がアップロードされたことを KeeForge が確認できませんでした。KeeForge を開いてマージまたは破棄してから、もう一度お試しください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не смог подтвердить, что предыдущее изменение этой базы данных было отправлено. Откройте KeeForge, чтобы объединить или отменить его, затем повторите попытку."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法确认此数据库之前的更改已上传。请打开 KeeForge 合并或放弃该更改，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法確認此資料庫先前的變更已上傳。請開啟 KeeForge 合併或捨棄該變更，然後再試一次。"
+          }
+        }
+      }
+    },
     "KeeForge couldn't find the selected database file. It may have moved, been deleted, or the saved bookmark may need to be refreshed." : {
       "localizations" : {
         "de" : {
@@ -44958,6 +45322,58 @@
         }
       }
     },
+    "Keep cards and IDs organized" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karten und Ausweise übersichtlich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarjetas y documentos, bien organizados"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organisez vos cartes et pièces d'identité"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte e documenti in ordine"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カードや ID をすっきり整理"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Карты и документы в порядке"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "井井有条地管理卡片和证件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "井然有序地管理卡片和證件"
+          }
+        }
+      }
+    },
     "Keep Editing" : {
       "localizations" : {
         "de" : {
@@ -46117,6 +46533,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支援受密碼片語保護的金鑰。"
+          }
+        }
+      }
+    },
+    "Large databases open and save much faster, and changes to cloud databases save right away while they upload in the background." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Große Datenbanken öffnen und speichern viel schneller, und Änderungen an Cloud-Datenbanken werden sofort gespeichert, während sie im Hintergrund hochgeladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las bases de datos grandes se abren y se guardan mucho más rápido, y los cambios en las bases de datos en la nube se guardan al instante mientras se suben en segundo plano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les grandes bases de données s'ouvrent et s'enregistrent beaucoup plus vite, et les modifications des bases de données cloud sont enregistrées immédiatement pendant leur envoi en arrière-plan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I database di grandi dimensioni si aprono e si salvano molto più velocemente, e le modifiche ai database cloud vengono salvate subito mentre si caricano in background."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きなデータベースの読み込みと保存が大幅に速くなり、クラウドデータベースへの変更はすぐに保存され、バックグラウンドでアップロードされます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Большие базы данных открываются и сохраняются намного быстрее, а изменения в облачных базах данных сохраняются сразу и загружаются в фоне."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大型数据库的打开和存储速度大幅提升，云端数据库的更改会立即存储，并在后台上传。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大型資料庫的開啟和儲存速度大幅提升，雲端資料庫的變更會立即儲存，並在背景上傳。"
           }
         }
       }
@@ -64508,6 +64976,58 @@
         }
       }
     },
+    "Save a credit card, bank account, ID or private note with the right fields already set up, and card numbers and PINs hidden until you need them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichere eine Kreditkarte, ein Bankkonto, einen Ausweis oder eine private Notiz mit bereits passenden Feldern. Kartennummern und PINs bleiben verborgen, bis du sie brauchst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda una tarjeta de crédito, una cuenta bancaria, un documento de identidad o una nota privada con los campos adecuados ya preparados. Los números de tarjeta y los PIN permanecen ocultos hasta que los necesites."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrez une carte de crédit, un compte bancaire, une pièce d'identité ou une note privée avec les bons champs déjà prêts. Les numéros de carte et les codes PIN restent masqués jusqu'à ce que vous en ayez besoin."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva una carta di credito, un conto bancario, un documento d'identità o una nota privata con i campi giusti già pronti. Numeri di carta e PIN restano nascosti finché non ti servono."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クレジットカード、銀行口座、身分証明書、プライベートなメモを、必要なフィールドがあらかじめ用意された状態で保存できます。カード番号や PIN は必要になるまで隠されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохраняйте кредитную карту, банковский счёт, удостоверение личности или личную заметку с уже готовыми полями. Номера карт и PIN-коды скрыты, пока они вам не понадобятся."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存信用卡、银行账户、证件或私密备注时，所需字段已为你准备好，卡号和 PIN 码在你需要之前都会隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存信用卡、銀行帳戶、證件或私人備註時，所需欄位已為你準備好，卡號和 PIN 碼在你需要之前都會隱藏。"
+          }
+        }
+      }
+    },
     "Save a login for %@ from your browser" : {
       "localizations" : {
         "de" : {
@@ -72816,6 +73336,110 @@
         }
       }
     },
+    "Switching password managers? Move your passkeys into KeeForge, or out to another app, without setting each one up again. Moving them in needs iOS 26.4 or later." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du wechselst den Passwortmanager? Übertrage deine Passkeys in KeeForge oder in eine andere App, ohne jeden einzeln neu einzurichten. Für die Übertragung in KeeForge ist iOS 26.4 oder neuer nötig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cambias de gestor de contraseñas? Pasa tus llaves de acceso a KeeForge, o a otra app, sin tener que configurarlas una a una. Para pasarlas a KeeForge necesitas iOS 26.4 o posterior."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous changez de gestionnaire de mots de passe ? Transférez vos clés d'accès vers KeeForge, ou vers une autre app, sans avoir à les reconfigurer une par une. L'import dans KeeForge nécessite iOS 26.4 ou ultérieur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambi gestore di password? Sposta le tue passkey in KeeForge, o in un'altra app, senza doverle configurare di nuovo una per una. Per spostarle in KeeForge serve iOS 26.4 o versioni successive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードマネージャを乗り換えますか？パスキーを KeeForge に移したり、ほかのアプリに移したりできます。1 つずつ設定し直す必要はありません。KeeForge への移行には iOS 26.4 以降が必要です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Меняете менеджер паролей? Перенесите ключи входа в KeeForge или в другое приложение, не настраивая каждый заново. Для переноса в KeeForge нужна iOS 26.4 или новее."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要更换密码管理器？无需逐个重新设置，即可将通行密钥移入 KeeForge 或移到其他 App。移入 KeeForge 需要 iOS 26.4 或更高版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要更換密碼管理工具？不必逐一重新設定，就能將通行金鑰移入 KeeForge 或移到其他 App。移入 KeeForge 需要 iOS 26.4 或以上版本。"
+          }
+        }
+      }
+    },
+    "Switching password managers? Move your passkeys into KeeForge, or out to another app, without setting each one up again. Moving them in needs macOS 26.4 or later." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du wechselst den Passwortmanager? Übertrage deine Passkeys in KeeForge oder in eine andere App, ohne jeden einzeln neu einzurichten. Für die Übertragung in KeeForge ist macOS 26.4 oder neuer nötig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cambias de gestor de contraseñas? Pasa tus llaves de acceso a KeeForge, o a otra app, sin tener que configurarlas una a una. Para pasarlas a KeeForge necesitas macOS 26.4 o posterior."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous changez de gestionnaire de mots de passe ? Transférez vos clés d'accès vers KeeForge, ou vers une autre app, sans avoir à les reconfigurer une par une. L'import dans KeeForge nécessite macOS 26.4 ou ultérieur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambi gestore di password? Sposta le tue passkey in KeeForge, o in un'altra app, senza doverle configurare di nuovo una per una. Per spostarle in KeeForge serve macOS 26.4 o versioni successive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードマネージャを乗り換えますか？パスキーを KeeForge に移したり、ほかのアプリに移したりできます。1 つずつ設定し直す必要はありません。KeeForge への移行には macOS 26.4 以降が必要です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Меняете менеджер паролей? Перенесите ключи входа в KeeForge или в другое приложение, не настраивая каждый заново. Для переноса в KeeForge нужна macOS 26.4 или новее."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要更换密码管理器？无需逐个重新设置，即可将通行密钥移入 KeeForge 或移到其他 App。移入 KeeForge 需要 macOS 26.4 或更高版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要更換密碼管理工具？不必逐一重新設定，就能將通行金鑰移入 KeeForge 或移到其他 App。移入 KeeForge 需要 macOS 26.4 或以上版本。"
+          }
+        }
+      }
+    },
     "Symbols" : {
       "localizations" : {
         "de" : {
@@ -78680,54 +79304,54 @@
         }
       }
     },
-    "The pending change for “%@” could not be uploaded because the copy in the cloud changed. KeeForge keeps a timestamped backup on this device before discarding it." : {
+    "The pending change for “%@” couldn’t be uploaded, or KeeForge couldn’t confirm that it was. KeeForge keeps a timestamped backup on this device before discarding it." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die ausstehende Änderung für „%@“ konnte nicht hochgeladen werden, weil die Kopie in der Cloud geändert wurde. KeeForge behält vor dem Verwerfen eine Sicherungskopie mit Zeitstempel auf diesem Gerät."
+            "value" : "Die ausstehende Änderung für „%@“ konnte nicht hochgeladen werden, oder KeeForge konnte den Upload nicht bestätigen. KeeForge behält vor dem Verwerfen eine Sicherungskopie mit Zeitstempel auf diesem Gerät."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El cambio pendiente de «%@» no se pudo cargar porque la copia en la nube cambió. KeeForge conserva una copia de seguridad con marca de tiempo en este dispositivo antes de descartarlo."
+            "value" : "El cambio pendiente de «%@» no se pudo cargar, o KeeForge no pudo confirmar que se cargara. KeeForge conserva una copia de seguridad con marca de tiempo en este dispositivo antes de descartarlo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La modification en attente pour « %@ » n'a pas pu être envoyée, car la copie dans le cloud a changé. KeeForge conserve une sauvegarde horodatée sur cet appareil avant de l'abandonner."
+            "value" : "La modification en attente pour « %@ » n'a pas pu être envoyée, ou KeeForge n'a pas pu confirmer son envoi. KeeForge conserve une sauvegarde horodatée sur cet appareil avant de l'abandonner."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non è stato possibile caricare la modifica in sospeso per “%@” perché la copia nel cloud è cambiata. KeeForge conserva su questo dispositivo un backup con data e ora prima di scartarla."
+            "value" : "Non è stato possibile caricare la modifica in sospeso per “%@”, oppure KeeForge non ha potuto confermarne il caricamento. KeeForge conserva su questo dispositivo un backup con data e ora prima di scartarla."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "クラウド上のコピーが変更されたため、「%@」の保留中の変更をアップロードできませんでした。破棄する前に、日時を付けたバックアップをこのデバイスに保存します。"
+            "value" : "「%@」の保留中の変更をアップロードできなかったか、アップロードされたことを KeeForge が確認できませんでした。破棄する前に、日時を付けたバックアップをこのデバイスに保存します。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ожидающее изменение для «%@» не удалось отправить, потому что копия в облаке изменилась. Перед отменой KeeForge сохраняет на этом устройстве резервную копию с отметкой времени."
+            "value" : "Ожидающее изменение для «%@» не удалось отправить, или KeeForge не смог подтвердить его отправку. Перед отменой KeeForge сохраняет на этом устройстве резервную копию с отметкой времени."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由于云端的副本已发生变化，“%@”的待处理更改无法上传。KeeForge 会在丢弃该更改前，在此设备上保留带时间戳的备份。"
+            "value" : "“%@”的待处理更改无法上传，或 KeeForge 无法确认其已上传。KeeForge 会在丢弃该更改前，在此设备上保留带时间戳的备份。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由於雲端的副本已變更，「%@」的待處理更動無法上傳。KeeForge 會在捨棄該更動前，在此裝置上保留帶時間戳記的備份。"
+            "value" : "「%@」的待處理更動無法上傳，或 KeeForge 無法確認其已上傳。KeeForge 會在捨棄該更動前，在此裝置上保留帶時間戳記的備份。"
           }
         }
       }

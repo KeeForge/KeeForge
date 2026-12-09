@@ -261,7 +261,7 @@ final class MacWorkspaceAlertsTests: XCTestCase {
                                           title: "Pending Upload Conflict", message: "Open the database to merge.")
         let alert = MacWorkspaceAlerts.makeAlert(.pushFailure(conflict), session: session)
         XCTAssertEqual(alert.informativeText, String(
-            localized: "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it."
+            localized: "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it."
         ))
         XCTAssertEqual(alert.buttons.map(\.title), [String(localized: "Merge Changes"), String(localized: "Cancel")])
 

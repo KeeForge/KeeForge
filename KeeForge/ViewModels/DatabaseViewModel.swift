@@ -4078,7 +4078,7 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked {
             let id = databaseReference.id
             mergedCloudSources = try await Task.detached { try PendingUploadQueue.readJournal(for: id) }.value
-            guard CloudJournalDecision.permitsMutation(mergedCloudSources.map(\.marker), changingKey: false),
+            guard CloudJournalDecision.permitsMutation(mergedCloudSources.map(\.marker), changingKey: false, merging: true),
                   !mergedCloudSources.contains(where: { $0.marker.confirmedAt != nil }) else { throw CloudSaveRecoveryWarning() }
         } else { mergedCloudSources = [] }
 
@@ -4904,7 +4904,7 @@ final class DatabaseViewModel {
         isCloudRefreshPending = false
 
         if !resolution.pendingUploadSources.isEmpty {
-            guard CloudJournalDecision.permitsMutation(resolution.pendingUploadSources.map(\.marker), changingKey: false) else {
+            guard CloudJournalDecision.permitsMutation(resolution.pendingUploadSources.map(\.marker), changingKey: false, merging: true) else {
                 cloudSyncOutcome = .failed(CloudSaveRecoveryWarning().localizedDescription)
                 return
             }

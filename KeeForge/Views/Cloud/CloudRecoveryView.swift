@@ -118,8 +118,7 @@ struct CloudRecoveryView: View {
             uploads = try await Task.detached {
                 let records = try PendingUploadQueue.readJournal()
                 let legacyIDs = Set(records.filter {
-                    $0.marker.journalVersion == nil && $0.marker.binding == nil
-                        && $0.marker.isPayloadFinalized == true && $0.marker.intendedPayloadPath == nil
+                    $0.marker.journalVersion == nil && $0.marker.binding == nil && $0.marker.intendedPayloadPath == nil
                 }.map { $0.marker.databaseId })
                 for id in legacyIDs {
                     guard let reference = available[id] else { continue }

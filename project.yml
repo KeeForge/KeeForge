@@ -121,7 +121,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: KeeForge/KeeForge.entitlements
         PRODUCT_NAME: KeeForge
         PRODUCT_MODULE_NAME: KeeForge
-        MARKETING_VERSION: "1.23.0"
+        MARKETING_VERSION: "1.24.0"
         CURRENT_PROJECT_VERSION: "87"
         CLOUD_KEYCHAIN_ACCESS_GROUP: $(AppIdentifierPrefix)com.keevault.sharedkeychain
         GENERATE_INFOPLIST_FILE: false
@@ -194,7 +194,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.keevault.app.browser-host
         CREATE_INFOPLIST_SECTION_IN_BINARY: "YES"
         GENERATE_INFOPLIST_FILE: "YES"
-        MARKETING_VERSION: "1.23.0"
+        MARKETING_VERSION: "1.24.0"
         CURRENT_PROJECT_VERSION: "87"
         ENABLE_HARDENED_RUNTIME: "YES"
         CODE_SIGN_ENTITLEMENTS: BrowserHost/BrowserHost.entitlements
@@ -223,7 +223,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: KeeForgeMac/KeeForgeMac.entitlements
         PRODUCT_NAME: KeeForge
         PRODUCT_MODULE_NAME: KeeForge
-        MARKETING_VERSION: "1.23.0"
+        MARKETING_VERSION: "1.24.0"
         CURRENT_PROJECT_VERSION: "87"
         CLOUD_KEYCHAIN_ACCESS_GROUP: $(AppIdentifierPrefix)com.keevault.sharedkeychain
         GENERATE_INFOPLIST_FILE: false
@@ -308,7 +308,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.keevault.app.autofill
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFillExtension/AutoFillExtension.entitlements
-        MARKETING_VERSION: "1.23.0"
+        MARKETING_VERSION: "1.24.0"
         CURRENT_PROJECT_VERSION: "87"
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: "YES"
@@ -385,7 +385,7 @@ targets:
         ENABLE_HARDENED_RUNTIME: "YES"
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFillExtension/AutoFillExtensionMac.entitlements
-        MARKETING_VERSION: "1.23.0"
+        MARKETING_VERSION: "1.24.0"
         CURRENT_PROJECT_VERSION: "87"
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: "YES"

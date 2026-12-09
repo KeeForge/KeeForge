@@ -22,6 +22,13 @@ final class FaviconServiceTests: XCTestCase {
 
     // MARK: - Domain Extraction
 
+    func testAProtectedURLHasNoFaviconDomain() {
+        let open = KPEntry(title: "Mail", url: "https://mail.example.com/inbox")
+        XCTAssertEqual(open.faviconDomain, "mail.example.com")
+        let shielded = KPEntry(title: "Mail", url: "https://mail.example.com/inbox", protectedStringKeys: ["URL"])
+        XCTAssertNil(shielded.faviconDomain, "a protected URL's host is never sent to the icon service")
+    }
+
     func testExtractDomainFromHTTPS() {
         XCTAssertEqual(FaviconService.extractDomain(from: "https://www.google.com/search?q=test"), "www.google.com")
     }

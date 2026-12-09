@@ -222,6 +222,96 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         }
     }
 
+    func testMergeResolvesAnUploadThatEndedUncertainAndTheSaveChainedBehindIt() async throws {
+        let gate = SaveGate()
+        let failedUploads = CloudJournalEffectCounter()
+        let setup = try await pendingMergeSetup(conflicted: false, configureSaver: { environment in
+            let upload = environment.upload
+            environment.upload = { reference, bytes, rev, progress in
+                guard failedUploads.value > 0 else {
+                    failedUploads.record()
+                    await gate.signalStarted()
+                    await gate.waitUntilOpen()
+                    throw CloudProviderError.networkUnavailable
+                }
+                return try await upload(reference, bytes, rev, progress)
+            }
+        })
+        defer { setup.vm.lock() }
+        var phase = "deliver-parent"
+        do {
+            let parent = try XCTUnwrap(try PendingUploadQueue.readJournal(for: setup.reference.id).first)
+            let reference = setup.vm.databaseReference
+            let delivery = Task { try await CloudDatabaseSaver.deliver(parent, reference: reference, environment: setup.saver) }
+            await gate.waitUntilStarted()
+            phase = "chained-save"
+            try setup.vm.applyEntryEdit(.createEntry(parentGroupID: XCTUnwrap(setup.vm.visibleRootGroupID),
+                draft: EntryDraftPayload(title: "Chained Entry", password: "C")))
+            try await setup.vm.save()
+            XCTAssertEqual(try PendingUploadQueue.readJournal(for: setup.reference.id).count, 2)
+            await gate.open()
+            do { _ = try await delivery.value; XCTFail("The lost response must surface") } catch {}
+
+            phase = "unresolved"
+            let journal = try PendingUploadQueue.readJournal(for: setup.reference.id)
+            XCTAssertEqual(journal.map { CloudJournalDecision.state(of: $0.marker) }, [.unresolved, .ready])
+            XCTAssertTrue(journal.allSatisfy(\.marker.isConflicted))
+            for stored in journal {
+                if case .saved? = try await CloudDatabaseSaver.deliver(stored, reference: setup.vm.databaseReference, environment: setup.saver) {
+                    return XCTFail("Nothing uncertain is sent again")
+                }
+            }
+            XCTAssertEqual(setup.remote.currentBytes, setup.base)
+            setup.vm.refreshPendingUploadState()
+            XCTAssertTrue(setup.vm.hasPendingUploadConflict, "The session offers Merge")
+
+            phase = "merge"
+            _ = try setup.remote.store(mergeVariant(title: "Remote B"), expectedRev: nil)
+            try await setup.vm.mergePendingUploads()
+            let merged = try mergedJournal(setup, titles: ["AutoFill Entry", "Chained Entry", "Remote B"])
+            phase = "deliver-merged"
+            guard case .saved? = try await CloudDatabaseSaver.deliver(merged, reference: setup.vm.databaseReference, environment: setup.saver) else {
+                return XCTFail("The merge delivers as a new conditional upload")
+            }
+            XCTAssertTrue(try PendingUploadQueue.readJournal(for: setup.reference.id).isEmpty)
+            XCTAssertTrue(try Self.entryTitles(in: setup.remote.currentBytes, password: fixturePassword)
+                .isSuperset(of: ["AutoFill Entry", "Chained Entry", "Remote B"]))
+        } catch {
+            XCTFail(setup.diagnostics.failure(error, at: phase))
+            throw error
+        }
+    }
+
+    func testMergeOfAV1_23ProvisionalMarkerMergesTheAutoFillSaveInTheCache() async throws {
+        // 1.23 AutoFill replaced the cache, then was killed before recording the payload's hash.
+        let setup = try await pendingMergeSetup(legacy: true)
+        defer { setup.vm.lock() }
+        let legacy = setup.source.stored
+        let json = """
+        {
+          "baseRev" : "rev-A",
+          "createdAt" : \(Date.now.timeIntervalSinceReferenceDate),
+          "databaseId" : "\(setup.reference.id.uuidString)",
+          "encryptedBytesCacheURL" : "\(legacy.marker.encryptedBytesCacheURL)",
+          "expectedRev" : "rev-A",
+          "generation" : 1,
+          "isConflicted" : true,
+          "isPayloadFinalized" : false,
+          "openTimeSHA512" : "\(FileDigest.sha512(setup.base).base64EncodedString())"
+        }
+        """
+        try Data(json.utf8).write(to: legacy.fileURL)
+        XCTAssertEqual(try Data(contentsOf: setup.source.cacheURL), setup.source.payload)
+        _ = try setup.remote.store(mergeVariant(title: "Remote B"), expectedRev: nil)
+        try await setup.vm.mergePendingUploads()
+        XCTAssertNil(setup.vm.pendingUploadMergeFailure)
+        let merged = try mergedJournal(setup, titles: ["AutoFill Entry", "Remote B"])
+        guard case .saved? = try await CloudDatabaseSaver.deliver(merged, reference: setup.vm.databaseReference, environment: setup.saver) else {
+            return XCTFail("The merge of the identified legacy save must deliver")
+        }
+        XCTAssertTrue(try Self.entryTitles(in: setup.remote.currentBytes, password: fixturePassword).isSuperset(of: ["AutoFill Entry", "Remote B"]))
+    }
+
     func testPublishedLegacyPendingMergeCreatesNewBoundOwner() async throws {
         let setup = try await pendingMergeSetup(legacy: true)
         defer { setup.vm.lock() }
