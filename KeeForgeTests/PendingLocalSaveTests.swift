@@ -821,6 +821,28 @@ final class PendingLocalSaveTests: XCTestCase {
         guard case .replaced = written else { return XCTFail("\(written)") }
     }
 
+    func testSavesAndRemovalStillWorkWhenTheAppGroupIsDenied() async throws {
+        AppGroupContainer.deniesForTesting = true
+        defer { AppGroupContainer.deniesForTesting = false }
+        XCTAssertNil(AppGroupContainer.resolvedURL)
+        let url = try makeScratchDatabaseCopy()
+        let reference = try DatabaseListStore.add(url: url)
+        let sessionKey = SymmetricKey(size: .bits256)
+        var sha = FileDigest.sha512(try Data(contentsOf: url))
+        for title in ["First Save", "Second Save"] {
+            let parsed = try KDBXParser.parseWithMeta(data: try Data(contentsOf: url), password: fixturePassword, sessionKey: sessionKey)
+            var draft = DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey)
+            draft = try draft.apply(.createEntry(parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: draft.rootGroup),
+                draft: EntryDraftPayload(title: title, password: "secret")))
+            let result = try await LocalDatabaseSaver.save(draft: draft, reference: reference,
+                compositeKey: KDBXCrypto.compositeKey(password: fixturePassword), openTimeSHA512: sha)
+            guard case .saved(let newSHA, _, _) = result else { return XCTFail("\(title): \(result)") }
+            sha = newSHA
+        }
+        XCTAssertEqual(DatabaseListStore.remove(observed: try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })), .removed)
+        XCTAssertFalse(DatabaseListStore.databases.contains { $0.id == reference.id })
+    }
+
     func testRemovalRegistryFailureRetainsDataAndSameIDRetryCompletes() async throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)

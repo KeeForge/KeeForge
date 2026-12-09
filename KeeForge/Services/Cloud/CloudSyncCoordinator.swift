@@ -609,7 +609,7 @@ enum CloudSyncCoordinator {
                     if let payload {
                         let directory = DatabaseListStore.databaseBackupDirectoryURL(for: reference)
                         let filename = String(pendingOverwriteBackupFilename(for: .now).dropLast(5)) + DatabaseListStore.retainedBackupSuffix + ".kdbx"
-                        guard let anchor = AppGroupContainer.resolvedURL else { continue }
+                        let anchor = AppGroupContainer.url
                         try writeAtomicallyAndDurably(payload, to: directory.appendingPathComponent(filename), directoryAnchor: anchor)
                     }
                     if try PendingUploadQueue.dropIfUnchanged(stored, retiringUnresolved: true) { discardedCount += 1 }
