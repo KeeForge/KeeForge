@@ -709,6 +709,28 @@ final class LocalDatabaseSaverTests: XCTestCase {
             try PendingLocalSaveStore.recovery(for: reference.id), commit)
     }
 
+    func testSavesToAFileWhoseFolderCannotBeOpenedStayDurableAndRepeatable() async throws {
+        // A picked file's sandbox grant does not cover its folder, so opening the folder to sync it is refused.
+        let url = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: url)
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try synchronizeDirectory(folder))
+
+        var openTimeSHA512 = FileDigest.sha512(try Data(contentsOf: url))
+        for title in ["First Save", "Second Save"] {
+            let context = try makeDirtySaveContext(databaseURL: url, entryTitle: title)
+            let result = try await LocalDatabaseSaver.save(draft: context.draft, reference: reference,
+                compositeKey: context.compositeKey, openTimeSHA512: openTimeSHA512)
+            guard case .saved(let sha, _, _) = result else { return XCTFail("\(title): \(result)") }
+            openTimeSHA512 = sha
+        }
+        XCTAssertFalse(try PendingLocalSaveStore.recovery(for: reference.id).needsRecovery)
+        let parsed = try KDBXParser.parse(data: try Data(contentsOf: url), password: fixturePassword, sessionKey: SymmetricKey(size: .bits256))
+        XCTAssertTrue(parsed.allEntries.contains { $0.title == "Second Save" })
+    }
+
     func testSaveWritesValidKDBXThatReParsesEqualToDraft() async throws {
         let databaseURL = try makeScratchDatabaseCopy()
         let reference = try makeRegisteredReference(for: databaseURL)
