@@ -98,6 +98,7 @@ cd BrowserExtension && env -u NODE_USE_SYSTEM_CA node --test
 ```
 
 - Run the smallest relevant slice, always with `-only-testing:`. Do not run the full UI suite unless explicitly asked.
+- `KDBXCompatibilityTests` is the release's KeePassXC format gate and holds only KDBX format tests. Put cloud, sync and AutoFill save-flow tests in their own suites, even when they end by reopening the file (`KeeForgeTests/AGENTS.md`); `ci_scripts/validate_architecture.py` enforces it on every `xcodegen generate`.
 - A `BrowserExtension/` change runs `BrowserExtension/tools/ci.sh` (needs Chrome and Firefox), which is the `browser-extension` CI job; `node --test` alone is the quick subset. Both run against `tools/mock-host.mjs`, not the app: the bridge against the signed app is `MacBrowserBridgeUITests` and `MacBrowserExtensionUITests`, which never run in CI (`BrowserExtension/AGENTS.md`, `KeeForgeMacUITests/AGENTS.md`).
 
 ### macOS tests
