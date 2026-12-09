@@ -2035,20 +2035,39 @@ extension KDBXCompatibilityTests {
         let fixtureTitles = loaded.rootGroup.allEntries.map(\.title)
 
         guard case .saved = try await save("First AutoFill entry") else { return XCTFail("Expected the first save") }
+        // The app is sending this attempt; the host app's drainer would settle one no live upload owns as unresolved.
+        let attempt = UUID()
+        CloudDatabaseSaver.LiveUploads.shared.begin(attempt, database: reference.id)
         var stored = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        stored.marker.uploadAttemptID = UUID()
+        stored.marker.uploadAttemptID = attempt
         stored.marker.attemptIsFenced = false
         stored = try PendingUploadQueue.update(stored)
         let committed = try Data(contentsOf: cacheURL)
 
         do {
             _ = try await save("Second AutoFill entry")
+            CloudDatabaseSaver.LiveUploads.shared.end(attempt)
             return XCTFail("Expected the save to be refused while the upload attempt is unsettled")
         } catch let failure as LocalSaveBeforeReplacementFailure {
             XCTAssertTrue(failure.underlying is CloudUploadInProgress, "\(failure.underlying)")
         }
         XCTAssertEqual(try Data(contentsOf: cacheURL), committed)
         XCTAssertEqual(try reopen(committed).sorted(), (fixtureTitles + ["First AutoFill entry"]).sorted())
+
+        // The attempt ends without a response: AutoFill points the user to Merge or Discard in the app.
+        stored.marker.attemptOutcomeUnknown = true
+        stored.marker.isConflicted = true
+        stored = try PendingUploadQueue.update(stored)
+        CloudDatabaseSaver.LiveUploads.shared.end(attempt)
+        XCTAssertEqual(CloudJournalDecision.state(of: stored.marker), .unresolved)
+        do {
+            _ = try await save("Second AutoFill entry")
+            return XCTFail("Expected the save to be refused while the upload is unresolved")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            XCTAssertTrue(failure.underlying is CloudUploadUnresolved, "\(failure.underlying)")
+            XCTAssertEqual(failure.localizedDescription, CloudUploadUnresolved().localizedDescription)
+        }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), committed)
 
         stored.marker.confirmedAt = .now
         _ = try PendingUploadQueue.update(stored)
