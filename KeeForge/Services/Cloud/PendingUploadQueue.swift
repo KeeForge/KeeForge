@@ -337,7 +337,7 @@ enum PendingUploadQueue {
         static let live = Environment(
             appGroupContainerURL: { AppGroupContainer.url },
             createDirectory: { url in
-                guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }; try createDurableDirectory(at: url, anchor: anchor)
+                let anchor = AppGroupContainer.url; try createDurableDirectory(at: url, anchor: anchor)
             },
             listDirectory: { url in
                 try FileManager.default.contentsOfDirectory(

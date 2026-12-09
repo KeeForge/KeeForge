@@ -179,8 +179,10 @@ The coordinated replace holds this owner lock through its final receipt/revocati
 check and replacement; the owner never takes the database-list lock. Partial source
 retirement remains a recovery requirement, including missing payloads. Exact encrypted
 source export is available without unlocking; destructive discard needs a separate
-snapshot-specific confirmation and never follows from export failure. App Group denial
-or unknown owner metadata blocks mutation instead of using the temporary fallback.
+snapshot-specific confirmation and never follows from export failure. Unknown owner
+metadata blocks mutation. A denied App Group (both Mac builds installed) moves the
+list, caches and owner state together to the temporary fallback, where no AutoFill
+extension can share them, so saves and removal keep working there.
 Source preparation persists a provisional owner before publishing ciphertext; shared-copy
 installation and activation are distinct effects. Merge admission precedes its saver,
 and surviving admission prevents automatic reencryption, including of later sources.

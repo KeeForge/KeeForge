@@ -1491,7 +1491,7 @@ enum PendingLocalSaveStore {
     }
 
     private static func withLock<T>(for databaseID: UUID, nonBlocking: Bool = false, _ body: () throws -> T) throws -> T {
-        guard let container = AppGroupContainer.resolvedURL else { throw OwnershipError.recoveryRequired }
+        let container = AppGroupContainer.url
         return try $ownerContainer.withValue(container) {
             let directory = controlDirectory(databaseID)
             try createDurableDirectory(at: directory, anchor: container)

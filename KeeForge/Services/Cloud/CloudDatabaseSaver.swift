@@ -1113,7 +1113,7 @@ enum CloudDatabaseSaver {
 
     private static func installMissingCache(_ bytes: Data, _ cacheURL: URL) throws -> Bool {
         let directory = cacheURL.deletingLastPathComponent()
-        guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }
+        let anchor = AppGroupContainer.url
         try createDurableDirectory(at: directory, anchor: anchor)
         let stagedURL = directory.appendingPathComponent(".commit-recovery-\(UUID().uuidString).kdbx")
         defer { try? FileManager.default.removeItem(at: stagedURL) }
