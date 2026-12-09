@@ -115,7 +115,7 @@ final class MacSSHAgentController {
     /// paste the path into `~/.ssh/config`, so it stays there whenever it fits
     /// a socket address. A UUID-named container fits account names of up to 20
     /// bytes; the team-prefixed group container with a shorter file name fits
-    /// 30. When neither fits, starting reports `pathTooLong`.
+    /// 34. When neither fits, starting reports `pathTooLong`.
     nonisolated static func socketPath(home: String, groupContainer: String?) -> String {
         let homeSocket = URL(fileURLWithPath: home, isDirectory: true)
             .appendingPathComponent("ssh-agent.sock").path
