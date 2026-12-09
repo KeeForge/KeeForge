@@ -697,6 +697,25 @@ final class BrowserBridgeRequestHandlerTests: XCTestCase {
         XCTAssertEqual(asked, 2)
     }
 
+    func testAProtectedUserNameIsSentEmptyAndCannotBeProbedThroughSave() async throws {
+        var shielded = try entry("Shielded")
+        shielded.username = "secret-user"
+        shielded.protectedStringKeys = ["UserName"]
+        let session = try await makeSession([shielded])
+        var asked = 0
+        var instant = ContinuousClock.now
+        let handler = handler(confirmSave: { _ in asked += 1; return .declined }, now: { instant += .seconds(20); return instant })
+        let rows = try await matches(handler)
+        XCTAssertEqual(rows.map(\.username), [""], "matches carries no protected user name")
+        let filled = await send(credential(shielded, session), to: handler)
+        XCTAssertEqual(filled, .credential(username: "secret-user", password: "password-Shielded"), "the gated fill still releases it")
+        let guessed = await send(save(username: "secret-user"), to: handler)
+        XCTAssertEqual(guessed, .failure(.declined), "a right guess is answered like a wrong one")
+        XCTAssertEqual(asked, 1)
+        let noUser = await send(save(username: ""), to: handler)
+        XCTAssertEqual(noUser, .failure(.exists), "an empty user name still finds the site's login without reading the name")
+    }
+
     func testSaveRefusesAFieldReferenceWithoutAskingOrWriting() async throws {
         let bank = KPEntry(title: "Example Bank", username: "user", password: try .encrypt("bank-secret", using: key), url: "https://bank.example")
         let session = try await makeSession([bank])

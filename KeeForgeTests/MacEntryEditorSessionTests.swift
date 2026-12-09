@@ -66,6 +66,40 @@ final class MacEntryEditorSessionTests: XCTestCase {
         XCTAssertEqual(finalCount, 4, "Create mode never prompts")
     }
 
+    func testProtectedStandardFieldsOpenMaskedAndRevealOnlyThroughTheGate() async throws {
+        let prompts = PromptLog(results: [false, true])
+        let gate = SecretAccessGate(gracePeriod: { .fiveMinutes }, isAuthenticationAvailable: { true },
+                                    prompt: { _ in try await prompts.next() })
+        let key = SymmetricKey(size: .bits256)
+        let entry = KPEntry(title: "Bank", username: "alice", url: "https://bank.example", notes: "PIN 1234",
+                            protectedStringKeys: ["UserName", "URL", "Notes"])
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: KPGroup(name: "Root", entries: [entry]), key: key, secretAccess: gate, bundle: Bundle(for: Self.self)
+        )
+        defer { session.lockRequest(force: true) }
+        gate.invalidate()
+        let presentation = MacWorkspacePresentation()
+        session.workspace.selectedEntryID = entry.id
+        presentation.beginEntryEdit(entryID: entry.id, in: session)
+        let editor = try XCTUnwrap(presentation.entryEditor)
+        XCTAssertTrue(editor.masks(.username))
+        XCTAssertTrue(editor.masks(.url))
+        XCTAssertTrue(editor.masks(.notes))
+
+        editor.toggleStandardFieldVisibility(.notes)
+        await settle(editor)
+        XCTAssertTrue(editor.masks(.notes), "A declined prompt reveals nothing")
+        editor.toggleStandardFieldVisibility(.notes)
+        await settle(editor)
+        XCTAssertFalse(editor.masks(.notes))
+        XCTAssertTrue(editor.masks(.username), "Each field is revealed on its own")
+        let promptCount = await prompts.count
+        XCTAssertEqual(promptCount, 2)
+
+        presentation.closeEntryEditor()
+        XCTAssertTrue(editor.masks(.notes), "Closing conceals every reveal")
+    }
+
     func testAttachmentImportsLandOnlyInTheSameLockCycleAndReportFailures() async throws {
         let session = try await TestDatabaseSupport.makeUnlockedSession(
             root: KPGroup(name: "Root"), bundle: Bundle(for: Self.self)

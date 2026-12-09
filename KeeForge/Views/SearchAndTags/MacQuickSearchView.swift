@@ -233,8 +233,7 @@ struct MacQuickSearchView: View {
     /// Standard, custom and opt-in website icons, as everywhere else on Mac.
     private func icon(for result: MacQuickSearchViewModel.Result, isSelected: Bool) -> some View {
         FaviconView(
-            url: result.entry.url,
-            iconID: result.entry.iconID,
+            entry: result.entry,
             size: 18,
             customIconData: model.customIconData(for: result)
         )

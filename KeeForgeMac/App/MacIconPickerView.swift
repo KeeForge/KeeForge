@@ -13,7 +13,7 @@ struct MacIconPickerView: View {
                         Button("Download Website Icon") { download?() }
                             .disabled(model.websiteHost == nil || model.isDownloading)
                             .accessibilityIdentifier("entry-icon-picker.download-favicon")
-                        if let host = model.websiteHost {
+                        if let host = model.shownWebsiteHost {
                             Text("From \(host), through DuckDuckGo").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
