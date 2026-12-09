@@ -800,7 +800,7 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertTrue(PendingLocalSaveStore.hasSaves(for: id))
     }
 
-    func testRemovalListWriteFailureKeepsReferenceButDurablyRevokesLateWriters() throws {
+    func testRemovalListWriteFailureKeepsReferenceAndLeavesItWritable() throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
         _ = try PendingLocalSaveStore.recovery(for: reference.id)
@@ -814,11 +814,11 @@ final class PendingLocalSaveTests: XCTestCase {
         let list = try JSONDecoder().decode([DatabaseReference].self,
             from: Data(contentsOf: root.appendingPathComponent("database-list.json")))
         XCTAssertTrue(list.contains { $0.id == reference.id })
-        XCTAssertTrue(PendingLocalSaveStore.isRevoked(reference.id))
+        XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id), "A refused removal left a listed database unwritable")
         let original = try Data(contentsOf: url)
-        XCTAssertThrowsError(try LocalDatabaseSaver.replaceFileAtomically(Data("late".utf8), at: url,
-            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id)))
-        XCTAssertEqual(try Data(contentsOf: url), original)
+        let written = try LocalDatabaseSaver.replaceFileAtomically(original + Data("late".utf8), at: url,
+            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id))
+        guard case .replaced = written else { return XCTFail("\(written)") }
     }
 
     func testRemovalRegistryFailureRetainsDataAndSameIDRetryCompletes() async throws {
@@ -840,14 +840,16 @@ final class PendingLocalSaveTests: XCTestCase {
         defer { CredentialIdentityStoreManager.removeDatabaseObserver = nil }
         var io = DurableFileWriteIO()
         io.synchronizeFile = { _ in throw POSIXError(.EIO) }
-        XCTAssertEqual(DatabaseListStore.remove(observed: reference, io: io), .revokedRegistryNotPublished)
-        XCTAssertTrue(PendingLocalSaveStore.isRevoked(reference.id))
+        XCTAssertEqual(DatabaseListStore.remove(observed: reference, io: io), .notPublished)
+        // The row stayed listed, so the refused removal leaves the database writable.
+        XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id))
         XCTAssertTrue(DatabaseListStore.databases.contains { $0.id == reference.id })
         XCTAssertEqual(try Data(contentsOf: cache), cached)
         if hasKeychain { XCTAssertTrue(KeychainService.hasStoredKey(for: reference.id)) }
         let original = try Data(contentsOf: url)
-        XCTAssertThrowsError(try LocalDatabaseSaver.replaceFileAtomically(Data("late".utf8), at: url,
-            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id)))
+        let written = try LocalDatabaseSaver.replaceFileAtomically(original + Data("late".utf8), at: url,
+            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id))
+        guard case .replaced = written else { return XCTFail("\(written)") }
         await fulfillment(of: [noRemoval], timeout: 0.2)
         await CredentialIdentityStoreManager.waitForPendingMutations()
         let removed = expectation(description: "Identity removal after durable registry publication")

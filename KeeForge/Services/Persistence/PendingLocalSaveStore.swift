@@ -1404,11 +1404,30 @@ enum PendingLocalSaveStore {
             var state = try loadState(databaseID) ?? OwnerState(version: 1, removed: false)
             guard try state.retirementID == nil && state.operation == .idle && state.sources.isEmpty
                 && state.keyEvidence?.pending == nil && sourceURLs(databaseID).isEmpty else { return false }
-            try writeAtomicallyAndDurably(Data("removed".utf8), to: controlDirectory(databaseID).appendingPathComponent(".tombstone"))
+            let tombstone = controlDirectory(databaseID).appendingPathComponent(".tombstone")
+            try writeAtomicallyAndDurably(Data("removed".utf8), to: tombstone)
             state.removed = true
-            try persist(state, databaseID: databaseID)
+            do { try persist(state, databaseID: databaseID) }
+            catch { try? withdrawTombstone(tombstone); throw error }
             return true
         }
+    }
+
+    /// The registry kept the row, so the database stays listed and must stay writable.
+    static func withdrawRemoval(_ databaseID: UUID) throws {
+        try withLock(for: databaseID) {
+            if var state = try loadState(databaseID), state.removed {
+                state.removed = false
+                try persist(state, databaseID: databaseID)
+            }
+            try withdrawTombstone(controlDirectory(databaseID).appendingPathComponent(".tombstone"))
+        }
+    }
+
+    private static func withdrawTombstone(_ tombstone: URL) throws {
+        guard try exists(tombstone) else { return }
+        try FileManager.default.removeItem(at: tombstone)
+        try synchronizeDirectory(tombstone.deletingLastPathComponent())
     }
 
     static func isRevoked(_ databaseID: UUID) -> Bool {

@@ -617,7 +617,11 @@ enum DatabaseListStore {
                 case .missing: return rowMissing ? .alreadyMissing : .notPublished
                 case .rejected: return recoveryRequired ? .recoveryRequired : .rejected
                 case .notPublished:
-                    if revocationObserved { return .revokedRegistryNotPublished }
+                    if revocationObserved {
+                        // The row is still listed: lift the revocation rather than leave a listed database unwritable.
+                        do { try PendingLocalSaveStore.withdrawRemoval(observed.id) } catch { return .revokedRegistryNotPublished }
+                        return .notPublished
+                    }
                     return revocationAttempted ? .revocationUnconfirmed : .notPublished
                 case .noop: return .rejected
                 }
