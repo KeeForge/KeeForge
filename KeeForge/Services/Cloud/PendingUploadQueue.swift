@@ -222,7 +222,8 @@ enum PendingUploadQueue {
         var attemptIsFenced: Bool?
         var uploadRecoveryIssue: CloudSyncIssue?
         var observedUploadRevision: String?
-        var discardRequested: Bool?
+        /// The attempt ended without a response proving its outcome (`CloudJournalDecision.State.unresolved`).
+        var attemptOutcomeUnknown: Bool?
         var requiresLocalRecovery: Bool?
         var absorbedOperationIDs: [UUID]?
         var predecessorSHA512: Data?
@@ -287,7 +288,7 @@ enum PendingUploadQueue {
             attemptIsFenced = try container.decodeIfPresent(Bool.self, forKey: .attemptIsFenced)
             uploadRecoveryIssue = try container.decodeIfPresent(CloudSyncIssue.self, forKey: .uploadRecoveryIssue)
             observedUploadRevision = try container.decodeIfPresent(String.self, forKey: .observedUploadRevision)
-            discardRequested = try container.decodeIfPresent(Bool.self, forKey: .discardRequested)
+            attemptOutcomeUnknown = try container.decodeIfPresent(Bool.self, forKey: .attemptOutcomeUnknown)
             requiresLocalRecovery = try container.decodeIfPresent(Bool.self, forKey: .requiresLocalRecovery)
             absorbedOperationIDs = try container.decodeIfPresent([UUID].self, forKey: .absorbedOperationIDs)
             predecessorSHA512 = try container.decodeIfPresent(Data.self, forKey: .predecessorSHA512)
@@ -501,8 +502,10 @@ enum PendingUploadQueue {
     /// snapshot the caller handled. A late AutoFill finalization changes the
     /// marker in place; deleting by id alone would then discard a different,
     /// still-unuploaded payload.
+    /// `retiringUnresolved` is only for an explicit discard or a merge that consumed the attempt's payload.
     @discardableResult
-    static func dropIfUnchanged(_ storedMarker: StoredMarker, environment: Environment = .live) throws -> Bool {
+    static func dropIfUnchanged(_ storedMarker: StoredMarker, retiringUnresolved: Bool = false,
+                                environment: Environment = .live) throws -> Bool {
         try withExclusiveMarkerLock(for: storedMarker.fileURL) {
             guard let data = try? environment.readData(storedMarker.fileURL),
                   let current = try? environment.decodeMarker(data),
@@ -510,7 +513,8 @@ enum PendingUploadQueue {
                 return false
             }
             guard (current.journalVersion == nil && current.binding == nil) || current.binding?.isRecognized == true else { return false }
-            guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil else { return false }
+            guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil
+                || (retiringUnresolved && CloudJournalDecision.state(of: current) == .unresolved) else { return false }
             do {
                 try environment.removeItem(storedMarker.fileURL)
                 try environment.synchronizeRetirementDirectory(storedMarker.fileURL.deletingLastPathComponent())
@@ -710,7 +714,8 @@ enum PendingUploadQueue {
         let journal = try readJournal(for: databaseID, environment: environment)
         for source in sources where source.id != owner.id {
             guard source.marker.confirmedAt == nil,
-                  source.marker.uploadAttemptID == nil || source.marker.attemptIsFenced == true,
+                  source.marker.uploadAttemptID == nil || source.marker.attemptIsFenced == true
+                    || CloudJournalDecision.state(of: source.marker) == .unresolved,
                   journal.contains(where: { $0.id == source.id && $0.marker == source.marker }),
                   FileDigest.sha512(try readImmutablePayload(source, environment: environment)) == source.marker.intendedPayloadSHA512 else {
                 throw SaveError.saveContextUnavailable
@@ -721,7 +726,7 @@ enum PendingUploadQueue {
         owner = try update(owner, environment: environment)
         for source in sources where source.id != owner.id {
             onStage("transfer-drop-sync")
-            guard try dropIfUnchanged(source, environment: environment) else { throw SaveError.saveContextUnavailable }
+            guard try dropIfUnchanged(source, retiringUnresolved: true, environment: environment) else { throw SaveError.saveContextUnavailable }
         }
     }
 
@@ -770,7 +775,10 @@ enum PendingUploadQueue {
             try readJournal(for: reference.id, environment: environment).map { try recoverPrepared($0, environment: environment) }
         }
         let (markers, live) = try readWithLiveAttempts(readMarkers, liveAttempts: liveAttempts)
-        guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil, chainingOnto: live),
+        let merging = authenticatedMergeSources != nil
+        guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil, chainingOnto: live, merging: merging),
+              markers.allSatisfy({ marker in CloudJournalDecision.state(of: marker.marker) != .unresolved
+                  || authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true }),
               !markers.contains(where: { $0.marker.journalVersion == nil })
                 || (authenticatedMergeSources?.count == markers.count && markers.allSatisfy { marker in
                     authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true
@@ -795,8 +803,9 @@ enum PendingUploadQueue {
         var marker = Marker(
             databaseId: reference.id,
             encryptedBytesCacheURL: try makeRelativeAppGroupPath(for: cacheURL, environment: environment),
-            openTimeSHA512: currentSHA, expectedRev: predecessor?.marker.expectedRev ?? reference.expectedCloudRevision,
-            createdAt: .now, baseRev: predecessor?.marker.baseRev ?? reference.expectedCloudRevision,
+            // The registry read under this lock: a parent that retired since the caller's snapshot has published its revision.
+            openTimeSHA512: currentSHA, expectedRev: predecessor?.marker.expectedRev ?? afterRecovery.expectedCloudRevision,
+            createdAt: .now, baseRev: predecessor?.marker.baseRev ?? afterRecovery.expectedCloudRevision,
             isPayloadFinalized: false
         )
         marker.journalVersion = 1
@@ -823,20 +832,51 @@ enum PendingUploadQueue {
     static func preserveLegacyPayloads(for reference: DatabaseReference, environment: Environment = .live) throws {
         let backups = DatabaseListStore.recentBackups(for: reference)
         for stored in try readJournal(for: reference.id, environment: environment)
-        where stored.marker.journalVersion == nil && stored.marker.isPayloadFinalized == true
-            && stored.marker.intendedPayloadPath == nil && stored.marker.binding == nil {
-            let candidates = [resolveAppGroupURL(for: stored.marker.encryptedBytesCacheURL, environment: environment)] + backups
+        where stored.marker.journalVersion == nil && stored.marker.intendedPayloadPath == nil && stored.marker.binding == nil {
+            let cacheURL = resolveAppGroupURL(for: stored.marker.encryptedBytesCacheURL, environment: environment)
+            guard stored.marker.isPayloadFinalized == true else {
+                try identifyLegacyProvisional(stored, cache: try? environment.readData(cacheURL), environment: environment)
+                continue
+            }
+            let candidates = [cacheURL] + backups
             guard let bytes = candidates.lazy.compactMap({ try? environment.readData($0) })
                 .first(where: { FileDigest.sha512($0) == stored.marker.openTimeSHA512 }) else { continue }
-            let payloadURL = stored.fileURL.deletingPathExtension().appendingPathExtension("kdbx")
-            try environment.writeMarkerAtomically(bytes, payloadURL)
-            var promoted = stored
-            promoted.marker.remoteBaseSHA512 = nil
-            promoted.marker.intendedPayloadSHA512 = stored.marker.openTimeSHA512
-            promoted.marker.intendedPayloadPath = try makeRelativeAppGroupPath(for: payloadURL, environment: environment)
-            // A stale generation aborts the caller's replacement/prune instead of publishing stale ownership.
-            _ = try update(promoted, environment: environment)
+            try promoteLegacy(stored, payload: bytes, conflicted: stored.marker.isConflicted, environment: environment)
         }
+    }
+
+    /// A pre-1.24 marker that never recorded its payload hash: `false` from an AutoFill save interrupted before
+    /// finalization, `nil` from before the phase was recorded. Its recorded hash may be the save's base, so the
+    /// cache is the only copy that is sure to hold any change it covered: nothing writes the cache while the marker
+    /// blocks mutation and sync-down. A provisional marker whose cache still holds its base never saw its save
+    /// replace the cache and covers nothing; anything else is snapshotted from the cache as a conflicted legacy
+    /// payload, which is never delivered and resolves through merge, export or discard.
+    private static func identifyLegacyProvisional(_ stored: StoredMarker, cache: Data?, environment: Environment) throws {
+        guard let cache else {
+            if !stored.marker.isConflicted { _ = try markConflicted(stored, environment: environment) }
+            return
+        }
+        let cacheSHA = FileDigest.sha512(cache)
+        if stored.marker.isPayloadFinalized == false, cacheSHA == stored.marker.openTimeSHA512 {
+            _ = try dropIfUnchanged(stored, environment: environment)
+            return
+        }
+        var identified = stored
+        identified.marker.openTimeSHA512 = cacheSHA
+        identified.marker.isPayloadFinalized = true
+        try promoteLegacy(identified, payload: cache, conflicted: true, environment: environment)
+    }
+
+    private static func promoteLegacy(_ stored: StoredMarker, payload: Data, conflicted: Bool, environment: Environment) throws {
+        let payloadURL = stored.fileURL.deletingPathExtension().appendingPathExtension("kdbx")
+        try environment.writeMarkerAtomically(payload, payloadURL)
+        var promoted = stored
+        promoted.marker.isConflicted = conflicted
+        promoted.marker.remoteBaseSHA512 = nil
+        promoted.marker.intendedPayloadSHA512 = FileDigest.sha512(payload)
+        promoted.marker.intendedPayloadPath = try makeRelativeAppGroupPath(for: payloadURL, environment: environment)
+        // A stale generation aborts the caller's replacement/prune instead of publishing stale ownership.
+        _ = try update(promoted, environment: environment)
     }
 
     /// Only new journals contain enough evidence to recover an interrupted finalization.

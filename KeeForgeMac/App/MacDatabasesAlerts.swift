@@ -205,7 +205,7 @@ final class MacDatabasesAlerts {
     static func makeDiscardAlert(for reference: DatabaseReference) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = String(localized: "Discard Pending Upload?")
-        alert.informativeText = String(localized: "The pending change for “\(reference.displayName)” could not be uploaded because the copy in the cloud changed. KeeForge keeps a timestamped backup on this device before discarding it.")
+        alert.informativeText = String(localized: "The pending change for “\(reference.displayName)” couldn’t be uploaded, or KeeForge couldn’t confirm that it was. KeeForge keeps a timestamped backup on this device before discarding it.")
         let discard = alert.addButton(withTitle: String(localized: "Discard Upload"))
         discard.hasDestructiveAction = true
         discard.keyEquivalent = ""

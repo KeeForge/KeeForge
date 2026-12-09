@@ -720,7 +720,7 @@ final class MacDatabaseStatusTests: MacSidebarSessionTestCase {
         XCTAssertNil(status.action)
         XCTAssertEqual(status.notices.map(\.kind), [.uploadConflict])
         XCTAssertEqual(status.notices.first?.text, String(
-            localized: "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it."
+            localized: "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it."
         ))
         XCTAssertEqual(status.notices.first?.action, .mergePendingUploads)
         XCTAssertEqual(status.notices.first?.action?.title, String(localized: "Merge Changes"))
