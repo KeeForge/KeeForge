@@ -42,7 +42,7 @@ enum CloudFileCreationCoordinator {
         static func forPhase(_ phase: PendingUploadQueue.CreationIntent.Phase) -> RecoveryActions {
             switch phase {
             case .prepared: .init(export: true, retry: true, complete: false, discard: true)
-            case .attempting: .init(export: true, retry: false, complete: false, discard: false)
+            case .attempting: .init(export: true, retry: false, complete: false, discard: true)
             case .confirmed: .init(export: true, retry: false, complete: true, discard: false)
             case .completed: .init(export: false, retry: false, complete: false, discard: false)
             }
@@ -64,6 +64,16 @@ enum CloudFileCreationCoordinator {
         static let live = Environment()
     }
 
+    // Attempts this process is dispatching; discard must leave them to their invocation.
+    private final class LiveAttempts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ids: Set<UUID> = []
+        func begin(_ id: UUID) { lock.withLock { _ = ids.insert(id) } }
+        func end(_ id: UUID) { lock.withLock { _ = ids.remove(id) } }
+        func contains(_ id: UUID) -> Bool { lock.withLock { ids.contains(id) } }
+    }
+    private static let liveAttempts = LiveAttempts()
+
     static func create(operationID: UUID, provider: String, accountID: String, target: String, bytes: Data,
                        referenceTemplate: DatabaseReference, isConflictCopy: Bool = false, conflictBatchID: UUID? = nil,
                        lifetime: CloudCreationLifetime = CloudCreationLifetime(), environment: Environment = .live) async throws -> DatabaseReference {
@@ -82,6 +92,8 @@ enum CloudFileCreationCoordinator {
         guard stored.intent.phase == .prepared else { throw RecoveryError.uncertain }
         try Task.checkCancellation()
         try lifetime.claim()
+        liveAttempts.begin(operationID)
+        defer { liveAttempts.end(operationID) }
         let attempting = try PendingUploadQueue.transitionCreation(stored, to: .attempting, environment: environment.queue)
         environment.afterAttemptPersisted()
         do {
@@ -105,8 +117,14 @@ enum CloudFileCreationCoordinator {
             throw proof.underlying
         }
         catch let proof as CloudUploadFailure where proof.provesNoCommit {
-            do { _ = try PendingUploadQueue.restoreCreationAfterNoCommit(attempting, environment: environment.queue) }
+            let restored: PendingUploadQueue.StoredCreation
+            do { restored = try PendingUploadQueue.restoreCreationAfterNoCommit(attempting, environment: environment.queue) }
             catch { throw UncertainCreation(underlying: error) }
+            // A new database's form still holds everything, so a taken name releases its record; a conflict
+            // copy keeps its prepared attempt as the durable copy until a numbered sibling completes.
+            if case .conflict = proof.underlying, !isConflictCopy {
+                try? PendingUploadQueue.discardUnfinishedCreation(restored, isLive: { _ in false }, environment: environment.queue)
+            }
             throw proof.underlying
         }
         catch { throw UncertainCreation(underlying: error) }
@@ -140,6 +158,12 @@ enum CloudFileCreationCoordinator {
         let stored = try PendingUploadQueue.readCreation(operationID, environment: environment.queue)
         guard stored.intent.phase == .confirmed else { throw RecoveryError.unavailable }
         return try complete(stored, environment: environment)
+    }
+
+    // Explicit, user-confirmed release of an unfinished record. An attempting record may already
+    // exist remotely, so the caller asks for export first; one still being sent here is refused.
+    static func discard(_ stored: PendingUploadQueue.StoredCreation, environment: Environment = .live) throws {
+        try PendingUploadQueue.discardUnfinishedCreation(stored, isLive: liveAttempts.contains, environment: environment.queue)
     }
 
     static func export(operationID: UUID, environment: Environment = .live) throws -> Data {

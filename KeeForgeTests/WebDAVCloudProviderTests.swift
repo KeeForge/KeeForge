@@ -369,6 +369,7 @@ final class WebDAVCloudProviderTests: XCTestCase {
         let recorder = MethodRecorder()
         let responder = TransportResponder { request in
             await recorder.record(request)
+            if request.httpMethod == "PROPFIND" { return StubResponse(status: 404, headers: [:]) }
             return StubResponse(status: 201, headers: ["ETag": "\"created-etag\""])
         }
         let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport))
@@ -409,6 +410,55 @@ final class WebDAVCloudProviderTests: XCTestCase {
             guard case .conflict = error else {
                 return XCTFail("Expected .conflict, got \(error)")
             }
+        }
+    }
+
+    func testCreateFileProvesAnExistingNameWithoutSendingAPut() async throws {
+        let accountId = try seedCredential(username: "alice")
+        let recorder = MethodRecorder()
+        let existing = """
+        <?xml version="1.0"?>
+        <d:multistatus xmlns:d="DAV:">
+          <d:response>
+            <d:href>/dav/Vaults/taken.kdbx</d:href>
+            <d:propstat>
+              <d:prop><d:resourcetype/><d:getcontentlength>9</d:getcontentlength></d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+        </d:multistatus>
+        """
+        let responder = TransportResponder { request in
+            await recorder.record(request)
+            if request.httpMethod == "PROPFIND" { return StubResponse(status: 207, headers: [:], body: Data(existing.utf8)) }
+            return StubResponse(status: 201, headers: [:])
+        }
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport))
+
+        do {
+            _ = try await provider.createFile(accountId: accountId, path: "/Vaults/taken.kdbx", data: Data([1]), progress: { _ in })
+            XCTFail("Expected a proven conflict")
+        } catch let failure as CloudUploadFailure {
+            XCTAssertEqual(failure.outcome, .rejected)
+            XCTAssertEqual(failure.underlying, .conflict(remoteRev: nil))
+        }
+        let put = await recorder.firstMatching(method: "PUT")
+        XCTAssertNil(put)
+    }
+
+    func testCreateFile412AfterAnAbsentProbeStaysUnproven() async throws {
+        let accountId = try seedCredential(username: "alice")
+        let responder = TransportResponder { request in
+            StubResponse(status: request.httpMethod == "PROPFIND" ? 404 : 412, headers: [:])
+        }
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport))
+
+        do {
+            _ = try await provider.createFile(accountId: accountId, path: "/Vaults/new.kdbx", data: Data([1]), progress: { _ in })
+            XCTFail("Expected conflict")
+        } catch {
+            XCTAssertNil(error as? CloudUploadFailure, "A 412 can answer an invisible resend of our own PUT")
+            guard case .conflict? = error as? CloudProviderError else { return XCTFail("Expected .conflict, got \(error)") }
         }
     }
 

@@ -155,6 +155,33 @@ final class OneDriveCloudProviderTests: XCTestCase {
         XCTAssertEqual(probe.conflictBehavior, "fail")
     }
 
+    func testCreateNameConflictAtSessionSetupIsProvenWithoutContent() async throws {
+        let probe = OneDriveHTTPProbe(firstFailure: nil, sessionConflict: true)
+        defer { probe.close() }
+        do {
+            _ = try await probe.provider().createFile(accountId: "probe", path: "/probe.kdbx", data: Data([1, 2, 3]), progress: { _ in })
+            XCTFail("Expected a name conflict")
+        } catch let failure as CloudUploadFailure {
+            XCTAssertEqual(failure.outcome, .rejected)
+            XCTAssertEqual(failure.underlying, .conflict(remoteRev: nil))
+        }
+        XCTAssertEqual(probe.conflictBehavior, "fail")
+        XCTAssertTrue(probe.puts.isEmpty)
+    }
+
+    func testCreateConflictAfterContentStaysUnproven() async throws {
+        let probe = OneDriveHTTPProbe(firstFailure: 412)
+        defer { probe.close() }
+        do {
+            _ = try await probe.provider().createFile(accountId: "probe", path: "/probe.kdbx", data: Data([1, 2, 3]), progress: { _ in })
+            XCTFail("Expected a conflict")
+        } catch {
+            XCTAssertNil(error as? CloudUploadFailure, "A conflict after content was sent may be our own commit")
+            guard case .conflict? = error as? CloudProviderError else { return XCTFail("Expected .conflict, got \(error)") }
+        }
+        XCTAssertEqual(probe.puts.count, 1)
+    }
+
     func testReplacementChunkSuccessCrossesBoundaryWithoutRetries() async throws {
         let probe = OneDriveHTTPProbe(firstFailure: nil)
         defer { probe.close() }
@@ -842,6 +869,7 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
     private let firstFailure: Int?
     private let dropsResponse: Bool
     private let commitBeforeFailure: Bool
+    private let sessionConflict: Bool
     private var failed = false
     private var requests: [URLRequest] = []
     private var accepted = Data()
@@ -853,10 +881,11 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
     var sessionStatusReads: Int { lock.withLock { statusReads } }
     var conflictBehavior: String? { lock.withLock { behavior } }
 
-    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false) {
+    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false, sessionConflict: Bool = false) {
         self.firstFailure = firstFailure
         self.dropsResponse = dropsResponse
         self.commitBeforeFailure = commitBeforeFailure
+        self.sessionConflict = sessionConflict
         OneDriveProbeURLProtocol.install(self)
     }
 
@@ -891,6 +920,7 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
             if request.httpMethod == "POST" {
                 let json = try JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: Any]
                 behavior = (json?["item"] as? [String: Any])?["@microsoft.graph.conflictBehavior"] as? String
+                if sessionConflict { return (409, Data(#"{"error":{"code":"nameAlreadyExists"}}"#.utf8)) }
                 return (200, Data("{\"uploadUrl\":\"https://\(host)/session\"}".utf8))
             }
             if request.httpMethod == "PUT" {

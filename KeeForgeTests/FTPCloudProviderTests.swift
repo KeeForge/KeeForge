@@ -1159,7 +1159,7 @@ final class FTPCloudProviderTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readCreationPayload(stored, environment: environment.queue), Data("mine".utf8))
     }
 
-    func testCreateConflictBeforeInstallRetainsRecoverablePayload() async throws {
+    func testCreateConflictBeforeInstallReleasesNewDatabaseAndKeepsConflictCopyPayload() async throws {
         for appearsDuringUpload in [false, true] {
             let server = FakeFTPServer()
             if appearsDuringUpload {
@@ -1176,11 +1176,8 @@ final class FTPCloudProviderTests: XCTestCase {
             }
             XCTAssertEqual(server.file("taken.kdbx")?.data, Data("other".utf8))
             XCTAssertFalse(server.commandLog.contains { $0.hasPrefix("RNTO") })
-            let stored = try XCTUnwrap(PendingUploadQueue.listCreations(environment: environment.queue).first)
-            XCTAssertEqual(stored.intent.phase, .prepared)
-            XCTAssertEqual(try PendingUploadQueue.readCreationPayload(stored, environment: environment.queue), Data("mine".utf8))
-            try PendingUploadQueue.discardPreparedCreation(stored, environment: environment.queue)
-            XCTAssertTrue(try PendingUploadQueue.listCreations(environment: environment.queue).isEmpty)
+            XCTAssertTrue(try PendingUploadQueue.listCreations(environment: environment.queue).isEmpty,
+                "A new database's proven conflict releases the name for another try")
             do {
                 _ = try await CloudFileCreationCoordinator.create(operationID: UUID(), provider: "ftp", accountID: "alex",
                     target: "/taken.kdbx", bytes: Data("mine".utf8), referenceTemplate: reference,
@@ -1192,7 +1189,7 @@ final class FTPCloudProviderTests: XCTestCase {
             let retainedCopy = try XCTUnwrap(PendingUploadQueue.listCreations(environment: environment.queue).first)
             XCTAssertEqual(retainedCopy.intent.phase, .prepared)
             XCTAssertEqual(try PendingUploadQueue.readCreationPayload(retainedCopy, environment: environment.queue), Data("mine".utf8))
-            try PendingUploadQueue.discardPreparedCreation(retainedCopy, environment: environment.queue)
+            try PendingUploadQueue.discardUnfinishedCreation(retainedCopy, isLive: { _ in false }, environment: environment.queue)
             XCTAssertTrue(try PendingUploadQueue.listCreations(environment: environment.queue).isEmpty)
             XCTAssertEqual(server.file("taken.kdbx")?.data, Data("other".utf8))
         }

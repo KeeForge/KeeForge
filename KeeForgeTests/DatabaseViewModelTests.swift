@@ -7,6 +7,7 @@ import SwiftUI
 import XCTest
 import KDBXKit
 import KDBXXML
+import RemoteFileTransports
 @testable import KeeForge
 
 @MainActor
@@ -6611,6 +6612,62 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(calls[0].batchID, calls[1].batchID)
         XCTAssertNil(vm.draft)
         XCTAssertNil(vm.saveConflict)
+    }
+
+    func testSaveAsConflictCopyRetriesNumberedNameAfterWebDAVProvesTheNameTaken() async throws {
+        guard AppGroupContainer.isRedirectedForTesting else { throw XCTSkip("Requires isolated test App Group") }
+        let root = AppGroupContainer.url.appendingPathComponent("conflict-fixture-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var creationEnvironment = CloudFileCreationCoordinator.Environment.live
+        creationEnvironment.queue.appGroupContainerURL = { root }
+        creationEnvironment.queue.createDirectory = { try createDurableDirectory(at: $0, anchor: root) }
+        creationEnvironment.queue.postDarwinNotification = {}
+        let fixedDate = Date(timeIntervalSince1970: 1_775_603_700)
+        let taken = "/Vaults/\(expectedConflictFilename(originalFilename: "vault.kdbx", date: fixedDate))"
+        let numbered = (taken as NSString).deletingPathExtension + " 2.kdbx"
+        let requests = OSAllocatedUnfairLock<[(String, String)]>(initialState: [])
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: { request in
+            let path = request.url.map { WebDAVCloudProvider.serverRelativePath(from: $0.path) } ?? ""
+            let method = request.httpMethod ?? ""
+            requests.withLock { $0.append((method, path)) }
+            let status: Int
+            var body = Data()
+            if method == "PROPFIND", path == "/dav" + taken {
+                status = 207
+                body = Data("""
+                <?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>\(request.url?.path ?? "")</d:href>\
+                <d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
+                """.utf8)
+            } else if method == "PROPFIND" { status = 404 } else { status = 201 }
+            return (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["ETag": "\"new\""])!)
+        }), credentialLoader: { _ in WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "u", password: "p") })
+        let bytes = Data("encrypted conflict copy".utf8)
+        let reference = makeCloudReference(remoteRev: "rev-A")
+        DatabaseListStore.testUpsert(reference)
+        let fixtureData = try Data(contentsOf: fixtureURL())
+        let creation = creationEnvironment
+        let vm = try makeViewModel(reference: reference, cloudSyncOperation: { reference, _ in
+            CloudSyncResolution(reference: reference, localURL: DatabaseListStore.cacheLocation(for: reference), data: fixtureData, status: .current)
+        }, cloudSaveOperation: { _, _, _, _, _, _, _, _ in
+            .conflict(remoteSHA512: Data("remote".utf8), remoteData: Data("remote-data".utf8))
+        }, conflictCopyEncryptionOperation: { _, _, _ in bytes }, cloudConflictCopyOperation: { reference, fileID, payload, batchID in
+            try await DatabaseViewModel.writeConflictCopyToCloud(reference: reference, fileID: fileID, bytes: payload, batchID: batchID,
+                providerResolver: { _ in provider }, creationEnvironment: creation)
+        }, conflictCopyDateProvider: { fixedDate })
+        defer { vm.lock() }
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "WebDAV Conflict Copy Entry")
+        try await vm.save()
+        try await vm.saveAsConflictCopy()
+
+        let sent = requests.withLock { $0 }
+        XCTAssertEqual(sent.filter { $0.0 == "PUT" }.map(\.1), ["/dav" + numbered], "The taken name must never receive a PUT")
+        XCTAssertNil(vm.draft)
+        XCTAssertNil(vm.saveConflict)
+        let records = try PendingUploadQueue.listCreations(environment: creationEnvironment.queue)
+        XCTAssertEqual(records.map(\.intent.phase), [.completed], "The proven sibling is cleaned once the numbered copy completes")
+        XCTAssertEqual(records.first?.intent.target, numbered)
     }
 
     func testConflictCopyDoesNotRetryAfterAuthorityChanges() async throws {
