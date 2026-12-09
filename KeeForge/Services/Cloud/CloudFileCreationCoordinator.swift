@@ -64,7 +64,7 @@ enum CloudFileCreationCoordinator {
         static let live = Environment()
     }
 
-    // Attempts this process is dispatching; discard must leave them to their invocation.
+    // Attempts this process is dispatching; discard and the registered sweep must leave them to their invocation.
     private final class LiveAttempts: @unchecked Sendable {
         private let lock = NSLock()
         private var ids: Set<UUID> = []
@@ -166,6 +166,27 @@ enum CloudFileCreationCoordinator {
         try PendingUploadQueue.discardUnfinishedCreation(stored, isLive: liveAttempts.contains, environment: environment.queue)
     }
 
+    // Finishes confirmed new databases whose row already exists, so a stranded record does not keep its copy.
+    static func completeRegisteredCreations(environment: Environment = .live) throws {
+        let rows = try DatabaseListStore.readDatabasesStrict()
+        for stored in try PendingUploadQueue.listCreationsForRecovery(environment: environment.queue).records
+        where isRegistered(stored, in: rows) && !liveAttempts.contains(stored.intent.operationID) {
+            _ = try? complete(stored, environment: environment)
+        }
+    }
+
+    // The row's id is the operation's own fresh UUID, so only this operation can have registered it;
+    // later changes to that row, such as a master key change, must not strand the record. The remote
+    // already holds the confirmed bytes, so the record's copy is no longer the only one.
+    private static func isRegistered(_ stored: PendingUploadQueue.StoredCreation, in rows: [DatabaseReference]) -> Bool {
+        guard stored.intent.phase == .confirmed, !stored.intent.isConflictCopy,
+              let receipt = stored.intent.receipt?.cloudSyncMetadata else { return false }
+        return rows.contains { row in
+            guard row.id == stored.intent.referenceTemplate.id, let current = row.cloudSyncMetadata else { return false }
+            return current.provider == receipt.provider && current.accountId == receipt.accountId && current.fileId == receipt.fileId
+        }
+    }
+
     static func export(operationID: UUID, environment: Environment = .live) throws -> Data {
         let stored = try PendingUploadQueue.readCreation(operationID, environment: environment.queue)
         return try PendingUploadQueue.readCreationPayload(stored, environment: environment.queue)
@@ -182,7 +203,8 @@ enum CloudFileCreationCoordinator {
         let bytes = try PendingUploadQueue.readCreationPayload(stored, environment: environment.queue)
         switch environment.register(stored, bytes, environment.queue) {
         case .durable: break
-        case .rejected: throw RecoveryError.registrationRejected
+        case .rejected:
+            guard isRegistered(stored, in: try DatabaseListStore.readDatabasesStrict()) else { throw RecoveryError.registrationRejected }
         case .notPublished(let error): throw error
         case .visibleUnconfirmed: throw RecoveryError.registrationUnconfirmed
         }

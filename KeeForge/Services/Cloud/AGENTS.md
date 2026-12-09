@@ -123,6 +123,7 @@
 - A durably completed creation retains its receipt as an idempotency record but removes its redundant encrypted copies. Cloud Recovery reconfirms the completed record before retrying interrupted cleanup; unfinished creations retain both copies.
 
 - Production code lists creation records through `listCreationsForRecovery`, which returns readable records and unreadable ones separately; one bad record never blocks unrelated work. An unreadable record reserves only the provider/account/target it still names, or its own operation ID; one that names nothing can never be retried or completed. Recovery lists it with its encrypted copy and discards it only while its bytes match what the user saw. Export, retry and confirmed local completion read the selected operation directly; exact record locks and CAS still govern completion.
+- A confirmed new-database record whose row (its own fresh id, same provider/account/file) exists was registered by that operation: Finish and the Recovery sweep complete it without re-registering, even after the row changed. Confirmed removal of that database deletes its confirmed and completed creation records. Prepared and attempting payloads, including conflict copies, leave only through explicit discard or batch cleanup.
 
 - Cancellation after recording an attempt but before dispatch restores that exact attempt to prepared; if restoration is not confirmed, it stays uncertain and retains its payload.
 

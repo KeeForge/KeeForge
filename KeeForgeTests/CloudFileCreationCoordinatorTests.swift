@@ -815,6 +815,82 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    private func unconfirmedRegistration(queue: PendingUploadQueue.Environment, reference: DatabaseReference) async throws -> UUID {
+        var env = CloudFileCreationCoordinator.Environment()
+        env.queue = queue
+        env.createFile = { _, _, _, _ in try await Transport().create() }
+        env.register = { stored, bytes, queue in
+            var io = DurableFileWriteIO()
+            io.afterPublication = { _ in throw CocoaError(.fileWriteUnknown) }
+            return DatabaseListStore.registerCloudCreation(stored, bytes: bytes, queue: queue, registryIO: io)
+        }
+        let operation = UUID()
+        do {
+            _ = try await CloudFileCreationCoordinator.create(operationID: operation, provider: "webdav",
+                accountID: "account-" + reference.id.uuidString, target: "/vault-" + operation.uuidString,
+                bytes: Data([1, 2, 3]), referenceTemplate: reference, environment: env)
+            XCTFail("Expected unconfirmed publication")
+        } catch {}
+        XCTAssertEqual(try PendingUploadQueue.readCreation(operation, environment: queue).intent.phase, .confirmed)
+        XCTAssertTrue(DatabaseListStore.databases.contains(where: { $0.id == reference.id }))
+        return operation
+    }
+
+    func testFinishCompletesARegisteredCreationAfterItsKeyChanges() async throws {
+        let (root, queue, reference) = try fixture()
+        defer { _ = DatabaseListStore.remove(id: reference.id); try? FileManager.default.removeItem(at: root) }
+        let operation = try await unconfirmedRegistration(queue: queue, reference: reference)
+        var rekeyed = try XCTUnwrap(DatabaseListStore.databases.first(where: { $0.id == reference.id }))
+        rekeyed.keyFileBookmarkData = Data([8])
+        rekeyed.lastMasterKeyChangeAt = Date(timeIntervalSince1970: 200)
+        DatabaseListStore.testUpsert(rekeyed)
+        var env = CloudFileCreationCoordinator.Environment()
+        env.queue = queue
+
+        _ = try CloudFileCreationCoordinator.resumeKnownRegistration(operationID: operation, environment: env)
+        XCTAssertEqual(try PendingUploadQueue.readCreation(operation, environment: queue).intent.phase, .completed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(operation, queue).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(operation, queue).path))
+        XCTAssertEqual(DatabaseListStore.databases.first(where: { $0.id == reference.id }), rekeyed)
+    }
+
+    func testRecoverySweepCompletesOnlyRegisteredCreations() async throws {
+        let (root, queue, reference) = try fixture()
+        defer { _ = DatabaseListStore.remove(id: reference.id); try? FileManager.default.removeItem(at: root) }
+        let registered = try await unconfirmedRegistration(queue: queue, reference: reference)
+        let unregistered = try confirmedCreation(queue: queue, reference: DatabaseReference(id: UUID(), nickname: nil,
+            filename: "other.kdbx", bookmarkData: nil, keyFileBookmarkData: nil, keyFileFilename: nil, isQuickLaunch: false,
+            lastOpenedAt: nil, addedAt: Date(timeIntervalSince1970: 1), colorTag: nil, legacyKeychainFilename: nil))
+        var env = CloudFileCreationCoordinator.Environment()
+        env.queue = queue
+
+        try CloudFileCreationCoordinator.completeRegisteredCreations(environment: env)
+        XCTAssertEqual(try PendingUploadQueue.readCreation(registered, environment: queue).intent.phase, .completed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(registered, queue).path))
+        XCTAssertEqual(try PendingUploadQueue.readCreation(unregistered.intent.operationID, environment: queue).intent.phase, .confirmed)
+        XCTAssertEqual(try PendingUploadQueue.readCreationPayload(unregistered, environment: queue), Data([1, 2, 3]))
+    }
+
+    func testRemovingARegisteredDatabaseRetiresItsCreationRecords() async throws {
+        guard AppGroupContainer.isRedirectedForTesting else { throw XCTSkip("Requires isolated test App Group") }
+        let queue = PendingUploadQueue.Environment.live
+        let reference = DatabaseReference(id: UUID(), nickname: nil, filename: "vault.kdbx", bookmarkData: nil,
+            keyFileBookmarkData: Data([7]), keyFileFilename: "key", isQuickLaunch: false, lastOpenedAt: nil,
+            addedAt: Date(timeIntervalSince1970: 1), colorTag: nil, legacyKeychainFilename: nil)
+        let operation = try await unconfirmedRegistration(queue: queue, reference: reference)
+        let unrelated = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/unrelated-" + operation.uuidString, payload: Data([5]), referenceTemplate: reference, isConflictCopy: true,
+            conflictBatchID: UUID(), environment: queue)
+        defer { try? PendingUploadQueue.discardUnfinishedCreation(unrelated, isLive: { _ in false }, environment: queue) }
+
+        XCTAssertTrue(DatabaseListStore.remove(id: reference.id))
+        XCTAssertNil(try PendingUploadQueue.readCreationIfPresent(operation, environment: queue))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(operation, queue).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(operation, queue).path))
+        XCTAssertEqual(try PendingUploadQueue.readCreationPayload(unrelated, environment: queue), Data([5]),
+            "A conflict copy's prepared attempt may be the only copy of unsynced changes")
+    }
+
     func testConcurrentAttemptsDispatchAtMostOnce() async throws {
         let (root, queue, reference) = try fixture()
         defer { _ = DatabaseListStore.remove(id: reference.id); try? FileManager.default.removeItem(at: root) }

@@ -1287,6 +1287,24 @@ extension PendingUploadQueue {
         }
     }
 
+    // After the confirmed removal of the database a creation registered. Only confirmed and completed
+    // records can name a registered database, and the remote already holds a confirmed record's bytes.
+    static func retireCreations(forDatabase id: UUID, environment: Environment = .live) throws {
+        for stored in try listCreationsForRecovery(environment: environment).records
+        where !stored.intent.isConflictCopy && stored.intent.referenceTemplate.id == id
+            && (stored.intent.phase == .confirmed || stored.intent.phase == .completed) {
+            try withCreationLocks(stored.intent, environment: environment) {
+                let operationID = stored.intent.operationID
+                let markerURL = creationURL(operationID, environment)
+                guard try environment.readData(markerURL) == stored.serialized else { return }
+                try environment.removeItem(markerURL)
+                try environment.synchronizeRetirementDirectory(markerURL.deletingLastPathComponent())
+                try? environment.removeItem(creationPayloadURL(operationID, environment))
+                try? environment.removeItem(creationStageURL(operationID, environment))
+            }
+        }
+    }
+
     // Reconfirm a completed receipt before removing copies left by an interrupted cleanup.
     static func cleanCompletedCreationPayloads(environment: Environment = .live) throws {
         for stored in try listCreationsForRecovery(environment: environment).records where stored.intent.phase == .completed {
