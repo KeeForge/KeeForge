@@ -5953,6 +5953,35 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertTrue(allEntryTitles(in: try XCTUnwrap(vm.rootGroup)).contains("Remote Only Entry"))
     }
 
+    func testMergeAndSaveLocalIgnoresItsOwnAdmissionWhileWriting() async throws {
+        let remoteData = try makeRemoteVariantData { $0.entries.append(KPEntry(title: "Remote Only Entry")) }
+        let remoteHash = FileDigest.sha512(remoteData)
+        let fixture = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        let probe = MergeAdmissionProbe()
+        defer { PendingLocalSaveStore.clearAll() }
+        let vm = try makeViewModel(localSaveOperation: { _, reference, _, _, _, _, _ in
+            guard await probe.nextCall() > 1 else { return .conflict(remoteSHA512: remoteHash, remoteData: remoteData) }
+            // The real write leaves the store non-idle and posts didChange, which the alert answers with a refresh.
+            _ = try PendingLocalSaveStore.prepareSource(fixture, for: reference.id, baseCacheSHA512: FileDigest.sha512(fixture))
+            let flipped = await probe.refreshFlipsToRecovery()
+            PendingLocalSaveStore.clearAll()
+            XCTAssertFalse(flipped, "The merge's own write must not turn its conflict into pending recovery")
+            return .saved(newSHA512: Data("merged".utf8))
+        })
+        probe.viewModel = vm
+
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Local Only Entry")
+        try await vm.save()
+        XCTAssertEqual(vm.saveConflict?.requiresLocalRecovery, false)
+
+        try await vm.mergeAndSave()
+
+        XCTAssertEqual(probe.calls, 2)
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertNotNil(vm.mergeSummaryMessage)
+    }
+
     func testMergeAndSaveCloudGatesOnConflictBytesAndKeepsRecordedRevision() async throws {
         let remoteData = try makeRemoteVariantData { $0.entries.append(KPEntry(title: "Cloud Remote Entry")) }
         let remoteHash = FileDigest.sha512(remoteData)
@@ -11563,5 +11592,18 @@ private actor OpenGate {
         isReleased = true
         waiter?.resume()
         waiter = nil
+    }
+}
+
+@MainActor
+private final class MergeAdmissionProbe {
+    weak var viewModel: DatabaseViewModel?
+    private(set) var calls = 0
+
+    func nextCall() -> Int { calls += 1; return calls }
+
+    func refreshFlipsToRecovery() async -> Bool {
+        await viewModel?.refreshLocalConflictRecovery()
+        return viewModel?.saveConflict?.requiresLocalRecovery == true
     }
 }
