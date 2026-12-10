@@ -183,23 +183,23 @@ enum DatabaseListStore {
 
     @discardableResult
     static func setNickname(_ nickname: String?, for id: UUID) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return .missing }
             guard rows[index].nickname != nickname else { return .noop(()) }
             rows[index].nickname = nickname
             return .write(())
-        })
+        }) }
     }
 
     @discardableResult
     static func setQuickLaunch(_ enabled: Bool, for id: UUID, observed: Bool) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return .missing }
             guard rows[index].isQuickLaunch == observed else { return .rejected }
             if !enabled && !observed { return .noop(()) }
             for i in rows.indices { rows[i].isQuickLaunch = enabled && i == index }
             return .write(())
-        })
+        }) }
     }
 
     #if DEBUG
@@ -1463,34 +1463,34 @@ enum DatabaseListStore {
 
     @discardableResult
     static func setReadOnly(_ isReadOnly: Bool, for reference: DatabaseReference) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == reference.id }) else { return .missing }
             guard PendingLocalSaveStore.PreferenceObservation(reference).matches(rows[index]),
                   rows[index].hardwareKey == reference.hardwareKey else { return .rejected }
             guard rows[index].isReadOnly != isReadOnly else { return .noop(()) }
             rows[index].isReadOnly = isReadOnly
             return .write(())
-        })
+        }) }
     }
 
     @discardableResult
     static func setCloudSyncPolicy(_ policy: CloudSyncPolicy, for reference: DatabaseReference) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == reference.id }) else { return .missing }
             guard rows[index].cloudSyncPolicy != policy else { return .noop(()) }
             rows[index].cloudSyncPolicy = policy
             return .write(())
-        })
+        }) }
     }
 
     @discardableResult
     static func setAutoFillDestinationGroupID(_ groupID: UUID, for reference: DatabaseReference) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == reference.id }) else { return .missing }
             guard rows[index].autoFillDestinationGroupID != groupID else { return .noop(()) }
             rows[index].autoFillDestinationGroupID = groupID
             return .write(())
-        })
+        }) }
     }
 
     /// Adding or removing the hardware key changes what the stored Quick
@@ -1607,7 +1607,7 @@ enum DatabaseListStore {
     static func move(from source: IndexSet, to destination: Int, observedIDs: [UUID]? = nil) -> Bool {
         let observed = observedIDs ?? loadDatabases().map(\.id)
         guard source.allSatisfy({ observed.indices.contains($0) }), (0...observed.count).contains(destination) else { return false }
-        return succeeded(mutateRegistry { currentDatabases -> RegistryDecision<Void> in
+        return withStateLock { succeeded(mutateRegistry { currentDatabases -> RegistryDecision<Void> in
             guard currentDatabases.map(\.id) == observed else { return .rejected }
             let movingItems = source.map { currentDatabases[$0] }
             let liftedAbove = source.count { $0 < destination }
@@ -1619,7 +1619,7 @@ enum DatabaseListStore {
             let insertionIndex = min(max(destination - liftedAbove, 0), currentDatabases.count)
             currentDatabases.insert(contentsOf: movingItems, at: insertionIndex)
             return .write(())
-        })
+        }) }
     }
 
     static func markDatabaseOpened(id: UUID, observed: DatabaseReference? = nil, at date: Date = .now) {

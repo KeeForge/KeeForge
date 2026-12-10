@@ -8791,6 +8791,7 @@ final class DatabaseViewModelTests: XCTestCase {
             await fulfillment(of: [finished], timeout: 7)
             await unlock.value
             XCTAssertEqual(effects.withLock { $0 }, 0, interruption)
+            XCTAssertNil(DatabaseListStore.databases.first { $0.id == reference.id }?.lastOpenedAt, interruption)
             vm.lock()
         }
     }
@@ -8944,6 +8945,31 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .locked)
         XCTAssertNil(vm.rootGroup)
         XCTAssertNil(vm.compositeKey)
+        XCTAssertNil(DatabaseListStore.databases.first { $0.id == reference.id }?.lastOpenedAt,
+            "An abandoned publication must not write the list")
+    }
+
+    func testFailedLocalReadKeyPublicationStillRecordsTheOpenTime() async throws {
+        struct PublicationRefused: Error {}
+        let reference = try makeReference()
+        let phases = OSAllocatedUnfairLock(initialState: [String]())
+        let effects = OSAllocatedUnfairLock(initialState: 0)
+        var io = DatabaseListStore.KeyCommitPublicationIO()
+        io.beforeEffect = { throw PublicationRefused() }
+        let vm = DatabaseViewModel(databaseReference: reference,
+            localPublicationFailure: { phase, _ in phases.withLock { $0.append(phase) } },
+            localReadPublicationIO: io,
+            localReadKeyPersistOperation: { _, _, _ in effects.withLock { $0 += 1 }; return true })
+        defer { vm.lock() }
+
+        await vm.unlock(password: fixturePassword)
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertEqual(phases.withLock { $0 }, ["read-key"])
+        XCTAssertEqual(effects.withLock { $0 }, 0)
+        let stored = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        XCTAssertNotNil(stored.lastOpenedAt)
+        XCTAssertEqual(vm.databaseReference.lastOpenedAt, stored.lastOpenedAt)
     }
 
     func testUnregisteredReferenceCanReadButCannotPublishKeysOrResurrectItsRegistryEntry() async throws {
