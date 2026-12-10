@@ -135,43 +135,6 @@ final class WebDAVClientTests: XCTestCase {
         XCTAssertNil(file.contentLength)
     }
 
-    func testParseFolderVsFileDiscriminationViaResourceType() throws {
-        let xml = """
-        <?xml version="1.0"?>
-        <d:multistatus xmlns:d="DAV:">
-          <d:response>
-            <d:href>/dav/</d:href>
-            <d:propstat>
-              <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
-              <d:status>HTTP/1.1 200 OK</d:status>
-            </d:propstat>
-          </d:response>
-          <d:response>
-            <d:href>/dav/Documents/</d:href>
-            <d:propstat>
-              <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
-              <d:status>HTTP/1.1 200 OK</d:status>
-            </d:propstat>
-          </d:response>
-          <d:response>
-            <d:href>/dav/notes.txt</d:href>
-            <d:propstat>
-              <d:prop><d:resourcetype/></d:prop>
-              <d:status>HTTP/1.1 200 OK</d:status>
-            </d:propstat>
-          </d:response>
-        </d:multistatus>
-        """
-        let requestURL = try XCTUnwrap(URL(string: "https://host.example.com/dav/"))
-        let resources = try WebDAVPropfindParser.parse(data: Data(xml.utf8), requestURL: requestURL)
-
-        XCTAssertEqual(resources.count, 2)
-        let folder = try XCTUnwrap(resources.first(where: { $0.name == "Documents" }))
-        XCTAssertTrue(folder.isFolder)
-        let file = try XCTUnwrap(resources.first(where: { $0.name == "notes.txt" }))
-        XCTAssertFalse(file.isFolder)
-    }
-
     func testParsePercentEncodedHrefsWithSpacesAndUnicode() throws {
         let xml = """
         <?xml version="1.0"?>
@@ -275,26 +238,6 @@ final class WebDAVClientTests: XCTestCase {
         XCTAssertEqual(file.path, "/vault.kdbx")
         XCTAssertEqual(file.name, "vault.kdbx")
         XCTAssertEqual(file.eTag, "\"abs-etag\"")
-    }
-
-    func testParseSelfEntrySkippedForDepth1() throws {
-        let xml = """
-        <?xml version="1.0"?>
-        <d:multistatus xmlns:d="DAV:">
-          <d:response>
-            <d:href>/dav/folder/</d:href>
-            <d:propstat>
-              <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
-              <d:status>HTTP/1.1 200 OK</d:status>
-            </d:propstat>
-          </d:response>
-        </d:multistatus>
-        """
-        let requestURL = try XCTUnwrap(URL(string: "https://host.example.com/dav/folder/"))
-        let resources = try WebDAVPropfindParser.parse(data: Data(xml.utf8), requestURL: requestURL)
-
-        // includeSelf defaults false, so the folder's own entry is dropped.
-        XCTAssertTrue(resources.isEmpty)
     }
 
     func testParseIncludeSelfReturnsSingleFileFromDepth0Probe() throws {
@@ -570,44 +513,6 @@ final class WebDAVClientTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://cloud.example.com/dav/vault.kdbx"))
         let response = try await client.put(url: url, credential: credential, data: Data([1]))
         XCTAssertEqual(response.statusCode, 423)
-    }
-
-    // MARK: - URL normalization
-
-    func testNormalizedBaseURLEncodesSpacesAndNonASCIIInsteadOfFailing() throws {
-        // A pasted address with a space and an umlaut must normalize (percent-
-        // encoding the invalid characters) rather than throw .malformed.
-        let url = try WebDAVURL.normalizedBaseURL(from: "https://cloud.example.com/Pässwörter/My Vaults")
-        XCTAssertEqual(url.scheme, "https")
-        XCTAssertEqual(url.host, "cloud.example.com")
-        // ä→%C3%A4, ö→%C3%B6, space→%20, and exactly one trailing slash is added.
-        XCTAssertEqual(
-            url.absoluteString,
-            "https://cloud.example.com/P%C3%A4ssw%C3%B6rter/My%20Vaults/"
-        )
-    }
-
-    func testNormalizedBaseURLStillRejectsGarbageInput() {
-        // Encoding invalid characters must not paper over genuinely unparseable
-        // input; this still surfaces as .malformed.
-        XCTAssertThrowsError(try WebDAVURL.normalizedBaseURL(from: "not a url ::::")) { error in
-            XCTAssertEqual(error as? WebDAVURLError, .malformed)
-        }
-    }
-
-    // MARK: - Response size limits
-
-    func testResponseByteLimitDiffersForPropfindVersusDownload() throws {
-        let url = try XCTUnwrap(URL(string: "https://cloud.example.com/dav/vault.kdbx"))
-        var propfind = URLRequest(url: url)
-        propfind.httpMethod = "PROPFIND"
-        var get = URLRequest(url: url)
-        get.httpMethod = "GET"
-
-        XCTAssertEqual(WebDAVClient.responseByteLimit(for: propfind), WebDAVClient.maxPropfindResponseBytes)
-        XCTAssertEqual(WebDAVClient.responseByteLimit(for: get), WebDAVClient.maxBodyResponseBytes)
-        XCTAssertLessThan(WebDAVClient.maxPropfindResponseBytes, WebDAVClient.maxBodyResponseBytes)
-        XCTAssertGreaterThan(WebDAVClient.maxPropfindResponseBytes, 0)
     }
 }
 

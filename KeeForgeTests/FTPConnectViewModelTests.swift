@@ -5,9 +5,9 @@ import XCTest
 final class FTPConnectViewModelTests: XCTestCase {
     func testConnectRejectsMissingFieldsWithoutCallingProvider() async {
         let cases: [(server: String, username: String, password: String, message: String)] = [
-            ("  ", "alex", "secret", "Enter the FTP server address."),
-            ("ftp://nas.local", " ", "secret", "Enter your username."),
-            ("ftp://nas.local", "alex", "", "Enter your password."),
+            ("  ", "alex", "secret", String(localized: "Enter the FTP server address.")),
+            ("ftp://nas.local", " ", "secret", String(localized: "Enter your username.")),
+            ("ftp://nas.local", "alex", "", String(localized: "Enter your password.")),
         ]
 
         for testCase in cases {
@@ -34,7 +34,7 @@ final class FTPConnectViewModelTests: XCTestCase {
 
         XCTAssertNil(account)
         XCTAssertEqual(connector.configurations, [])
-        XCTAssertEqual(viewModel.errorMessage, "FTP is not encrypted. Turn on Allow Unencrypted FTP to connect.")
+        XCTAssertEqual(viewModel.errorMessage, String(localized: "FTP is not encrypted. Turn on Allow Unencrypted FTP to connect."))
     }
 
     func testConnectRejectsOtherSchemesBeforeCallingProvider() async {
@@ -46,7 +46,7 @@ final class FTPConnectViewModelTests: XCTestCase {
 
         XCTAssertNil(account)
         XCTAssertEqual(connector.configurations, [])
-        XCTAssertEqual(viewModel.errorMessage, "The server address must start with ftp://.")
+        XCTAssertEqual(viewModel.errorMessage, String(localized: "The server address must start with ftp://."))
     }
 
     func testConnectPassesTrimmedValuesAndReturnsTheAccount() async {
@@ -72,8 +72,8 @@ final class FTPConnectViewModelTests: XCTestCase {
 
     func testConnectExplainsRejectedCredentialsAndMissingFolder() async {
         let cases: [(CloudProviderError, String)] = [
-            (.notAuthenticated, "The FTP username or password was rejected."),
-            (.fileNotFound, "The FTP server has no folder at this path."),
+            (.notAuthenticated, String(localized: "The FTP username or password was rejected.")),
+            (.fileNotFound, String(localized: "The FTP server has no folder at this path.")),
             (.networkUnavailable, CloudProviderError.networkUnavailable.localizedDescription),
         ]
 

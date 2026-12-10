@@ -374,177 +374,41 @@ final class OneDriveCloudProviderTests: XCTestCase {
 
     // MARK: - Simple-upload threshold
 
-    func testSimpleUploadUsedJustBelowLimit() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldUseSimpleUpload(
-                byteCount: OneDriveCloudProvider.simpleUploadByteLimit - 1
-            )
-        )
+    func testSimpleUploadThresholdIsFourMebibytesInclusive() {
+        let limit = OneDriveCloudProvider.simpleUploadByteLimit
+        XCTAssertEqual(limit, 4 * 1_024 * 1_024)
+        XCTAssertTrue(OneDriveCloudProvider.shouldUseSimpleUpload(byteCount: limit - 1))
+        XCTAssertTrue(OneDriveCloudProvider.shouldUseSimpleUpload(byteCount: limit))
+        XCTAssertFalse(OneDriveCloudProvider.shouldUseSimpleUpload(byteCount: limit + 1))
     }
 
-    func testSimpleUploadUsedExactlyAtLimit() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldUseSimpleUpload(
-                byteCount: OneDriveCloudProvider.simpleUploadByteLimit
-            )
-        )
-    }
+    // MARK: - Upload-session and general request retry policy
 
-    func testSimpleUploadNotUsedJustAboveLimit() {
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldUseSimpleUpload(
-                byteCount: OneDriveCloudProvider.simpleUploadByteLimit + 1
-            )
-        )
-    }
-
-    func testSimpleUploadLimitIsFourMebibytes() {
-        XCTAssertEqual(OneDriveCloudProvider.simpleUploadByteLimit, 4 * 1_024 * 1_024)
-    }
-
-    // MARK: - Upload-session retry policy
-
-    func testRetriesSpuriousInvalidRequest() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: 1
-            )
-        )
+    func testUploadSessionCreationRetriesSpuriousInvalidRequestOnly() {
+        XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidRequest", attempt: 1))
         // Graph is inconsistent about casing on this code.
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidrequest",
-                attempt: 1
-            )
-        )
+        XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidrequest", attempt: 1))
+        XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidRequest", attempt: 2))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidRequest", attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 503, errorCode: nil, attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts + 1))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "quotaLimitReached", attempt: 1))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: nil, attempt: 1))
     }
 
-    func testDoesNotRetryOtherBadRequests() {
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "quotaLimitReached",
-                attempt: 1
-            )
-        )
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: nil,
-                attempt: 1
-            )
-        )
-    }
-
-    func testRetriesThrottlingAndServerErrors() {
+    func testGeneralAndSessionRetryPolicyCoversTransientAndDeterministicStatuses() {
         for statusCode in [429, 500, 502, 503, 504, 599] {
-            XCTAssertTrue(
-                OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                    statusCode: statusCode,
-                    errorCode: nil,
-                    attempt: 1
-                ),
-                "HTTP \(statusCode) should be retried"
-            )
+            XCTAssertTrue(OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1), "HTTP \(statusCode) should be retried")
+            XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: statusCode, errorCode: nil, attempt: 1), "HTTP \(statusCode) session creation should be retried")
         }
-    }
-
-    func testNeverRetriesDeterministicFailures() {
-        for statusCode in [401, 403, 404, 409, 412] {
-            XCTAssertFalse(
-                OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                    statusCode: statusCode,
-                    errorCode: "invalidRequest",
-                    attempt: 1
-                ),
-                "HTTP \(statusCode) must surface immediately"
-            )
-        }
-    }
-
-    func testAttemptCapStopsAtThreeTotalAttempts() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: 1
-            )
-        )
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: 2
-            )
-        )
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts
-            )
-        )
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 503,
-                errorCode: nil,
-                attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts + 1
-            )
-        )
-    }
-
-    // MARK: - General request retry policy
-
-    // Every operation, not just `createUploadSession`, now retries the
-    // transient set. A single 503 used to fail a whole save.
-
-    func testGeneralRequestsRetryThrottlingAndServerErrors() {
-        for statusCode in [429, 500, 502, 503, 504] {
-            XCTAssertTrue(
-                OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1),
-                "HTTP \(statusCode) should be retried"
-            )
-        }
-    }
-
-    func testGeneralRequestsNeverRetryDeterministicFailures() {
-        // Includes 412: retrying a precondition failure would paper over a
-        // genuine remote change instead of surfacing the conflict.
+        // Includes 412: retrying a precondition failure would paper over a genuine remote change.
         for statusCode in [400, 401, 403, 404, 409, 412, 416] {
-            XCTAssertFalse(
-                OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1),
-                "HTTP \(statusCode) must surface immediately"
-            )
+            XCTAssertFalse(OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1), "HTTP \(statusCode) must surface immediately")
+            if statusCode != 400 {
+                XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: statusCode, errorCode: "invalidRequest", attempt: 1), "HTTP \(statusCode) session creation must surface immediately")
+            }
         }
-    }
-
-    func testGeneralRequestsStopAtThreeTotalAttempts() {
-        XCTAssertTrue(OneDriveCloudProvider.shouldRetryRequest(statusCode: 503, attempt: 1))
         XCTAssertTrue(OneDriveCloudProvider.shouldRetryRequest(statusCode: 503, attempt: 2))
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryRequest(
-                statusCode: 503,
-                attempt: OneDriveCloudProvider.requestMaxAttempts
-            )
-        )
-    }
-
-    func testSessionCreationRetryReusesTheGeneralPolicyOutsideBadRequests() {
-        // The spurious-400 rule is the only difference between the two.
-        for statusCode in [401, 403, 404, 409, 412, 429, 500, 503] {
-            XCTAssertEqual(
-                OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                    statusCode: statusCode,
-                    errorCode: "invalidRequest",
-                    attempt: 1
-                ),
-                OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1),
-                "HTTP \(statusCode) should follow the shared policy"
-            )
-        }
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryRequest(statusCode: 503, attempt: OneDriveCloudProvider.requestMaxAttempts))
     }
 
     // MARK: - Chunk retry policy

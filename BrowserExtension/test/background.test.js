@@ -58,8 +58,8 @@ test('fill failure and navigation clear credentials; no configured seam releases
     const original = s.connection.request;
     s.connection.request = async (...args) => {
       const value = await original(...args);
-      if (mode === 'navigate') s.navigate({ href: 'https://elsewhere.example', origin: 'https://elsewhere.example' });
-      if (mode === 'document') s.api.scripting.executeScript = async () => [{ frameId: 0, documentId: 'other', result: { href: 'https://example.com', origin: 'https://example.com' } }];
+      if (mode === 'navigate') s.navigate({ href: 'https://elsewhere.example', origin: 'https://elsewhere.example', token: 'pin' });
+      if (mode === 'document') s.api.scripting.executeScript = async () => [{ frameId: 0, documentId: 'other', result: { href: 'https://example.com', origin: 'https://example.com', token: 'pin' } }];
       return value;
     };
     await assert.rejects(s.handle({ type: 'fill', tabId: 1, entry: 'e', db: 'd' }));
@@ -73,7 +73,7 @@ test('target refuses inaccessible tab/frame and injection failure', async () => 
     const s = setup();
     if (mode === 'tab') s.api.tabs.get = async () => ({});
     else if (mode === 'throw') s.api.scripting.executeScript = async () => { throw new Error('denied'); };
-    else s.api.scripting.executeScript = async () => mode === 'missing' ? [] : [{ frameId: mode === 'frame' ? 99 : 0, result: { href: 'https://example.com', origin: 'null' } }];
+    else s.api.scripting.executeScript = async () => mode === 'missing' ? [] : [{ frameId: mode === 'frame' ? 99 : 0, result: { href: 'https://example.com', origin: mode === 'opaque' ? 'null' : 'https://example.com' } }];
     await assert.rejects(targetDocument(s.api, 1));
     assert.equal(s.calls.length, 0);
   }
@@ -120,7 +120,7 @@ test('popup target is background-derived, focused frame is pinned through matchi
   s.api.tabs.query = async () => [{ id: 1 }];
   assert.deepEqual(await s.handle({ type: 'getTarget' }), { tabId: 1, frameId: 3, documentId: 'doc', origin: 'https://example.com', token: 'pin' });
   await s.handle({ type: 'getMatches', tabId: 1, frameId: 3 });
-  s.navigate({ href: 'https://elsewhere.example', origin: 'https://elsewhere.example' });
+  s.navigate({ href: 'https://elsewhere.example', origin: 'https://elsewhere.example', token: 'pin' });
   await assert.rejects(s.handle({ type: 'fill', tabId: 1, frameId: 3, entry: 'e', db: 'd' }), /bad-origin/);
   assert.equal(s.calls.some(call => call.type === 'credential'), false);
 });

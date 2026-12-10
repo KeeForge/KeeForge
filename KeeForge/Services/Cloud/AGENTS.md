@@ -91,7 +91,7 @@
 - Markers: `PendingUploadQueueTests`, `PendingUploadDrainerTests` (also the rekey cutoff), `PendingUploadRecoveryTests`; the AutoFill side in `CredentialProviderSaveTests`.
 - Providers: `WebDAVCloudProviderTests`, `WebDAVErrorMessageTests`, `FTPCloudProviderTests`. The WebDAV and FTP clients, their parsers, and the address rules are tested in `../../../Packages/RemoteFileTransports`. `DropboxCloudProviderTests` and `OneDriveCloudProviderTests` import the SDKs and are excluded from `KeeForgeMacTests`; run them on iOS.
 - Session-side sync and merge: `DatabaseViewModelCloudSyncTests`.
-- Google Drive authorization/transport and durable delivery: `GoogleDrivePickerSelectionTests`, `GoogleDriveCloudProviderTests`, and the Google Drive AutoFill case in `KDBXCompatibilityTests`.
+- Google Drive authorization/transport and durable delivery: `GoogleDrivePickerSelectionTests`, `GoogleDriveCloudProviderTests`, and the Google Drive AutoFill case in `CloudSaveReopenTests`.
 
 ## See also
 
