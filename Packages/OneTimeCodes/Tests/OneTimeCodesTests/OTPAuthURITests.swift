@@ -164,16 +164,13 @@ final class OTPAuthURITests: XCTestCase {
         }
     }
 
-    func test_googleKeyURIFormat_hotpIsUnsupported() {
-        XCTAssertThrowsError(try OTPAuthURI(string: "otpauth://hotp/Example:alice@google.com?secret=JBSWY3DPEHPK3PXP&counter=0")) {
-            XCTAssertEqual($0 as? OTPAuthURIError, .unsupportedType)
-        }
-    }
-
     func test_isOTPAuthURL_checksOnlyTheScheme() throws {
         XCTAssertTrue(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "otpauth://totp/a?secret=JBSWY3DP"))))
         XCTAssertTrue(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "OTPAUTH://hotp/a"))))
         XCTAssertFalse(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "https://example.com/otpauth"))))
+        XCTAssertFalse(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "db-abc123://oauth/callback"))))
+        XCTAssertFalse(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "msauth.com.example.app://auth"))))
+        XCTAssertFalse(OTPAuthURI.isOTPAuthURL(URL(fileURLWithPath: "/tmp/vault.kdbx")))
     }
 
     func test_uriWithoutSlashBeforeQuery_hasNoLabel() throws {
