@@ -877,6 +877,46 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(stored.lastOpenedAt, openedDate)
     }
 
+    func testListEditsWaitOutAConcurrentListWriterInsteadOfDroppingTheEdit() throws {
+        let edited = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "edited.kdbx"))
+        let other = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "other.kdbx"))
+        let groupID = UUID()
+        let edits: [(String, (DatabaseReference) -> Bool)] = [
+            ("nickname", { DatabaseListStore.setNickname("Renamed", for: $0.id) }),
+            ("quick launch", { DatabaseListStore.setQuickLaunch(true, for: $0.id, observed: false) }),
+            ("read-only", { DatabaseListStore.setReadOnly(true, for: $0) }),
+            ("sync policy", { DatabaseListStore.setCloudSyncPolicy(.manual, for: $0) }),
+            ("destination group", { DatabaseListStore.setAutoFillDestinationGroupID(groupID, for: $0) }),
+            ("order", { _ in DatabaseListStore.move(from: IndexSet(integer: 0), to: 2) }),
+        ]
+        for (name, edit) in edits {
+            let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == edited.id })
+            // Unlock publishes the AutoFill cache concurrently, holding the list lock while it writes.
+            let held = DispatchSemaphore(value: 0)
+            let released = DispatchSemaphore(value: 0)
+            let holder = Thread {
+                _ = try? DatabaseListStore.withLocalCacheReference(current, allowNewReference: false) {
+                    held.signal()
+                    Thread.sleep(forTimeInterval: 0.3)
+                }
+                released.signal()
+            }
+            holder.start()
+            XCTAssertEqual(held.wait(timeout: .now() + 5), .success, name)
+
+            XCTAssertTrue(edit(current), name)
+            XCTAssertEqual(released.wait(timeout: .now() + 5), .success, name)
+        }
+
+        let stored = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == edited.id })
+        XCTAssertEqual(stored.nickname, "Renamed")
+        XCTAssertTrue(stored.isQuickLaunch)
+        XCTAssertTrue(stored.isReadOnly)
+        XCTAssertEqual(stored.cloudSyncPolicy, .manual)
+        XCTAssertEqual(stored.autoFillDestinationGroupID, groupID)
+        XCTAssertEqual(DatabaseListStore.databases.map(\.id), [other.id, edited.id])
+    }
+
     func testMarkDatabaseOpenedOnDisabledDatabaseKeepsPreviousActivePointer() throws {
         let active = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "active.kdbx"))
         DatabaseListStore.markDatabaseOpened(id: active.id)
