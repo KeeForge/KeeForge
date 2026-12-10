@@ -7,6 +7,7 @@
 ### Fixes
 
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
+- On iPhone and iPad, iOS no longer quits KeeForge when a save, an upload or a new database is still being written after you leave the app and runs past the time iOS allows in the background. The work pauses instead and continues when you return; an upload cut off while it was being sent is kept for recovery as before.
 
 ## v1.24.0 (2026-12-08)
 

@@ -63,6 +63,7 @@
 - Database creation registers the reference only after the durable copy exists (file written, or cloud `createFile` returned), and validates for duplicates before writing. Its verification re-parse runs under `KDFExecutionPolicy.autoFillExtension`, so a new database never exceeds what the extension can open.
 - A cloud creation's row (its own fresh id, same provider, account and file) proves that operation registered it: Finish completes the record without rewriting that row, even after a master key change. Confirmed removal of a cloud database deletes the confirmed and completed creation records that registered it (`PendingUploadQueue.retireCreations(forDatabase:)`).
 - File-provider reads that may never answer go through `CoordinatedFileReader.performBlocking(timeout:)`. The underlying call can still finish later; only the first result is delivered.
+- App background tasks for saves, uploads and creation go through `AppBackgroundTaskManager` (via `LocalDatabaseSaver.Environment.live`); extensions get `.invalid`. Its expiry ends the task, since iOS terminates an app whose task outlives its time, and the caller's later end is a no-op. Expiry never cancels the work: it is suspended with the app, and an upload cut off mid-request stays uncertain under the journal rules (`../Cloud/AGENTS.md`).
 
 ### Pending-local ownership (`PendingLocalSaveStore`)
 

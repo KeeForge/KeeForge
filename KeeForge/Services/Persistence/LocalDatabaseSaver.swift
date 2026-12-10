@@ -256,10 +256,10 @@ enum LocalDatabaseSaver {
 
         static let live = Environment(
             beginBackgroundTask: { name in
-                AppBackgroundTaskManager.begin(named: name)
+                AppBackgroundTaskManager.shared.begin(named: name)
             },
             endBackgroundTask: { handle in
-                AppBackgroundTaskManager.end(handle)
+                AppBackgroundTaskManager.shared.end(handle)
             },
             resolveLocation: { reference in
                 LocalDatabaseSaver.resolveLocation(for: reference, renewBookmark: false)
@@ -1418,42 +1418,95 @@ enum LocalDatabaseSaver {
 
 }
 
-private enum AppBackgroundTaskManager {
-    @MainActor
-    static func begin(named name: String) -> LocalDatabaseSaver.BackgroundTaskHandle {
-        guard Bundle.main.bundleURL.pathExtension != "appex",
-              let application = sharedApplication() else {
+/// Keeps saves, uploads and database creation running for a while after the app leaves the foreground.
+/// iOS terminates an app whose task outlives its time, so expiry ends the task the way `end` does and the caller's
+/// later `end` does nothing. The work is not cancelled: it is suspended with the app and carries on when it resumes.
+@MainActor
+final class AppBackgroundTaskManager {
+    struct System: Sendable {
+        /// Starts a task, or returns nil where none can run; `expire` runs on the main thread shortly before its time ends.
+        var begin: @MainActor @Sendable (_ name: String, _ expire: @escaping @MainActor @Sendable () -> Void) -> UInt?
+        var end: @MainActor @Sendable (UInt) -> Void
+    }
+
+    @MainActor private final class StartedTask {
+        var identifier: UInt?
+        var expired = false
+    }
+
+    static let shared = AppBackgroundTaskManager(system: .uiApplication)
+
+    private let system: System
+    private var running: Set<UInt> = []
+
+    init(system: System) {
+        self.system = system
+    }
+
+    func begin(named name: String) -> LocalDatabaseSaver.BackgroundTaskHandle {
+        let started = StartedTask()
+        guard let identifier = system.begin(name, { [weak self] in
+            guard let identifier = started.identifier else {
+                started.expired = true
+                return
+            }
+            self?.end(.init(identifier: identifier))
+        }) else {
             return .invalid
         }
-
-        let selector = NSSelectorFromString("beginBackgroundTaskWithName:expirationHandler:")
-        guard application.responds(to: selector) else {
+        started.identifier = identifier
+        running.insert(identifier)
+        guard !started.expired else {
+            end(.init(identifier: identifier))
             return .invalid
         }
-
-        typealias BeginMethod = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> UInt
-        let method = unsafeBitCast(application.method(for: selector), to: BeginMethod.self)
-        let expirationHandler: @convention(block) () -> Void = {}
-        let identifier = method(application, selector, name as NSString, expirationHandler as AnyObject)
         return .init(identifier: identifier)
     }
 
-    @MainActor
-    static func end(_ handle: LocalDatabaseSaver.BackgroundTaskHandle) {
-        guard handle != .invalid,
-              let application = sharedApplication() else {
-            return
-        }
-
-        let selector = NSSelectorFromString("endBackgroundTask:")
-        guard application.responds(to: selector) else {
-            return
-        }
-
-        typealias EndMethod = @convention(c) (AnyObject, Selector, UInt) -> Void
-        let method = unsafeBitCast(application.method(for: selector), to: EndMethod.self)
-        method(application, selector, handle.identifier)
+    func end(_ handle: LocalDatabaseSaver.BackgroundTaskHandle) {
+        guard running.remove(handle.identifier) != nil else { return }
+        system.end(handle.identifier)
     }
+}
+
+extension AppBackgroundTaskManager.System {
+    /// `UIApplication`, reached by selector so this file also compiles for the extensions, which start no task.
+    static let uiApplication = Self(
+        begin: { name, expire in
+            guard Bundle.main.bundleURL.pathExtension != "appex",
+                  let application = sharedApplication() else {
+                return nil
+            }
+
+            let selector = NSSelectorFromString("beginBackgroundTaskWithName:expirationHandler:")
+            guard application.responds(to: selector) else {
+                return nil
+            }
+
+            typealias BeginMethod = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> UInt
+            let method = unsafeBitCast(application.method(for: selector), to: BeginMethod.self)
+            let expirationHandler: @convention(block) () -> Void = {
+                MainActor.assumeIsolated { expire() }
+            }
+            let identifier = method(application, selector, name as NSString, expirationHandler as AnyObject)
+            // 0 is UIBackgroundTaskIdentifier.invalid.
+            return identifier == 0 ? nil : identifier
+        },
+        end: { identifier in
+            guard let application = sharedApplication() else {
+                return
+            }
+
+            let selector = NSSelectorFromString("endBackgroundTask:")
+            guard application.responds(to: selector) else {
+                return
+            }
+
+            typealias EndMethod = @convention(c) (AnyObject, Selector, UInt) -> Void
+            let method = unsafeBitCast(application.method(for: selector), to: EndMethod.self)
+            method(application, selector, identifier)
+        }
+    )
 
     @MainActor
     private static func sharedApplication() -> NSObject? {
