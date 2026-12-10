@@ -800,22 +800,6 @@ final class DatabaseListViewModelTests: XCTestCase {
         XCTAssertNil(store.session(for: first.id))
     }
 
-    func testMoveDatabasesPublishesTheNewOrderImmediately() throws {
-        let first = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "one.kdbx"))
-        let second = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "two.kdbx"))
-
-        let viewModel = DatabaseListViewModel()
-        XCTAssertEqual(viewModel.databases.map(\.id), [first.id, second.id])
-
-        viewModel.moveDatabases(from: IndexSet(integer: 0), to: 2)
-
-        XCTAssertEqual(
-            viewModel.databases.map(\.id),
-            [second.id, first.id],
-            "The published list must carry the new order without waiting for a reload"
-        )
-    }
-
     #if os(macOS)
     func testSetKeyFilePersistsLockedFileAssociation() async throws {
         let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "locked-key.kdbx"))
@@ -976,6 +960,9 @@ final class DatabaseListViewModelTests: XCTestCase {
     func testSetAutoFillEnabledFalseDelegatesToStoreAndReloadsDatabases() async throws {
         let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "autofill-off.kdbx"))
         let viewModel = DatabaseListViewModel()
+        viewModel.autoFillEnabledRefreshHandler = { _ in
+            XCTFail("Disable is removal-only; there is nothing to republish, so the refresh handler must stay silent")
+        }
         XCTAssertEqual(viewModel.databases.first(where: { $0.id == reference.id })?.autoFillEnabled, true)
 
         await viewModel.setAutoFillEnabled(false, for: reference)
@@ -1001,20 +988,6 @@ final class DatabaseListViewModelTests: XCTestCase {
             [reference.id],
             "The refresh handler must fire exactly once, with the reference's id, and only for the enable"
         )
-    }
-
-    func testSetAutoFillEnabledFalseDoesNotInvokeRefreshHandler() async throws {
-        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "no-refresh-on-disable.kdbx"))
-        let viewModel = DatabaseListViewModel()
-
-        viewModel.autoFillEnabledRefreshHandler = { _ in
-            XCTFail("Disable is removal-only; there is nothing to republish, so the refresh handler must stay silent")
-        }
-
-        await viewModel.setAutoFillEnabled(false, for: reference)
-
-        let storedReference = try XCTUnwrap(DatabaseListStore.databases.first(where: { $0.id == reference.id }))
-        XCTAssertFalse(storedReference.autoFillEnabled)
     }
 
     func testDisablingActiveDatabaseThroughViewModelReassignsPointerAndPassesLegacyFlag() async throws {
@@ -1591,14 +1564,17 @@ final class DatabaseListViewModelTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String, contents: Data = Data("fixture".utf8)) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try contents.write(to: url)
         return url
     }

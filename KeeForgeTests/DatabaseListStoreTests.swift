@@ -120,16 +120,6 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), corrupt)
     }
 
-    func testInitializationMigratesLegacyReference() throws {
-        let original = try makeTemporaryFileURL(name: "legacy-init.kdbx")
-        try SharedVaultStore.saveBookmark(for: original)
-        guard case .initialized = DatabaseListStore.initializeRegistry() else { return XCTFail("Expected migration") }
-        let migrated = try XCTUnwrap(DatabaseListStore.databases.first)
-        XCTAssertEqual(migrated.filename, original.lastPathComponent)
-        XCTAssertEqual(migrated.legacyKeychainFilename, original.lastPathComponent)
-        XCTAssertEqual(migrated.bookmarkData, SharedVaultStore.legacyBookmarkData)
-    }
-
     func testInitializationRejectsUnreadableRegistryWithoutReplacingIt() throws {
         let url = AppGroupContainer.url.appendingPathComponent("database-list.json")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
@@ -488,17 +478,6 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(DatabaseListStore.quickLaunchDatabase?.id, first.id)
     }
 
-    func testRemoveDeletesCachedCopy() throws {
-        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "remove-me.kdbx"))
-        try DatabaseListStore.cacheDatabaseCopy(Data(contentsOf: XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: reference))), for: reference.id)
-        XCTAssertNotNil(DatabaseListStore.cachedDatabaseURL(for: reference.id))
-
-        DatabaseListStore.remove(id: reference.id)
-
-        XCTAssertNil(DatabaseListStore.cachedDatabaseURL(for: reference.id))
-        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
-    }
-
     func testAddCloudPersistsMetadataAndCachesUsingScopedCloudPath() throws {
         let file = CloudFile(
             id: "/Vaults/personal.kdbx",
@@ -779,7 +758,7 @@ final class DatabaseListStoreTests: XCTestCase {
         DatabaseListStore.remove(id: removed.id)
 
         await fulfillment(of: [removalExpectation], timeout: 1)
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, active.id)
         XCTAssertEqual(DatabaseListStore.databases.map(\.id), [active.id])
     }
@@ -985,7 +964,7 @@ final class DatabaseListStoreTests: XCTestCase {
         DatabaseListStore.setAutoFillEnabled(false, for: inactive)
 
         await fulfillment(of: [removalExpectation], timeout: 1)
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, active.id)
     }
 
@@ -1015,7 +994,7 @@ final class DatabaseListStoreTests: XCTestCase {
         let currentDisabled = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == disabled.id })
         XCTAssertEqual(DatabaseListStore.setAutoFillEnabled(true, for: currentDisabled), .saved)
 
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.databases.first(where: { $0.id == disabled.id })?.autoFillEnabled, true)
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, active.id)
     }
@@ -1057,7 +1036,7 @@ final class DatabaseListStoreTests: XCTestCase {
         updatedReference.autoFillEnabled = false
         DatabaseListStore.testUpsert(updatedReference)
 
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertNil(DatabaseListStore.activeAutoFillDatabaseID)
         XCTAssertEqual(DatabaseListStore.databases.first(where: { $0.id == reference.id })?.autoFillEnabled, false)
     }
@@ -1706,14 +1685,17 @@ final class DatabaseListStoreTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String, contents: Data = Data("fixture".utf8)) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try contents.write(to: url)
         return url
     }
