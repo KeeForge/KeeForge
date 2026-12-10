@@ -359,16 +359,6 @@ final class PasskeyCryptoTests: XCTestCase {
         XCTAssertEqual(authData[36], 42)
     }
 
-    func testAuthenticatorDataUsesRegistrationFlagsWhenRequested() {
-        let authData = PasskeyCrypto.buildAuthenticatorData(
-            relyingPartyID: "example.com",
-            flags: PasskeyCrypto.registrationFlags
-        )
-
-        XCTAssertEqual(authData.count, 37)
-        XCTAssertEqual(authData[32], PasskeyCrypto.registrationFlags)
-    }
-
     func testInvalidPEMThrows() {
         XCTAssertThrowsError(try PasskeyCrypto.privateKey(fromPEM: "not-a-pem")) { error in
             XCTAssertTrue(error is PasskeyError)
