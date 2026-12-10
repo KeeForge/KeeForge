@@ -122,6 +122,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
             atPath: cacheURL.deletingLastPathComponent().path
         )
         XCTAssertEqual(strays, [cacheURL.lastPathComponent], "The pin and the staged download must both be cleaned up.")
+        XCTAssertEqual(backupContents(for: reference), [])
     }
 
     /// A save can land in the cache while the download is in flight (an app
@@ -163,6 +164,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
             atPath: cacheURL.deletingLastPathComponent().path
         )
         XCTAssertEqual(strays, [cacheURL.lastPathComponent], "The pin and the staged download must both be cleaned up.")
+        XCTAssertEqual(backupContents(for: reference), [])
     }
 
     /// Same window on a first download: a cache that appears while the
@@ -654,31 +656,6 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(backupContents(for: reference).isEmpty)
     }
 
-    func testSyncDownloadWithoutPendingMarkerWritesNoBackup() async throws {
-        let reference = makeCloudReference(
-            remoteContentHash: "old-hash",
-            remoteModifiedAt: Date(timeIntervalSince1970: 100)
-        )
-        try DatabaseListStore.cacheDatabaseCopy(Data("already-synced-bytes".utf8), for: reference)
-
-        let provider = MockCloudProvider()
-        provider.metadataResult = .success(
-            CloudFileMetadata(
-                modifiedDate: Date(timeIntervalSince1970: 200),
-                contentHash: "new-hash",
-                size: 128
-            )
-        )
-        provider.downloadedData = Data("fresh-cloud-copy".utf8)
-
-        _ = try await CloudSyncCoordinator.syncIfNeededForOpen(
-            reference: reference,
-            providerResolver: { _ in provider }
-        )
-
-        XCTAssertEqual(backupContents(for: reference), [])
-    }
-
     func testConfirmedDeliveryRetainsDivergentCacheAndExportableIntendedPayload() async throws {
         let context = try makeDeliveryContext()
         let divergent = Data("interleaved-autofill-ciphertext".utf8)
@@ -883,15 +860,11 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         let healthyMarker = try PendingUploadQueue.enqueue(
             makeMarker(databaseId: reference.id, openTimeSHA512: Data("other-sha".utf8)), notifying: false
         )
-        func describe(_ markers: [PendingUploadQueue.StoredMarker]) -> String {
-            markers.map { "id=\($0.id) generation=\($0.marker.generation) phase=\(String(describing: $0.marker.isPayloadFinalized)) bindingVersion=\(String(describing: $0.marker.binding?.version)) bindingDatabase=\(String(describing: $0.marker.binding?.databaseID)) bindingOperation=\(String(describing: $0.marker.binding?.operationID)) bindingRecognized=\($0.marker.binding?.isRecognized == true) intendedPath=\(String(describing: $0.marker.intendedPayloadPath)) confirmed=\($0.marker.confirmedAt != nil)" }.joined(separator: "; ")
-        }
         let registryBefore = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
         let before = try PendingUploadQueue.readJournal(for: reference.id)
         let discardedCount = await CloudSyncCoordinator.discardConflictedPendingUploads(for: reference)
         let remaining = try PendingUploadQueue.readJournal(for: reference.id)
         let registryAfter = DatabaseListStore.databases.first { $0.id == reference.id }
-        print("isolated discard result=\(discardedCount) before=[\(describe(before))] after=[\(describe(remaining))] registryUnchanged=\(registryAfter == registryBefore) cacheUnchanged=\((try? Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))) == strandedBytes)")
         XCTAssertEqual(Set(before.map(\.id)), [conflicted.id, healthyMarker.id])
         XCTAssertEqual(discardedCount, 1)
         XCTAssertEqual(backupContents(for: reference), [strandedBytes])

@@ -63,6 +63,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let first = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "First Edit")
         let upload = SaveGate()
+        defer { Task { await upload.open() } }
         let recorder = UploadRecorder()
         let remote = RemoteRevision("rev-A")
         let environment = makeEnvironment(
@@ -175,6 +176,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let first = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "First Edit")
         let upload = SaveGate()
+        defer { Task { await upload.open() } }
         let recorder = UploadRecorder()
         let environment = makeEnvironment(
             getMetadata: { _ in CloudFileMetadata(modifiedDate: .now, contentHash: "remote-hash-rev-A", size: 1, rev: "rev-A") },
@@ -245,6 +247,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let failures: [Error] = [
             CloudUploadFailure(underlying: .conflict(remoteRev: "rev-X"), outcome: .uncertain),
             CloudProviderError.serviceUnavailable,
+            CloudProviderError.writeScopeRequired,
             CloudUploadRecovery.responseLost,
         ]
         for failure in failures {
@@ -264,8 +267,14 @@ final class CloudDatabaseSaverTests: XCTestCase {
                 compositeKey: context.compositeKey, openTimeSHA512: context.openTimeSHA512, expectedRev: "rev-A",
                 environment: environment) else { return XCTFail("Expected a local commit") }
             let queued = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
-            do { _ = try await CloudDatabaseSaver.deliver(queued, reference: reference, environment: environment); XCTFail("\(failure) must surface") }
-            catch {}
+            do {
+                _ = try await CloudDatabaseSaver.deliver(queued, reference: reference, environment: environment)
+                XCTFail("\(failure) must surface")
+            } catch {
+                if let expectedProviderError = failure as? CloudProviderError {
+                    XCTAssertEqual(error as? CloudProviderError, expectedProviderError)
+                }
+            }
             let after = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
             XCTAssertEqual(CloudJournalDecision.state(of: after.marker), .unresolved, "\(failure)")
             XCTAssertTrue(after.marker.isConflicted)
@@ -283,6 +292,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let first = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "First Edit")
         let upload = SaveGate()
+        defer { Task { await upload.open() } }
         let recorder = UploadRecorder()
         let remote = RemoteRevision("rev-A")
         let environment = makeEnvironment(
@@ -349,6 +359,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let first = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "First Edit")
         let upload = SaveGate()
+        defer { Task { await upload.open() } }
         let recorder = UploadRecorder()
         let remote = RemoteRevision("rev-A")
         let environment = makeEnvironment(
@@ -403,6 +414,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let first = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "First Edit")
         let upload = SaveGate()
+        defer { Task { await upload.open() } }
         let recorder = UploadRecorder()
         let remote = RemoteRevision("rev-A")
         let environment = makeEnvironment(
@@ -427,6 +439,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         // Encryption runs after admission listed the live parent and before preparation reads the journal again.
         let admitted = DispatchSemaphore(value: 0)
         let resume = DispatchSemaphore(value: 0)
+        defer { resume.signal() }
         var held = environment
         let encrypt = held.encryptDraft
         held.encryptDraft = { draft, key, header, policy in
@@ -442,7 +455,8 @@ final class CloudDatabaseSaverTests: XCTestCase {
             try await CloudDatabaseSaver.save(draft: second.draft, reference: current, compositeKey: second.compositeKey,
                 openTimeSHA512: second.openTimeSHA512, expectedRev: current.expectedCloudRevision, environment: saving)
         }
-        let wasAdmitted = await Task.detached { Self.waitBlocking(on: admitted) }.value
+        let waitForAdmission: @Sendable () -> Bool = { admitted.wait(timeout: .now() + 60) == .success }
+        let wasAdmitted = await Task.detached { waitForAdmission() }.value
         XCTAssertTrue(wasAdmitted)
         await upload.open()
         guard case .saved? = try await delivery.value else { resume.signal(); return XCTFail("Expected the parent to be delivered") }
@@ -472,6 +486,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let first = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "First Edit")
         let upload = SaveGate()
+        defer { Task { await upload.open() } }
         let remote = RemoteRevision("rev-A")
         let environment = makeEnvironment(
             getMetadata: { _ in remote.metadata },
@@ -1005,56 +1020,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cacheURL), intended)
     }
 
-    func testSaveWithoutReconciledRemoteHashStillConflictsOnTheSameDivergence() async throws {
-        let reference = try makeCloudReference(remoteRev: "rev-A")
-        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
-        let context = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "Unmerged Cloud Entry")
-        let divergedRemoteData = Data("diverged-remote-bytes".utf8)
-        let recorder = UploadRecorder()
-        let environment = makeEnvironment(
-            getMetadata: { _ in
-                CloudFileMetadata(
-                    modifiedDate: Date(timeIntervalSince1970: 160),
-                    contentHash: "remote-hash-B",
-                    size: Int64(divergedRemoteData.count),
-                    rev: "rev-B"
-                )
-            },
-            upload: { _, data, expectedRev, progress in
-                await recorder.record(data: data, expectedRev: expectedRev)
-                progress(1)
-                return CloudFileMetadata(
-                    modifiedDate: Date(timeIntervalSince1970: 200),
-                    contentHash: "remote-hash-C",
-                    size: Int64(data.count),
-                    rev: "rev-C"
-                )
-            },
-            downloadRemoteData: { _ in divergedRemoteData }
-        )
-
-        let result = try await CloudDatabaseSaver.save(
-            draft: context.draft,
-            reference: reference,
-            compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512,
-            expectedRev: "rev-A",
-            kdfPolicy: .mainApp,
-            environment: environment
-        )
-
-        guard case .saved = result else { return XCTFail("Local ciphertext must commit before delivery") }
-        let intended = try Data(contentsOf: cacheURL)
-        guard case .conflict? = try await deliverQueuedSave(reference: reference, environment: environment) else {
-            return XCTFail("Changed remote bytes must prevent delivery")
-        }
-        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), intended)
-        XCTAssertNotEqual(intended, context.currentData)
-        let uploadCallCount = await recorder.callCount()
-        XCTAssertEqual(uploadCallCount, 0)
-    }
-
     /// Reproduces the original OneDrive failure directly: upload responses
     /// stripped of rev and hash while `getMetadata` reports the server's own
     /// tag. The second save in a session must still succeed.
@@ -1118,129 +1083,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(lastUploadCall.expectedRev, "rev-server")
     }
 
-    func testDeliveryConflictWithIdenticalRemoteStillDoesNotResend() async throws {
-        let reference = try makeCloudReference(remoteRev: "rev-A")
-        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
-        let context = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "Stale 412 Entry")
-        let recorder = UploadRecorder()
-        // Pre-check sees the recorded rev; the post-412 refresh sees the
-        // mutated one.
-        let revisions = RevisionSequence(["rev-A", "rev-B"])
-        let environment = makeEnvironment(
-            getMetadata: { _ in
-                CloudFileMetadata(
-                    modifiedDate: Date(timeIntervalSince1970: 150),
-                    contentHash: "remote-hash-A",
-                    size: Int64(context.currentData.count),
-                    rev: await revisions.next()
-                )
-            },
-            upload: { _, data, expectedRev, progress in
-                await recorder.record(data: data, expectedRev: expectedRev)
-                progress(1)
-                if await recorder.callCount() == 1 {
-                    throw CloudProviderError.conflict(remoteRev: "rev-B")
-                }
-                return CloudFileMetadata(
-                    modifiedDate: Date(timeIntervalSince1970: 200),
-                    contentHash: "remote-hash-C",
-                    size: Int64(data.count),
-                    rev: "rev-C"
-                )
-            },
-            downloadRemoteData: { _ in context.currentData }
-        )
-
-        let result = try await CloudDatabaseSaver.save(
-            draft: context.draft,
-            reference: reference,
-            compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512,
-            expectedRev: "rev-A",
-            environment: environment
-        )
-
-        guard case .saved = result else { return XCTFail("Local save must commit") }
-        let intended = try Data(contentsOf: cacheURL)
-        do {
-            _ = try await deliverQueuedSave(reference: reference, environment: environment)
-            XCTFail("The dispatched conflict must remain uncertain")
-        } catch { XCTAssertEqual(error as? CloudProviderError, .conflict(remoteRev: "rev-B")) }
-        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
-        for _ in 0..<2 {
-            guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
-                return XCTFail("Recovery must not dispatch the same attempt twice")
-            }
-        }
-        let count = await recorder.callCount()
-        XCTAssertEqual(count, 1)
-        let recordedCall = await recorder.firstCall()
-        let call = try XCTUnwrap(recordedCall)
-        XCTAssertEqual(call.expectedRev, "rev-A")
-        XCTAssertEqual(call.data, intended)
-        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), intended)
-        XCTAssertEqual(try Data(contentsOf: cacheURL), intended)
-        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(DatabaseListStore.recentBackups(for: reference).first)), context.currentData)
-
-    }
-
-    func testRepeatedRecoveryAfterDispatchConflictNeverRetries() async throws {
-        let reference = try makeCloudReference(remoteRev: "rev-A")
-        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
-        let context = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "Persistent 412 Entry")
-        let recorder = UploadRecorder()
-        let environment = makeEnvironment(
-            getMetadata: { _ in
-                CloudFileMetadata(
-                    modifiedDate: Date(timeIntervalSince1970: 150),
-                    contentHash: "remote-hash-A",
-                    size: Int64(context.currentData.count),
-                    rev: "rev-A"
-                )
-            },
-            upload: { _, data, expectedRev, progress in
-                await recorder.record(data: data, expectedRev: expectedRev)
-                progress(1)
-                throw CloudProviderError.conflict(remoteRev: "rev-B")
-            },
-            downloadRemoteData: { _ in context.currentData }
-        )
-
-        let result = try await CloudDatabaseSaver.save(
-            draft: context.draft,
-            reference: reference,
-            compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512,
-            expectedRev: "rev-A",
-            environment: environment
-        )
-
-        guard case .saved = result else { return XCTFail("Local save must commit") }
-        let intended = try Data(contentsOf: cacheURL)
-        do {
-            _ = try await deliverQueuedSave(reference: reference, environment: environment)
-            XCTFail("The dispatched conflict must remain uncertain")
-        } catch { XCTAssertEqual(error as? CloudProviderError, .conflict(remoteRev: "rev-B")) }
-        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
-        for _ in 0..<2 {
-            guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
-                return XCTFail("Recovery must not dispatch the same attempt twice")
-            }
-        }
-        let count = await recorder.callCount()
-        XCTAssertEqual(count, 1)
-        let recordedCall = await recorder.firstCall()
-        let call = try XCTUnwrap(recordedCall)
-        XCTAssertEqual(call.expectedRev, "rev-A")
-        XCTAssertEqual(call.data, intended)
-        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), intended)
-        XCTAssertEqual(try Data(contentsOf: cacheURL), intended)
-        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(DatabaseListStore.recentBackups(for: reference).first)), context.currentData)
-
-    }
-
     func testSaveLocalCacheChangedSinceOpenReturnsConflictBeforeUploadAttempted() async throws {
         let reference = try makeCloudReference(remoteRev: "rev-A")
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
@@ -1290,112 +1132,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(conflictData, locallyChangedData)
         XCTAssertEqual(try Data(contentsOf: cacheURL), locallyChangedData)
         XCTAssertTrue(DatabaseListStore.recentBackups(for: reference).isEmpty)
-    }
-
-    func testSaveWriteScopeMissingThrowsWriteScopeRequired() async throws {
-        let reference = try makeCloudReference(remoteRev: "rev-A")
-        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
-        let context = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "Write Scope Entry")
-        let recorder = UploadRecorder()
-        let environment = makeEnvironment(
-            getMetadata: { _ in
-                CloudFileMetadata(
-                    modifiedDate: Date(timeIntervalSince1970: 150),
-                    contentHash: "remote-hash-A",
-                    size: Int64(context.currentData.count),
-                    rev: "rev-A"
-                )
-            },
-            upload: { _, data, expectedRev, progress in
-                await recorder.record(data: data, expectedRev: expectedRev)
-                progress(1)
-                throw CloudProviderError.writeScopeRequired
-            }
-        )
-
-        let local = try await CloudDatabaseSaver.save(
-            draft: context.draft,
-            reference: reference,
-            compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512,
-            expectedRev: "rev-A",
-            environment: environment
-        )
-        guard case .saved = local else { return XCTFail("Local save must commit") }
-        let intended = try Data(contentsOf: cacheURL)
-        do {
-            _ = try await deliverQueuedSave(reference: reference, environment: environment)
-            XCTFail("Expected save to throw a write-scope error.")
-        } catch let error as CloudProviderError {
-            XCTAssertEqual(error, .writeScopeRequired)
-        }
-
-        let uploadCallCount = await recorder.callCount()
-
-        XCTAssertEqual(uploadCallCount, 1)
-        XCTAssertEqual(try Data(contentsOf: cacheURL), intended)
-        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), intended)
-        guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else { return XCTFail("Uncertain dispatch must not resend") }
-        let countAfterRecovery = await recorder.callCount()
-        XCTAssertEqual(countAfterRecovery, 1)
-        // The pre-save backup is written before the upload, so a failed upload
-        // still leaves a backup of the pre-save local bytes behind.
-        let backupURL = try XCTUnwrap(DatabaseListStore.recentBackups(for: reference).first)
-        XCTAssertEqual(try Data(contentsOf: backupURL), context.currentData)
-    }
-
-    func testSaveNetworkFailureDoesNotCorruptCache() async throws {
-        let reference = try makeCloudReference(remoteRev: "rev-A")
-        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
-        let context = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "Offline Save Entry")
-        let recorder = UploadRecorder()
-        let environment = makeEnvironment(
-            getMetadata: { _ in
-                CloudFileMetadata(
-                    modifiedDate: Date(timeIntervalSince1970: 150),
-                    contentHash: "remote-hash-A",
-                    size: Int64(context.currentData.count),
-                    rev: "rev-A"
-                )
-            },
-            upload: { _, data, expectedRev, progress in
-                await recorder.record(data: data, expectedRev: expectedRev)
-                progress(0.5)
-                throw CloudProviderError.networkUnavailable
-            }
-        )
-
-        let local = try await CloudDatabaseSaver.save(
-            draft: context.draft,
-            reference: reference,
-            compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512,
-            expectedRev: "rev-A",
-            environment: environment
-        )
-        guard case .saved = local else { return XCTFail("Local save must commit") }
-        let intended = try Data(contentsOf: cacheURL)
-        do {
-            _ = try await deliverQueuedSave(reference: reference, environment: environment)
-            XCTFail("Expected save to throw on network failure.")
-        } catch let error as CloudProviderError {
-            XCTAssertEqual(error, .networkUnavailable)
-        }
-
-        let uploadCallCount = await recorder.callCount()
-
-        XCTAssertEqual(uploadCallCount, 1)
-        XCTAssertEqual(try Data(contentsOf: cacheURL), intended)
-        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), intended)
-        guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else { return XCTFail("Uncertain dispatch must not resend") }
-        let countAfterRecovery = await recorder.callCount()
-        XCTAssertEqual(countAfterRecovery, 1)
-        // The pre-save backup is written before the upload, so a failed upload
-        // still leaves a backup of the pre-save local bytes behind.
-        let backupURL = try XCTUnwrap(DatabaseListStore.recentBackups(for: reference).first)
-        XCTAssertEqual(try Data(contentsOf: backupURL), context.currentData)
     }
 
     func testSaveSavesBackupLikeLocalSaverAndPrunesToFiveNewest() async throws {
@@ -2278,6 +2014,8 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let callCount = await uploads.callCount()
         XCTAssertEqual(callCount, 1)
         XCTAssertEqual(PendingUploadQueue.listMarkers(for: reference.id).count, 1)
+        let backupURL = try XCTUnwrap(DatabaseListStore.recentBackups(for: reference).first)
+        XCTAssertEqual(try Data(contentsOf: backupURL), context.currentData)
     }
 
     func testDeliverySkipsDownloadOnlyForContentIdentifyingRevisionOrDigest() async throws {
@@ -2361,30 +2099,15 @@ final class CloudDatabaseSaverTests: XCTestCase {
             return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(bytes.count), rev: "rev-B")
         })
         environment.queue.postDarwinNotification = {}
-        func describe(_ markers: [PendingUploadQueue.StoredMarker]) -> String {
-            markers.map { "id=\($0.id) generation=\($0.marker.generation) phase=\(String(describing: $0.marker.isPayloadFinalized)) bindingVersion=\(String(describing: $0.marker.binding?.version)) bindingDatabase=\(String(describing: $0.marker.binding?.databaseID)) bindingOperation=\(String(describing: $0.marker.binding?.operationID)) bindingRecognized=\($0.marker.binding?.isRecognized == true) intendedPath=\(String(describing: $0.marker.intendedPayloadPath)) confirmed=\($0.marker.confirmedAt != nil)" }.joined(separator: "; ")
-        }
-        func outcomeName(_ result: CloudDatabaseSaver.PendingUploadPushResult?) -> String {
-            switch result {
-            case .saved?: "saved"
-            case .retained?: "retained"
-            case .conflict?: "conflict"
-            case nil: "nil"
-            }
-        }
         _ = try await CloudDatabaseSaver.save(draft: context.draft, reference: reference,
             compositeKey: context.compositeKey, openTimeSHA512: context.openTimeSHA512,
             expectedRev: "rev-A", kdfPolicy: .mainApp, environment: environment)
         let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         let installed = try Data(contentsOf: cache)
-        let originalRegistry = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
-        print("isolated delivery initial journal=[\(describe([marker]))] registryHead=\(String(describing: originalRegistry.cloudSyncMetadata?.localHeadOperationID)) registryEpoch=\(String(describing: originalRegistry.cloudSyncMetadata?.keyEpoch))")
         let flush = environment.synchronizeCacheFile
         environment.synchronizeCacheFile = { _ in throw CocoaError(.fileWriteNoPermission) }
         let firstResult = try await CloudDatabaseSaver.deliver(marker, reference: reference, environment: environment)
         let afterFirst = try PendingUploadQueue.readJournal(for: reference.id)
-        let registryAfterFirst = DatabaseListStore.databases.first { $0.id == reference.id }
-        print("isolated delivery flush result=\(outcomeName(firstResult)) journal=[\(describe(afterFirst))] cacheMatches=\((try? Data(contentsOf: cache)) == installed) registryHead=\(String(describing: registryAfterFirst?.cloudSyncMetadata?.localHeadOperationID)) registryEpoch=\(String(describing: registryAfterFirst?.cloudSyncMetadata?.keyEpoch))")
         guard case .retained? = firstResult else {
             return XCTFail("Observed confirmation cannot retire before cache durability")
         }
@@ -2396,7 +2119,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let secondResult = try await CloudDatabaseSaver.deliver(confirmed, reference: reference, environment: environment)
         let afterSecond = try PendingUploadQueue.readJournal(for: reference.id)
         let registryAfterSecond = DatabaseListStore.databases.first { $0.id == reference.id }
-        print("isolated delivery reconciliation result=\(outcomeName(secondResult)) journal=[\(describe(afterSecond))] cacheMatches=\((try? Data(contentsOf: cache)) == installed) registryHead=\(String(describing: registryAfterSecond?.cloudSyncMetadata?.localHeadOperationID)) registryEpoch=\(String(describing: registryAfterSecond?.cloudSyncMetadata?.keyEpoch)) registryRev=\(String(describing: registryAfterSecond?.cloudSyncMetadata?.remoteRev))")
         guard case .saved? = secondResult else {
             return XCTFail("Explicit reconciliation of a confirmed receipt must complete without another upload")
         }
@@ -2509,10 +2231,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         try DatabaseListStore.withCloudKeyPublication(for: current, sha512: context.openTimeSHA512, permit: .init(actionID: UUID(), lockCycleID: 0)) { effects += 1 }
         XCTAssertThrowsError(try DatabaseListStore.withCloudKeyPublication(for: current, sha512: sha, permit: .init(actionID: UUID(), lockCycleID: 0)) { effects += 1 })
         XCTAssertEqual(effects, 1)
-    }
-
-    private nonisolated static func waitBlocking(on semaphore: DispatchSemaphore) -> Bool {
-        semaphore.wait(timeout: .now() + 60) == .success
     }
 
     /// Retained backups' bytes, oldest first.
@@ -2657,18 +2375,6 @@ private actor UploadRecorder {
 
     func callCount() -> Int {
         calls.count
-    }
-}
-
-private actor RevisionSequence {
-    private var revisions: [String]
-
-    init(_ revisions: [String]) {
-        self.revisions = revisions
-    }
-
-    func next() -> String {
-        revisions.count > 1 ? revisions.removeFirst() : revisions[0]
     }
 }
 

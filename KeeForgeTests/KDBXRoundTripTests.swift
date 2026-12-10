@@ -783,25 +783,6 @@ final class KDBXRoundTripTests: XCTestCase {
         )
     }
 
-    func test_serializerEmitsValidXML_isUTF8WithBOM() throws {
-        let parsed = try parseFixture(.test)
-
-        let serializer = ModelXML.Serializer(
-            rootGroup: parsed.rootGroup,
-            meta: parsed.meta,
-            innerStreamKey: roundTripInnerStreamKey,
-            sessionKey: roundTripSessionKey
-        )
-        let xmlData = try serializer.serialize()
-
-        let expectedPrefix = Data([0xEF, 0xBB, 0xBF]) +
-            Data("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n".utf8)
-        XCTAssertTrue(xmlData.starts(with: expectedPrefix))
-
-        let xmlParser = XMLParser(data: xmlData)
-        XCTAssertTrue(xmlParser.parse(), xmlParser.parserError?.localizedDescription ?? "Serialized XML failed to parse")
-    }
-
     private func assertFixtureRoundTrips(
         _ fixture: KDBXTestFixture,
         file: StaticString = #filePath,

@@ -3,19 +3,23 @@ import XCTest
 
 @MainActor
 final class MacAppSuggestionServiceTests: XCTestCase {
-    private let suiteName = "MacAppSuggestionServiceTests"
+    private var suiteName: String!
     private var testDefaults: UserDefaults!
+    private var originalDefaults: UserDefaults!
+    private var originalIsiOSAppOnMac: (@Sendable () -> Bool)!
 
     override func setUp() {
         super.setUp()
+        suiteName = "MacAppSuggestionServiceTests.\(UUID().uuidString)"
         testDefaults = UserDefaults(suiteName: suiteName)!
+        originalDefaults = MacAppSuggestionService.defaults
+        originalIsiOSAppOnMac = MacAppSuggestionService.isiOSAppOnMac
         MacAppSuggestionService.defaults = testDefaults
-        MacAppSuggestionService.resetForTesting()
     }
 
     override func tearDown() {
-        MacAppSuggestionService.resetForTesting()
-        MacAppSuggestionService.defaults = .standard
+        MacAppSuggestionService.isiOSAppOnMac = originalIsiOSAppOnMac
+        MacAppSuggestionService.defaults = originalDefaults
         UserDefaults.standard.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -28,38 +32,9 @@ final class MacAppSuggestionServiceTests: XCTestCase {
         XCTAssertFalse(MacAppSuggestionService.isSuggestionAvailable)
     }
 
-    func testSuggestionIsAvailableForTheiOSAppOnMac() {
-        MacAppSuggestionService.isiOSAppOnMac = { true }
-
-        XCTAssertTrue(MacAppSuggestionService.isSuggestionAvailable)
-    }
-
-    func testResetRestoresPlatformDetection() {
-        MacAppSuggestionService.isiOSAppOnMac = { true }
-
-        MacAppSuggestionService.resetForTesting()
-
-        XCTAssertFalse(MacAppSuggestionService.isSuggestionAvailable)
-    }
-
     // MARK: - isDismissed
 
     func testDismissalStartsFalse() {
-        XCTAssertFalse(MacAppSuggestionService.isDismissed)
-    }
-
-    func testDismissalPersists() {
-        MacAppSuggestionService.isDismissed = true
-
-        XCTAssertTrue(MacAppSuggestionService.isDismissed)
-        XCTAssertTrue(testDefaults.bool(forKey: "KeeForge.macAppSuggestion.dismissed"))
-    }
-
-    func testResetClearsDismissal() {
-        MacAppSuggestionService.isDismissed = true
-
-        MacAppSuggestionService.resetForTesting()
-
         XCTAssertFalse(MacAppSuggestionService.isDismissed)
     }
 

@@ -250,11 +250,16 @@ final class ViewRenderTests: XCTestCase {
         let syncedWhileQueued = await unlockedSession(syncWithQueuedSource: true)
         let syncedWithNothingNewer = await unlockedSession(syncWithQueuedSource: false)
         defer { [opened, syncedWhileQueued, syncedWithNothingNewer].forEach { $0.lock() } }
+        XCTAssertTrue(opened.isCloudRefreshPending)
+        XCTAssertTrue(opened.hasPendingCloudUploads)
+        XCTAssertEqual(syncedWhileQueued.cloudSyncOutcome, .uploadsPending)
+        XCTAssertNil(syncedWhileQueued.saveConflict)
+        XCTAssertEqual(syncedWithNothingNewer.cloudSyncOutcome, .uploadsPending)
         try render([
             RenderedState(caption: "Opened from the cache, AutoFill change waiting") {
                 CloudSyncStatusRow(viewModel: opened)
             },
-            RenderedState(caption: "Sync Now while the AutoFill upload is queued\(syncedWhileQueued.saveConflict == nil ? "" : " + Save Conflict alert")") {
+            RenderedState(caption: "Sync Now while the AutoFill upload is queued") {
                 CloudSyncStatusRow(viewModel: syncedWhileQueued)
             },
             RenderedState(caption: "Sync Now, nothing newer, change still waiting") {
@@ -473,10 +478,10 @@ final class ViewRenderTests: XCTestCase {
     /// Whole screens need a real window: `ImageRenderer` draws Form, Toggle,
     /// Slider and Picker as placeholders.
     private func renderScreens(_ states: [(String, AnyView)], named name: String) throws {
-        let columns: [(size: CGSize, type: DynamicTypeSize, label: String)] = [
-            (CGSize(width: 375, height: 1800), .large, "375pt"),
-            (CGSize(width: 440, height: 1800), .large, "440pt"),
-            (CGSize(width: 440, height: 2400), .accessibility2, "440pt AX2"),
+        let columns: [(size: CGSize, type: DynamicTypeSize)] = [
+            (CGSize(width: 375, height: 1800), .large),
+            (CGSize(width: 440, height: 1800), .large),
+            (CGSize(width: 440, height: 2400), .accessibility2),
         ]
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,

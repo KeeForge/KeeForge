@@ -284,11 +284,11 @@ enum LocalDatabaseSaver {
                 DatabaseListStore.databaseBackupDirectoryURL(for: reference)
             },
             createDirectory: { url in
-                guard let anchor = AppGroupContainer.resolvedURL else { throw SaveError.databaseLocationUnavailable }
+                let anchor = AppGroupContainer.url
                 try createDurableDirectory(at: url, anchor: anchor)
             },
             writeBackup: { data, url in
-                guard let anchor = AppGroupContainer.resolvedURL else { throw SaveError.databaseLocationUnavailable }
+                let anchor = AppGroupContainer.url
                 try writeAtomicallyAndDurably(data, to: url, directoryAnchor: anchor)
             },
             pruneBackups: { reference, count in
@@ -774,7 +774,8 @@ enum LocalDatabaseSaver {
                       canonicalPath(of: legacy) == canonicalPath(of: legacyMigrationSource) else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
                 resolved = ResolvedLocation(url: legacyMigrationSource, usesSecurityScope: false)
             } else { resolved = resolveLocation(for: reference, renewBookmark: false) }
-            guard let location = resolved, let anchor = AppGroupContainer.resolvedURL else { throw SaveError.databaseLocationUnavailable }
+            let anchor = AppGroupContainer.url
+            guard let location = resolved else { throw SaveError.databaseLocationUnavailable }
             if lease.bookmarkRenewal == nil { lease.bookmarkRenewal = location.bookmarkRenewal }
             let cache = DatabaseListStore.cacheLocation(for: reference)
             let primary = canonicalPath(of: cache) == canonicalPath(of: location.url)
@@ -1187,7 +1188,7 @@ enum LocalDatabaseSaver {
 
     struct ReplacementIO: Sendable {
         var stage: @Sendable (Data, URL) throws -> Void = { try writeAtomicallyAndDurably($0, to: $1) }
-        var synchronize: @Sendable (URL) throws -> Void = synchronizeDirectory
+        var synchronize: @Sendable (URL) throws -> Void = synchronizeUserFileDirectory
         // Models a file-provider error reported after its coordinated accessor returns.
         var coordinationCompletion: @Sendable () throws -> Void = {}
         var observedFailure: @Sendable (String, Error) -> Void = { _, _ in }

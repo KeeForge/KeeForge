@@ -661,7 +661,7 @@ final class MacSmokeUITests: MacUITestCase {
         XCTAssertTrue(settingsWindow.waitForExistence(timeout: 15), "⌘, did not open the Settings window")
 
         // The toolbar tabs, in order; the window title names the selected tab.
-        let tabNames = ["General", "Security", "AutoFill", "Quick Search", "SSH Agent", "Appearance", "Servers", "About"]
+        let tabNames = ["General", "Security", "AutoFill", "Quick Search", "SSH Agent", "Browsers", "Appearance", "Servers", "About"]
         let toolbar = settingsWindow.toolbars.firstMatch
         XCTAssertTrue(toolbar.waitForExistence(timeout: 10), "The Settings window has no toolbar")
         let tabs = tabNames.map { name in

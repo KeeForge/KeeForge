@@ -100,11 +100,11 @@ final class PasskeyExchangeTests: XCTestCase {
         var noCredentialID = makePasskey()
         noCredentialID.credentialID = Data()
         var longCredentialID = makePasskey()
-        longCredentialID.credentialID = Data(repeating: 1, count: PasskeyImport.maximumCredentialIDLength + 1)
+        longCredentialID.credentialID = Data(repeating: 1, count: 1_024)
         var noUserHandle = makePasskey()
         noUserHandle.userHandle = Data()
         var longUserHandle = makePasskey()
-        longUserHandle.userHandle = Data(repeating: 1, count: PasskeyImport.maximumUserHandleLength + 1)
+        longUserHandle.userHandle = Data(repeating: 1, count: 65)
         var noUser = makePasskey()
         noUser.userName = " "
         noUser.userDisplayName = ""
@@ -122,8 +122,8 @@ final class PasskeyExchangeTests: XCTestCase {
 
     func testPreviewAcceptsTheLongestValuesWebAuthnAllows() {
         var passkey = makePasskey()
-        passkey.credentialID = Data(repeating: 7, count: PasskeyImport.maximumCredentialIDLength)
-        passkey.userHandle = Data(repeating: 9, count: PasskeyImport.maximumUserHandleLength)
+        passkey.credentialID = Data(repeating: 7, count: 1_023)
+        passkey.userHandle = Data(repeating: 9, count: 64)
 
         XCTAssertEqual(PasskeyImport.preview(of: batch([passkey]), existing: []).items.count, 1)
     }

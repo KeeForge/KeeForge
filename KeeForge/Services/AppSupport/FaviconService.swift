@@ -55,7 +55,10 @@ enum FaviconService: Sendable {
     ///   product benefit.
     ///
     /// Extension-safe: uses only Foundation `FileManager` APIs (no UIKit/AppKit).
+    nonisolated(unsafe) static var cacheContainerURLOverride: URL?
+
     private static var cacheContainerURL: URL {
+        if let cacheContainerURLOverride { return cacheContainerURLOverride }
         #if os(macOS)
         if let appSupport = try? FileManager.default.url(
             for: .applicationSupportDirectory,

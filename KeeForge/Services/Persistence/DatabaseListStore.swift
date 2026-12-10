@@ -100,7 +100,7 @@ enum DatabaseListStore {
                                           authorize: (((() throws -> RegistryResult<T>) throws -> RegistryResult<T>))? = nil,
                                           _ body: (inout [DatabaseReference]) throws -> RegistryDecision<T>) -> RegistryResult<T> {
         return withoutActuallyEscaping(body) { body in
-            guard let anchor = AppGroupContainer.resolvedURL else { return .notPublished(CocoaError(.fileWriteNoPermission)) }
+            let anchor = AppGroupContainer.url
             var coordinationError: NSError?
             var result: RegistryResult<T>?
             func access(_ url: URL, _ target: URL?) {
@@ -212,8 +212,6 @@ enum DatabaseListStore {
     /// Where a UI-test fixture database lands and how it is registered.
     /// Absent = the historical behavior: a per-launch tmp directory, registered.
     private enum UITestDatabaseDisposition: String, Decodable {
-        /// Top-level Documents file, registered (`isDocumentsResident == true`).
-        case documents
         /// Top-level Documents file, NOT registered — `DocumentsVaultScanner`
         /// must discover it through the normal launch scan.
         case documentsUnregistered = "documents-unregistered"
@@ -459,7 +457,7 @@ enum DatabaseListStore {
                                        cacheIO: DurableFileWriteIO = .init(), registryIO: DurableFileWriteIO = .init()) throws {
         guard !reference.isCloudBacked, reference.bookmarkData == nil else { throw RegistryWriteError.unavailable }
         try requireRegistryInitialization()
-        guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }
+        let anchor = AppGroupContainer.url
         let lease = try PendingLocalSaveStore.captureCacheReadLease(for: reference)
         let cache = cacheLocation(for: reference)
         try createDurableDirectory(at: cache.deletingLastPathComponent(), anchor: anchor)
@@ -610,6 +608,7 @@ enum DatabaseListStore {
                     QuickUnlockKeychain.removeMasterKeyEntry(for: removed.id)
                     try? FileManager.default.removeItem(at: cacheLocation(for: removed))
                     try? FileManager.default.removeItem(at: databaseBackupDirectoryURL(for: removed))
+                    if removed.isCloudBacked { try? PendingUploadQueue.retireCreations(forDatabase: removed.id) }
                     if activeAutoFillDatabaseID == removed.id { activeAutoFillDatabaseID = nil }
                     CredentialIdentityStoreManager.removeIdentities(forDatabase: removed.id, includingLegacyIdentifiers: receipt.wasActive)
                     return .removed
@@ -617,7 +616,11 @@ enum DatabaseListStore {
                 case .missing: return rowMissing ? .alreadyMissing : .notPublished
                 case .rejected: return recoveryRequired ? .recoveryRequired : .rejected
                 case .notPublished:
-                    if revocationObserved { return .revokedRegistryNotPublished }
+                    if revocationObserved {
+                        // The row is still listed: lift the revocation rather than leave a listed database unwritable.
+                        do { try PendingLocalSaveStore.withdrawRemoval(observed.id) } catch { return .revokedRegistryNotPublished }
+                        return .notPublished
+                    }
                     return revocationAttempted ? .revocationUnconfirmed : .notPublished
                 case .noop: return .rejected
                 }
@@ -675,8 +678,8 @@ enum DatabaseListStore {
         io: DurableFileWriteIO = .init()
     ) -> KeyFileAssociationPublication {
         withStateLock {
-            guard let anchor = AppGroupContainer.resolvedURL,
-                  let observed = try? JSONDecoder().decode([DatabaseReference].self, from: Data(contentsOf: databaseListURL))
+            let anchor = AppGroupContainer.url
+            guard let observed = try? JSONDecoder().decode([DatabaseReference].self, from: Data(contentsOf: databaseListURL))
                     .first(where: { $0.id == id }) else { return .notPublished }
             let target: URL
             if let bookmark = observed.bookmarkData {
@@ -734,7 +737,8 @@ enum DatabaseListStore {
         io: PendingLocalSaveStore.StorageIO = .init()
     ) -> PendingLocalSaveStore.ResolutionOutcome {
         withStateLock {
-            guard let anchor = AppGroupContainer.resolvedURL, let target = LocalDatabaseSaver.resolveLocation(for: expected, renewBookmark: false)?.url else { return .retainedForRecovery }
+            let anchor = AppGroupContainer.url
+            guard let target = LocalDatabaseSaver.resolveLocation(for: expected, renewBookmark: false)?.url else { return .retainedForRecovery }
             let access = target.startAccessingSecurityScopedResource()
             defer { if access { target.stopAccessingSecurityScopedResource() } }
             var error: NSError?
@@ -853,7 +857,8 @@ enum DatabaseListStore {
         io: DurableFileWriteIO = .init(), localToken: PendingLocalSaveStore.PreferenceToken? = nil,
         canPublish: @Sendable () -> Bool = { true }
     ) -> KeyFilePreferenceOutcome {
-        guard expected.isCloudBacked || localToken != nil, let anchor = AppGroupContainer.resolvedURL else { return .rejected }
+        let anchor = AppGroupContainer.url
+        guard expected.isCloudBacked || localToken != nil else { return .rejected }
         do {
             var error: NSError?
             var outcome: DurableWriteOutcome?
@@ -1024,7 +1029,7 @@ enum DatabaseListStore {
             return publishRegistryKeyFilePreference(for: reference, desired: desired, io: io.registry, localToken: token, canPublish: canPublish)
         }
         do {
-            guard let anchor = AppGroupContainer.resolvedURL else { return .rejected }
+            let anchor = AppGroupContainer.url
             let target: URL?
             if token.witness != nil {
                 if let bookmark = token.observation.targetBookmarkData {
@@ -1175,7 +1180,7 @@ enum DatabaseListStore {
               reference.cloudSyncMetadata?.localHeadOperationID == snapshot.intent.operationID else { return .rejected }
         do {
             try requireRegistryInitialization()
-            guard let anchor = AppGroupContainer.resolvedURL else { return .notPublished(CocoaError(.fileWriteNoPermission)) }
+            let anchor = AppGroupContainer.url
             let lease = try PendingLocalSaveStore.captureCacheReadLease(for: reference)
             let cache = cacheLocation(for: reference)
             let stage = PendingUploadQueue.creationStageURL(snapshot.intent.operationID, queue)
@@ -1318,8 +1323,8 @@ enum DatabaseListStore {
         backup: (DatabaseReference, Data) throws -> Void,
         deleteOldKeys: (DatabaseReference) -> Void
     ) -> CloudRekeyPublication {
-        guard let anchor = AppGroupContainer.resolvedURL,
-              let binding = snapshot.marker.binding, binding.isRecognized, binding.intendedPreferenceFingerprint != nil,
+        let anchor = AppGroupContainer.url
+        guard let binding = snapshot.marker.binding, binding.isRecognized, binding.intendedPreferenceFingerprint != nil,
               let rekey = snapshot.marker.keyChange, let committedAt = snapshot.marker.confirmedAt,
               let intendedSHA = snapshot.marker.intendedPayloadSHA512,
               FileDigest.sha512(bytes) == intendedSHA else { return .rejected(SaveError.saveContextUnavailable) }
@@ -1618,7 +1623,8 @@ enum DatabaseListStore {
     }
 
     static func markDatabaseOpened(id: UUID, observed: DatabaseReference? = nil, at date: Date = .now) {
-        let result = mutateRegistry { rows -> RegistryDecision<Bool> in
+        // mutateRegistry only tries the list lock; a concurrent list writer (unlock's cache publication) would drop the date.
+        let result = withStateLock { mutateRegistry { rows -> RegistryDecision<Bool> in
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return .missing }
             rows[index].lastOpenedAt = date
             if let observed, observed.id == id, observed.bookmarkData == rows[index].bookmarkData,
@@ -1626,7 +1632,7 @@ enum DatabaseListStore {
                 rows[index].hasUnverifiedRelink = false
             }
             return .write(rows[index].autoFillEnabled)
-        }
+        } }
         if case .durable(true) = result { activeAutoFillDatabaseID = id }
     }
 
@@ -1942,7 +1948,7 @@ enum DatabaseListStore {
             return
         }
         let url = cacheLocation(for: reference)
-        guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }
+        let anchor = AppGroupContainer.url
         try createDurableDirectory(at: url.deletingLastPathComponent(), anchor: anchor)
         var result: Result<Void, Error>?
         var coordinationError: NSError?
@@ -1957,7 +1963,7 @@ enum DatabaseListStore {
                 try PendingUploadQueue.withCommitLock(for: reference.id, nonBlocking: true) {
                     guard try PendingUploadQueue.readJournal(for: reference.id).isEmpty else { throw SaveError.saveContextUnavailable }
                     try PendingLocalSaveStore.withCachePublicationAuthorization(for: reference.id, sha512: FileDigest.sha512(data), nonBlocking: true) {
-                        guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }
+                        let anchor = AppGroupContainer.url
                         try writeAtomicallyAndDurably(data, to: protectedURL, directoryAnchor: anchor)
                     }
                 }
@@ -2079,8 +2085,8 @@ enum DatabaseListStore {
         for expected: DatabaseReference, commit: PendingLocalSaveStore.CommitReceipt, grantedTarget: URL,
         io: DurableFileWriteIO = .init()
     ) throws -> DatabaseBookmarkRenewal {
-        guard expected.bookmarkData != nil, !expected.isCloudBacked, commit.databaseID == expected.id,
-              let anchor = AppGroupContainer.resolvedURL else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
+        let anchor = AppGroupContainer.url
+        guard expected.bookmarkData != nil, !expected.isCloudBacked, commit.databaseID == expected.id else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
         var coordinationError: NSError?
         var result: Result<DatabaseBookmarkRenewal, Error>?
         NSFileCoordinator().coordinate(readingItemAt: grantedTarget, options: [], writingItemAt: databaseListURL,
@@ -2115,7 +2121,7 @@ enum DatabaseListStore {
         _ bookmark: Data, expected: DatabaseReference, lease: PendingLocalSaveStore.CacheReadLease,
         targetURL: URL, io: DurableFileWriteIO
     ) -> DatabaseBookmarkRenewal? {
-        guard let anchor = AppGroupContainer.resolvedURL else { return nil }
+        let anchor = AppGroupContainer.url
         do {
             var error: NSError?
             var renewal: DatabaseBookmarkRenewal?
@@ -2482,11 +2488,6 @@ enum DatabaseListStore {
         switch payload.disposition {
         case nil:
             guard let url = writeUITestDatabase(data: data, requestedFilename: payload.filename) else {
-                return nil
-            }
-            return try? makeReference(from: url)
-        case .documents:
-            guard let url = writeUITestDocumentsDatabase(data: data, requestedFilename: payload.filename) else {
                 return nil
             }
             return try? makeReference(from: url)

@@ -19,6 +19,15 @@ final class ValueEncodingTests: XCTestCase {
         let fractional = Date(timeIntervalSince1970: 10.9)
         XCTAssertEqual(fractional.kdbxStoredDate, Date(timeIntervalSince1970: 10))
         XCTAssertEqual(Date(kdbxBase64String: fractional.kdbxBase64String), Date(timeIntervalSince1970: 10))
+
+        // 2031-06-15T08:30:00Z is 64 074 875 400 s after 0001-01-01 UTC.
+        let futureDate = Date(timeIntervalSince1970: 1_939_278_600.75)
+        var expectedSeconds = Int64(64_074_875_400).littleEndian
+        let expectedFuture = withUnsafeBytes(of: &expectedSeconds) { Data($0).base64EncodedString() }
+        XCTAssertEqual(futureDate.kdbxBase64String, expectedFuture)
+        XCTAssertEqual(futureDate.kdbxStoredDate, Date(timeIntervalSince1970: 1_939_278_600))
+        XCTAssertEqual(futureDate.kdbxStoredDate.kdbxBase64String, expectedFuture)
+
         let max = Data(repeating: 0xFF, count: 7) + Data([0x7F])
         let min = Data(repeating: 0, count: 7) + Data([0x80])
         XCTAssertEqual(Date.distantFuture.addingTimeInterval(1e20).kdbxBase64String, max.base64EncodedString())

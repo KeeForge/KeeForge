@@ -27,7 +27,9 @@ for (const [t, fields, direction] of fixtures) {
   });
 }
 test('reject invalid envelope values and canonical base64', () => {
-  for (const f of [null, [], 1, {}, { v: 2, t: 'error' }, envelope('unknown'), envelope('host', { event: 'other' }), envelope('host', { event: 'unavailable', reason: 'other' }), envelope('host', { cmd: 'other' }), envelope('error', { code: 'other' }), envelope('pair-result', { ok: false }), envelope('pair-commit', { commit: b, name: 'x'.repeat(65) }), envelope('hello', { eph: b, client: 'A'.repeat(32) })]) assert.throws(() => validateEnvelope(f));
+  assert.throws(() => validateEnvelope({ v: 2, t: 'error' }), { code: 'unsupported-version' });
+  for (const f of [null, [], 1, {}, envelope('unknown'), envelope('host', { event: 'other' }), envelope('host', { event: 'unavailable', reason: 'other' }), envelope('error', { code: 'other' }), envelope('pair-result', { ok: false }), envelope('pair-commit', { commit: b, name: 'x'.repeat(65) })]) assert.throws(() => validateEnvelope(f));
+  for (const f of [envelope('host', { cmd: 'other' }), envelope('hello', { eph: b, client: 'A'.repeat(32) })]) assert.throws(() => validateEnvelope(f, 'client'), { code: 'bad-request' });
   for (const c of ['x', '!!!!', 'eA', 'eB==', 'eA===', ' eA==', 'eA==\n']) assert.throws(() => base64(c));
   assert.throws(() => base64('eA==', 32));
   for (const n of [-1, 0.1, Number.MAX_SAFE_INTEGER + 1, NaN, '0']) assert.throws(() => validateEnvelope(envelope('msg', { n, c: b })));

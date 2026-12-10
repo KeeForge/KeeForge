@@ -80,28 +80,65 @@ final class SSHAgentKeyTests: XCTestCase {
         }
     }
 
-    /// OpenSSH refuses RSA keys under 1024 and over 16384 bits. The upper
-    /// bound matters here beyond compatibility: parsing derives two exponents
-    /// with arithmetic whose cost grows with the square of the key size.
-    func testRSAKeysOutsideOpenSSHsSizeLimitsAreRejected() throws {
-        func number(bytes: Int) -> Data { Data([0x7F]) + Data(repeating: 0xFF, count: bytes - 1) }
+    /// OpenSSH refuses RSA keys under 1024 and over 16384 bits, and any
+    /// component longer than the modulus (which would make deriving CRT
+    /// exponents expensive). Assert `RSAComponents.isUsable` directly so the
+    /// guard cannot be masked by `SecKeyCreateWithData` rejecting synthetic
+    /// numbers.
+    func testRSAComponentsEnforceOpenSSHSizeAndShapeLimits() throws {
+        func magnitude(bits: Int) -> Data {
+            let fullBytes = (bits + 7) / 8
+            let leadingBits = bits - (fullBytes - 1) * 8
+            let firstByte = UInt8(1 << (leadingBits - 1))
+            return Data([firstByte]) + Data(repeating: 0xFF, count: fullBytes - 1)
+        }
+        func make(
+            modulusBits: Int = 2048,
+            exponent: Data = Data([0x01, 0x00, 0x01]),
+            privateExponent: Data? = nil,
+            prime1: Data? = nil,
+            prime2: Data? = nil
+        ) -> RSAComponents {
+            let mod = magnitude(bits: modulusBits)
+            let half = magnitude(bits: max(modulusBits / 2, 16))
+            return RSAComponents(
+                modulus: mod,
+                publicExponent: exponent,
+                privateExponent: privateExponent ?? mod,
+                coefficient: half,
+                prime1: prime1 ?? half,
+                prime2: prime2 ?? half
+            )
+        }
+
         XCTAssertEqual(try SSHAgentKey(privateKeyFile: Keys.rsa1024.fileData).algorithm, .rsa(bits: 1024))
 
+        // Exact bit-count boundaries (1024...16384).
+        XCTAssertFalse(make(modulusBits: 512).isUsable)
+        XCTAssertFalse(make(modulusBits: 1023).isUsable)
+        XCTAssertTrue(make(modulusBits: 1024).isUsable)
+        XCTAssertTrue(make(modulusBits: 16384).isUsable)
+        XCTAssertFalse(make(modulusBits: 16385).isUsable)
+
+        // Component longer than modulus, empty, or trivial prime == 1.
+        let oversized = Data(repeating: 0xFF, count: 257)
+        XCTAssertFalse(make(privateExponent: oversized).isUsable)
+        XCTAssertFalse(make(prime1: oversized).isUsable)
+        XCTAssertFalse(make(exponent: Data()).isUsable)
+        XCTAssertFalse(make(prime1: Data([1])).isUsable)
+        XCTAssertFalse(make(prime2: Data([1])).isUsable)
+
+        // End-to-end parser rejection for out-of-range and oversized OpenSSH payloads.
+        func number(bytes: Int) -> Data { Data([0x7F]) + Data(repeating: 0xFF, count: bytes - 1) }
         for modulusBytes in [64, 2049] {
             let file = try Self.rsaKeyFile(modulusBytes: modulusBytes, number: number)
             XCTAssertThrowsError(try SSHAgentKey(privateKeyFile: file), "\(modulusBytes) bytes") {
                 XCTAssertEqual($0 as? SSHAgentKeyError, .malformed)
             }
         }
-    }
-
-    /// A private exponent or prime longer than the modulus belongs to no RSA
-    /// key, and is what would make deriving the CRT exponents expensive.
-    func testRSAKeyWithAComponentLongerThanItsModulusIsRejected() throws {
-        func number(bytes: Int) -> Data { Data([0x7F]) + Data(repeating: 0xFF, count: bytes - 1) }
-        for oversized in ["privateExponent", "prime1"] {
-            let file = try Self.rsaKeyFile(modulusBytes: 256, oversized: oversized, number: number)
-            XCTAssertThrowsError(try SSHAgentKey(privateKeyFile: file), oversized) {
+        for field in ["privateExponent", "prime1"] {
+            let file = try Self.rsaKeyFile(modulusBytes: 256, oversized: field, number: number)
+            XCTAssertThrowsError(try SSHAgentKey(privateKeyFile: file), field) {
                 XCTAssertEqual($0 as? SSHAgentKeyError, .malformed)
             }
         }

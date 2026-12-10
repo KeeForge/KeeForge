@@ -337,7 +337,7 @@ enum PendingUploadQueue {
         static let live = Environment(
             appGroupContainerURL: { AppGroupContainer.url },
             createDirectory: { url in
-                guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }; try createDurableDirectory(at: url, anchor: anchor)
+                let anchor = AppGroupContainer.url; try createDurableDirectory(at: url, anchor: anchor)
             },
             listDirectory: { url in
                 try FileManager.default.contentsOfDirectory(
@@ -1197,6 +1197,8 @@ extension PendingUploadQueue {
         return metadata.localHeadOperationID == intent.operationID
     }
 
+    #if DEBUG
+    // Strict listing for tests; production paths use `listCreationsForRecovery` so one bad record blocks nothing unrelated.
     static func listCreations(environment: Environment = .live) throws -> [StoredCreation] {
         let directory = creationDirectory(environment)
         try environment.createDirectory(directory)
@@ -1206,10 +1208,24 @@ extension PendingUploadQueue {
             return StoredCreation(intent: try decodeCreation(data, id: id), serialized: data)
         }
     }
+    #endif
+
+    // A record this build cannot decode. Its destination, when still legible, decides what it may block.
+    struct UnreadableCreation: Sendable, Equatable {
+        struct Destination: Codable, Equatable, Sendable {
+            let provider: String
+            let accountID: String
+            let target: String
+        }
+        let name: String
+        let contents: Data?
+        let destination: Destination?
+        var hasPayload: Bool
+    }
 
     struct CreationRecoveryListing: Sendable {
         let records: [StoredCreation]
-        let hasUnreadableRecords: Bool
+        let unreadable: [UnreadableCreation]
     }
 
     static func readCreation(_ id: UUID, environment: Environment = .live) throws -> StoredCreation {
@@ -1217,20 +1233,58 @@ extension PendingUploadQueue {
         return StoredCreation(intent: try decodeCreation(data, id: id), serialized: data)
     }
 
+    static func readCreationIfPresent(_ id: UUID, environment: Environment = .live) throws -> StoredCreation? {
+        let directory = creationDirectory(environment)
+        try environment.createDirectory(directory)
+        let name = creationURL(id, environment).lastPathComponent
+        guard try environment.listDirectory(directory).contains(where: { $0.lastPathComponent == name }) else { return nil }
+        return try readCreation(id, environment: environment)
+    }
+
     static func listCreationsForRecovery(environment: Environment = .live) throws -> CreationRecoveryListing {
         let directory = creationDirectory(environment)
         try environment.createDirectory(directory)
+        let entries = try environment.listDirectory(directory)
+        let names = Set(entries.map(\.lastPathComponent))
         var records: [StoredCreation] = []
-        var unreadable = false
-        for url in try environment.listDirectory(directory) where url.pathExtension == "creation" {
-            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else {
-                unreadable = true
+        var unreadable: [UnreadableCreation] = []
+        for url in entries where url.pathExtension == "creation" {
+            let name = url.deletingPathExtension().lastPathComponent
+            let contents = try? environment.readData(url)
+            if let id = UUID(uuidString: name), let contents, let intent = try? decodeCreation(contents, id: id) {
+                records.append(StoredCreation(intent: intent, serialized: contents))
                 continue
             }
-            do { records.append(try readCreation(id, environment: environment)) }
-            catch { unreadable = true }
+            let destination = contents.flatMap { try? JSONDecoder().decode(UnreadableCreation.Destination.self, from: $0) }
+            unreadable.append(UnreadableCreation(name: name, contents: contents, destination: destination,
+                                                 hasPayload: names.contains(name + ".kdbx")))
         }
-        return CreationRecoveryListing(records: records, hasUnreadableRecords: unreadable)
+        return CreationRecoveryListing(records: records, unreadable: unreadable)
+    }
+
+    static func readUnreadableCreationPayload(_ record: UnreadableCreation, environment: Environment = .live) throws -> Data {
+        try environment.readData(creationDirectory(environment).appendingPathComponent(record.name + ".kdbx"))
+    }
+
+    // Explicit, user-confirmed removal of a record nothing can decode, retry or complete.
+    // It must be byte-for-byte the record the user saw; an unread record has no such proof.
+    static func removeUnreadableCreation(_ record: UnreadableCreation, environment: Environment = .live) throws {
+        guard let contents = record.contents, !record.name.isEmpty, !record.name.contains("/") else { throw CreationError.changed }
+        try withCreationLock("operation-" + record.name, environment: environment) {
+            let directory = creationDirectory(environment)
+            let markerURL = directory.appendingPathComponent(record.name + ".creation")
+            guard try environment.readData(markerURL) == contents else { throw CreationError.changed }
+            if let id = UUID(uuidString: record.name), (try? decodeCreation(contents, id: id)) != nil { throw CreationError.changed }
+            do {
+                try environment.removeItem(markerURL)
+                try environment.synchronizeRetirementDirectory(directory)
+            } catch {
+                try? environment.writeMarkerAtomically(contents, markerURL)
+                throw error
+            }
+            try? environment.removeItem(directory.appendingPathComponent(record.name + ".kdbx"))
+            try? environment.removeItem(directory.appendingPathComponent(record.name + ".stage"))
+        }
     }
 
     private static func withCreationLock<T>(_ name: String, environment: Environment, _ body: () throws -> T) throws -> T {
@@ -1263,9 +1317,12 @@ extension PendingUploadQueue {
                                     target: target, payloadSHA512: FileDigest.sha512(payload), referenceTemplate: referenceTemplate,
                                     isConflictCopy: isConflictCopy, conflictBatchID: conflictBatchID, phase: .prepared, receipt: nil)
         return try withCreationLocks(intent, environment: environment) {
-            let records = try listCreations(environment: environment)
-            guard !records.contains(where: { $0.intent.operationID == operationID }) else { throw CreationError.changed }
-            guard !records.contains(where: { $0.intent.phase != .completed && $0.intent.provider == provider && $0.intent.accountID == accountID && $0.intent.target == target }) else { throw CreationError.reserved }
+            let listing = try listCreationsForRecovery(environment: environment)
+            guard !listing.records.contains(where: { $0.intent.operationID == operationID }),
+                  !listing.unreadable.contains(where: { $0.name == operationID.uuidString }) else { throw CreationError.changed }
+            guard !listing.records.contains(where: { $0.intent.phase != .completed && $0.intent.provider == provider && $0.intent.accountID == accountID && $0.intent.target == target }) else { throw CreationError.reserved }
+            // An unreadable record can never be retried or completed, so it reserves only a destination it still names.
+            guard !listing.unreadable.contains(where: { $0.destination == .init(provider: provider, accountID: accountID, target: target) }) else { throw CreationError.reserved }
             let payloadURL = creationPayloadURL(operationID, environment)
             guard !(try environment.listDirectory(creationDirectory(environment))).contains(where: { $0.lastPathComponent == payloadURL.lastPathComponent }) else { throw CreationError.changed }
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
@@ -1295,11 +1352,13 @@ extension PendingUploadQueue {
         }
     }
 
-    static func discardPreparedCreation(_ stored: StoredCreation, environment: Environment = .live) throws {
+    // Explicit discard of an unfinished record the user saw. An attempt still being sent by this
+    // process (`isLive`) belongs to its invocation and stays.
+    static func discardUnfinishedCreation(_ stored: StoredCreation, isLive: (UUID) -> Bool, environment: Environment = .live) throws {
         try withCreationLocks(stored.intent, environment: environment) {
             let id = stored.intent.operationID
             let markerURL = creationURL(id, environment)
-            guard stored.intent.phase == .prepared,
+            guard stored.intent.phase == .prepared || (stored.intent.phase == .attempting && !isLive(id)),
                   try environment.readData(markerURL) == stored.serialized,
                   try decodeCreation(stored.serialized, id: id) == stored.intent else { throw CreationError.changed }
             do {
@@ -1314,9 +1373,27 @@ extension PendingUploadQueue {
         }
     }
 
+    // After the confirmed removal of the database a creation registered. Only confirmed and completed
+    // records can name a registered database, and the remote already holds a confirmed record's bytes.
+    static func retireCreations(forDatabase id: UUID, environment: Environment = .live) throws {
+        for stored in try listCreationsForRecovery(environment: environment).records
+        where !stored.intent.isConflictCopy && stored.intent.referenceTemplate.id == id
+            && (stored.intent.phase == .confirmed || stored.intent.phase == .completed) {
+            try withCreationLocks(stored.intent, environment: environment) {
+                let operationID = stored.intent.operationID
+                let markerURL = creationURL(operationID, environment)
+                guard try environment.readData(markerURL) == stored.serialized else { return }
+                try environment.removeItem(markerURL)
+                try environment.synchronizeRetirementDirectory(markerURL.deletingLastPathComponent())
+                try? environment.removeItem(creationPayloadURL(operationID, environment))
+                try? environment.removeItem(creationStageURL(operationID, environment))
+            }
+        }
+    }
+
     // Reconfirm a completed receipt before removing copies left by an interrupted cleanup.
     static func cleanCompletedCreationPayloads(environment: Environment = .live) throws {
-        for stored in try listCreations(environment: environment) where stored.intent.phase == .completed {
+        for stored in try listCreationsForRecovery(environment: environment).records where stored.intent.phase == .completed {
             try withCreationLocks(stored.intent, environment: environment) {
                 let id = stored.intent.operationID
                 let markerURL = creationURL(id, environment)
@@ -1330,7 +1407,7 @@ extension PendingUploadQueue {
     }
 
     static func cleanCompletedConflictCopyAttempts(environment: Environment = .live) throws {
-        let records = try listCreations(environment: environment)
+        let records = try listCreationsForRecovery(environment: environment).records
         for completed in records where completed.intent.phase == .completed && completed.intent.isConflictCopy {
             guard let batch = completed.intent.conflictBatchID else { continue }
             let confirmed = try withCreationLocks(completed.intent, environment: environment) {
@@ -1344,7 +1421,7 @@ extension PendingUploadQueue {
             for candidate in records where candidate.intent.phase == .prepared && candidate.intent.isConflictCopy
                 && candidate.intent.conflictBatchID == batch && candidate.intent.provider == completed.intent.provider
                 && candidate.intent.accountID == completed.intent.accountID && candidate.intent.payloadSHA512 == completed.intent.payloadSHA512 {
-                try? discardPreparedCreation(candidate, environment: environment)
+                try? discardUnfinishedCreation(candidate, isLive: { _ in false }, environment: environment)
             }
         }
     }

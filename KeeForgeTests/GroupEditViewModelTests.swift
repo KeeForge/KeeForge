@@ -7,7 +7,6 @@ final class GroupEditViewModelTests: XCTestCase {
     private func makeGroup(
         name: String = "Work",
         notes: String = "",
-        hasNotesElement: Bool = false,
         iconID: Int = 48,
         tags: [String] = [],
         hasTagsElement: Bool = false,
@@ -16,7 +15,6 @@ final class GroupEditViewModelTests: XCTestCase {
         KPGroup(
             name: name,
             notes: notes,
-            hasNotesElement: hasNotesElement,
             iconID: iconID,
             tags: tags,
             hasTagsElement: hasTagsElement,
@@ -59,16 +57,6 @@ final class GroupEditViewModelTests: XCTestCase {
 
     // MARK: - Dirty state and save gating
 
-    func testIsDirtyTracksFormChanges() {
-        let viewModel = GroupEditViewModel(editing: makeGroup(), isHiddenFromAutoFill: false)
-
-        XCTAssertFalse(viewModel.isDirty)
-
-        viewModel.name = "Renamed"
-
-        XCTAssertTrue(viewModel.isDirty)
-    }
-
     func testIsDirtyTracksNotesIconAndVisibilityChanges() {
         let notesEdit = GroupEditViewModel(editing: makeGroup(), isHiddenFromAutoFill: false)
         notesEdit.notes = "note"
@@ -95,12 +83,15 @@ final class GroupEditViewModelTests: XCTestCase {
     func testCanSaveRequiresBothANameAndAChange() {
         let viewModel = GroupEditViewModel(editing: makeGroup(), isHiddenFromAutoFill: false)
 
+        XCTAssertFalse(viewModel.isDirty)
         XCTAssertFalse(viewModel.canSave)
 
         viewModel.name = "   "
+        XCTAssertTrue(viewModel.isDirty)
         XCTAssertFalse(viewModel.canSave)
 
         viewModel.name = "  Renamed  "
+        XCTAssertTrue(viewModel.isDirty)
         XCTAssertTrue(viewModel.canSave)
     }
 
@@ -297,6 +288,5 @@ final class GroupEditViewModelTests: XCTestCase {
         let second = GroupEditViewModel(editing: group, isHiddenFromAutoFill: false)
 
         XCTAssertNotEqual(first, second)
-        XCTAssertEqual(first, first)
     }
 }

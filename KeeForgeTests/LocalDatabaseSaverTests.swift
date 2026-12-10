@@ -709,6 +709,28 @@ final class LocalDatabaseSaverTests: XCTestCase {
             try PendingLocalSaveStore.recovery(for: reference.id), commit)
     }
 
+    func testSavesToAFileWhoseFolderCannotBeOpenedStayDurableAndRepeatable() async throws {
+        // A picked file's sandbox grant does not cover its folder, so opening the folder to sync it is refused.
+        let url = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: url)
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try synchronizeDirectory(folder))
+
+        var openTimeSHA512 = FileDigest.sha512(try Data(contentsOf: url))
+        for title in ["First Save", "Second Save"] {
+            let context = try makeDirtySaveContext(databaseURL: url, entryTitle: title)
+            let result = try await LocalDatabaseSaver.save(draft: context.draft, reference: reference,
+                compositeKey: context.compositeKey, openTimeSHA512: openTimeSHA512)
+            guard case .saved(let sha, _, _) = result else { return XCTFail("\(title): \(result)") }
+            openTimeSHA512 = sha
+        }
+        XCTAssertFalse(try PendingLocalSaveStore.recovery(for: reference.id).needsRecovery)
+        let parsed = try KDBXParser.parse(data: try Data(contentsOf: url), password: fixturePassword, sessionKey: SymmetricKey(size: .bits256))
+        XCTAssertTrue(parsed.allEntries.contains { $0.title == "Second Save" })
+    }
+
     func testSaveWritesValidKDBXThatReParsesEqualToDraft() async throws {
         let databaseURL = try makeScratchDatabaseCopy()
         let reference = try makeRegisteredReference(for: databaseURL)
@@ -717,15 +739,20 @@ final class LocalDatabaseSaverTests: XCTestCase {
             entryTitle: "Slice 04 Added Entry"
         )
 
-        _ = try await LocalDatabaseSaver.save(
+        let result = try await LocalDatabaseSaver.save(
             draft: context.draft,
             reference: reference,
             compositeKey: context.compositeKey,
             openTimeSHA512: context.openTimeSHA512
         )
+        let savedData = try Data(contentsOf: databaseURL)
+        guard case .saved(let newSHA512, _, _) = result else {
+            return XCTFail("Expected save to succeed.")
+        }
+        XCTAssertEqual(newSHA512, FileDigest.sha512(savedData))
 
         let reparsed = try KDBXParser.parseWithMeta(
-            data: try Data(contentsOf: databaseURL),
+            data: savedData,
             password: fixturePassword,
             sessionKey: context.draft.writerSessionKey
         )
@@ -776,27 +803,6 @@ final class LocalDatabaseSaverTests: XCTestCase {
 
         let cachedURL = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
         XCTAssertEqual(try Data(contentsOf: cachedURL), savedData)
-    }
-
-    func testSaveTakesBackupOfPreviousBytesIntoBackupDirectory() async throws {
-        let databaseURL = try makeScratchDatabaseCopy()
-        let reference = try makeRegisteredReference(for: databaseURL)
-        let originalData = try Data(contentsOf: databaseURL)
-        let context = try makeDirtySaveContext(
-            databaseURL: databaseURL,
-            entryTitle: "Backup Entry"
-        )
-
-        _ = try await LocalDatabaseSaver.save(
-            draft: context.draft,
-            reference: reference,
-            compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512
-        )
-
-        let backups = DatabaseListStore.recentBackups(for: reference)
-        let backupURL = try XCTUnwrap(backups.first)
-        XCTAssertEqual(try Data(contentsOf: backupURL), originalData)
     }
 
     func testBackupTakenBySaveReopensWithOriginalCredentialsAtPreEditContent() async throws {
@@ -854,8 +860,10 @@ final class LocalDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(savedEntry.history.count, originalHistoryCount + 1)
 
         let backupURL = try XCTUnwrap(DatabaseListStore.recentBackups(for: reference).first)
+        let backupData = try Data(contentsOf: backupURL)
+        XCTAssertEqual(backupData, originalData)
         let restored = try KDBXParser.parseWithMeta(
-            data: try Data(contentsOf: backupURL),
+            data: backupData,
             password: fixturePassword,
             sessionKey: verifyKey
         )
@@ -904,30 +912,6 @@ final class LocalDatabaseSaverTests: XCTestCase {
 
         XCTAssertEqual(backups.count, 5)
         XCTAssertEqual(backupContents, Array(priorVersions.suffix(5).reversed()))
-    }
-
-    func testSaveReturnsSavedSHA512ThatMatchesNewBytes() async throws {
-        let databaseURL = try makeScratchDatabaseCopy()
-        let reference = try makeRegisteredReference(for: databaseURL)
-        let context = try makeDirtySaveContext(
-            databaseURL: databaseURL,
-            entryTitle: "Hash Entry"
-        )
-
-        let result = try await LocalDatabaseSaver.save(
-            draft: context.draft,
-            reference: reference,
-            compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512
-        )
-        let savedData = try Data(contentsOf: databaseURL)
-
-        guard case .saved(let newSHA512, _, _) = result else {
-            XCTFail("Expected save to succeed.")
-            return
-        }
-
-        XCTAssertEqual(newSHA512, FileDigest.sha512(savedData))
     }
 
     func testSavedDigestsReuseADigestOnlyForByteIdenticalBuffers() {
@@ -2628,6 +2612,9 @@ final class LocalDatabaseSaverTests: XCTestCase {
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: scratchDirectory)
+        }
         try Data(contentsOf: fixtureURL).write(to: scratchURL, options: .atomic)
         return scratchURL
     }
@@ -2665,6 +2652,9 @@ final class LocalDatabaseSaverTests: XCTestCase {
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: scratchDirectory)
+        }
         try twofishData.write(to: scratchURL, options: .atomic)
         return scratchURL
     }

@@ -3,10 +3,6 @@ import CoreGraphics
 import ScreenCaptureKit
 import XCTest
 
-private extension CGRect {
-    var area: CGFloat { width * height }
-}
-
 /// Walks the app's primary screens and attaches per-window screenshots with
 /// `.keepAlways` lifetime, for visual UX auditing (screenshots from passing
 /// tests are otherwise discarded). Skipped unless launched with
@@ -1496,21 +1492,6 @@ final class MacScreenshotAuditUITests: MacUITestCase {
             noteSkip("14a-autofill-matches", reason: "the store harness showed no picker")
         }
         attachCaptureReport()
-    }
-
-    func testCaptureTOTPSetupLink() async {
-        unlockSuccessfully(in: openDatabase(named: "Personal"))
-        guard typeAppShortcut("n"),
-              personalWindow.textFields["entry-edit.title-field"].waitForExistence(timeout: 8) else {
-            XCTFail("The entry editor did not open")
-            return
-        }
-        settle(0.6)
-        let captured = await captureTOTPSetupLink()
-        attachCaptureReport()
-        XCTAssertTrue(captured, "The Set Up sheet was not captured in both states")
-        let cancel = personalWindow.buttons["entry-edit.cancel"].firstMatch
-        if cancel.exists, cancel.isHittable { cancel.click() }
     }
 
     /// The Set Up sheet over the inline editor, empty and then with a link it refuses.

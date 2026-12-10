@@ -45,9 +45,4 @@ enum MacAppSuggestionService {
         return false
         #endif
     }
-
-    static func resetForTesting() {
-        defaults.removeObject(forKey: Key.dismissed)
-        isiOSAppOnMac = { ProcessInfo.processInfo.isiOSAppOnMac }
-    }
 }

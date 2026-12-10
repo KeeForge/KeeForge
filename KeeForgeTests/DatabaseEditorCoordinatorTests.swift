@@ -60,21 +60,33 @@ final class DatabaseEditorCoordinatorTests: XCTestCase {
     }
 
     func testSaveAppliesEntryAndTransfersDirtyOwnershipBeforeCompletion() async throws {
-        let database = try await makeDatabase()
+        let action = SaveAction()
+        let database = try await makeDatabase { _, _, _, hash, _, _, _ in
+            await action.run()
+            return .saved(newSHA512: hash)
+        }
+        defer { database.lock() }
         let form = EntryEditViewModel(createIn: try XCTUnwrap(database.rootGroup?.id))
         form.title = "Created by coordinator"
         let editor = DatabaseEditorCoordinator(entry: form, database: database)
         editor.activate()
         var completions: [EntryEditCompletion] = []
+        var sawWriteWithTransferredOwnership = false
+        action.operation = {
+            XCTAssertTrue(database.draft?.rootGroup.allEntries.contains { $0.title == form.title } == true)
+            XCTAssertFalse(database.hasUnsavedEditor)
+            XCTAssertTrue(completions.isEmpty)
+            sawWriteWithTransferredOwnership = true
+        }
 
         await editor.save { completions.append($0) }
 
+        XCTAssertTrue(sawWriteWithTransferredOwnership)
         let entry = try XCTUnwrap(database.rootGroup?.allEntries.first { $0.title == form.title })
         XCTAssertEqual(completions, [.created(entry.id)])
         XCTAssertFalse(database.hasUnsavedEditor)
         XCTAssertFalse(database.isDirty)
         XCTAssertFalse(editor.isSubmitting)
-        database.lock()
     }
 
     func testApplyFailureRetainsEditorAndShowsError() async throws {
@@ -468,13 +480,20 @@ final class DatabaseEditorCoordinatorTests: XCTestCase {
         database.workspace.present(.entry(form))
         let editor = try XCTUnwrap(database.workspace.editorCoordinator(database: database))
         editor.activate()
+        var sawRebuildActivation = false
         action.operation = {
             // The rebuilt view activates the same coordinator; the old view no longer deactivates it.
-            database.workspace.editorCoordinator(database: database)?.activate()
+            guard let rebuilt = database.workspace.editorCoordinator(database: database) else {
+                return XCTFail("Expected workspace to retain the coordinator during the save")
+            }
+            XCTAssertTrue(rebuilt === editor)
+            rebuilt.activate()
+            sawRebuildActivation = true
         }
         var completions: [EntryEditCompletion] = []
         await editor.save { completions.append($0) }
 
+        XCTAssertTrue(sawRebuildActivation)
         let created = try XCTUnwrap(database.rootGroup?.allEntries.first { $0.title == form.title })
         XCTAssertEqual(completions, [.created(created.id)])
         XCTAssertEqual(database.rootGroup?.allEntries.count, root.allEntries.count + 1)

@@ -88,7 +88,7 @@ In `../KeeForgeTests/` (run on iOS, and on macOS through `KeeForgeMacTests`, whi
 - `AutoFillMemoryLimitTests`, `KDFExecutionPolicyTests`: the memory and time guards.
 - `CredentialProviderCoordinatorTests` first for any coordinator change, then `CredentialProviderSaveTests`, `CredentialProviderPickerCreationTests`, `CredentialProviderRegistrationTests`.
 - `CredentialProviderShellMacTests` (`KeeForgeMacTests` only): Mac shell routing and cleanup.
-- `AutoFillSearchPerformanceTests`: picker search over a 2,000-entry corpus (timing printed, correctness asserted).
+- `AutoFillSearchPerformanceTests`: picker search correctness and searchable-field coverage over a 2,000-entry corpus.
 - `CredentialIdentityStoreManagerTests`, `CredentialMatcherTests`, `PasskeyCryptoTests` (in `PasskeyTests.swift`), `SharedVaultStoreTests`. The matching rules themselves are tested in `../Packages/SiteMatching/Tests`.
 
 ## See also

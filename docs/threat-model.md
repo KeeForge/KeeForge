@@ -61,7 +61,7 @@ Arrows mark data or authority crossings, not blanket trust. Cloud storage, impor
 
 The per-database AutoFill toggle commits its registry change before scheduling identity removal. The system suggestion index is an asynchronous best-effort derivative, not authority to authenticate or fill; its existing non-incremental fallback may clear suggestions belonging to other databases. Registry publication and the system index are not an atomic cross-process transaction.
 
-Database removal revokes the pending-local owner before publishing the registry change. If registry publication fails or is unconfirmed, KeeForge retains the cache, keys, pending sources and suggestion identities; an observed revocation is not proof that removal completed or that an unresolved owner is usable. An idle owner can be retried with the same captured database identity.
+Database removal revokes the pending-local owner before publishing the registry change. If registry publication fails or is unconfirmed, KeeForge retains the cache, keys, pending sources and suggestion identities; an observed revocation is not proof that removal completed or that an unresolved owner is usable. A registry write proven not to have landed withdraws the revocation, so the still-listed database stays writable; an unconfirmed (possibly visible) write keeps it. An idle owner can be retried with the same captured database identity.
 
 Cloud metadata learned across an await is published only if the captured cloud identity, revision, local head, epoch and reference preferences still match inside coordinated registry access. A visible but unconfirmed registry publication is not a durable receipt for the caller.
 
@@ -172,20 +172,25 @@ Container paths below are relative to the OS-resolved location, not fixed device
 Pending local AutoFill snapshots also live under `pending-local-saves/<database UUID>/`.
 New sources have an exclusive UUID parent and an unchanged timestamp `.kdbx` name;
 legacy flat sources remain readable. `pending-local-save-owners/<database UUID>/`
-contains a stable lock, permanent removal tombstone and versioned nonsecret retirement
+contains a stable lock, a removal tombstone (permanent once the registry drops the row) and versioned nonsecret retirement
 receipts (relative identity, inode and SHA-512). Database removal revokes late local
 writes before registry mutation and refuses to erase unresolved sources implicitly.
 The coordinated replace holds this owner lock through its final receipt/revocation
 check and replacement; the owner never takes the database-list lock. Partial source
 retirement remains a recovery requirement, including missing payloads. Exact encrypted
 source export is available without unlocking; destructive discard needs a separate
-snapshot-specific confirmation and never follows from export failure. App Group denial
-or unknown owner metadata blocks mutation instead of using the temporary fallback.
+snapshot-specific confirmation and never follows from export failure. Unknown owner
+metadata blocks mutation. A denied App Group (both Mac builds installed) moves the
+list, caches and owner state together to the temporary fallback, where no AutoFill
+extension can share them, so saves and removal keep working there.
 Source preparation persists a provisional owner before publishing ciphertext; shared-copy
 installation and activation are distinct effects. Merge admission precedes its saver,
 and surviving admission prevents automatic reencryption, including of later sources.
 Known committed outcomes retain installed keys and SHA despite failed final sync or
-coordination; unknown outcomes retain recovery ownership. Exact target re-observation
+coordination; unknown outcomes retain recovery ownership. A user-picked file's folder
+sync is best effort: the sandbox grant does not cover the folder and file providers may
+not sync directories, so a refused or unsupported folder sync does not mark the commit
+unconfirmed. Exact target re-observation
 and durable removal of admitted sources precede idle publication. A visible idle
 rename whose final sync fails is reported as bookkeeping uncertainty, not rollback.
 
@@ -258,9 +263,9 @@ Priority indicates review order by potential impact and reachability, not a find
 
 ## Cloud creation journal
 
-New cloud databases and remote conflict copies retain encrypted payloads and nonsecret destination, reference and attempt metadata before create-only dispatch. An attempting record prevents an uncertain request from being sent again; only that request's response can supply a receipt. A known receipt permits local registration of a new database, while a conflict copy completes without changing the database list or the original. Dismissal stops a late response from registering through the dismissed creation flow. Cloud Recovery can export the exact encrypted payload, retry or explicitly discard an unchanged prepared record, and finish local work for confirmed receipts. Discard rechecks the exact record under its target and operation locks before deleting its encrypted copies. Attempting records cannot be retried or removed from that screen; they may represent a creation that succeeded remotely. The journal stores no passwords, keys or tokens ([CloudFileCreationCoordinator.swift](../KeeForge/Services/Cloud/CloudFileCreationCoordinator.swift), [PendingUploadQueue.swift](../KeeForge/Services/Cloud/PendingUploadQueue.swift)).
+New cloud databases and remote conflict copies retain encrypted payloads and nonsecret destination, reference and attempt metadata before create-only dispatch. An attempting record prevents an uncertain request from being sent again; only that request's response can supply a receipt. A known receipt permits local registration of a new database, while a conflict copy completes without changing the database list or the original. Dismissal stops a late response from registering through the dismissed creation flow. Cloud Recovery can export the exact encrypted payload, retry an unchanged prepared record, explicitly discard an unchanged prepared or attempting record, and finish local work for confirmed receipts. Discard rechecks the exact record under its target and operation locks before deleting its encrypted copies, and refuses an attempt this process is still sending. Attempting records are never retried; their discard warns that the file may already exist remotely and asks for export first, and it frees only this device's reservation of the name. A confirmed new database whose row exists completes without re-registering even after that row changed (such as a master key change), and removing that database deletes its creation records; the remote already holds those bytes. Unreadable records are listed separately with their encrypted copy and can be discarded only while they still hold the bytes the user saw; they reserve a destination only when they still name one. The journal stores no passwords, keys or tokens ([CloudFileCreationCoordinator.swift](../KeeForge/Services/Cloud/CloudFileCreationCoordinator.swift), [PendingUploadQueue.swift](../KeeForge/Services/Cloud/PendingUploadQueue.swift)).
 
-FTP can prove a creation conflict before the target rename; the prepared payload remains recoverable, and a conflict copy can try a numbered name after rechecking session authority. A failure during or after rename remains uncertain. FTP cannot prevent another client from creating the destination between its final check and rename.
+A creation conflict is proven only where no write of ours can have committed: FTP's checks before the target rename, a WebDAV PROPFIND that finds the name before any PUT, a Dropbox `add` conflict on the first send of the request (not after a retried server error), and a OneDrive name conflict when its upload session is created, before any content. A proven conflict reports that the name exists; a new database's record is then deleted, since its form still holds everything, while a conflict copy keeps its prepared payload and tries a numbered name after rechecking session authority. A WebDAV 412 after an absent probe, a conflict at a OneDrive chunk, and any failure during or after an FTP rename remain uncertain, because URLSession or an intermediary may have resent a write that committed. FTP cannot prevent another client from creating the destination between its final check and rename.
 
 ## Cloud replacement journal
 
@@ -347,7 +352,7 @@ atomic Keychain/date update or persistence-after-power-loss guarantee is claimed
 
 Local recovery export compares the complete canonical KDBX XML representation and its binary pool; an in-memory fractional timestamp alone is not evidence that an export lost data. A known installed local rekey receipt can preserve its originating unlocked session’s key/SHA/ciphertext and the same receipt’s nonsecret key-file association/date when registry publication is unavailable, while persistent key/association effects retain current-owner authorization and lock/new-session revocation. Healthy idle pending sources remain owned across a conflict Reload; only verified durable merge retirement permits publication of the corresponding merged shared copy. Removal checks for unresolved work under the owner lock before revocation, so refusing removal preserves recovery authority; a permitted removal still revokes late writes before the list changes.
 
-A local database-bookmark renewal can carry a nonpersistent, durable-CAS receipt through its originating read. The receipt binds exact reference observations, owner epoch and target identity; it does not replace authentication or source/admission/revocation checks. Final local read-key persistence rechecks the authenticated ciphertext under target/registry coordination in a bounded worker, uses immediate try-list then owner authority and executes only keychain-only effects. Pending cancellation prevents late effects; an already-claimed Keychain operation may finish after timeout or memory lock and cannot restore session state. Registry-dependent UI work can still wait on claimed IO, while memory lock/AutoFill cleanup remain independent. This adds no permanent antirollback promise after full settlement.
+An open session follows a database-bookmark renewal another reader published (a save gives the file a new inode, so the next list refresh renews the bookmark) only when the session's bookmark and the renewed one resolve to the same file identity and every other observed field matches; a bookmark to a different file still refuses the save. A local database-bookmark renewal can carry a nonpersistent, durable-CAS receipt through its originating read. The receipt binds exact reference observations, owner epoch and target identity; it does not replace authentication or source/admission/revocation checks. Final local read-key persistence rechecks the authenticated ciphertext under target/registry coordination in a bounded worker, uses immediate try-list then owner authority and executes only keychain-only effects. Pending cancellation prevents late effects; an already-claimed Keychain operation may finish after timeout or memory lock and cannot restore session state. Registry-dependent UI work can still wait on claimed IO, while memory lock/AutoFill cleanup remain independent. This adds no permanent antirollback promise after full settlement.
 
 Local commit receipts do not grant file access. Pending-source consumption and the
 subsequent shared-cache refresh/invalidation retain the actual resolved bookmark

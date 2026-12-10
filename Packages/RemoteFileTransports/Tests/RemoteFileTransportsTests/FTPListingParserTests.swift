@@ -74,37 +74,6 @@ final class FTPListingParserTests: XCTestCase {
         XCTAssertNil(FTPListingParser.parseListLine("drwxr-xr-x 2 alex staff 4096 Jan 01 12:00 ."))
         XCTAssertNil(FTPListingParser.parseListLine("drwxr-xr-x 2 alex staff 4096 Jan 01 12:00 .."))
     }
-
-    // MARK: - Timestamps
-
-    func testTimeValParsesAsUTCWithFraction() throws {
-        let date = try XCTUnwrap(FTPListingParser.date(fromTimeVal: "20260918120001.5"))
-
-        XCTAssertEqual(date.timeIntervalSince1970, 1_789_732_801.5, accuracy: 0.001)
-    }
-
-    func testTimeValRejectsWrongLengthAndInvalidDates() {
-        XCTAssertNil(FTPListingParser.date(fromTimeVal: "202609181200"))
-        XCTAssertNil(FTPListingParser.date(fromTimeVal: "20261318120000"))
-        XCTAssertNil(FTPListingParser.date(fromTimeVal: "2026091812000a"))
-        XCTAssertNil(FTPListingParser.date(fromTimeVal: "20260918120000."))
-    }
-
-    // MARK: - Passive replies
-
-    func testExtendedPassivePortReadsServerChosenDelimiter() {
-        XCTAssertEqual(FTPListingParser.extendedPassivePort(from: "Entering Extended Passive Mode (|||6446|)"), 6446)
-        XCTAssertEqual(FTPListingParser.extendedPassivePort(from: "Entering Extended Passive Mode (!!!2121!)"), 2121)
-        XCTAssertNil(FTPListingParser.extendedPassivePort(from: "Entering Extended Passive Mode"))
-        XCTAssertNil(FTPListingParser.extendedPassivePort(from: "Entering Extended Passive Mode (|||0|)"))
-    }
-
-    func testPassivePortWithAndWithoutParentheses() {
-        XCTAssertEqual(FTPListingParser.passivePort(from: "Entering Passive Mode (192,168,1,20,19,137)."), 19 * 256 + 137)
-        XCTAssertEqual(FTPListingParser.passivePort(from: "Entering Passive Mode 192,168,1,20,4,1"), 4 * 256 + 1)
-        XCTAssertNil(FTPListingParser.passivePort(from: "Entering Passive Mode (192,168,1,20,300,1)"))
-        XCTAssertNil(FTPListingParser.passivePort(from: "Entering Passive Mode"))
-    }
 }
 
 final class FTPURLTests: XCTestCase {

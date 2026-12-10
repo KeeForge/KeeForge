@@ -3290,7 +3290,10 @@ final class DatabaseViewModel {
         // A pending local save is ciphertext under the old key: it has to be
         // in the file before the key changes, or it can never be merged.
         let pendingMerge = await mergePendingLocalSaves()
-        guard case .unlocked = state, let compositeKey, let openTimeSHA512 else {
+        let databaseID = databaseReference.id
+        // The owner flock can wait on file-provider IO; keep it off the main actor.
+        let hasPendingLocalSaves = await Task.detached { PendingLocalSaveStore.hasSaves(for: databaseID) }.value
+        guard case .unlocked = state, let compositeKey, let openTimeSHA512, databaseReference.id == databaseID else {
             throw RekeyError.sessionUnavailable
         }
         guard isReadOnly == false else {
@@ -3310,7 +3313,7 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked, pendingUploadMarkerCheck(databaseReference) {
             throw RekeyError.pendingUploadsExist
         }
-        guard PendingLocalSaveStore.hasSaves(for: databaseReference.id) == false else {
+        guard hasPendingLocalSaves == false else {
             // A save the changed file is holding up is a conflict to reload
             // out of, not something to wait for.
             if pendingMerge == .fileChangedSinceOpen { throw RekeyError.conflict }
@@ -4368,6 +4371,8 @@ final class DatabaseViewModel {
             return .settledOrDeferred
         }
 
+        await adoptListBookmarkRenewalOfSameFile()
+        guard case .unlocked = state, isSaving == false else { return .settledOrDeferred }
         let reference = databaseReference
         var completedMergeReference: DatabaseReference?
         let expectedLockCycleID = lockCycleID
@@ -5265,13 +5270,6 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked, databaseReference.cloudSyncPolicy == .manual {
             return nil
         }
-        // See `cacheDatabaseCopyForLocalDatabase`.
-        if databaseReference.isCloudBacked == false,
-           PendingLocalSaveStore.hasSaves(for: databaseReference.id) {
-            return Task {
-                _ = await mergePendingLocalSaves()
-            }
-        }
         let compositeKeyForStoreRefresh: SymmetricKey?
 
         if case .unlocked = state,
@@ -5283,6 +5281,11 @@ final class DatabaseViewModel {
         }
 
         return Task.detached(priority: .utility) {
+            // See `cacheDatabaseCopyForLocalDatabase`. Checked here because the owner flock can wait on file-provider IO.
+            if databaseReference.isCloudBacked == false, PendingLocalSaveStore.hasSaves(for: databaseReference.id) {
+                _ = await self.mergePendingLocalSaves()
+                return
+            }
             do {
                 let fingerprint = databaseReference.isCloudBacked
                     ? nil
@@ -6080,7 +6083,36 @@ final class DatabaseViewModel {
         pendingBookmarkRead = nil
     }
 
+    /// A save replaces the file (a new inode), so a later list refresh renews the database bookmark.
+    /// `reconcileReference` keeps the session's bookmark, so follow the renewal here, and only to the same file.
+    private func adoptListBookmarkRenewalOfSameFile() async {
+        let reference = databaseReference
+        guard !reference.isCloudBacked, pendingBookmarkRead == nil, let sessionBookmark = reference.bookmarkData else { return }
+        let cycle = lockCycleID
+        let renewed = await Task.detached(priority: .userInitiated) { () -> Data? in
+            guard let current = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
+                  let listBookmark = current.bookmarkData, listBookmark != sessionBookmark else { return nil }
+            var followed = reference
+            followed.bookmarkData = listBookmark
+            guard PendingLocalSaveStore.PreferenceObservation(followed).matches(current),
+                  let sessionTarget = Self.bookmarkTarget(sessionBookmark),
+                  let listTarget = Self.bookmarkTarget(listBookmark), sessionTarget == listTarget else { return nil }
+            return listBookmark
+        }.value
+        guard let renewed, cycle == lockCycleID, databaseReference == reference, pendingBookmarkRead == nil else { return }
+        databaseReference.bookmarkData = renewed
+    }
+
+    nonisolated private static func bookmarkTarget(_ bookmark: Data) -> PendingLocalSaveStore.TargetIdentity? {
+        guard let url = SecurityScopedBookmarkManager.resolveURL(from: bookmark)?.url,
+              !SecurityScopedBookmarkManager.isInTrashDirectory(url) else { return nil }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        return try? PendingLocalSaveStore.targetIdentity(at: url)
+    }
+
     private func refreshSameEpochKeyFilePreference() async throws {
+        await adoptListBookmarkRenewalOfSameFile()
         try await reconcileOwnBookmarkBeforeMutation()
         guard !databaseReference.isCloudBacked else { return }
         let cycle = lockCycleID

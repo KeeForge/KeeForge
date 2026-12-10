@@ -19,18 +19,32 @@ final class TOTPViewModelTests: XCTestCase {
         XCTAssertTrue((0...1).contains(vm.progress))
     }
 
-    func testStartAndStopCanBeCalledRepeatedly() {
+    func testStartAndStopCanBeCalledRepeatedly() throws {
         let vm = TOTPViewModel(config: TOTPConfig(secret: encryptSecret("JBSWY3DPEHPK3PXP")), sessionKey: testKey)
+        defer { vm.stop() }
 
         vm.start()
-        vm.stop()
-        vm.stop()
-        vm.start()
+        let firstTimer = try XCTUnwrap(vm.timer)
+        XCTAssertTrue(firstTimer.isValid)
 
+        vm.stop()
+        XCTAssertNil(vm.timer)
+        XCTAssertFalse(firstTimer.isValid)
+
+        vm.stop()
+        XCTAssertNil(vm.timer)
+        XCTAssertFalse(firstTimer.isValid)
+
+        vm.start()
+        let restartedTimer = try XCTUnwrap(vm.timer)
+        XCTAssertTrue(restartedTimer.isValid)
+        XCTAssertFalse(restartedTimer === firstTimer)
         XCTAssertNotEqual(vm.code, "------")
         XCTAssertTrue((1...vm.period).contains(vm.secondsRemaining))
 
         vm.stop()
+        XCTAssertNil(vm.timer)
+        XCTAssertFalse(restartedTimer.isValid)
     }
 
     func testTheTimerTicksOnWholeSecondsEverySecond() throws {

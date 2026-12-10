@@ -641,8 +641,7 @@ final class CredentialProviderSaveTests: XCTestCase {
             recorder.populatedEntryTitles.append(entries.map(\.title).sorted())
         }
         environment.saveDraft = { draft, reference, key, sha in
-            recorder.saveCalls.append(.init(referenceID: reference.id, compositeKey: key,
-                openTimeSHA512: sha, entryTitles: draft.rootGroup.allEntries.map(\.title)))
+            recorder.saveCalls.append(.init(compositeKey: key, openTimeSHA512: sha))
             switch try await LocalDatabaseSaver.save(draft: draft, reference: reference, compositeKey: key,
                 openTimeSHA512: sha, kdfPolicy: .autoFillExtension, environment: local) {
             case .saved(let newSHA, _, _):
@@ -1003,14 +1002,11 @@ final class CredentialProviderSaveTests: XCTestCase {
             generatePassword: {
                 "generated-password"
             },
-            saveDraft: saveDraft ?? { draft, reference, compositeKey, openTimeSHA512 in
-                recorder.events.append("saveDraft")
+            saveDraft: saveDraft ?? { draft, _, compositeKey, openTimeSHA512 in
                 recorder.saveCalls.append(
                     SaveRecorder.SaveCall(
-                        referenceID: reference.id,
                         compositeKey: compositeKey,
-                        openTimeSHA512: openTimeSHA512,
-                        entryTitles: draft.rootGroup.allEntries.map(\.title)
+                        openTimeSHA512: openTimeSHA512
                     )
                 )
                 return .saved(
@@ -1087,13 +1083,10 @@ final class CredentialProviderSaveTests: XCTestCase {
 
     private final class SaveRecorder: @unchecked Sendable {
         struct SaveCall: Sendable {
-            let referenceID: UUID
             let compositeKey: SymmetricKey
             let openTimeSHA512: Data
-            let entryTitles: [String]
         }
 
-        var events: [String] = []
         var saveCalls: [SaveCall] = []
         var populatedEntryTitles: [[String]] = []
         var populatedDatabaseIDs: [UUID] = []

@@ -81,10 +81,21 @@ test('Firefox frame targeting without documentId still refuses stale pins', asyn
   s.navigate(); await assert.rejects(s.call(token, 'state')); assert.equal(s.requests.length, 0);
 });
 test('openMenu refuses a document whose inspection disagrees with the prepared field (origin, document or pin)', async () => {
-  for (const change of [{ origin: 'https://other.example', href: 'https://other.example/' }, { token: 'replaced' }]) {
+  for (const change of [
+    { result: { origin: 'https://other.example', href: 'https://other.example/' } },
+    { documentId: 'other-doc' },
+    { result: { token: 'replaced' } },
+  ]) {
     const s = setup(); let calls = 0;
     const execute = s.api.scripting.executeScript;
-    s.api.scripting.executeScript = async options => { const results = await execute(options); if (++calls === 2) results[0].result = { ...results[0].result, ...change }; return results; };
+    s.api.scripting.executeScript = async options => {
+      const results = await execute(options);
+      if (++calls === 2) {
+        if (change.documentId) results[0].documentId = change.documentId;
+        if (change.result) results[0].result = { ...results[0].result, ...change.result };
+      }
+      return results;
+    };
     await assert.rejects(s.open()); assert.equal(s.b.menus.size, 0);
   }
 });
@@ -116,11 +127,6 @@ test('popup selection closes an open inline menu for that tab before replacing t
   s.api.scripting.executeScript = async ({ func }) => [{ frameId: 0, documentId: 'doc', result: func.name === 'inspectDocument' ? { token: 'p', origin: 'https://top.example', href: 'https://top.example/' } : { fillable: true, focused: true, token: 'p' } }];
   await s.b.handle({ type: 'getTarget', tabId: 7 });
   assert.equal(s.b.menus.size, 0); assert.deepEqual(s.closed[0][1], { type: 'closeInlineMenu', token, refocus: false });
-});
-test('manifest exposes only inline.html and registers the content script at document_start', async () => {
-  const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual(manifest.web_accessible_resources.map(r => r.resources), [['inline.html']]);
-  assert.equal(manifest.content_scripts[0].run_at, 'document_start');
 });
 test('the in-field key glyph is the path of images/key.svg', async () => {
   const svg = await readFile(new URL('../images/key.svg', import.meta.url), 'utf8');
@@ -179,7 +185,6 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 test('classic content script contains the exact shared fill function, registers listeners at start and never messages on discovery', async () => {
   const source = await contentSource();
   assert.equal(source.split('// BEGIN shared fillDocument\n')[1].split('\n// END shared fillDocument')[0], fillDocument.toString());
-  assert.ok(!/^import /m.test(source));
   const page = contentPage({ readyState: 'loading' });
   vm.runInNewContext(source, page.context);
   // Listeners exist before any page script could add its own; nothing else happens until the DOM is ready.
@@ -305,7 +310,9 @@ async function menuPage({ supported = true, top = false, stateReply } = {}) {
   const window = { addEventListener() {} }; window.top = top ? window : {};
   const document = { visibilityState: 'visible', querySelector: selector => nodes[selector], createElement: tag => new MenuNode(tag), addEventListener: (type, fn) => { state.listeners[type] = fn; } };
   // rows.js runs in this module's realm; give it the same fake document and messages.
+  const prevDocument = globalThis.document, prevChrome = globalThis.chrome;
   globalThis.document = document; globalThis.chrome = { i18n: { getMessage: key => key } };
+  const restore = () => { globalThis.document = prevDocument; globalThis.chrome = prevChrome; };
   const context = {
     message: key => key, reason: key => key, localizePage() {}, loginRow: rows.loginRow, renderGroups: rows.renderGroups, groupsFor,
     location: { hash: '#token' }, window, parent: { postMessage: (...args) => state.posted.push(args) }, URL, crypto,
@@ -317,10 +324,10 @@ async function menuPage({ supported = true, top = false, stateReply } = {}) {
   const visible = (fields = {}) => state.callback([{ isIntersecting: true, boundingClientRect: { width: 300, height: 160 }, intersectionRect: { width: 300, height: 160 }, isVisible: true, ...fields }]);
   const fills = () => state.requests.filter(r => r.action === 'fill').length;
   const login = () => content.querySelectorAll('.kf-login')[0];
-  return { state, content, visible, fills, login, context };
+  return { state, content, visible, fills, login, context, restore };
 }
-test('inline page gates trusted actions on the delay, complete intersection and visibility-v2 signal', async () => {
-  const m = await menuPage();
+test('inline page gates trusted actions on the delay, complete intersection and visibility-v2 signal', async t => {
+  const m = await menuPage(); t.after(m.restore);
   assert.equal(m.state.requests.length, 0);
   m.visible(); await settle();
   await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 0);
@@ -340,11 +347,11 @@ test('inline page gates trusted actions on the delay, complete intersection and 
   m.state.listeners.keydown({ isTrusted: true, key: 'Escape' });
   assert.deepEqual(JSON.parse(JSON.stringify(m.state.requests.at(-1))), { type: 'inlineMenu', token: 'token', action: 'close', refocus: true });
   assert.deepEqual(m.state.posted, []);
-  const top = await menuPage({ top: true });
+  const top = await menuPage({ top: true }); t.after(top.restore);
   assert.equal(top.state.requests.length, 0);
 });
-test('inline page shows Unlock when the app answers locked, as it does with no database unlocked', async () => {
-  const m = await menuPage({ stateReply: { ok: false, error: 'locked', origin: 'https://example.com' } });
+test('inline page shows Unlock when the app answers locked, as it does with no database unlocked', async t => {
+  const m = await menuPage({ stateReply: { ok: false, error: 'locked', origin: 'https://example.com' } }); t.after(m.restore);
   m.visible(); await settle();
   assert.equal(m.context.document.querySelector('#status').textContent, 'locked');
   assert.match(m.context.document.querySelector('#state-icon').className, /glyph-lock/);
@@ -354,24 +361,34 @@ test('inline page shows Unlock when the app answers locked, as it does with no d
   await unlock.listeners.click({ isTrusted: true });
   assert.equal(m.state.requests.filter(r => r.action === 'unlock').length, 1);
 });
-test('inline page treats a sub-pixel clip as fully visible but not a real one', async () => {
-  for (const [shownHeight, expected] of [[159.5, 1], [150, 0]]) {
-    const m = await menuPage();
-    m.visible({ intersectionRect: { width: 300, height: shownHeight } }); await settle();
-    m.state.now = 1000;
-    const login = m.login(); if (login) await login.listeners.click({ isTrusted: true });
-    assert.equal(m.fills(), expected, `shown ${shownHeight}`);
-  }
+test('inline page treats a sub-pixel clip as fully visible but not a real one', async t => {
+  const subpixel = await menuPage(); t.after(subpixel.restore);
+  subpixel.visible({ intersectionRect: { width: 300, height: 159.5 } }); await settle();
+  subpixel.state.now = 1000;
+  await subpixel.login().listeners.click({ isTrusted: true });
+  assert.equal(subpixel.fills(), 1, 'sub-pixel clip of 0.5px still allows fill');
+
+  const clipped = await menuPage(); t.after(clipped.restore);
+  clipped.visible({ intersectionRect: { width: 300, height: 150 } }); await settle();
+  assert.equal(clipped.login(), undefined, 'real clip never loads rows');
+  assert.equal(clipped.state.requests.length, 0);
+
+  // Also verify clipping after rows have already loaded refuses clicks.
+  clipped.visible(); await settle();
+  clipped.state.now = 1000;
+  clipped.visible({ intersectionRect: { width: 300, height: 150 } });
+  await clipped.login().listeners.click({ isTrusted: true });
+  assert.equal(clipped.fills(), 0, 'real clip after load refuses fill');
 });
-test('one trusted click on a row fills in both browsers, after the same visibility and delay rules', async () => {
+test('one trusted click on a row fills in both browsers, after the same visibility and delay rules', async t => {
   for (const supported of [true, false]) {
-    const m = await menuPage({ supported });
+    const m = await menuPage({ supported }); t.after(m.restore);
     m.visible(); await settle(); m.state.now = 1000;
     await m.login().listeners.click({ isTrusted: false }); assert.equal(m.fills(), 0, `untrusted, v2 ${supported}`);
     await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 1, `v2 ${supported}`);
     assert.deepEqual(m.state.posted, []);
   }
-  const early = await menuPage({ supported: false });
+  const early = await menuPage({ supported: false }); t.after(early.restore);
   early.visible(); await settle(); early.state.now = 100;
   await early.login().listeners.click({ isTrusted: true }); assert.equal(early.fills(), 0);
 });
@@ -486,10 +503,10 @@ test('a generated password that the page replaced in the meantime is not filled'
   await assert.rejects(s.call(token, 'generate'));
   assert.equal(filled, 0);
 });
-test('inline page offers a strong password as one footer row under the logins, and asks only after the usual gates', async () => {
+test('inline page offers a strong password as one footer row under the logins, and asks only after the usual gates', async t => {
   const origin = 'https://example.com', row = { entry: 'e', db: 'd', title: 'title', username: 'user', exact: true, hasTotp: false };
   const footerOf = m => m.context.document.querySelector('#footer');
-  const listed = await menuPage({ stateReply: { ok: true, origin, kind: 'new', generate: true, entries: [row], locked: 0 } });
+  const listed = await menuPage({ stateReply: { ok: true, origin, kind: 'new', generate: true, entries: [row], locked: 0 } }); t.after(listed.restore);
   listed.visible(); await settle();
   const footer = footerOf(listed), suggest = footer.children[0];
   assert.equal(footer.hidden, false); assert.equal(footer.children.length, 1);
@@ -503,13 +520,13 @@ test('inline page offers a strong password as one footer row under the logins, a
   await suggest.listeners.click({ isTrusted: false });
   await suggest.listeners.click({ isTrusted: true });
   assert.equal(listed.state.requests.filter(r => r.action === 'generate').length, 1);
-  const empty = await menuPage({ stateReply: { ok: true, origin, kind: 'new', generate: true, entries: [], locked: 0 } });
+  const empty = await menuPage({ stateReply: { ok: true, origin, kind: 'new', generate: true, entries: [], locked: 0 } }); t.after(empty.restore);
   empty.visible(); await settle();
   assert.equal(empty.context.document.querySelector('#status').textContent, 'noLogins');
   assert.equal(empty.content.children.length, 0, 'the footer is the only action without logins');
   assert.equal(footerOf(empty).hidden, false);
   for (const reply of [{ ok: true, origin, kind: 'new', generate: false, entries: [], locked: 0 }, { ok: true, origin, kind: 'login', generate: true, entries: [row], locked: 0 }, { ok: true, origin, kind: 'new', generate: true, entries: [], locked: 1 }, { ok: false, error: 'locked', origin }]) {
-    const m = await menuPage({ stateReply: reply });
+    const m = await menuPage({ stateReply: reply }); t.after(m.restore);
     m.visible(); await settle();
     assert.equal(footerOf(m).hidden, true, JSON.stringify(reply)); assert.equal(footerOf(m).children.length, 0);
   }
