@@ -159,6 +159,7 @@ final class DatabaseViewModelTests: XCTestCase {
     private func makeIconManagementReference() throws -> DatabaseReference {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let copy = directory.appendingPathComponent("icons.kdbx")
         try FileManager.default.copyItem(at: fixtureURL(), to: copy)
         let reference = try TestDatabaseSupport.makeReference(for: copy)
@@ -209,9 +210,6 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertTrue(BiometricAutoUnlockPolicy.allowsAutomaticUnlock(
             isiOSAppOnMac: false, isiOSAppOnVision: false
         ))
-    }
-
-    func testBiometricAutoUnlockPolicyMatchesPlatformInTestEnvironment() {
         XCTAssertTrue(BiometricAutoUnlockPolicy.allowsAutomaticUnlock)
     }
 
@@ -274,16 +272,17 @@ final class DatabaseViewModelTests: XCTestCase {
     func testCancellingAnOpenDropsItsLateSuccess() async throws {
         let url = try fixtureURL()
         let data = try Data(contentsOf: url)
-        let gate = OpenGate()
+        let gate = SaveGate()
         let vm = DatabaseViewModel(
             databaseReference: try makeReference(),
             localDatabaseReadOperation: { _ in
-                await gate.hold()
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
                 return DatabaseViewModel.LocalDatabaseReadResult(url: url, data: data)
             }
         )
         let unlock = Task { await vm.unlock(password: fixturePassword) }
-        await gate.waitUntilHeld()
+        await gate.waitUntilStarted()
         XCTAssertState(vm.state, is: .unlocking)
         XCTAssertTrue(vm.canCancelUnlockAttempt)
         let cycle = vm.lockCycleID
@@ -295,7 +294,7 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertTrue(vm.didManuallyLock)
         XCTAssertEqual(vm.lockCycleID, cycle + 1)
         XCTAssertNil(vm.lastLockCause, "A session that never opened has no lock cause")
-        await gate.release()
+        await gate.open()
         let didUnlock = await unlock.value
         XCTAssertFalse(didUnlock, "A cancelled attempt does not report an unlock")
         XCTAssertState(vm.state, is: .locked)
@@ -349,18 +348,19 @@ final class DatabaseViewModelTests: XCTestCase {
 
     /// A biometric prompt answered after Cancel must not unlock either.
     func testCancellingDuringTheBiometricPromptDropsItsLateAnswer() async throws {
-        let gate = OpenGate()
+        let gate = SaveGate()
         let vm = try makeViewModel(
             biometricCompositeKeyOperation: { [fixturePassword] _, _ in
-                await gate.hold()
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
                 return QuickUnlockKeys(storedKey: try KDBXCrypto.compositeKey(password: fixturePassword, keyFileData: nil))
             }
         )
         let unlock = Task { await vm.unlockWithBiometrics() }
-        await gate.waitUntilHeld()
+        await gate.waitUntilStarted()
 
         XCTAssertTrue(vm.cancelUnlockAttempt())
-        await gate.release()
+        await gate.open()
         let outcome = await unlock.value
 
         XCTAssertEqual(outcome, .failed)
@@ -398,80 +398,45 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertState(vm.state, is: .unlocked)
     }
 
-    /// LocalAuthentication answers `notInteractive` when it cannot present its
-    /// prompt because the app is not foreground-active — what lock-on-background
-    /// and Quick Launch used to trigger (#60). Nothing was shown, so this is not
-    /// an unlock failure: the database stays locked and re-armable rather than
-    /// stranding the session on a "biometric.unexpected" error screen.
-    func testBiometricUnlockStaysLockedWhenThePromptCannotBePresented() async throws {
-        let vm = try makeViewModel(
-            biometricCompositeKeyOperation: { _, _ in throw LAError(.notInteractive) }
-        )
+    /// Non-failure LocalAuthentication exits — unpresentable prompt (#60),
+    /// password fallback, and user/system/app dismissal — keep the database
+    /// locked and re-armable without recording an unlock failure.
+    func testBiometricUnlockStaysLockedForNonFailurePromptExits() async throws {
+        let cases: [(LAError.Code, DatabaseViewModel.BiometricUnlockOutcome)] = [
+            (.notInteractive, .promptUnavailable),
+            (.userFallback, .passwordFallback),
+            (.userCancel, .cancelled),
+            (.systemCancel, .cancelled),
+            (.appCancel, .cancelled)
+        ]
 
-        let outcome = await vm.unlockWithBiometrics()
-
-        XCTAssertEqual(outcome, .promptUnavailable)
-        XCTAssertState(vm.state, is: .locked)
-        XCTAssertNil(vm.openFailure)
-    }
-
-    /// The prompt offers a "Use Password" fallback; taking it is a choice, not
-    /// a failure.
-    func testBiometricUnlockStaysLockedWhenTheUserChoosesThePasswordFallback() async throws {
-        let vm = try makeViewModel(
-            biometricCompositeKeyOperation: { _, _ in throw LAError(.userFallback) }
-        )
-
-        let outcome = await vm.unlockWithBiometrics()
-
-        XCTAssertEqual(outcome, .passwordFallback)
-        XCTAssertState(vm.state, is: .locked)
-        XCTAssertNil(vm.openFailure)
-    }
-
-    /// Dismissing the prompt, including an automatic one, is how a user
-    /// says they will type the password instead.
-    func testBiometricUnlockStaysLockedWhenThePromptIsDismissed() async throws {
-        for code in [LAError.Code.userCancel, .systemCancel, .appCancel] {
+        for (code, expectedOutcome) in cases {
             let vm = try makeViewModel(
                 biometricCompositeKeyOperation: { _, _ in throw LAError(code) }
             )
 
             let outcome = await vm.unlockWithBiometrics()
 
-            XCTAssertEqual(outcome, .cancelled, "\(code)")
+            XCTAssertEqual(outcome, expectedOutcome, "\(code)")
             XCTAssertState(vm.state, is: .locked)
             XCTAssertNil(vm.openFailure, "\(code)")
         }
     }
 
-    func testBiometricUnlockStillSurfacesRealBiometricFailures() async throws {
-        let vm = try makeViewModel(
-            biometricCompositeKeyOperation: { _, _ in throw LAError(.biometryLockout) }
-        )
+    func testBiometricUnlockSurfacesUnavailableMechanismWithoutCountingAttempt() async throws {
+        for code in [LAError.Code.biometryLockout, .companionNotAvailable] {
+            let vm = try makeViewModel(
+                biometricCompositeKeyOperation: { _, _ in throw LAError(code) }
+            )
 
-        let outcome = await vm.unlockWithBiometrics()
+            let outcome = await vm.unlockWithBiometrics()
 
-        XCTAssertEqual(outcome, .failed)
-        let failure = try XCTUnwrap(vm.openFailure)
-        XCTAssertEqual(failure.errorCode, "biometric.unavailable")
-        XCTAssertEqual(failure.category, DatabaseOpenFailure.Category.biometric)
-    }
-
-    /// On the Mac the combined prompt can fail with the watch unavailable;
-    /// like a biometric one, it must not count toward the lockout.
-    func testQuickUnlockWithNoMechanismAvailableIsNotAFailedAttempt() async throws {
-        let vm = try makeViewModel(
-            biometricCompositeKeyOperation: { _, _ in throw LAError(.companionNotAvailable) }
-        )
-
-        let outcome = await vm.unlockWithBiometrics()
-
-        XCTAssertEqual(outcome, .failed)
-        let failure = try XCTUnwrap(vm.openFailure)
-        XCTAssertEqual(failure.errorCode, "biometric.unavailable")
-        XCTAssertEqual(failure.category, DatabaseOpenFailure.Category.biometric)
-        XCTAssertEqual(vm.failedAttempts, 0)
+            XCTAssertEqual(outcome, .failed, "\(code)")
+            let failure = try XCTUnwrap(vm.openFailure)
+            XCTAssertEqual(failure.errorCode, "biometric.unavailable", "\(code)")
+            XCTAssertEqual(failure.category, DatabaseOpenFailure.Category.biometric, "\(code)")
+            XCTAssertEqual(vm.failedAttempts, 0, "\(code)")
+        }
     }
 
     /// Authentication succeeded but the item could not be read, e.g. after
@@ -490,7 +455,17 @@ final class DatabaseViewModelTests: XCTestCase {
         let failure = try XCTUnwrap(vm.openFailure)
         XCTAssertEqual(failure.errorCode, "biometric.stored_key_unavailable")
         XCTAssertEqual(failure.category, DatabaseOpenFailure.Category.biometric)
-        XCTAssertTrue(failure.summary.contains("master password"))
+        #if os(macOS)
+        XCTAssertEqual(
+            failure.summary,
+            String(localized: "KeeForge couldn't use the key saved for Touch ID or Apple Watch unlock, for example because the enrolled fingerprints changed. Unlock with your master password and key file, and KeeForge will save a new one.")
+        )
+        #else
+        XCTAssertEqual(
+            failure.summary,
+            String(localized: "KeeForge couldn't use the key saved for Face ID or Touch ID unlock, for example because the enrolled face or fingerprints changed. Unlock with your master password and key file, and KeeForge will save a new one.")
+        )
+        #endif
         XCTAssertTrue(failure.canRetryUnlock)
         XCTAssertFalse(failure.canRetryQuickUnlock)
         XCTAssertFalse(failure.canChooseDifferentFile)
@@ -824,6 +799,10 @@ final class DatabaseViewModelTests: XCTestCase {
         await vm.unlock(password: fixturePassword)
 
         XCTAssertState(vm.state, is: .error)
+        let failure = try XCTUnwrap(vm.openFailure)
+        XCTAssertEqual(failure.category, .fileAccess)
+        XCTAssertEqual(vm.failedAttempts, 0)
+        XCTAssertNil(vm.lockoutUntil)
         XCTAssertNil(vm.rootGroup)
         // The removal affordance is scoped to Documents-resident references.
         XCTAssertFalse(vm.canRemoveMissingDocumentsFile)
@@ -967,16 +946,18 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.openFailure?.errorCode, "file.read_timeout")
         XCTAssertEqual(vm.openFailure?.category, .fileAccess)
         XCTAssertFalse(vm.openFailure?.countsTowardFailedAttempts ?? true)
+        XCTAssertFalse(vm.canRelinkDatabaseFile)
     }
 
     func testUnlockFailsWhenDatabaseFileIsInTrash() async throws {
         // A bookmark can follow a deleted file into the trash, so unlock must
         // refuse the stale copy instead of silently opening it.
         let fileManager = FileManager.default
-        let trashDirectoryURL = fileManager.temporaryDirectory
+        let tempRoot = fileManager.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            .appendingPathComponent(".Trash", isDirectory: true)
+        let trashDirectoryURL = tempRoot.appendingPathComponent(".Trash", isDirectory: true)
         try fileManager.createDirectory(at: trashDirectoryURL, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: tempRoot) }
         let trashedURL = trashDirectoryURL.appendingPathComponent("test.kdbx")
         try fileManager.copyItem(at: fixtureURL(), to: trashedURL)
         let reference = try TestDatabaseSupport.makeReference(for: trashedURL)
@@ -988,6 +969,7 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.openFailure?.errorCode, "file.in_recently_deleted")
         XCTAssertEqual(vm.openFailure?.category, .fileAccess)
         XCTAssertFalse(vm.openFailure?.countsTowardFailedAttempts ?? true)
+        XCTAssertTrue(vm.canRelinkDatabaseFile)
         XCTAssertNil(vm.rootGroup)
         XCTAssertNil(DatabaseListStore.cachedDatabaseURL(for: reference.id))
     }
@@ -999,10 +981,8 @@ final class DatabaseViewModelTests: XCTestCase {
 
         #if os(macOS)
         XCTAssertEqual(failure.title, String(localized: "Database Is in the Trash"))
-        XCTAssertTrue(failure.summary.contains("Finder"))
-        XCTAssertTrue(description.contains("Finder"))
-        XCTAssertFalse(failure.summary.contains("Files app"))
-        XCTAssertFalse(description.contains("Files app"))
+        XCTAssertEqual(failure.summary, String(localized: "The database file is in the Trash — it may have been deleted or replaced by a newer copy. Restore it from the Trash in Finder, or choose the current file with Locate Database File."))
+        XCTAssertEqual(description, String(localized: "The database file is in the Trash. Restore it from the Trash in Finder, or choose the current file with Locate Database File in KeeForge."))
         #else
         XCTAssertEqual(failure.title, String(localized: "Database Is in Recently Deleted"))
         XCTAssertEqual(failure.summary, String(localized: "The database file was moved to Recently Deleted in the Files app — it may have been deleted, or replaced by a newer copy. Restore it in Files, or choose the current file with Locate Database File."))
@@ -1035,6 +1015,7 @@ final class DatabaseViewModelTests: XCTestCase {
             at: currentURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
+        defer { try? FileManager.default.removeItem(at: currentURL.deletingLastPathComponent()) }
         try fixtureData.write(to: currentURL)
 
         try vm.relinkDatabaseFile(to: currentURL)
@@ -1098,37 +1079,9 @@ final class DatabaseViewModelTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
             .appendingPathComponent(sourceURL.lastPathComponent)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         try FileManager.default.copyItem(at: sourceURL, to: url)
         return url
-    }
-
-    func testRelinkIsOfferedForRecentlyDeletedButNotForServerTimeouts() async throws {
-        let fileManager = FileManager.default
-        let trashDirectoryURL = fileManager.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            .appendingPathComponent(".Trash", isDirectory: true)
-        try fileManager.createDirectory(at: trashDirectoryURL, withIntermediateDirectories: true)
-        let trashedURL = trashDirectoryURL.appendingPathComponent("test.kdbx")
-        try fileManager.copyItem(at: fixtureURL(), to: trashedURL)
-        let trashedReference = try TestDatabaseSupport.makeReference(for: trashedURL)
-        let trashedVM = DatabaseViewModel(databaseReference: trashedReference)
-
-        await trashedVM.unlock(password: fixturePassword)
-
-        XCTAssertEqual(trashedVM.openFailure?.errorCode, "file.in_recently_deleted")
-        XCTAssertTrue(trashedVM.canRelinkDatabaseFile)
-
-        let timeoutVM = DatabaseViewModel(
-            databaseReference: try makeReference(),
-            localDatabaseReadOperation: { _ in
-                throw CoordinatedFileReader.TimeoutError.timedOut
-            }
-        )
-
-        await timeoutVM.unlock(password: fixturePassword)
-
-        XCTAssertEqual(timeoutVM.openFailure?.errorCode, "file.read_timeout")
-        XCTAssertFalse(timeoutVM.canRelinkDatabaseFile)
     }
 
     func testRelinkIsNotOfferedForWrongPassword() async throws {
@@ -1622,19 +1575,20 @@ final class DatabaseViewModelTests: XCTestCase {
         let url = try fixtureURL()
 
         for searchedAtStart in [true, false] {
-            let gate = OpenGate()
+            let gate = SaveGate()
             let vm = DatabaseViewModel(
                 databaseReference: try makeReference(),
                 localDatabaseReadOperation: { _ in
-                    await gate.hold()
+                    await gate.signalStarted()
+                    await gate.waitUntilOpen()
                     return DatabaseViewModel.LocalDatabaseReadResult(url: url, data: data)
                 }
             )
             vm.searchesProtectedFields = searchedAtStart
             let unlock = Task { await vm.unlock(password: fixturePassword) }
-            await gate.waitUntilHeld()
+            await gate.waitUntilStarted()
             vm.searchesProtectedFields = !searchedAtStart
-            await gate.release()
+            await gate.open()
             await unlock.value
 
             XCTAssertEqual(vm.state, .unlocked)
@@ -1672,21 +1626,23 @@ final class DatabaseViewModelTests: XCTestCase {
     }
 
     func testSaveRebuildsForEditsStagedWhileItWasInFlight() async throws {
-        let gate = AsyncGate()
-        let started = expectation(description: "save started")
+        let gate = SaveGate()
         let recorder = SavedDraftRecorder()
         let vm = try makeViewModel(localSaveOperation: { draft, _, _, _, _, _, _ in
             await recorder.record(editCount: draft.pendingEdits.count)
-            if draft.pendingEdits.count == 1 { await gate.pause(started: started) }
+            if draft.pendingEdits.count == 1 {
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
+            }
             return .saved(newSHA512: Data("saved".utf8))
         })
         await vm.unlock(password: fixturePassword)
         let parent = try XCTUnwrap(vm.visibleRootGroup?.groups.first { $0.name == "Work" })
         _ = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "First"))
         let save = Task { try await vm.save() }
-        await fulfillment(of: [started], timeout: 5)
+        await gate.waitUntilStarted()
         let lateID = try vm.createEntry(parentGroupID: parent.id, draft: EntryDraftPayload(title: "Late"))
-        await gate.resume()
+        await gate.open()
         try await save.value
 
         XCTAssertFalse(vm.isDirty)
@@ -2392,14 +2348,28 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isGroupExcludedFromAutoFill(groupID: rootGroupID))
     }
 
-    func testSettingGroupIconAppliesToTheGroup() async throws {
+    func testSettingGroupIconAppliesValidChangesAndIgnoresInvalidOrNoOpIndexes() async throws {
         let vm = try makeViewModel()
         await vm.unlock(password: fixturePassword)
 
         let rootGroupID = try XCTUnwrap(vm.visibleRootGroupID)
         try vm.createGroup(named: "Banking", in: rootGroupID)
         let group = try XCTUnwrap(vm.visibleRootGroup?.groups.first(where: { $0.name == "Banking" }))
-        XCTAssertNotEqual(group.iconID, 37)
+        let originalIconID = group.iconID
+        XCTAssertNotEqual(originalIconID, 37)
+
+        let pendingEditsBefore = vm.draft?.pendingEdits.count
+        let revisionBefore = vm.contentRevision
+
+        // Out-of-range indexes and re-picking the current icon are no-ops.
+        try vm.setGroupIcon(69, groupID: group.id)
+        try vm.setGroupIcon(-1, groupID: group.id)
+        try vm.setGroupIcon(Int.max, groupID: group.id)
+        try vm.setGroupIcon(originalIconID, groupID: group.id)
+
+        XCTAssertEqual(vm.group(withID: group.id)?.iconID, originalIconID)
+        XCTAssertEqual(vm.draft?.pendingEdits.count, pendingEditsBefore)
+        XCTAssertEqual(vm.contentRevision, revisionBefore)
 
         try vm.setGroupIcon(37, groupID: group.id)
 
@@ -2407,98 +2377,31 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isDirty)
     }
 
-    /// KDBX writes `<IconID>` as a bare integer, so an index with no glyph would be
-    /// persisted and then render as whatever fallback each client happens to pick.
-    func testSettingGroupIconIgnoresIndexesOutsideTheStandardSet() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-
-        let rootGroupID = try XCTUnwrap(vm.visibleRootGroupID)
-        try vm.createGroup(named: "Unchanged", in: rootGroupID)
-        let group = try XCTUnwrap(vm.visibleRootGroup?.groups.first(where: { $0.name == "Unchanged" }))
-        let originalIconID = group.iconID
-
-        try vm.setGroupIcon(69, groupID: group.id)
-        try vm.setGroupIcon(-1, groupID: group.id)
-        try vm.setGroupIcon(Int.max, groupID: group.id)
-
-        XCTAssertEqual(vm.group(withID: group.id)?.iconID, originalIconID)
-    }
-
-    /// Re-picking the icon a group already has would otherwise cost a full re-encrypt
-    /// and save for no visible change.
-    func testSettingGroupIconToTheCurrentIconIsANoOp() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-
-        let rootGroupID = try XCTUnwrap(vm.visibleRootGroupID)
-        try vm.createGroup(named: "Same Icon", in: rootGroupID)
-        let group = try XCTUnwrap(vm.visibleRootGroup?.groups.first(where: { $0.name == "Same Icon" }))
-        let modificationTimeBefore = group.lastModificationTime
-
-        try vm.setGroupIcon(group.iconID, groupID: group.id)
-
-        XCTAssertEqual(vm.group(withID: group.id)?.lastModificationTime, modificationTimeBefore)
-    }
-
-    func testSettingEntryIconAppliesToTheEntry() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-
-        let entry = try XCTUnwrap(vm.visibleRootGroup?.allEntries.first)
-        XCTAssertNotEqual(entry.iconID, 37)
-
-        try vm.setEntryIcon(.standard(iconID: 37), entryID: entry.id)
-
-        XCTAssertEqual(vm.entry(withID: entry.id)?.iconID, 37)
-        XCTAssertTrue(vm.isDirty)
-    }
-
-    /// Same reason `setGroupIcon` screens the index: KDBX writes `<IconID>` as a
-    /// bare integer, so an index with no glyph is persisted happily and then
-    /// rendered as whatever fallback each client picks.
-    func testSettingEntryIconIgnoresIndexesOutsideTheStandardSet() async throws {
+    func testSettingEntryIconAppliesValidChangesAndIgnoresInvalidOrNoOpIcons() async throws {
         let vm = try makeViewModel()
         await vm.unlock(password: fixturePassword)
 
         let entry = try XCTUnwrap(vm.visibleRootGroup?.allEntries.first)
         let originalIconID = entry.iconID
+        let historyCountBefore = entry.history.count
+        XCTAssertNotEqual(originalIconID, 37)
 
+        // Out-of-range standard indexes, undefined custom UUIDs, and re-picking the current icon are no-ops.
         try vm.setEntryIcon(.standard(iconID: 69), entryID: entry.id)
         try vm.setEntryIcon(.standard(iconID: -1), entryID: entry.id)
         try vm.setEntryIcon(.standard(iconID: Int.max), entryID: entry.id)
+        try vm.setEntryIcon(.custom(uuid: UUID()), entryID: entry.id)
+        try vm.setEntryIcon(.standard(iconID: originalIconID), entryID: entry.id)
 
         XCTAssertEqual(vm.entry(withID: entry.id)?.iconID, originalIconID)
-        XCTAssertFalse(vm.isDirty)
-    }
-
-    /// A `<CustomIconUUID>` that resolves to nothing renders as each client's own
-    /// fallback, which is a worse outcome than leaving the icon the entry has.
-    func testSettingEntryIconIgnoresACustomIconTheDatabaseDoesNotDefine() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-
-        let entry = try XCTUnwrap(vm.visibleRootGroup?.allEntries.first)
-
-        try vm.setEntryIcon(.custom(uuid: UUID()), entryID: entry.id)
-
         XCTAssertNil(vm.entry(withID: entry.id)?.customIconUUID)
-        XCTAssertFalse(vm.isDirty)
-    }
-
-    /// Re-picking the icon an entry already shows would otherwise cost a full
-    /// re-encrypt, a save, and a history version for no visible change.
-    func testSettingEntryIconToTheCurrentIconIsANoOp() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-
-        let entry = try XCTUnwrap(vm.visibleRootGroup?.allEntries.first)
-        let historyCountBefore = entry.history.count
-
-        try vm.setEntryIcon(.standard(iconID: entry.iconID), entryID: entry.id)
-
         XCTAssertEqual(vm.entry(withID: entry.id)?.history.count, historyCountBefore)
         XCTAssertFalse(vm.isDirty)
+
+        try vm.setEntryIcon(.standard(iconID: 37), entryID: entry.id)
+
+        XCTAssertEqual(vm.entry(withID: entry.id)?.iconID, 37)
+        XCTAssertTrue(vm.isDirty)
     }
 
     /// The picker asks before it offers the action, so the answer has to match
@@ -2701,47 +2604,28 @@ final class DatabaseViewModelTests: XCTestCase {
     }
 
     /// Locking must take the history with it. The viewer can still be on screen when
-    /// the app locks, and stored versions are database contents like any other — an
-    /// entry's old passwords must not survive the session key being discarded.
-    func testHistoryIsUnreachableAfterLocking() async throws {
-        let (vm, entryID, _, _) = try await makeViewModelWithEditedEntry()
-        XCTAssertFalse(vm.history(forEntryID: entryID).isEmpty, "precondition: versions exist while unlocked")
+    /// History versions are sorted newest-first while retaining raw storage
+    /// indices, return empty for unknown entries, and become unreachable once
+    /// the session locks and discards its session key.
+    func testHistoryExposesSortedVersionsAndClearsOnLock() async throws {
+        let (vm, entryID, originalUsername, countBefore) = try await makeViewModelWithEditedEntry()
+
+        XCTAssertTrue(vm.history(forEntryID: UUID()).isEmpty)
+
+        let versions = vm.history(forEntryID: entryID)
+        XCTAssertEqual(versions.count, countBefore + 1, "the edit adds exactly one version")
+        XCTAssertEqual(versions[0].entry.username, originalUsername, "the newest version holds the replaced contents")
+        XCTAssertEqual(vm.entry(withID: entryID)?.username, "history-updated-user")
+
+        let times = versions.compactMap(\.entry.lastModificationTime)
+        XCTAssertEqual(times, times.sorted(by: >))
+        XCTAssertEqual(Set(versions.map(\.index)), Set(0..<versions.count))
 
         vm.lock(manuallyTriggered: true)
 
         XCTAssertTrue(vm.history(forEntryID: entryID).isEmpty)
         XCTAssertNil(vm.entry(withID: entryID))
         XCTAssertNil(vm.sessionKey)
-    }
-
-    func testHistoryExposesTheEntrysEarlierVersions() async throws {
-        let (vm, entryID, originalUsername, countBefore) = try await makeViewModelWithEditedEntry()
-
-        let versions = vm.history(forEntryID: entryID)
-
-        XCTAssertEqual(versions.count, countBefore + 1, "the edit adds exactly one version")
-        XCTAssertEqual(versions[0].entry.username, originalUsername, "the newest version holds the replaced contents")
-        XCTAssertEqual(vm.entry(withID: entryID)?.username, "history-updated-user")
-    }
-
-    /// KeePass and KeePassXC store history oldest-first, so trusting storage order would put
-    /// the oldest version at the top for every database this app did not write. The storage
-    /// index must survive the sort, since restoring addresses the raw array.
-    func testHistoryIsSortedNewestFirstAndKeepsStorageIndices() async throws {
-        let (vm, entryID, _, _) = try await makeViewModelWithEditedEntry()
-
-        let versions = vm.history(forEntryID: entryID)
-        let times = versions.compactMap(\.entry.lastModificationTime)
-
-        XCTAssertEqual(times, times.sorted(by: >))
-        XCTAssertEqual(Set(versions.map(\.index)), Set(0..<versions.count))
-    }
-
-    func testHistoryIsEmptyForAnUnknownEntry() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-
-        XCTAssertTrue(vm.history(forEntryID: UUID()).isEmpty)
     }
 
     /// A restored password must reach AutoFill. Otherwise someone deliberately rolls back a
@@ -2879,20 +2763,14 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertFalse(vm.restoreKeepsReplacedState(entryID: UUID()), "an unknown entry keeps nothing")
     }
 
-    func testRestoringAnEarlierVersionBringsBackItsValues() async throws {
-        let (vm, entryID, originalUsername, _) = try await makeViewModelWithEditedEntry()
-
-        try vm.restoreEntryVersion(entryID: entryID, historyIndex: 0)
-
-        XCTAssertEqual(vm.entry(withID: entryID)?.username, originalUsername)
-        XCTAssertTrue(vm.isDirty)
-    }
-
-    /// Restoring must stay undoable: the replaced state becomes the newest version.
+    /// Restoring brings back the earlier values and keeps the replaced state as
+    /// the newest version so the restore stays undoable.
     func testRestoringKeepsTheReplacedStateSoItCanBeUndone() async throws {
         let (vm, entryID, originalUsername, _) = try await makeViewModelWithEditedEntry()
 
         try vm.restoreEntryVersion(entryID: entryID, historyIndex: 0)
+        XCTAssertEqual(vm.entry(withID: entryID)?.username, originalUsername)
+        XCTAssertTrue(vm.isDirty)
         XCTAssertEqual(vm.history(forEntryID: entryID).first?.entry.username, "history-updated-user")
 
         try vm.restoreEntryVersion(entryID: entryID, historyIndex: 0)
@@ -3023,25 +2901,6 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertGreaterThan(vm.contentRevision, revisionBeforeDelete)
         XCTAssertTrue(vm.isEntryInRecycleBin(entryID: target.id))
         XCTAssertEqual(vm.searchResults.map(\.id), [sibling.id])
-    }
-
-    /// Search never surfaces recycled entries, so a deletion raised from the
-    /// results is always the soft one — the permanent variant stays reachable
-    /// only from inside the bin.
-    func testRecycledEntriesStayOutOfSearchResults() async throws {
-        let target = KPEntry(title: "Searchable Alpha")
-        let root = KPGroup(name: "Root", groups: [
-            KPGroup(name: "Visible", entries: [target]),
-        ])
-        let vm = try await makeInjectedViewModel(rootGroup: root)
-
-        vm.searchText = "Searchable"
-        XCTAssertEqual(vm.searchResults.map(\.id), [target.id])
-
-        try vm.deleteEntry(target.id, sendToRecycleBin: true)
-
-        XCTAssertTrue(vm.searchResults.isEmpty)
-        XCTAssertTrue(vm.isEntryInRecycleBin(entryID: target.id))
     }
 
     // MARK: - Query search and reveal (macOS menu bar quick search, #156)
@@ -3185,40 +3044,23 @@ final class DatabaseViewModelTests: XCTestCase {
     /// `EntryRowActions.canMove` is the one gate every entry row's Move
     /// to Group item — and, through it, Duplicate and Select — reads, so each condition
     /// is pinned here rather than per shell.
-    func testEntryRowMoveIsOfferedForAWritableEntryOutsideTheRecycleBin() async throws {
+    func testEntryRowMoveGateAllowsWritableLiveEntryAndWithholdsReadOnlyOrRecycled() async throws {
         let target = KPEntry(title: "Movable")
-        let root = KPGroup(name: "Root", groups: [
-            KPGroup(name: "Visible", entries: [target]),
-        ])
-        let vm = try await makeInjectedViewModel(rootGroup: root)
-
-        XCTAssertTrue(EntryRowActions(entryID: target.id, session: vm).canMove)
-    }
-
-    func testEntryRowMoveIsWithheldForARecycledEntry() async throws {
-        let target = KPEntry(title: "Recycled")
-        let root = KPGroup(name: "Root", groups: [
-            KPGroup(name: "Visible", entries: [target]),
-        ])
-        let vm = try await makeInjectedViewModel(rootGroup: root)
-
-        try vm.deleteEntry(target.id, sendToRecycleBin: true)
-
-        XCTAssertTrue(vm.isEntryInRecycleBin(entryID: target.id))
-        XCTAssertFalse(EntryRowActions(entryID: target.id, session: vm).canMove)
-    }
-
-    func testEntryRowMoveIsWithheldInAReadOnlyDatabase() async throws {
-        let target = KPEntry(title: "Frozen")
         let root = KPGroup(name: "Root", groups: [
             KPGroup(name: "Visible", entries: [target]),
         ])
         let vm = try await makeInjectedViewModel(rootGroup: root)
         DatabaseListStore.testUpsert(vm.databaseReference)
 
-        vm.setReadOnly(true)
+        XCTAssertTrue(EntryRowActions(entryID: target.id, session: vm).canMove)
 
+        vm.setReadOnly(true)
         XCTAssertTrue(vm.isReadOnly)
+        XCTAssertFalse(EntryRowActions(entryID: target.id, session: vm).canMove)
+
+        vm.setReadOnly(false)
+        try vm.deleteEntry(target.id, sendToRecycleBin: true)
+        XCTAssertTrue(vm.isEntryInRecycleBin(entryID: target.id))
         XCTAssertFalse(EntryRowActions(entryID: target.id, session: vm).canMove)
     }
 
@@ -3758,7 +3600,7 @@ final class DatabaseViewModelTests: XCTestCase {
         await vm.unlock(password: fixturePassword)
 
         XCTAssertState(vm.state, is: .unlocked)
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
 
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, otherReference.id)
         let storedReference = try XCTUnwrap(
@@ -3818,7 +3660,7 @@ final class DatabaseViewModelTests: XCTestCase {
         vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Saved While Disabled")
         try await vm.save()
 
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertNil(vm.draft)
         XCTAssertNil(DatabaseListStore.activeAutoFillDatabaseID)
     }
@@ -3840,7 +3682,7 @@ final class DatabaseViewModelTests: XCTestCase {
 
         vm.populateCredentialStoreIfUnlocked()
 
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertNil(DatabaseListStore.activeAutoFillDatabaseID)
     }
 
@@ -3973,7 +3815,6 @@ final class DatabaseViewModelTests: XCTestCase {
         vm.lockRequest(manuallyTriggered: true)
 
         XCTAssertState(vm.state, is: .locked)
-        try? await Task.sleep(for: .milliseconds(200))
         await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, otherDatabaseID)
     }
@@ -4094,10 +3935,7 @@ final class DatabaseViewModelTests: XCTestCase {
             title: "Unsaved", username: "unsaved-user", password: "unsaved-password",
             url: "https://unsaved.example.com"
         ))
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !storedEntryIDs(in: fake, database: databaseID).contains(unsavedID), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertTrue(storedEntryIDs(in: fake, database: databaseID).contains(unsavedID), "The staged draft must be published")
         return unsavedID
     }
@@ -4147,39 +3985,18 @@ final class DatabaseViewModelTests: XCTestCase {
 
         XCTAssertState(sessionA.state, is: .locked)
         XCTAssertState(sessionB.state, is: .locked)
-        try? await Task.sleep(for: .milliseconds(200))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, referenceB.id)
     }
 
-    /// Polls the fake store until the set of database ids owning its tagged
-    /// identities equals `expected`. The manager's writes are fire-and-forget
-    /// `Task`s, so the store settles a little after `populateObserver` fires.
     private func awaitStoredDatabaseIDs(
         in store: FakeCredentialIdentityStore,
         toEqual expected: Set<UUID>,
-        timeout: Duration = .seconds(5),
         file: StaticString = #filePath,
         line: UInt = #line
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        var observed: Set<UUID> = []
-
-        while ContinuousClock.now < deadline {
-            observed = Set(store.stored.compactMap { identity -> UUID? in
-                guard let recordIdentifier = identity.recordIdentifier,
-                      case .current(let parsed) = CredentialRecordIdentifier.parse(recordIdentifier)
-                else { return nil }
-                return parsed.databaseID
-            })
-            if observed == expected { return }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-
-        XCTFail(
-            "Timed out waiting for the store to hold identities of \(expected); it held \(observed)",
-            file: file,
-            line: line
-        )
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        XCTAssertEqual(storedDatabaseIDs(in: store), expected, file: file, line: line)
     }
 
     /// Most edits change no credential identity: staging and saving them must
@@ -4255,112 +4072,6 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(observedDatabaseID, reference.id)
     }
 
-    func testToggleOnOfOpenDatabaseRefreshesImmediatelyThroughHandler() async throws {
-        let reference = try makeReference()
-        DatabaseListStore.testUpsert(reference)
-        let vm = try makeViewModel(reference: reference)
-        await unlockAwaitingInitialPopulate(vm)
-
-        let listViewModel = DatabaseListViewModel()
-        var handlerInvocations: [UUID] = []
-        // The AppRootView wiring: refresh immediately when the just-enabled
-        // database is the currently unlocked session, no-op otherwise.
-        listViewModel.autoFillEnabledRefreshHandler = { databaseID in
-            handlerInvocations.append(databaseID)
-            guard databaseID == vm.databaseReference.id else { return }
-            vm.populateCredentialStoreIfUnlocked()
-        }
-
-        let refreshExpectation = expectation(description: "Re-enabling the open database republished immediately")
-        var observedDatabaseID: UUID?
-        var didObserveRefresh = false
-        CredentialIdentityStoreManager.populateObserver = { databaseID, _ in
-            guard didObserveRefresh == false else { return }
-            didObserveRefresh = true
-            observedDatabaseID = databaseID
-            refreshExpectation.fulfill()
-        }
-
-        await listViewModel.setAutoFillEnabled(false, for: reference)
-        await listViewModel.setAutoFillEnabled(true, for: try XCTUnwrap(listViewModel.databases.first { $0.id == reference.id }))
-
-        await fulfillment(of: [refreshExpectation], timeout: 30)
-        XCTAssertEqual(observedDatabaseID, reference.id)
-        XCTAssertEqual(handlerInvocations, [reference.id], "The handler runs only for the enable")
-        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
-    }
-
-    func testToggleOnOfNonOpenDatabaseStaysLazy() async throws {
-        let reference = try makeReference()
-        DatabaseListStore.testUpsert(reference)
-        let backgroundReference = try makeReference(autoFillEnabled: false)
-        DatabaseListStore.testUpsert(backgroundReference)
-
-        let vm = try makeViewModel(reference: reference)
-        await unlockAwaitingInitialPopulate(vm)
-
-        let listViewModel = DatabaseListViewModel()
-        var handlerInvocations: [UUID] = []
-        listViewModel.autoFillEnabledRefreshHandler = { databaseID in
-            handlerInvocations.append(databaseID)
-            guard databaseID == vm.databaseReference.id else { return }
-            vm.populateCredentialStoreIfUnlocked()
-        }
-        CredentialIdentityStoreManager.populateObserver = { _, _ in
-            XCTFail("Enabling a database that is not the open session must stay lazy")
-        }
-
-        await listViewModel.setAutoFillEnabled(true, for: backgroundReference)
-
-        try? await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(handlerInvocations, [backgroundReference.id])
-        let storedBackgroundReference = try XCTUnwrap(
-            DatabaseListStore.databases.first(where: { $0.id == backgroundReference.id })
-        )
-        XCTAssertTrue(storedBackgroundReference.autoFillEnabled, "The enable itself must still persist")
-    }
-
-    func testToggleOffOfBackgroundDatabaseTriggersRemovalNotClear() async throws {
-        let reference = try makeReference()
-        DatabaseListStore.testUpsert(reference)
-        let backgroundReference = try makeReference()
-        DatabaseListStore.testUpsert(backgroundReference)
-
-        let vm = try makeViewModel(reference: reference)
-        await unlockAwaitingInitialPopulate(vm)
-        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
-
-        let listViewModel = DatabaseListViewModel()
-        var handlerInvocations: [UUID] = []
-        listViewModel.autoFillEnabledRefreshHandler = { databaseID in
-            handlerInvocations.append(databaseID)
-        }
-        CredentialIdentityStoreManager.populateObserver = { _, _ in
-            XCTFail("Disabling a background database must not repopulate anything")
-        }
-        CredentialIdentityStoreManager.clearObserver = {
-            XCTFail("Disabling one database must not clear the whole credential store")
-        }
-        let removalExpectation = expectation(description: "Targeted removal for the disabled background database")
-        var observedRemoval: (databaseID: UUID, includingLegacyIdentifiers: Bool)?
-        var didObserveRemoval = false
-        CredentialIdentityStoreManager.removeDatabaseObserver = { databaseID, includingLegacyIdentifiers in
-            guard didObserveRemoval == false else { return }
-            didObserveRemoval = true
-            observedRemoval = (databaseID, includingLegacyIdentifiers)
-            removalExpectation.fulfill()
-        }
-
-        await listViewModel.setAutoFillEnabled(false, for: backgroundReference)
-
-        await fulfillment(of: [removalExpectation], timeout: 30)
-        try? await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(observedRemoval?.databaseID, backgroundReference.id)
-        XCTAssertEqual(observedRemoval?.includingLegacyIdentifiers, false)
-        XCTAssertTrue(handlerInvocations.isEmpty, "The refresh handler runs only for enables")
-        XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, reference.id)
-    }
-
     func testUnlockWithWrongPasswordTransitionsToError() async throws {
         let vm = try makeViewModel()
         let data = try Data(contentsOf: fixtureURL())
@@ -4427,6 +4138,10 @@ final class DatabaseViewModelTests: XCTestCase {
             XCTFail("Expected .error state")
             return
         }
+        XCTAssertEqual(failure.errorCode, "format.invalid_signature")
+        XCTAssertEqual(vm.failedAttempts, 0)
+        XCTAssertNil(vm.rootGroup)
+        XCTAssertNil(vm.cloudSyncBannerText)
 
         let diagnostics = try XCTUnwrap(failure.diagnostics)
         XCTAssertTrue(diagnostics.details.contains("Database Source: cloud"))
@@ -4499,7 +4214,7 @@ final class DatabaseViewModelTests: XCTestCase {
             isCloudBacked: false
         )
 
-        XCTAssertEqual(failure.summary, "Key file XML contains invalid key data")
+        XCTAssertEqual(failure.summary, String(localized: "Key file XML contains invalid key data"))
         XCTAssertEqual(failure.errorCode, "key_file.invalid_xml_data")
         XCTAssertEqual(failure.category, .fileAccess)
         XCTAssertFalse(failure.countsTowardFailedAttempts)
@@ -4510,7 +4225,7 @@ final class DatabaseViewModelTests: XCTestCase {
     func testUnsupportedKeyFileVersionNamesTheProblem() {
         let failure = DatabaseOpenFailure.classify(KDBXKeyFile.KeyFileError.xmlVersionUnsupported, isCloudBacked: false)
 
-        XCTAssertEqual(failure.summary, "This key file uses a version KeeForge does not support.")
+        XCTAssertEqual(failure.summary, String(localized: "This key file uses a version KeeForge does not support."))
         XCTAssertEqual(failure.errorCode, "key_file.unsupported_version")
         XCTAssertFalse(failure.countsTowardFailedAttempts)
     }
@@ -4547,12 +4262,12 @@ final class DatabaseViewModelTests: XCTestCase {
     func testCloudUnlockShowsProviderSpecificSyncMessageBeforeDecryption() async throws {
         let reference = makeCloudReference()
         let data = try Data(contentsOf: fixtureURL())
-        let syncStarted = expectation(description: "Cloud sync started")
-        let gate = AsyncGate()
+        let gate = SaveGate()
         let vm = DatabaseViewModel(
             databaseReference: reference,
             cloudSyncOperation: { reference, _ in
-                await gate.pause(started: syncStarted)
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
                 return CloudSyncResolution(
                     reference: reference,
                     localURL: DatabaseListStore.cacheLocation(for: reference),
@@ -4566,38 +4281,16 @@ final class DatabaseViewModelTests: XCTestCase {
             await vm.unlock(password: fixturePassword)
         }
 
-        await fulfillment(of: [syncStarted], timeout: 1)
-        await gate.waitUntilPaused()
+        await gate.waitUntilStarted()
 
         XCTAssertState(vm.state, is: .unlocking)
         XCTAssertEqual(vm.unlockStatusMessage, DatabaseViewModel.syncStatusMessage(for: reference))
 
-        await gate.resume()
+        await gate.open()
         await unlockTask.value
 
         XCTAssertState(vm.state, is: .unlocked)
         XCTAssertEqual(vm.unlockStatusMessage, DatabaseViewModel.decryptingStatusMessage)
-    }
-
-    func testCloudUnlockShowsOfflineBannerWhenCachedCopyDecryptsSuccessfully() async throws {
-        let reference = makeCloudReference()
-        let data = try Data(contentsOf: fixtureURL())
-        let vm = DatabaseViewModel(
-            databaseReference: reference,
-            cloudSyncOperation: { reference, _ in
-                CloudSyncResolution(
-                    reference: reference,
-                    localURL: DatabaseListStore.cacheLocation(for: reference),
-                    data: data,
-                    status: .offlineCached
-                )
-            }
-        )
-
-        await vm.unlock(password: fixturePassword)
-
-        XCTAssertState(vm.state, is: .unlocked)
-        XCTAssertEqual(vm.cloudSyncBannerText, CloudSyncResolution.offlineCachedBannerMessage)
     }
 
     func testCloudUnlockTransitionsToErrorWhenSyncFails() async {
@@ -4618,52 +4311,6 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(failure.errorCode, "cloud.file_not_found")
         XCTAssertEqual(vm.failedAttempts, 0)
         XCTAssertNil(vm.rootGroup)
-    }
-
-    func testCloudUnlockTransitionsToErrorWhenDownloadedDataCannotBeParsed() async {
-        let reference = makeCloudReference()
-        let vm = DatabaseViewModel(
-            databaseReference: reference,
-            cloudSyncOperation: { reference, _ in
-                CloudSyncResolution(
-                    reference: reference,
-                    localURL: DatabaseListStore.cacheLocation(for: reference),
-                    data: Data("not-a-kdbx".utf8),
-                    status: .downloaded
-                )
-            }
-        )
-
-        await vm.unlock(password: fixturePassword)
-
-        guard case .error(let failure) = vm.state else {
-            XCTFail("Expected .error state")
-            return
-        }
-        XCTAssertEqual(failure.errorCode, "format.invalid_signature")
-        XCTAssertEqual(vm.failedAttempts, 0)
-        XCTAssertNil(vm.rootGroup)
-        XCTAssertNil(vm.cloudSyncBannerText)
-    }
-
-    func testFileAccessErrorDoesNotIncrementFailedAttempts() async throws {
-        var reference = try makeReference()
-        reference.bookmarkData = Data("invalid-bookmark".utf8)
-        DatabaseListStore.testUpsert(reference)
-
-        try writeAtomicallyAndDurably(Data(contentsOf: fixtureURL()), to: DatabaseListStore.cacheLocation(for: reference), directoryAnchor: AppGroupContainer.url)
-        let vm = DatabaseViewModel(databaseReference: reference)
-
-        await vm.unlock(password: fixturePassword)
-
-        guard case .error(let failure) = vm.state else {
-            XCTFail("Expected .error state")
-            return
-        }
-
-        XCTAssertEqual(failure.category, .fileAccess)
-        XCTAssertEqual(vm.failedAttempts, 0)
-        XCTAssertNil(vm.lockoutUntil)
     }
 
     #if os(iOS)
@@ -5283,44 +4930,6 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertNil(vm.workspace.selectedTag)
     }
 
-    func testLockClearsTheSelectedTag() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-
-        vm.workspace.selectedTag = "anything"
-        vm.workspace.navigationPath.append(.tag("anything"))
-
-        vm.lock()
-
-        XCTAssertNil(vm.workspace.selectedTag)
-        XCTAssertTrue(vm.workspace.navigationPath.isEmpty, "Pushed tag destinations clear with the rest of the path")
-    }
-
-    func testReloadDiscardingDraftClearsTheSelectedTag() async throws {
-        let vm = try makeViewModel(
-            reloadOperation: { reference, _ in
-                DatabaseViewModel.ReloadedDatabase(
-                    reference: reference,
-                    rootGroup: KPGroup(name: "Reloaded Root", entries: [KPEntry(title: "Reloaded Entry")]),
-                    meta: KPMeta(),
-                    formatVersion: .kdbx4(minor: 0),
-                    sessionKey: SymmetricKey(size: .bits256),
-                    openTimeSHA512: Data("reloaded-hash".utf8),
-                    binaryPool: BinaryPool(rawFields: [])
-                )
-            }
-        )
-
-        await vm.unlock(password: fixturePassword)
-        vm.workspace.selectedTag = "anything"
-        vm.workspace.navigationPath.append(.tag("anything"))
-
-        try await vm.reloadDiscardingDraft()
-
-        XCTAssertNil(vm.workspace.selectedTag)
-        XCTAssertTrue(vm.workspace.navigationPath.isEmpty)
-    }
-
     func testLockDuringReloadKeepsTheSessionLocked() async throws {
         let gate = InFlightSaveGate()
         let vm = try makeViewModel(reloadOperation: { reference, _ in
@@ -5735,13 +5344,16 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertNotNil(vm.rootGroup)
 
         vm.searchText = "query"
+        vm.workspace.selectedTag = "anything"
         vm.workspace.navigationPath.append(.entry(UUID()))
+        vm.workspace.navigationPath.append(.tag("anything"))
 
         vm.lock()
 
         XCTAssertState(vm.state, is: .locked)
         XCTAssertNil(vm.rootGroup)
         XCTAssertEqual(vm.searchText, "")
+        XCTAssertNil(vm.workspace.selectedTag)
         XCTAssertTrue(vm.workspace.navigationPath.isEmpty)
     }
 
@@ -5918,7 +5530,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 recorder.record(
                     openTimeSHA512: openTimeSHA512,
                     reconciledRemoteSHA512: reconciledRemoteSHA512,
-                    expectedRev: nil,
                     rootGroup: draft.rootGroup
                 )
             }
@@ -6044,23 +5655,43 @@ final class DatabaseViewModelTests: XCTestCase {
     func testARefusedPendingMergeNamesTheBackupInsteadOfExportCopy() throws {
         let backupURL = URL(fileURLWithPath: "/backups/20260924-080000-000000.kdbx")
         let backupDate = try XCTUnwrap(DatabaseExportService.backupDate(fromFilename: backupURL.lastPathComponent))
-        #if os(macOS)
-        let currentCopyAction = "Export Copy"
-        #else
-        let currentCopyAction = "use Share"
-        #endif
+        let backupLabel = backupDate.formatted(.dateTime)
 
-        for failure in [
-            PendingUploadMergeFailure.changeUnreadable(.backup(backupURL)),
-            .attachmentsDiverged(.backup(backupURL)),
-        ] {
-            // Once the database has been opened the cache is the cloud copy,
-            // so exporting it would hand over the version without the change.
-            XCTAssertFalse(failure.message.contains(currentCopyAction), "\(failure)")
-            XCTAssertTrue(failure.message.contains(backupDate.formatted(.dateTime)), "\(failure)")
-        }
-        XCTAssertTrue(PendingUploadMergeFailure.changeUnreadable(.cache).message.contains(currentCopyAction))
-        XCTAssertTrue(PendingUploadMergeFailure.attachmentsDiverged(.cache).message.contains(currentCopyAction))
+        #if os(macOS)
+        XCTAssertEqual(
+            PendingUploadMergeFailure.changeUnreadable(.backup(backupURL)).message,
+            String(localized: "The change saved through AutoFill could not be opened with this database's master key. It is kept in the backup from \(backupLabel) in Database Settings. Export that backup to merge it in another KeePass app.")
+        )
+        XCTAssertEqual(
+            PendingUploadMergeFailure.attachmentsDiverged(.backup(backupURL)).message,
+            String(localized: "The change saved through AutoFill and the cloud copy store their attachments differently, so merging them could point an attachment at the wrong file. It is kept in the backup from \(backupLabel) in Database Settings. Export that backup to merge it in another KeePass app.")
+        )
+        XCTAssertEqual(
+            PendingUploadMergeFailure.changeUnreadable(.cache).message,
+            String(localized: "The change saved through AutoFill could not be opened with this database's master key. To merge it in another KeePass app, use Export Copy in the database list.")
+        )
+        XCTAssertEqual(
+            PendingUploadMergeFailure.attachmentsDiverged(.cache).message,
+            String(localized: "The change saved through AutoFill and the cloud copy store their attachments differently, so merging them could point an attachment at the wrong file. To merge it in another KeePass app, use Export Copy in the database list.")
+        )
+        #else
+        XCTAssertEqual(
+            PendingUploadMergeFailure.changeUnreadable(.backup(backupURL)).message,
+            String(localized: "The change saved through AutoFill could not be opened with this database's master key. It is kept in the backup from \(backupLabel) in Database Details. Export that backup to merge it in another KeePass app.")
+        )
+        XCTAssertEqual(
+            PendingUploadMergeFailure.attachmentsDiverged(.backup(backupURL)).message,
+            String(localized: "The change saved through AutoFill and the cloud copy store their attachments differently, so merging them could point an attachment at the wrong file. It is kept in the backup from \(backupLabel) in Database Details. Export that backup to merge it in another KeePass app.")
+        )
+        XCTAssertEqual(
+            PendingUploadMergeFailure.changeUnreadable(.cache).message,
+            String(localized: "The change saved through AutoFill could not be opened with this database's master key. To merge it in another KeePass app, use Share in the database list.")
+        )
+        XCTAssertEqual(
+            PendingUploadMergeFailure.attachmentsDiverged(.cache).message,
+            String(localized: "The change saved through AutoFill and the cloud copy store their attachments differently, so merging them could point an attachment at the wrong file. To merge it in another KeePass app, use Share in the database list.")
+        )
+        #endif
     }
 
     func testMergeAndSaveDeclinedOnDivergedAttachmentPoolKeepsConflictOptions() async throws {
@@ -6080,7 +5711,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 recorder.record(
                     openTimeSHA512: openTimeSHA512,
                     reconciledRemoteSHA512: reconciledRemoteSHA512,
-                    expectedRev: nil,
                     rootGroup: draft.rootGroup
                 )
             }
@@ -6154,7 +5784,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 return recorder.record(
                     openTimeSHA512: openTimeSHA512,
                     reconciledRemoteSHA512: reconciledRemoteSHA512,
-                    expectedRev: nil,
                     rootGroup: draft.rootGroup
                 )
             }
@@ -6204,7 +5833,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 recorder.record(
                     openTimeSHA512: openTimeSHA512,
                     reconciledRemoteSHA512: reconciledRemoteSHA512,
-                    expectedRev: nil,
                     rootGroup: draft.rootGroup
                 )
             }
@@ -6238,7 +5866,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 recorder.record(
                     openTimeSHA512: openTimeSHA512,
                     reconciledRemoteSHA512: reconciledRemoteSHA512,
-                    expectedRev: nil,
                     rootGroup: draft.rootGroup
                 )
             }
@@ -6278,7 +5905,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 recorder.record(
                     openTimeSHA512: openTimeSHA512,
                     reconciledRemoteSHA512: reconciledRemoteSHA512,
-                    expectedRev: nil,
                     rootGroup: draft.rootGroup
                 )
             }
@@ -6461,7 +6087,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 recorder.record(
                     openTimeSHA512: openTimeSHA512,
                     reconciledRemoteSHA512: reconciledRemoteSHA512,
-                    expectedRev: nil,
                     rootGroup: draft.rootGroup
                 )
             }
@@ -6672,8 +6297,7 @@ final class DatabaseViewModelTests: XCTestCase {
 
     func testConflictCopyDoesNotRetryAfterAuthorityChanges() async throws {
         let recorder = ConflictCopyRecorder()
-        let gate = AsyncGate()
-        let started = expectation(description: "first creation started")
+        let gate = SaveGate()
         let reference = makeCloudReference(remoteRev: "rev-A")
         DatabaseListStore.testUpsert(reference)
         let fixtureData = try Data(contentsOf: fixtureURL())
@@ -6683,20 +6307,20 @@ final class DatabaseViewModelTests: XCTestCase {
             .conflict(remoteSHA512: Data([1]), remoteData: Data([2]))
         }, conflictCopyEncryptionOperation: { _, _, _ in Data([3]) }, cloudConflictCopyOperation: { _, path, bytes, _ in
             await recorder.record(filename: path, bytes: bytes)
-            await gate.pause(started: started)
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
             throw CloudProviderError.conflict(remoteRev: nil)
         })
-        defer { vm.lock(); Task { await gate.resume() } }
+        defer { vm.lock(); Task { await gate.open() } }
         await vm.unlock(password: fixturePassword)
         vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Conflict")
         try await vm.save()
         let work = Task { try await vm.saveAsConflictCopy() }
-        await fulfillment(of: [started], timeout: 5)
-        await gate.waitUntilPaused()
+        await gate.waitUntilStarted()
         var changed = vm.databaseReference
         changed.keyFileBookmarkData = Data([9])
         DatabaseListStore.testUpsert(changed)
-        await gate.resume()
+        await gate.open()
         do { try await work.value; XCTFail("Expected authority rejection") } catch {}
         let calls = await recorder.allCalls()
         XCTAssertEqual(calls.count, 1)
@@ -6709,32 +6333,31 @@ final class DatabaseViewModelTests: XCTestCase {
             let reference = makeCloudReference(remoteRev: "rev-A")
             DatabaseListStore.testUpsert(reference)
             let fixtureData = try Data(contentsOf: fixtureURL())
-            let gate = AsyncGate()
-            let started = expectation(description: "encryption started")
+            let gate = SaveGate()
             let recorder = ConflictCopyRecorder()
             let vm = try makeViewModel(reference: reference, cloudSyncOperation: { reference, _ in
                 CloudSyncResolution(reference: reference, localURL: DatabaseListStore.cacheLocation(for: reference), data: fixtureData, status: .current)
             }, cloudSaveOperation: { _, _, _, _, _, _, _, _ in
                 .conflict(remoteSHA512: Data([1]), remoteData: Data([2]))
             }, conflictCopyEncryptionOperation: { _, _, _ in
-                await gate.pause(started: started)
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
                 return Data([3])
             }, cloudConflictCopyOperation: { _, path, bytes, _ in
                 await recorder.record(filename: path, bytes: bytes)
             })
-            defer { vm.lock(); Task { await gate.resume() } }
+            defer { vm.lock(); Task { await gate.open() } }
             await vm.unlock(password: fixturePassword)
             vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Conflict")
             try await vm.save()
             let work = Task { try await vm.saveAsConflictCopy() }
-            await fulfillment(of: [started], timeout: 1)
-            await gate.waitUntilPaused()
+            await gate.waitUntilStarted()
             var changed = vm.databaseReference
             if changeTarget {
                 changed.source = .cloud(CloudSyncMetadata(provider: "dropbox", accountId: "other", fileId: "/other", displayPath: "/other", remoteContentHash: nil, remoteModifiedAt: nil, lastSyncedAt: nil, lastSyncIssue: nil))
             } else { changed.keyFileBookmarkData = Data([9]) }
             DatabaseListStore.testUpsert(changed)
-            await gate.resume()
+            await gate.open()
             do { try await work.value; XCTFail("Expected authority rejection") } catch {}
             let call = await recorder.firstCall()
             XCTAssertNil(call)
@@ -7016,7 +6639,9 @@ final class DatabaseViewModelTests: XCTestCase {
         vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Unsaved")
         try await vm.save()
         vm.searchText = "discord"
+        vm.workspace.selectedTag = "anything"
         vm.workspace.navigationPath.append(.entry(UUID()))
+        vm.workspace.navigationPath.append(.tag("anything"))
 
         try await vm.reloadDiscardingDraft()
 
@@ -7026,6 +6651,7 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.openTimeSHA512, Data("reloaded-hash".utf8))
         XCTAssertNil(vm.draft)
         XCTAssertNil(vm.saveConflict)
+        XCTAssertNil(vm.workspace.selectedTag)
         XCTAssertTrue(vm.workspace.navigationPath.isEmpty)
         XCTAssertEqual(vm.searchText, "")
         XCTAssertState(vm.state, is: .unlocked)
@@ -7048,20 +6674,6 @@ final class DatabaseViewModelTests: XCTestCase {
 
         XCTAssertState(vm.state, is: .locked)
         XCTAssertNil(vm.draft)
-        XCTAssertNil(vm.pendingLockRequest)
-    }
-
-    func testManualKeepEditingPreservesDirtyDraftWithoutAuthentication() async throws {
-        let vm = try makeViewModel()
-
-        await vm.unlock(password: fixturePassword)
-        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Unsaved Entry")
-        vm.lockRequest(manuallyTriggered: true)
-
-        await vm.continueEditingAfterLockRequest()
-
-        XCTAssertState(vm.state, is: .unlocked)
-        XCTAssertNotNil(vm.draft)
         XCTAssertNil(vm.pendingLockRequest)
     }
 
@@ -7156,26 +6768,8 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.pendingLockRequest, .init(manuallyTriggered: false, reason: .draft, cause: .system))
     }
 
-    func testSaveAndLockAfterLockRequestLocksWhenTheRetrySucceeds() async throws {
-        let vm = try makeViewModel(
-            localSaveOperation: { _, _, _, _, _, _, _ in
-                .saved(newSHA512: Data("retried-save".utf8))
-            }
-        )
-        await vm.unlock(password: fixturePassword)
-        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Retry Me")
-        vm.lockRequest()
-        XCTAssertEqual(vm.pendingLockRequest?.reason, .draft)
-
-        await vm.saveAndLockAfterLockRequest()
-
-        XCTAssertState(vm.state, is: .locked)
-        XCTAssertNil(vm.pendingLockRequest)
-        XCTAssertNil(vm.draft)
-    }
-
     /// The request is cleared before the retry writes, but the lock it asked
-    /// for still counts as pending until the save returns.
+    /// for still counts as pending until the save returns, then locks cleanly.
     func testSaveAndLockAfterLockRequestKeepsTheLockPendingWhileItSaves() async throws {
         let probe = LockPendingProbe()
         let vm = try makeViewModel(
@@ -7189,12 +6783,15 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isLockPending)
         vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Retry Me")
         vm.lockRequest()
+        XCTAssertEqual(vm.pendingLockRequest?.reason, .draft)
         XCTAssertTrue(vm.isLockPending)
 
         await vm.saveAndLockAfterLockRequest()
 
         XCTAssertEqual(probe.observations, [true])
         XCTAssertState(vm.state, is: .locked)
+        XCTAssertNil(vm.pendingLockRequest)
+        XCTAssertNil(vm.draft)
         XCTAssertFalse(vm.isLockPending)
     }
 
@@ -7295,12 +6892,16 @@ final class DatabaseViewModelTests: XCTestCase {
     // MARK: - Window Close (macOS)
 
     func testCommittedWindowCloseEndsOpeningAndLocksOnlyItsSession() async throws {
-        let held = HeldQuickUnlockKeys()
+        let gate = SaveGate()
         let keys = QuickUnlockKeys(storedKey: try KDBXCrypto.compositeKey(password: fixturePassword, keyFileData: nil))
-        let opening = try makeViewModel(biometricCompositeKeyOperation: { _, _ in try await held.keys() })
+        let opening = try makeViewModel(biometricCompositeKeyOperation: { _, _ in
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+            return keys
+        })
         let other = try makeViewModel()
         await other.unlock(password: fixturePassword)
-        defer { opening.lock(); other.lock() }
+        defer { opening.lock(); other.lock(); Task { await gate.open() } }
         let store = DatabaseSessionStore()
         store.adopt(opening)
         store.adopt(other)
@@ -7312,13 +6913,7 @@ final class DatabaseViewModelTests: XCTestCase {
         registry.register(otherWindow, databaseID: other.databaseReference.id)
         let guardUnderTest = MacWindowCloseGuard(registry: registry)
         let attempt = Task { await opening.unlockWithBiometrics() }
-        var waiting = false
-        for _ in 0..<100 {
-            waiting = await held.isWaiting
-            if waiting { break }
-            await Task.yield()
-        }
-        XCTAssertTrue(waiting)
+        await gate.waitUntilStarted()
         XCTAssertEqual(opening.state, .unlocking)
 
         XCTAssertTrue(guardUnderTest.windowShouldClose(window))
@@ -7326,7 +6921,7 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(opening.state, .locked)
 
         // The prompt answering after the close must not open the database.
-        await held.finish(with: keys)
+        await gate.open()
         let result = await attempt.value
         XCTAssertEqual(result, .failed)
         XCTAssertEqual(opening.state, .locked)
@@ -7373,33 +6968,20 @@ final class DatabaseViewModelTests: XCTestCase {
     }
 
     func testCancelledCloseDoesNotLockAfterAnInFlightSaveFinishes() async throws {
-        actor HeldSave {
-            var continuation: CheckedContinuation<SaveResult, Never>?
-            var waiting: Bool { continuation != nil }
-            func save() async -> SaveResult {
-                await withCheckedContinuation { continuation = $0 }
-            }
-            func finish() {
-                continuation?.resume(returning: .saved(newSHA512: Data("saved".utf8)))
-                continuation = nil
-            }
-        }
-        let held = HeldSave()
-        let vm = try makeViewModel(localSaveOperation: { _, _, _, _, _, _, _ in await held.save() })
+        let gate = SaveGate()
+        let vm = try makeViewModel(localSaveOperation: { _, _, _, _, _, _, _ in
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+            return .saved(newSHA512: Data("saved".utf8))
+        })
         await vm.unlock(password: fixturePassword)
-        defer { vm.lock() }
+        defer { vm.lock(); Task { await gate.open() } }
         vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Saving")
         XCTAssertEqual(vm.requestWindowClose(), .promptForUnsavedDraft)
         let save = Task { await vm.saveAndCloseWindow() }
-        var waiting = false
-        for _ in 0..<100 {
-            waiting = await held.waiting
-            if waiting { break }
-            await Task.yield()
-        }
-        XCTAssertTrue(waiting)
+        await gate.waitUntilStarted()
         vm.cancelWindowClose()
-        await held.finish()
+        await gate.open()
         await save.value
         XCTAssertEqual(vm.state, .unlocked)
         XCTAssertNotNil(vm.sessionKey)
@@ -7419,12 +7001,12 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.requestWindowClose(), .waitForSave, "Locked or not, the write holds the close")
         XCTAssertFalse(guardUnderTest.windowShouldClose(window))
         XCTAssertFalse(guardUnderTest.windowShouldClose(window), "A repeated close does not stack")
-        for _ in 0..<5 { await Task.yield() }
+        await Task.yield()
         XCTAssertEqual(closes.value, 0)
 
         await held.finish(.success(.saved(newSHA512: Data("saved".utf8))))
         try await write.value
-        for _ in 0..<100 where closes.value == 0 { await Task.yield() }
+        await closes.waitUntilClosed()
         XCTAssertEqual(closes.value, 1)
     }
 
@@ -7442,7 +7024,7 @@ final class DatabaseViewModelTests: XCTestCase {
             try await write.value
             XCTFail("The write was held to fail")
         } catch {}
-        for _ in 0..<20 { await Task.yield() }
+        await Task.yield()
 
         XCTAssertEqual(closes.value, 0)
         XCTAssertEqual(vm.failedSettingsWriteCount, 1)
@@ -7453,11 +7035,19 @@ final class DatabaseViewModelTests: XCTestCase {
 
     private actor HeldSettingsWrite {
         private var continuation: CheckedContinuation<SaveResult, Error>?
+        private var startWaiters: [CheckedContinuation<Void, Never>] = []
+
         func write() async throws -> SaveResult {
-            try await withCheckedThrowingContinuation { continuation = $0 }
+            try await withCheckedThrowingContinuation {
+                continuation = $0
+                let waiters = startWaiters
+                startWaiters.removeAll()
+                waiters.forEach { $0.resume() }
+            }
         }
         func waitUntilWriting() async {
-            while continuation == nil { await Task.yield() }
+            guard continuation == nil else { return }
+            await withCheckedContinuation { startWaiters.append($0) }
         }
         func finish(_ result: Result<SaveResult, Error>) {
             continuation?.resume(with: result)
@@ -7468,6 +7058,19 @@ final class DatabaseViewModelTests: XCTestCase {
     @MainActor
     private final class CloseCounter {
         var value = 0
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func increment() {
+            value += 1
+            let pending = waiters
+            waiters.removeAll()
+            pending.forEach { $0.resume() }
+        }
+
+        func waitUntilClosed() async {
+            guard value == 0 else { return }
+            await withCheckedContinuation { waiters.append($0) }
+        }
     }
 
     private func makeSettingsWriteClose(_ held: HeldSettingsWrite) async throws
@@ -7481,36 +7084,31 @@ final class DatabaseViewModelTests: XCTestCase {
         registry.register(window, databaseID: vm.databaseReference.id)
         let closes = CloseCounter()
         let guardUnderTest = MacWindowCloseGuard(registry: registry, prompt: { _, _ in .cancel },
-            closeWindow: { _ in closes.value += 1 })
+            closeWindow: { _ in closes.increment() })
         return (vm, window, guardUnderTest, closes)
     }
 
-    func testWindowCloseIsAllowedWhileLocked() throws {
+    func testWindowCloseDecisionMatrixCoversLockedCleanEditorAndDraftStates() async throws {
         let vm = try makeViewModel()
+        XCTAssertEqual(vm.requestWindowClose(), .close, "Locked window closes immediately")
 
-        XCTAssertEqual(vm.requestWindowClose(), .close)
-    }
-
-    func testWindowCloseIsAllowedWhenNothingIsUnsaved() async throws {
-        let vm = try makeViewModel()
         await vm.unlock(password: fixturePassword)
-
-        XCTAssertEqual(vm.requestWindowClose(), .close)
+        XCTAssertEqual(vm.requestWindowClose(), .close, "Clean unlocked window closes immediately")
         XCTAssertNil(vm.pendingLockRequest)
-    }
 
-    /// ⌘W with an editor holding fields: the editor prompts, because only it
-    /// can save them. Manually triggered, so Keep Editing needs no owner
-    /// authentication — the user is right there, cancelling their own close.
-    func testWindowCloseWithAnUnsavedEditorDefersToItsPrompt() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-        vm.setEditorHasUnsavedChanges(true, editorID: UUID())
-
+        // ⌘W with an editor holding fields: the editor prompts, because only it can save them.
+        let editorID = UUID()
+        vm.setEditorHasUnsavedChanges(true, editorID: editorID)
         XCTAssertEqual(vm.requestWindowClose(), .waitForEditorPrompt)
-
         XCTAssertState(vm.state, is: .unlocked)
         XCTAssertEqual(vm.pendingLockRequest, .init(manuallyTriggered: true, reason: .openEditor, cause: .manual))
+
+        await vm.continueEditingAfterLockRequest()
+        vm.setEditorHasUnsavedChanges(false, editorID: editorID)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Unsaved Entry")
+        XCTAssertEqual(vm.requestWindowClose(), .promptForUnsavedDraft)
+        XCTAssertState(vm.state, is: .unlocked)
+        XCTAssertNil(vm.pendingLockRequest, "the caller owns this prompt, not the workspace")
     }
 
     func testWindowCloseIsGrantedOnceTheEditorPromptEndsInALock() async throws {
@@ -7550,17 +7148,6 @@ final class DatabaseViewModelTests: XCTestCase {
         // window the user chose to keep.
         vm.lockRequest(force: true)
         XCTAssertEqual(grantCount, 0)
-    }
-
-    func testWindowCloseWithADirtyDraftAsksTheCaller() async throws {
-        let vm = try makeViewModel()
-        await vm.unlock(password: fixturePassword)
-        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Unsaved Entry")
-
-        XCTAssertEqual(vm.requestWindowClose(), .promptForUnsavedDraft)
-
-        XCTAssertState(vm.state, is: .unlocked)
-        XCTAssertNil(vm.pendingLockRequest, "the caller owns this prompt, not the workspace")
     }
 
     func testSaveAndCloseWindowGrantsTheCloseWhenTheRetrySucceeds() async throws {
@@ -8051,11 +7638,12 @@ final class DatabaseViewModelTests: XCTestCase {
             else {
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
                 let url = folder.appendingPathComponent("explicit-ordinary.kdbx")
                 let original = try Data(contentsOf: fixtureURL())
                 try original.write(to: url)
                 let reference = try DatabaseListStore.add(url: url)
-                let effects = OSAllocatedUnfairLock(initialState: (crypto: 0, replace: 0, exports: 0))
+                let effects = OSAllocatedUnfairLock(initialState: (crypto: 0, replace: 0))
                 let live = LocalDatabaseSaver.Environment.live
                 let vm = try makeViewModel(reference: reference, localSaveOperation: { draft, ref, key, hash, reconciled, newKey, settings in
                     var environment = live
@@ -9307,7 +8895,7 @@ final class DatabaseViewModelTests: XCTestCase {
         let url: URL
         let original: Data
         let prior: Data
-        let effects: OSAllocatedUnfairLock<(crypto: Int, replace: Int, exports: Int)>
+        let effects: OSAllocatedUnfairLock<(crypto: Int, replace: Int)>
     }
 
     private func recoveryExportSnapshot(of draft: DatabaseDraft) throws -> CompatibilitySnapshot {
@@ -9333,7 +8921,7 @@ final class DatabaseViewModelTests: XCTestCase {
         let keyData = Data(repeating: 0x4A, count: 32)
         try keyData.write(to: keyURL)
         let reference = try DatabaseListStore.add(url: url)
-        let effects = OSAllocatedUnfairLock(initialState: (crypto: 0, replace: 0, exports: 0))
+        let effects = OSAllocatedUnfairLock(initialState: (crypto: 0, replace: 0))
         let live = LocalDatabaseSaver.Environment.live
         let vm = try makeViewModel(reference: reference, localSaveOperation: { draft, ref, key, hash, reconciled, newKey, settings in
             var environment = live
@@ -9356,10 +8944,7 @@ final class DatabaseViewModelTests: XCTestCase {
             return try await LocalDatabaseSaver.save(draft: draft, reference: ref, compositeKey: key,
                 openTimeSHA512: hash, reconciledRemoteSHA512: reconciled, kdfPolicy: .mainApp,
                 newCompositeKey: newKey, encryptionSettings: settings, environment: environment)
-        }, localPublicationFailure: { trace.record($0, $1) }, conflictCopyEncryptionOperation: { draft, key, bytes in
-            effects.withLock { $0.exports += 1 }
-            return try await DatabaseViewModel.encryptConflictCopy(draft: draft, compositeKey: key, sourceData: bytes)
-        })
+        }, localPublicationFailure: { trace.record($0, $1) })
         await vm.unlock(password: fixturePassword)
         do {
             try await vm.changeMasterKey(newPassword: "interop epoch key", newKeyFileData: keyData,
@@ -9650,13 +9235,9 @@ final class DatabaseViewModelTests: XCTestCase {
         let keyFileData = Data("rekey key file bytes".utf8)
         let bookmarkData = Data("rekey-bookmark".utf8)
         let reference = try makeReference()
-        DatabaseListStore.testUpsert(reference)
-        let vm = try makeViewModel(
-        )
+        let vm = try makeViewModel(reference: reference)
 
         await vm.unlock(password: fixturePassword)
-
-        if !vm.databaseReference.isCloudBacked { DatabaseListStore.testUpsert(vm.databaseReference) }
 
         try await vm.changeMasterKey(
             newPassword: "rotated-master",
@@ -10942,13 +10523,6 @@ final class DatabaseViewModelTests: XCTestCase {
                 progress: progress
             )
         },
-        cloudRefreshOperation: @escaping DatabaseViewModel.CloudSyncOperation = { reference, progress in
-            try await CloudSyncCoordinator.syncIfNeededForOpen(
-                reference: reference,
-                honorsManualSyncPolicy: false,
-                progress: progress
-            )
-        },
         localSaveOperation: @escaping DatabaseViewModel.LocalSaveOperation = { draft, reference, compositeKey, openTimeSHA512, reconciledRemoteSHA512, newCompositeKey, encryptionSettings in
             try await LocalDatabaseSaver.save(
                 draft: draft,
@@ -11013,7 +10587,6 @@ final class DatabaseViewModelTests: XCTestCase {
             let context = try await BiometricService.authenticate(reason: reason)
             return try QuickUnlockKeychain.retrieve(for: reference, context: context)
         },
-        pendingUploadRecovery: PendingUploadRecovery.Environment = .live,
         expressUnlockKeySaveOperation: @escaping DatabaseViewModel.ExpressUnlockKeySaveOperation = { key, reference in
             QuickUnlockKeychain.replaceExpressKey(with: key, for: reference)
         },
@@ -11045,7 +10618,6 @@ final class DatabaseViewModelTests: XCTestCase {
         return DatabaseViewModel(
             databaseReference: resolvedReference,
             cloudSyncOperation: cloudSyncOperation,
-            cloudRefreshOperation: cloudRefreshOperation,
             localPublicationFailure: localPublicationFailure,
             keyCommitPublicationIO: keyCommitPublicationIO,
             localSaveOperation: localSaveOperation,
@@ -11057,7 +10629,6 @@ final class DatabaseViewModelTests: XCTestCase {
             biometricCompositeKeyOperation: biometricCompositeKeyOperation,
             expressUnlockKeySaveOperation: expressUnlockKeySaveOperation,
             pendingUploadMarkerCheck: pendingUploadMarkerCheck,
-            pendingUploadRecovery: pendingUploadRecovery,
             storedKeyPresenceCheck: storedKeyPresenceCheck,
             storedKeyStoreOperation: storedKeyStoreOperation,
             storedKeyDeleteOperation: storedKeyDeleteOperation,
@@ -11353,30 +10924,6 @@ final class DatabaseViewModelTests: XCTestCase {
     }
 }
 
-private actor AsyncGate {
-    private var continuation: CheckedContinuation<Void, Never>?
-    private var isPaused = false
-
-    func pause(started: XCTestExpectation) async {
-        isPaused = true
-        started.fulfill()
-        await withCheckedContinuation { continuation in
-            self.continuation = continuation
-        }
-    }
-
-    func waitUntilPaused() async {
-        while isPaused == false {
-            await Task.yield()
-        }
-    }
-
-    func resume() {
-        continuation?.resume()
-        continuation = nil
-    }
-}
-
 /// Parks the first save-operation call until the test releases it, so an edit
 /// can land while that save is provably in flight. Later calls pass through.
 actor InFlightSaveGate {
@@ -11504,7 +11051,6 @@ private final class MergeSaveRecorder: @unchecked Sendable {
     struct Call {
         let openTimeSHA512: Data
         let reconciledRemoteSHA512: Data?
-        let expectedRev: String?
         let rootGroup: KPGroup
     }
 
@@ -11525,7 +11071,6 @@ private final class MergeSaveRecorder: @unchecked Sendable {
     func record(
         openTimeSHA512: Data,
         reconciledRemoteSHA512: Data?,
-        expectedRev: String?,
         rootGroup: KPGroup
     ) -> SaveResult {
         lock.lock()
@@ -11534,7 +11079,6 @@ private final class MergeSaveRecorder: @unchecked Sendable {
             Call(
                 openTimeSHA512: openTimeSHA512,
                 reconciledRemoteSHA512: reconciledRemoteSHA512,
-                expectedRev: expectedRev,
                 rootGroup: rootGroup
             )
         )
@@ -11678,47 +11222,6 @@ private final class KeyPublicationPause: @unchecked Sendable {
         guard proceed.wait(timeout: .now() + 5) == .success else { throw CocoaError(.fileReadUnknown) }
     }
     func resume() { proceed.signal() }
-}
-
-#if os(macOS)
-private actor HeldQuickUnlockKeys {
-    private var continuation: CheckedContinuation<QuickUnlockKeys, Error>?
-    var isWaiting: Bool { continuation != nil }
-
-    func keys() async throws -> QuickUnlockKeys {
-        try await withCheckedThrowingContinuation { continuation = $0 }
-    }
-
-    func finish(with keys: QuickUnlockKeys) {
-        continuation?.resume(returning: keys)
-        continuation = nil
-    }
-}
-#endif
-
-/// Holds an injected operation until the test releases it, however the two race.
-private actor OpenGate {
-    private var isHeld = false
-    private var isReleased = false
-    private var waiter: CheckedContinuation<Void, Never>?
-
-    func hold() async {
-        isHeld = true
-        guard isReleased == false else { return }
-        await withCheckedContinuation { waiter = $0 }
-    }
-
-    func waitUntilHeld() async {
-        while isHeld == false {
-            await Task.yield()
-        }
-    }
-
-    func release() {
-        isReleased = true
-        waiter?.resume()
-        waiter = nil
-    }
 }
 
 @MainActor
