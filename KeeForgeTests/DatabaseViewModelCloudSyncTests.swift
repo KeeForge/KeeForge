@@ -1350,7 +1350,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
                         newCompositeKey: newKey, environment: saver)
                 }
                 guard case .saved = result else { throw SaveError.saveContextUnavailable }
-                let committed = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+                var committed = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
                 XCTAssertEqual(committed.cloudSyncMetadata?.keyEpoch, change.epoch)
                 XCTAssertEqual(committed.keyFileBookmarkData, bookmark)
                 XCTAssertNotNil(committed.lastMasterKeyChangeAt)
@@ -1372,7 +1372,13 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
                 openingJoined = true
                 await opening.value
                 if removeAfterRekey { XCTAssertNil(DatabaseListStore.databases.first { $0.id == reference.id }) }
-                else { XCTAssertEqual(DatabaseListStore.databases.first { $0.id == reference.id }, committed) }
+                else {
+                    // The old session still opened the database, so only its open time may change.
+                    let opened = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+                    XCTAssertNotNil(opened.lastOpenedAt)
+                    committed.lastOpenedAt = opened.lastOpenedAt
+                    XCTAssertEqual(opened, committed)
+                }
                 XCTAssertEqual(effects.value, 0)
                 XCTAssertEqual(vm.databaseReference.cloudSyncMetadata?.keyEpoch, capturedReference.cloudSyncMetadata?.keyEpoch)
                 XCTAssertEqual(vm.databaseReference.keyFileBookmarkData, capturedReference.keyFileBookmarkData)
