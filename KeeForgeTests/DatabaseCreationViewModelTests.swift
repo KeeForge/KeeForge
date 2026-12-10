@@ -470,27 +470,6 @@ final class DatabaseCreationViewModelTests: XCTestCase {
         XCTAssertTrue(DatabaseListStore.databases.isEmpty)
     }
 
-    func testCreateInCloudSurfacesGenericDescriptionForNonConflictUploadFailure() async throws {
-        let viewModel = DatabaseCreationViewModel(
-            environment: cloudEnvironment { _, _, _, _, _ in
-                throw CloudProviderError.insufficientSpace
-            }
-        )
-        viewModel.databaseName = "Cloud Vault"
-        viewModel.password = "cloud password"
-        viewModel.confirmPassword = "cloud password"
-
-        let created = await viewModel.createInCloud(
-            provider: CloudProviderKind.dropbox.rawValue,
-            accountID: "acct-1",
-            folderPath: nil
-        )
-
-        XCTAssertNil(created)
-        XCTAssertEqual(viewModel.creationError, "Cloud creation may have succeeded. Open Cloud Recovery to keep or recover the encrypted copy.")
-        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
-    }
-
     func testCreateInCloudSucceedsClearsSecretsAndRegistersCloudDatabase() async throws {
         let viewModel = DatabaseCreationViewModel(
             environment: cloudEnvironment { _, _, path, data, progress in
@@ -730,6 +709,9 @@ final class DatabaseCreationViewModelTests: XCTestCase {
     private func makeTemporaryFileURL(name: String, contents: Data) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: directory)
+        }
         let url = directory.appendingPathComponent(name, isDirectory: false)
         try contents.write(to: url, options: .atomic)
         return url

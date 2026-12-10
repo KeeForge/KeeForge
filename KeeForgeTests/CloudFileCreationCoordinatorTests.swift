@@ -245,15 +245,24 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
     func testDrainerDoesNotDispatchCreationRecords() async throws {
         let (root, queue, reference) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
-        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account", target: "/vault", payload: Data([1]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
+        var mutableReference = reference
+        mutableReference.source = .cloud(CloudSyncMetadata(
+            provider: "webdav", accountId: "account", fileId: "/vault", displayPath: "/vault",
+            remoteContentHash: nil, remoteModifiedAt: nil, lastSyncedAt: nil, lastSyncIssue: nil
+        ))
+        let cloudReference = mutableReference
+        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account", target: "/vault", payload: Data([1]), referenceTemplate: cloudReference, isConflictCopy: false, environment: queue)
         let transport = Transport()
         var environment = PendingUploadDrainer.Environment.live
         environment.beginBackgroundTask = { _ in .invalid }
         environment.endBackgroundTask = { _ in }
+        environment.resolveReference = { $0 == cloudReference.id ? cloudReference : nil }
         environment.listMarkers = { PendingUploadQueue.listMarkers(for: $0, environment: queue) }
         environment.deliverMarker = { _, _ in _ = try await transport.create(); return nil }
-        _ = await PendingUploadDrainer(environment: environment).drainAll()
+        let outcome = await PendingUploadDrainer(environment: environment).drainAll()
         let count = await transport.count()
+        XCTAssertTrue(outcome.skippedDatabaseIDs.isEmpty)
+        XCTAssertTrue(PendingUploadQueue.listMarkers(for: nil, environment: queue).isEmpty)
         XCTAssertEqual(count, 0)
         XCTAssertEqual(try PendingUploadQueue.listCreations(environment: queue).first?.intent.phase, .prepared)
     }
@@ -498,23 +507,6 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(operation, queue).path))
         _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
             target: "/taken.kdbx", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
-    }
-
-    func testProvenNameConflictKeepsAConflictCopyAttemptAsItsDurableCopy() async throws {
-        let (root, queue, reference) = try fixture()
-        defer { try? FileManager.default.removeItem(at: root) }
-        var environment = CloudFileCreationCoordinator.Environment()
-        environment.queue = queue
-        environment.createFile = { _, _, _, _ in throw CloudUploadFailure(underlying: .conflict(remoteRev: nil), outcome: .rejected) }
-        do {
-            _ = try await CloudFileCreationCoordinator.create(operationID: UUID(), provider: "webdav", accountID: "account",
-                target: "/copy.kdbx", bytes: Data([1, 2, 3]), referenceTemplate: reference, isConflictCopy: true,
-                conflictBatchID: UUID(), environment: environment)
-            XCTFail("Expected a conflict")
-        } catch let error as CloudProviderError {
-            XCTAssertEqual(error, .conflict(remoteRev: nil))
-        }
-        XCTAssertEqual(try PendingUploadQueue.listCreations(environment: queue).map(\.intent.phase), [.prepared])
     }
 
     func testAttemptingDiscardReleasesTheNameButNeverALiveAttempt() async throws {

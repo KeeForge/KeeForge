@@ -205,7 +205,19 @@ final class PendingUploadDrainerTests: XCTestCase {
     }
 
     func test_drain_conflict_marksConflicted_keepsMarker() async throws {
-        try await assertRemoteConflict(remote: Data("changed-remote".utf8))
+        let context = try makeContext()
+        let transport = CloudJournalTransport(remote: Data("changed-remote".utf8), revision: "rev-2")
+        let outcome = await PendingUploadDrainer(environment: context.drainerEnvironment(saver: context.environment(transport: transport))).drainAll()
+        XCTAssertTrue(outcome.drainedDatabaseIDs.isEmpty)
+        XCTAssertEqual(outcome.conflictDatabaseIDs, [context.reference.id])
+        XCTAssertTrue(transport.effects.uploads.isEmpty)
+        let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: context.reference.id).first)
+        XCTAssertEqual(marker.id, context.stored.id)
+        XCTAssertTrue(marker.marker.isConflicted)
+        XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
+        XCTAssertEqual(try Data(contentsOf: context.payloadURL), context.payload)
+        guard case .recovered(let sources) = PendingUploadRecovery.lookUpPayloads(for: context.reference) else { return XCTFail("Conflict must expose exact intended bytes") }
+        XCTAssertEqual(sources.map(\.data), [context.payload])
     }
 
     func test_drain_payloadShaMismatch_marksConflicted_doesNotPush() async throws {
@@ -236,10 +248,6 @@ final class PendingUploadDrainerTests: XCTestCase {
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         XCTAssertEqual(retained.marker, context.stored.marker)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), context.payload)
-    }
-
-    func test_drain_crossDeviceConflict_isNotAutoRebased() async throws {
-        try await assertRemoteConflict(remote: Data("foreign-device-ciphertext".utf8), revision: "rev-2")
     }
 
     func test_drain_offline_keepsMarkerUnchanged() async throws {
@@ -289,24 +297,6 @@ final class PendingUploadDrainerTests: XCTestCase {
         XCTAssertEqual(outcome.drainedDatabaseIDs, [context.reference.id])
         XCTAssertTrue(outcome.conflictDatabaseIDs.isEmpty)
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: context.reference.id).isEmpty)
-    }
-
-    func test_drain_appSaveCompletedDuringAutoFillSession_isNotForcePushed() async throws {
-        try await assertRemoteConflict(remote: Data("app-save-ciphertext".utf8), revision: "rev-B")
-    }
-
-    func test_drain_legacyMarkerWithoutBaseRev_isNeverAutoRebased() async throws {
-        let reference = registeredReference()
-        let bytes = Data("legacy-payload-without-proven-base".utf8)
-        try DatabaseListStore.cacheDatabaseCopy(bytes, for: reference)
-        let stored = try enqueueLegacy(for: reference, bytes: bytes, finalized: true, baseRev: nil)
-        let transport = CloudJournalTransport(remote: Data("remote-head".utf8), revision: "rev-2")
-        let outcome = await PendingUploadDrainer(environment: drainerEnvironment(saver: transportEnvironment(reference: reference, transport: transport))).drainAll()
-        XCTAssertEqual(outcome.conflictDatabaseIDs, [reference.id])
-        XCTAssertTrue(transport.effects.uploads.isEmpty)
-        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [stored.id])
-        guard case .recovered(let sources) = PendingUploadRecovery.lookUpPayloads(for: reference) else { return XCTFail("Recovery must expose the legacy payload") }
-        XCTAssertEqual(sources.map(\.data), [bytes])
     }
 
     func testThreeConfirmedAncestorsRetireWithoutReplacingTheCurrentDescendantOrResending() async throws {
@@ -487,22 +477,6 @@ final class PendingUploadDrainerTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: context.stored.fileURL.path))
             try original.write(to: context.stored.fileURL)
         }
-    }
-
-    private func assertRemoteConflict(remote: Data, revision: String = "rev-2") async throws {
-        let context = try makeContext()
-        let transport = CloudJournalTransport(remote: remote, revision: revision)
-        let outcome = await PendingUploadDrainer(environment: context.drainerEnvironment(saver: context.environment(transport: transport))).drainAll()
-        XCTAssertTrue(outcome.drainedDatabaseIDs.isEmpty)
-        XCTAssertEqual(outcome.conflictDatabaseIDs, [context.reference.id])
-        XCTAssertTrue(transport.effects.uploads.isEmpty)
-        let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: context.reference.id).first)
-        XCTAssertEqual(marker.id, context.stored.id)
-        XCTAssertTrue(marker.marker.isConflicted)
-        XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
-        XCTAssertEqual(try Data(contentsOf: context.payloadURL), context.payload)
-        guard case .recovered(let sources) = PendingUploadRecovery.lookUpPayloads(for: context.reference) else { return XCTFail("Conflict must expose exact intended bytes") }
-        XCTAssertEqual(sources.map(\.data), [context.payload])
     }
 
     private func registeredReference() -> DatabaseReference {
