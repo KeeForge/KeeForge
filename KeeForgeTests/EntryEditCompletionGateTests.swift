@@ -2,14 +2,20 @@ import XCTest
 @testable import KeeForge
 
 final class EntryEditCompletionGateTests: XCTestCase {
-    func testCreatedEntryIdentityIsHeldUntilConflictSettles() {
-        let entryID = UUID()
-        var gate = EntryEditCompletionGate()
+    func testFinishDuringConflictHoldsEveryCompletionKindAndReleasesItOnceSettled() {
+        let completions: [EntryEditCompletion] = [.saved, .created(UUID()), .deleted]
 
-        XCTAssertNil(gate.finish(.created(entryID), hasSaveConflict: true))
-        XCTAssertNil(gate.conflictSettled(false))
-        XCTAssertEqual(gate.conflictSettled(true), .created(entryID))
-        XCTAssertNil(gate.conflictSettled(true))
+        for completion in completions {
+            var gate = EntryEditCompletionGate()
+            XCTAssertNil(gate.conflictSettled(true), "Settling with nothing held reports nothing")
+
+            XCTAssertNil(gate.finish(completion, hasSaveConflict: true))
+            XCTAssertEqual(gate.heldCompletion, completion)
+            XCTAssertNil(gate.conflictSettled(false), "Still unsettled: the editor must stay open")
+            XCTAssertEqual(gate.conflictSettled(true), completion)
+            XCTAssertNil(gate.heldCompletion)
+            XCTAssertNil(gate.conflictSettled(true), "A second settle must not report twice")
+        }
     }
 
     func testFinishWithoutConflictReportsImmediately() {
@@ -17,36 +23,6 @@ final class EntryEditCompletionGateTests: XCTestCase {
 
         XCTAssertEqual(gate.finish(.saved, hasSaveConflict: false), .saved)
         XCTAssertNil(gate.heldCompletion)
-    }
-
-    func testFinishDuringConflictHoldsTheCompletion() {
-        var gate = EntryEditCompletionGate()
-
-        XCTAssertNil(gate.finish(.saved, hasSaveConflict: true))
-        XCTAssertEqual(gate.heldCompletion, .saved)
-    }
-
-    func testHeldCompletionIsReleasedOnceSettledAndOnlyOnce() {
-        var gate = EntryEditCompletionGate()
-        _ = gate.finish(.saved, hasSaveConflict: true)
-
-        XCTAssertNil(gate.conflictSettled(false), "Still unsettled: the editor must stay open")
-        XCTAssertEqual(gate.conflictSettled(true), .saved)
-        XCTAssertNil(gate.heldCompletion)
-        XCTAssertNil(gate.conflictSettled(true), "A second settle must not report twice")
-    }
-
-    func testSettlingWithNothingHeldReportsNothing() {
-        var gate = EntryEditCompletionGate()
-
-        XCTAssertNil(gate.conflictSettled(true))
-    }
-
-    func testConflictedDeleteStillReportsDeleted() {
-        var gate = EntryEditCompletionGate()
-        _ = gate.finish(.deleted, hasSaveConflict: true)
-
-        XCTAssertEqual(gate.conflictSettled(true), .deleted)
     }
 
     func testRetryingSaveAfterCancelReportsThroughFinishNotTheHold() {
@@ -80,19 +56,6 @@ final class EntryEditCompletionGateTests: XCTestCase {
             EntryEditCompletionGate.isSettled(hasSaveConflict: false, isPresentingMergeResult: false, isDirty: true),
             "A conflict cleared ahead of a fresh write leaves the draft dirty; the editor waits for that write"
         )
-    }
-
-    func testMergeSuccessSequenceClosesOnlyAfterSummaryDismissed() {
-        // Save conflicts → Merge Changes → summary alert up (conflict already
-        // cleared, draft clean) → OK. The editor must close on OK, not before.
-        var gate = EntryEditCompletionGate()
-        XCTAssertNil(gate.finish(.saved, hasSaveConflict: true))
-
-        let summaryUp = EntryEditCompletionGate.isSettled(hasSaveConflict: false, isPresentingMergeResult: true, isDirty: false)
-        XCTAssertNil(gate.conflictSettled(summaryUp))
-
-        let summaryDismissed = EntryEditCompletionGate.isSettled(hasSaveConflict: false, isPresentingMergeResult: false, isDirty: false)
-        XCTAssertEqual(gate.conflictSettled(summaryDismissed), .saved)
     }
 
     func testMergeDeclinedThenCancelKeepsEditorOpen() {

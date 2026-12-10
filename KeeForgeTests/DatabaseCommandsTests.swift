@@ -65,14 +65,25 @@ final class DatabaseCommandsTests: XCTestCase {
     }
 
     func testAnOpenInlineEditorFreezesCreationEditDeleteAndFindAndTargetsTheEditedEntry() async throws {
-        let session = try makeSession()
+        let key = SymmetricKey(size: .bits256)
+        let selected = KPEntry(title: "Selected", username: "selected-user")
+        let edited = KPEntry(title: "Edited", password: try EncryptedValue.encrypt("edited-secret", using: key))
+        let session = try makeSession(root: KPGroup(name: "Root", entries: [selected, edited]), key: key)
         await session.unlock(password: "testpassword123")
+        try await session.reloadDiscardingDraft()
         defer { session.lockRequest(force: true) }
-        let entries = try XCTUnwrap(session.rootGroup?.allEntries.filter(\.hasPassword))
-        let selected = try XCTUnwrap(entries.first)
         session.workspace.selectedEntryID = selected.id
 
-        for editor in [DatabaseCommands.OpenEditor.entry(selected.id), .newEntry] {
+        let closed = DatabaseCommands(session: session)
+        XCTAssertEqual(closed.commandEntryID, selected.id)
+        XCTAssertTrue(closed.canCopyUsername)
+        XCTAssertFalse(closed.canCopyPassword)
+        XCTAssertFalse(closed.canShowPasswordInLargeType)
+        XCTAssertTrue(closed.canNewEntry)
+        XCTAssertTrue(closed.canEditEntry)
+        XCTAssertTrue(closed.canFind)
+
+        for editor in [DatabaseCommands.OpenEditor.entry(edited.id), .newEntry] {
             let commands = DatabaseCommands(session: session, openEditor: editor)
             XCTAssertFalse(commands.canNewEntry)
             XCTAssertFalse(commands.canNewGroup)
@@ -91,20 +102,17 @@ final class DatabaseCommandsTests: XCTestCase {
             XCTAssertEqual(session.workspace.deleteSelectionRequestID, 0)
         }
 
-        let editing = DatabaseCommands(session: session, openEditor: .entry(selected.id))
-        XCTAssertEqual(editing.commandEntryID, selected.id)
+        let editing = DatabaseCommands(session: session, openEditor: .entry(edited.id))
+        XCTAssertEqual(editing.commandEntryID, edited.id)
+        XCTAssertFalse(editing.canCopyUsername)
         XCTAssertTrue(editing.canCopyPassword, "Copies act on the edited entry")
+        XCTAssertTrue(editing.canShowPasswordInLargeType)
         let creating = DatabaseCommands(session: session, openEditor: .newEntry)
         XCTAssertNil(creating.commandEntryID, "A new entry has nothing stored to copy")
         XCTAssertFalse(creating.canCopyPassword)
         XCTAssertFalse(creating.canCopyUsername)
         XCTAssertFalse(creating.canShowPasswordInLargeType)
-        XCTAssertNil(DatabaseCommands(session: nil, openEditor: .entry(selected.id)).commandEntryID)
-
-        let closed = DatabaseCommands(session: session)
-        XCTAssertTrue(closed.canNewEntry)
-        XCTAssertTrue(closed.canEditEntry)
-        XCTAssertTrue(closed.canFind)
+        XCTAssertNil(DatabaseCommands(session: nil, openEditor: .entry(edited.id)).commandEntryID)
     }
 
     func testCopyEnablementFollowsFieldsAndBulkSelectionEvenWhenReadOnly() async throws {
@@ -307,16 +315,20 @@ final class DatabaseCommandsTests: XCTestCase {
         harness.promptSucceeds = false
         await commands.copyUsername(entryID: entry.id, currentSession: { session }, copy: { copied.append($0) })?.value
         await commands.copyURL(entryID: entry.id, currentSession: { session }, copy: { copied.append($0) })?.value
-        EntryRowActions(entryID: entry.id, session: session).copyUsername(using: action) { copied.append($0) }
-        await waitUntilIdle(action)
+        let declinedRowCopy = try XCTUnwrap(
+            EntryRowActions(entryID: entry.id, session: session).copyUsername(using: action) { copied.append($0) }
+        )
+        await declinedRowCopy.value
         XCTAssertEqual(copied, [], "A declined prompt copies nothing")
         XCTAssertEqual(harness.promptReasons, Array(repeating: String(localized: "Copy protected field"), count: 3))
 
         harness.promptSucceeds = true
         await commands.copyUsername(entryID: entry.id, currentSession: { session }, copy: { copied.append($0) })?.value
         await commands.copyURL(entryID: entry.id, currentSession: { session }, copy: { copied.append($0) })?.value
-        EntryRowActions(entryID: entry.id, session: session).copyUsername(using: action) { copied.append($0) }
-        await waitUntilIdle(action)
+        let approvedRowCopy = try XCTUnwrap(
+            EntryRowActions(entryID: entry.id, session: session).copyUsername(using: action) { copied.append($0) }
+        )
+        await approvedRowCopy.value
         XCTAssertNil(commands.copyUsername(entryID: plain.id, currentSession: { session }, copy: { copied.append($0) }),
                      "An unprotected username copies at once")
         XCTAssertEqual(copied, ["alice", "https://secret.example", "alice", "bob"])
@@ -336,27 +348,33 @@ final class DatabaseCommandsTests: XCTestCase {
         let action = EntrySecretAction()
         var copied: [String] = []
 
-        EntryRowActions(entryID: source.id, session: session).copyUsername(using: action) { copied.append($0) }
+        XCTAssertNil(EntryRowActions(entryID: source.id, session: session).copyUsername(using: action) { copied.append($0) })
         XCTAssertEqual(copied, ["plain"])
         XCTAssertTrue(harness.promptReasons.isEmpty, "A plain username needs no prompt")
 
         harness.promptSucceeds = false
-        EntryRowActions(entryID: alias.id, session: session).copyUsername(using: action) { copied.append($0) }
-        await waitUntilIdle(action)
+        let declined = try XCTUnwrap(
+            EntryRowActions(entryID: alias.id, session: session).copyUsername(using: action) { copied.append($0) }
+        )
+        await declined.value
         XCTAssertEqual(harness.promptReasons, [String(localized: "Copy protected field")])
         XCTAssertEqual(copied, ["plain"], "A declined prompt copies nothing")
 
         harness.promptSucceeds = true
         harness.duringPrompt = { session.lockRequest(force: true) }
-        EntryRowActions(entryID: alias.id, session: session).copyUsername(using: action) { copied.append($0) }
-        await waitUntilIdle(action)
+        let lockedDuringPrompt = try XCTUnwrap(
+            EntryRowActions(entryID: alias.id, session: session).copyUsername(using: action) { copied.append($0) }
+        )
+        await lockedDuringPrompt.value
         XCTAssertEqual(copied, ["plain"], "A lock during the prompt discloses nothing")
 
         harness.duringPrompt = nil
         await session.unlock(password: "testpassword123")
         try await session.reloadDiscardingDraft()
-        EntryRowActions(entryID: alias.id, session: session).copyUsername(using: action) { copied.append($0) }
-        await waitUntilIdle(action)
+        let approved = try XCTUnwrap(
+            EntryRowActions(entryID: alias.id, session: session).copyUsername(using: action) { copied.append($0) }
+        )
+        await approved.value
         XCTAssertEqual(copied, ["plain", "hunter2"])
     }
 
@@ -445,12 +463,6 @@ final class DatabaseCommandsTests: XCTestCase {
         await copy("Token", isProtected: true, authenticate: {})?.value
         await copy("Alias", isProtected: false, authenticate: {})?.value
         XCTAssertEqual(copied, ["db.local", "s3cret", "hunter2"])
-    }
-
-    private func waitUntilIdle(_ action: EntrySecretAction) async {
-        for _ in 0..<50 where action.isAuthenticating {
-            await Task { @MainActor in }.value
-        }
     }
 
     func testDeleteVariantForActiveAndRecycledEntriesAndGroups() async throws {
