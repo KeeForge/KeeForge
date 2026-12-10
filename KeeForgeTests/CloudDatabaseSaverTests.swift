@@ -442,7 +442,8 @@ final class CloudDatabaseSaverTests: XCTestCase {
             try await CloudDatabaseSaver.save(draft: second.draft, reference: current, compositeKey: second.compositeKey,
                 openTimeSHA512: second.openTimeSHA512, expectedRev: current.expectedCloudRevision, environment: saving)
         }
-        let wasAdmitted = await Task.detached { Self.waitBlocking(on: admitted) }.value
+        let waitForAdmission: @Sendable () -> Bool = { admitted.wait(timeout: .now() + 60) == .success }
+        let wasAdmitted = await Task.detached { waitForAdmission() }.value
         XCTAssertTrue(wasAdmitted)
         await upload.open()
         guard case .saved? = try await delivery.value else { resume.signal(); return XCTFail("Expected the parent to be delivered") }
@@ -2509,10 +2510,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         try DatabaseListStore.withCloudKeyPublication(for: current, sha512: context.openTimeSHA512, permit: .init(actionID: UUID(), lockCycleID: 0)) { effects += 1 }
         XCTAssertThrowsError(try DatabaseListStore.withCloudKeyPublication(for: current, sha512: sha, permit: .init(actionID: UUID(), lockCycleID: 0)) { effects += 1 })
         XCTAssertEqual(effects, 1)
-    }
-
-    private nonisolated static func waitBlocking(on semaphore: DispatchSemaphore) -> Bool {
-        semaphore.wait(timeout: .now() + 60) == .success
     }
 
     /// Retained backups' bytes, oldest first.
