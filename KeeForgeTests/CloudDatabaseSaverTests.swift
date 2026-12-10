@@ -533,7 +533,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
             compositeKey: first.compositeKey, openTimeSHA512: first.openTimeSHA512, expectedRev: "rev-A",
             environment: environment) else { return XCTFail("Expected the first save to commit locally") }
         let attempt = UUID()
-        CloudDatabaseSaver.LiveUploads.shared.begin(attempt, database: reference.id)
+        await CloudDatabaseSaver.LiveUploads.shared.begin(attempt, database: reference.id)
         defer { CloudDatabaseSaver.LiveUploads.shared.end(attempt) }
         var sending = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
         sending.marker.uploadAttemptID = attempt

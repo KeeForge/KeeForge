@@ -2,6 +2,9 @@ import CryptoKit
 import Darwin
 import Foundation
 import KDBXKit
+#if os(iOS)
+import UIKit
+#endif
 
 struct CloudSaveRecoveryWarning: Error, LocalizedError, Sendable {
     var errorDescription: String? {
@@ -27,23 +30,96 @@ enum CloudDatabaseSaver {
     /// Attempts this process is sending; an `.attempting` marker without one is uncertain.
     /// Each is registered before its attempting write and ended after the delivery's last journal effect,
     /// so an attempt listed after a journal read was still being sent when its marker was read.
+    /// Over the same span each holds a `PendingUploadQueue.AttemptLease`, which is how AutoFill sees it.
     final class LiveUploads: @unchecked Sendable {
+        struct Environment: Sendable {
+            /// Keeps the process from being suspended while it holds a lease and returns how to let go, or nil when it cannot.
+            /// iOS terminates an app suspended with a file lock in a shared container, so `expire` runs before that time ends.
+            var stayAwake: @MainActor @Sendable (_ expire: @escaping @Sendable () -> Void) -> (@MainActor @Sendable () -> Void)?
+            var queue: PendingUploadQueue.Environment = .live
+
+            static let live = Environment(stayAwake: { expire in
+                #if os(iOS)
+                let task = LeaseBackgroundTask()
+                task.identifier = UIApplication.shared.beginBackgroundTask(withName: "CloudUploadAttemptLease") {
+                    expire()
+                    task.end()
+                }
+                guard task.identifier != .invalid else { return nil }
+                return { task.end() }
+                #else
+                // A Mac app is not suspended, so its lease spans the whole attempt.
+                return {}
+                #endif
+            })
+        }
+
+        private struct Held {
+            let lease: PendingUploadQueue.AttemptLease
+            let letGo: @MainActor @Sendable () -> Void
+        }
+
         static let shared = LiveUploads()
+        private let environment: Environment
         private let lock = NSLock()
         private var databaseByAttempt: [UUID: UUID] = [:]
+        private var leases: [UUID: Held] = [:]
+        private var expiredBeforeLease: Set<UUID> = []
 
-        func begin(_ attempt: UUID, database: UUID) {
+        init(environment: Environment = .live) {
+            self.environment = environment
+        }
+
+        func begin(_ attempt: UUID, database: UUID) async {
             lock.withLock { databaseByAttempt[attempt] = database }
+            guard let letGo = await environment.stayAwake({ [self] in expire(attempt) }) else { return }
+            let held = lock.withLock { () -> Bool in
+                guard expiredBeforeLease.remove(attempt) == nil, databaseByAttempt[attempt] != nil else { return false }
+                PendingUploadQueue.sweepAttemptLeases(keeping: Set(leases.keys), environment: environment.queue)
+                guard let lease = PendingUploadQueue.acquireAttemptLease(attempt, environment: environment.queue) else { return false }
+                leases[attempt] = Held(lease: lease, letGo: letGo)
+                return true
+            }
+            if !held { await letGo() }
         }
 
         func end(_ attempt: UUID) {
-            lock.withLock { _ = databaseByAttempt.removeValue(forKey: attempt) }
+            let held = lock.withLock {
+                databaseByAttempt.removeValue(forKey: attempt)
+                expiredBeforeLease.remove(attempt)
+                return leases.removeValue(forKey: attempt)
+            }
+            guard let held else { return }
+            held.lease.release()
+            Task { @MainActor in held.letGo() }
         }
 
         func attempts(database: UUID) -> Set<UUID> {
             lock.withLock { Set(databaseByAttempt.filter { $0.value == database }.keys) }
         }
+
+        /// Drops the lease before the background time ends; the attempt itself carries on and stays registered here.
+        private func expire(_ attempt: UUID) {
+            let held = lock.withLock { () -> Held? in
+                if let held = leases.removeValue(forKey: attempt) { return held }
+                if databaseByAttempt[attempt] != nil { expiredBeforeLease.insert(attempt) }
+                return nil
+            }
+            held?.lease.release()
+        }
     }
+
+    #if os(iOS)
+    @MainActor private final class LeaseBackgroundTask {
+        var identifier: UIBackgroundTaskIdentifier = .invalid
+
+        func end() {
+            guard identifier != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(identifier)
+            identifier = .invalid
+        }
+    }
+    #endif
 
     private struct JournalAdmissionRefused: Error {}
 
@@ -524,7 +600,8 @@ enum CloudDatabaseSaver {
                 requiresRecovery = true
             }
             if requiresRecovery { throw CloudSaveRecoveryWarning() }
-            throw error is JournalAdmissionRefused ? SaveError.saveContextUnavailable : error
+            throw error is JournalAdmissionRefused || error is PendingUploadQueue.AwaitsUploadAttempts
+                || error is PendingUploadQueue.AwaitsResolution ? SaveError.saveContextUnavailable : error
         }
     }
 
@@ -541,8 +618,8 @@ enum CloudDatabaseSaver {
         environment: Environment
     ) async throws -> SaveResult {
         // Only an ordinary save chains onto this process's own uploads; rekey, re-encryption and merge keep the recovery warning.
-        let liveAttempts: (() -> Set<UUID>)? = keyChange == nil && encryptionSettings == nil && mergeContext == nil
-            ? { LiveUploads.shared.attempts(database: reference.id) } : nil
+        let liveAttempts: ((Set<UUID>) -> Set<UUID>)? = keyChange == nil && encryptionSettings == nil && mergeContext == nil
+            ? { _ in LiveUploads.shared.attempts(database: reference.id) } : nil
         let (existing, live) = try PendingUploadQueue.withCommitLock(for: reference.id, environment: environment.queue) {
             try PendingUploadQueue.recoverLocalCommits(for: reference.id, environment: environment.queue)
             return try PendingUploadQueue.readWithLiveAttempts({
@@ -828,8 +905,8 @@ enum CloudDatabaseSaver {
                 switch effect {
                 case .persist:
                     let attempt = UUID()
-                    LiveUploads.shared.begin(attempt, database: reference.id)
                     liveAttempt = attempt
+                    await LiveUploads.shared.begin(attempt, database: reference.id)
                     stored.marker.expectedRev = expectedRev
                     stored.marker.uploadAttemptID = attempt
                     stored.marker.attemptIsFenced = false

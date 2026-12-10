@@ -121,7 +121,7 @@ enum CloudJournalDecision {
             && PendingUploadQueue.hasBoundAuthority(source, reference: reference)
     }
 
-    /// An ordinary commit may chain onto `liveAttempts`, the attempts this process is still sending; an attempt that ended uncertain still blocks.
+    /// An ordinary commit may chain onto `liveAttempts`, the attempts the app is still sending; an attempt that ended uncertain still blocks.
     /// A merge (`merging`) is the one commit that may consume unresolved attempts: it writes their content into a new payload.
     static func permitsMutation(
         _ markers: [PendingUploadQueue.Marker], changingKey: Bool, chainingOnto liveAttempts: Set<UUID> = [], merging: Bool = false
@@ -151,10 +151,13 @@ enum CloudJournalDecision {
         return ancestors.allSatisfy { lineage.contains($0.id) }
     }
 
-    /// Refused only by ordinary upload attempts. Admits nothing: a live attempt and an uncertain one look alike.
-    static func mutationAwaitsUploadAttempts(_ markers: [PendingUploadQueue.Marker]) -> Bool {
-        let remaining = markers.filter { state(of: $0) != .attempting || $0.keyChange != nil }
-        return remaining.count < markers.count && permitsMutation(remaining, changingKey: false)
+    /// Refused only by ordinary upload attempts outside `liveAttempts`. Admits nothing; it only picks the refusal's message.
+    static func mutationAwaitsUploadAttempts(
+        _ markers: [PendingUploadQueue.Marker], chainingOnto liveAttempts: Set<UUID> = []
+    ) -> Bool {
+        let blocking = markers.filter { !isLiveOrdinaryAttempt($0, liveAttempts) }
+        let remaining = blocking.filter { state(of: $0) != .attempting || $0.keyChange != nil }
+        return remaining.count < blocking.count && permitsMutation(remaining, changingKey: false)
             && !remaining.contains { $0.journalVersion == nil }
     }
 

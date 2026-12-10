@@ -31,7 +31,7 @@ struct LocalSaveBeforeReplacementFailure: Error, LocalizedError {
     var errorDescription: String? { underlying.localizedDescription }
 }
 
-/// Refused only by upload attempts this saver cannot tell live from uncertain; nothing was written.
+/// Refused only by upload attempts the app is not known to be still sending; the shared copy and journal are unchanged.
 struct CloudUploadInProgress: Error, LocalizedError, Sendable {
     var errorDescription: String? {
         String(localized: "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge.")
@@ -439,9 +439,12 @@ enum LocalDatabaseSaver {
             isMasterKeyChange: authorization.isMasterKeyChange, preparesSource: location.awaitsWriteBack)
 
         if reference.isCloudBacked {
-            let markers = try PendingUploadQueue.readJournal(for: reference.id).map(\.marker)
-            guard CloudJournalDecision.permitsMutation(markers, changingKey: false) else {
-                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers) { throw CloudUploadInProgress() }
+            let (journal, live) = try PendingUploadQueue.readWithLiveAttempts({
+                try PendingUploadQueue.readJournal(for: reference.id)
+            }, liveAttempts: leasedAttempts)
+            let markers = journal.map(\.marker)
+            guard CloudJournalDecision.permitsMutation(markers, changingKey: false, chainingOnto: live) else {
+                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers, chainingOnto: live) { throw CloudUploadInProgress() }
                 throw CloudJournalDecision.mutationAwaitsResolution(markers) ? CloudUploadUnresolved() : SaveError.saveContextUnavailable
             }
         }
@@ -547,8 +550,15 @@ enum LocalDatabaseSaver {
                     replaceOutcome = try PendingUploadQueue.withCommitLock(for: reference.id) {
                         guard let latest = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
                               PendingUploadQueue.LocalCommitBaseline(reference: reference).hasCompatibleEpoch(latest) else { throw SaveError.saveContextUnavailable }
-                        var intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
-                            intendedData: newData, cacheURL: location.url)
+                        var intent: PendingUploadQueue.StoredMarker
+                        do {
+                            intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
+                                intendedData: newData, cacheURL: location.url, liveAttempts: leasedAttempts)
+                        } catch is PendingUploadQueue.AwaitsUploadAttempts {
+                            throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
+                        } catch is PendingUploadQueue.AwaitsResolution {
+                            throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadUnresolved())
+                        }
                         let outcome: ReplaceOutcome
                         do { outcome = try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization) }
                         catch let failure as LocalSaveBeforeReplacementFailure {
@@ -1406,6 +1416,11 @@ enum LocalDatabaseSaver {
     }
 
     @TaskLocal static var savedDigests: SavedDigests?
+
+    /// This saver sees the app's uploads only through the leases the app holds while sending them.
+    private static func leasedAttempts(_ candidates: Set<UUID>) -> Set<UUID> {
+        PendingUploadQueue.leasedAttempts(candidates)
+    }
 
     static func rememberSHA512(of data: Data) -> Data {
         savedDigests?.remember(data) ?? FileDigest.sha512(data)

@@ -490,6 +490,131 @@ final class PendingUploadQueueTests: XCTestCase {
         XCTAssertTrue(remainingIDs.contains(legacy.id))
     }
 
+    func test_attemptLease_readsLiveOnlyWhileItsSenderHoldsIt() throws {
+        let environment = makeEnvironment()
+        let held = UUID()
+        let unknown = UUID()
+        let lease = try XCTUnwrap(PendingUploadQueue.acquireAttemptLease(held, environment: environment))
+
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([held, unknown], environment: environment), [held])
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([held], environment: environment), [held], "A probe leaves the lease held")
+        XCTAssertNil(PendingUploadQueue.acquireAttemptLease(held, environment: environment), "An attempt has a single lease")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: attemptLeaseURL(unknown).path), "A probe never creates a lease")
+
+        lease.release()
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([held], environment: environment), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: attemptLeaseURL(held).path))
+    }
+
+    /// A dead sender's descriptor is closed by the kernel and its file stays; a concurrent probe's shared lock is no holder.
+    func test_attemptLease_leftByADeadSenderOrLockedOnlyByAProbe_readsNotLive() throws {
+        let environment = makeEnvironment()
+        let attempt = UUID()
+        let url = attemptLeaseURL(attempt)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let sender = open(url.path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
+        XCTAssertEqual(flock(sender, LOCK_EX | LOCK_NB), 0)
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([attempt], environment: environment), [attempt])
+
+        close(sender)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([attempt], environment: environment), [])
+
+        let prober = open(url.path, O_RDONLY)
+        defer { close(prober) }
+        XCTAssertEqual(flock(prober, LOCK_SH | LOCK_NB), 0)
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([attempt], environment: environment), [])
+    }
+
+    func test_sweepAttemptLeases_removesOnlyAttemptLeasesNotHeldHere() throws {
+        let environment = makeEnvironment()
+        let kept = try XCTUnwrap(PendingUploadQueue.acquireAttemptLease(UUID(), environment: environment))
+        defer { kept.release() }
+        let stale = attemptLeaseURL(UUID())
+        XCTAssertTrue(FileManager.default.createFile(atPath: stale.path, contents: nil))
+        let commitLock = stale.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".commit.lock")
+        XCTAssertTrue(FileManager.default.createFile(atPath: commitLock.path, contents: nil))
+
+        PendingUploadQueue.sweepAttemptLeases(keeping: [kept.attemptID], environment: environment)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stale.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: commitLock.path))
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([kept.attemptID], environment: environment), [kept.attemptID])
+    }
+
+    /// Running out of background time drops the lease first; the attempt is still being sent and stays registered.
+    @MainActor
+    func test_liveUploads_dropsALeaseWhenItsBackgroundTimeEndsAndLetsGoAfterAnOrdinaryEnd() async throws {
+        let environment = makeEnvironment()
+        let awake = AwakeRecorder()
+        let uploads = CloudDatabaseSaver.LiveUploads(environment: .init(stayAwake: { awake.hold($0) }, queue: environment))
+        let database = UUID()
+        let expiring = UUID()
+        let ending = UUID()
+        await uploads.begin(expiring, database: database)
+        await uploads.begin(ending, database: database)
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([expiring, ending], environment: environment), [expiring, ending])
+
+        awake.expire(0)
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([expiring, ending], environment: environment), [ending])
+        XCTAssertEqual(uploads.attempts(database: database), [expiring, ending])
+
+        let letGo = expectation(description: "The ended attempt lets go of its background time")
+        awake.onLetGo = { letGo.fulfill() }
+        uploads.end(expiring)
+        uploads.end(ending)
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([expiring, ending], environment: environment), [])
+        XCTAssertEqual(uploads.attempts(database: database), [])
+        await fulfillment(of: [letGo], timeout: 5)
+        XCTAssertEqual(awake.letGoCount, 1, "An expired hold was already ended by its expiry")
+    }
+
+    @MainActor
+    func test_liveUploads_takesNoLeaseWithoutBackgroundTimeOrWhenItEndsBeforeTheLease() async throws {
+        let environment = makeEnvironment()
+        let database = UUID()
+        let refused = CloudDatabaseSaver.LiveUploads(environment: .init(stayAwake: { _ in nil }, queue: environment))
+        let unheld = UUID()
+        await refused.begin(unheld, database: database)
+        XCTAssertEqual(refused.attempts(database: database), [unheld])
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([unheld], environment: environment), [])
+        refused.end(unheld)
+
+        let letGo = expectation(description: "A hold that expired before its lease is let go")
+        let expired = CloudDatabaseSaver.LiveUploads(environment: .init(stayAwake: { expire in
+            expire()
+            return { letGo.fulfill() }
+        }, queue: environment))
+        let late = UUID()
+        await expired.begin(late, database: database)
+        await fulfillment(of: [letGo], timeout: 5)
+        XCTAssertEqual(expired.attempts(database: database), [late])
+        XCTAssertEqual(PendingUploadQueue.leasedAttempts([late], environment: environment), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: attemptLeaseURL(late).path))
+        expired.end(late)
+    }
+
+    private func attemptLeaseURL(_ attempt: UUID) -> URL {
+        containerURL.appendingPathComponent("pending-upload-locks", isDirectory: true)
+            .appendingPathComponent(attempt.uuidString + PendingUploadQueue.attemptLeaseSuffix)
+    }
+
+    @MainActor private final class AwakeRecorder {
+        private var expiries: [@Sendable () -> Void] = []
+        private(set) var letGoCount = 0
+        var onLetGo: () -> Void = {}
+
+        func hold(_ expire: @escaping @Sendable () -> Void) -> (@MainActor @Sendable () -> Void)? {
+            expiries.append(expire)
+            return { [self] in
+                letGoCount += 1
+                onLetGo()
+            }
+        }
+
+        func expire(_ index: Int) { expiries[index]() }
+    }
+
     private func makeEnvironment(
         writeMarkerAtomically: (@Sendable (Data, URL) throws -> Void)? = nil,
         onDarwinNotification: (@Sendable () -> Void)? = nil
