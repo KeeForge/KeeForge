@@ -15,6 +15,12 @@ import SwiftUI
 /// metadata, file header, cloud sync — is identical, which is why this view
 /// exists instead of two that drift apart.
 struct DatabaseDetailsView: View {
+    /// A closure-destination link keeps its pushed view's `@State` across pops; a route pushes a fresh one.
+    private enum Route: Hashable {
+        case encryption
+        case encryptionSettings
+    }
+
     let reference: DatabaseReference
     /// Non-nil only when opened from an unlocked database. Nickname and
     /// read-only changes route through it so the open session refreshes its
@@ -88,6 +94,19 @@ struct DatabaseDetailsView: View {
             .macGroupedForm()
             .navigationTitle("Database Details")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .encryption:
+                    page("Encryption") {
+                        encryptionFactsSection
+                        encryptionSection
+                    }
+                case .encryptionSettings:
+                    if let sessionViewModel, let summary = fileInfo?.summary {
+                        EncryptionSettingsView(sessionViewModel: sessionViewModel, current: summary)
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
@@ -283,12 +302,7 @@ struct DatabaseDetailsView: View {
             }
             .accessibilityIdentifier("database-details.master-key.link")
 
-            NavigationLink {
-                page("Encryption") {
-                    encryptionFactsSection
-                    encryptionSection
-                }
-            } label: {
+            NavigationLink(value: Route.encryption) {
                 SettingsSummaryRow(
                     title: "Encryption",
                     systemImage: "lock",
@@ -304,36 +318,18 @@ struct DatabaseDetailsView: View {
                         cloudSyncSection(cloudState, metadata: metadata)
                     }
                 } label: {
-                    if PlatformDesign.followsIOSDesign {
-                        let status = listViewModel.status(for: reference)
-                        let pendingUploads = status.pendingUploadCount + status.pendingUploadConflictCount
-                        SettingsSummaryRow(
-                            title: "Cloud Sync",
-                            systemImage: "arrow.triangle.2.circlepath",
-                            summary: DatabaseSettingsSummary.cloudSync(
-                                cloudState,
-                                lastSyncedAt: metadata.lastSyncedAt,
-                                pendingUploadCount: status.pendingUploadCount
-                            ),
-                            needsAttention: cloudState.warningText != nil || pendingUploads > 0
-                        )
-                    } else {
-                        HStack {
-                            SettingsSummaryRow(
-                                title: "Cloud Sync",
-                                systemImage: "arrow.triangle.2.circlepath",
-                                summary: DatabaseSettingsSummary.cloudSync(cloudState, lastSyncedAt: metadata.lastSyncedAt)
-                            )
-
-                            Spacer()
-
-                            // The summary already says it in words.
-                            Circle()
-                                .fill(cloudState.warningText == nil ? Color.green : Color.orange)
-                                .frame(width: 8, height: 8)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                    let status = listViewModel.status(for: reference)
+                    let pendingUploads = status.pendingUploadCount + status.pendingUploadConflictCount
+                    SettingsSummaryRow(
+                        title: "Cloud Sync",
+                        systemImage: "arrow.triangle.2.circlepath",
+                        summary: DatabaseSettingsSummary.cloudSync(
+                            cloudState,
+                            lastSyncedAt: metadata.lastSyncedAt,
+                            pendingUploadCount: status.pendingUploadCount
+                        ),
+                        needsAttention: cloudState.warningText != nil || pendingUploads > 0
+                    )
                 }
                 .accessibilityIdentifier("database-details.cloud-sync.link")
             }
@@ -390,10 +386,6 @@ struct DatabaseDetailsView: View {
                 .accessibilityIdentifier("database-details.quick-launch-toggle")
         } header: {
             Text("Identity")
-        } footer: {
-            if PlatformDesign.followsIOSDesign == false {
-                Text("Quick Launch opens this database automatically on app launch.")
-            }
         }
     }
 
@@ -506,10 +498,6 @@ struct DatabaseDetailsView: View {
             }
         } header: {
             Text("Key File")
-        } footer: {
-            if PlatformDesign.followsIOSDesign == false {
-                Text("KeeForge remembers this key file and prefills it when unlocking. To change the key file the database requires, change the master key.")
-            }
         }
     }
 
@@ -527,10 +515,6 @@ struct DatabaseDetailsView: View {
                 }
                 .disabled(isReadOnly)
                 .accessibilityIdentifier("database-details.change-master-key")
-            } footer: {
-                if PlatformDesign.followsIOSDesign == false {
-                    Text("Changing the master key re-encrypts this database file with a new master password and/or key file.")
-                }
             }
         }
     }
@@ -539,19 +523,11 @@ struct DatabaseDetailsView: View {
     private var encryptionSection: some View {
         if let sessionViewModel {
             Section {
-                NavigationLink {
-                    if let summary = fileInfo?.summary {
-                        EncryptionSettingsView(sessionViewModel: sessionViewModel, current: summary)
-                    }
-                } label: {
+                NavigationLink(value: Route.encryptionSettings) {
                     Text("Change Encryption Settings…")
                 }
                 .disabled(isReadOnly || fileInfo?.summary == nil)
                 .accessibilityIdentifier("database-details.change-encryption-settings")
-            } footer: {
-                if PlatformDesign.followsIOSDesign == false {
-                    Text("Choose the cipher, key derivation, and compression this database file is saved with.")
-                }
             }
         }
     }
@@ -638,9 +614,8 @@ struct DatabaseDetailsView: View {
                 }
                 .disabled(isReadOnly)
                 .accessibilityIdentifier("database-details.import-passwords")
-            } footer: {
-                if PlatformDesign.followsIOSDesign == false {
-                    Text("Add logins from a password export file, such as the one the Passwords app creates.")
+                if PasskeyExportViewModel.isAvailable {
+                    PasskeyExportRow(session: sessionViewModel)
                 }
             }
         }
@@ -724,10 +699,6 @@ struct DatabaseDetailsView: View {
             }
         } header: {
             Text("Backups")
-        } footer: {
-            if PlatformDesign.followsIOSDesign == false {
-                Text("KeeForge keeps the last five backups it made before saving or replacing this database on this device.")
-            }
         }
     }
 
@@ -783,10 +754,6 @@ struct DatabaseDetailsView: View {
                 Text("This account is disconnected. KeeForge keeps the cached copy until you remove the database.")
             } else if currentReference.cloudSyncPolicy == .manual {
                 Text("KeeForge opens the copy saved on this device without checking the cloud. Use Sync Now in the unlocked database to get newer changes. Saving still checks the cloud copy first and stops if it changed. AutoFill uses the cached copy only.")
-            } else {
-                if PlatformDesign.followsIOSDesign == false {
-                    Text("Cloud databases are cached locally and refreshed whenever you open them in the main app. AutoFill uses the cached copy only.")
-                }
             }
         }
     }

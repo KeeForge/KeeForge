@@ -284,7 +284,7 @@ final class MacWorkspaceAlerts {
             case .conflict:
                 // The list's wording sends the user to open the database; this window merges in place.
                 alert.informativeText = String(
-                    localized: "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it."
+                    localized: "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it."
                 )
                 addButton(String(localized: "Merge Changes"), identifier: "pending-upload-push.merge", to: alert)
                 addButton(String(localized: "Cancel"), identifier: "pending-upload-push.cancel", to: alert)
@@ -386,7 +386,7 @@ final class MacWorkspaceAlerts {
             session.dismissCloudSyncOutcome()
             guard let provider, response == .alertFirstButtonReturn else { return }
             MacDatabaseStatusActions(session: session, presentation: presentation)
-                .perform(MacDatabaseStatus.Action.reconnect(provider: provider), from: window())
+                .perform(MacDatabaseStatus.Action.reconnect(provider: provider))
         case .pushFailure(let failure):
             presentation.dismissPushAlert()
             guard response == .alertFirstButtonReturn else { return }
@@ -394,9 +394,9 @@ final class MacWorkspaceAlerts {
             switch failure.kind {
             case .writeScopeRequired, .notAuthenticated:
                 guard let provider = session.databaseReference.cloudProviderKind?.displayName else { return }
-                actions.perform(MacDatabaseStatus.Action.reconnect(provider: provider), from: window())
+                actions.perform(MacDatabaseStatus.Action.reconnect(provider: provider))
             case .conflict:
-                actions.perform(MacDatabaseStatus.Notice.Action.mergePendingUploads, from: window())
+                actions.perform(MacDatabaseStatus.Notice.Action.mergePendingUploads)
             case .message:
                 break
             }

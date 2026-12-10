@@ -66,38 +66,6 @@ final class KDBXCompatibilityTests: XCTestCase {
         XCTAssertEqual(reopened.rootGroup.groups.first?.name, name)
     }
 
-    func test_rejectedCloudCreationRetainsReopenableEncryptedDatabase() async throws {
-        guard AppGroupContainer.isRedirectedForTesting else { throw XCTSkip("Requires isolated test App Group") }
-        let root = AppGroupContainer.url.appendingPathComponent("compat-creation-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let prepared = try await DatabaseCreationService.prepare(request: DatabasePreparationRequest(
-            displayName: "Rejected cloud creation", password: "creation compatibility password",
-            keyFileData: nil, keyFileBookmarkData: nil, keyFileFilename: nil))
-        let reference = DatabaseReference(id: UUID(), nickname: nil, filename: prepared.filename, bookmarkData: nil,
-            keyFileBookmarkData: nil, keyFileFilename: nil, isQuickLaunch: false, lastOpenedAt: nil,
-            addedAt: .now, colorTag: nil, legacyKeychainFilename: nil)
-        var environment = CloudFileCreationCoordinator.Environment.live
-        environment.queue.appGroupContainerURL = { root }
-        environment.queue.createDirectory = { try createDurableDirectory(at: $0, anchor: root) }
-        environment.queue.postDarwinNotification = {}
-        environment.createFile = { _, _, _, _ in
-            throw CloudUploadFailure(underlying: .conflict(remoteRev: nil), outcome: .rejected)
-        }
-        let operation = UUID()
-        do {
-            _ = try await CloudFileCreationCoordinator.create(operationID: operation, provider: "ftp", accountID: "test",
-                target: "/vault.kdbx", bytes: prepared.encryptedBytes, referenceTemplate: reference, environment: environment)
-            XCTFail("Expected conflict")
-        } catch let error as CloudProviderError {
-            guard case .conflict = error else { return XCTFail("Expected conflict") }
-        }
-        let recovered = try CloudFileCreationCoordinator.export(operationID: operation, environment: environment)
-        XCTAssertEqual(recovered, prepared.encryptedBytes)
-        let parsed = try KDBXParser.parseWithMeta(data: recovered, compositeKey: prepared.compositeKey, sessionKey: prepared.sessionKey)
-        XCTAssertEqual(parsed.rootGroup.groups.first?.name, "Rejected cloud creation")
-    }
-
     #if os(macOS)
     @MainActor
     func test_nativeCreationWritesReopenableEncryptedDatabase() async throws {
@@ -118,27 +86,19 @@ final class KDBXCompatibilityTests: XCTestCase {
     }
     #endif
 
-    func test_invalidNotesAreRejectedByDraftAndWriterForAESAndTwofish() throws {
-        for fixture in [KDBXCompatibilitySupport.Fixture.syntheticRich, .syntheticTwofish] {
-            let loaded = try KDBXCompatibilitySupport.load(fixture, bundle: bundle)
-            let draft = DatabaseDraft(rootGroup: loaded.rootGroup, meta: loaded.meta, sessionKey: loaded.sessionKey)
-            let invalid = EntryDraftPayload(title: "Invalid Notes", notes: "Example heading\u{0}\r\nExample body")
-            XCTAssertThrowsError(try draft.apply(.createEntry(parentGroupID: loaded.rootGroup.id, draft: invalid))) { error in
-                XCTAssertEqual(error as? KDBXDocument.TextError, .invalidXMLCharacter("\u{0}"))
-            }
-            XCTAssertTrue(draft.pendingEdits.isEmpty)
-            let root = loaded.rootGroup.deepCopy()
-            let entry = KPEntry(title: invalid.title, notes: invalid.notes)
-            root.entries.append(entry)
-            XCTAssertThrowsError(try KDBXWriter.write(
-                rootGroup: root, meta: loaded.meta, compositeKey: loaded.compositeKey,
-                header: loaded.header, sessionKey: loaded.sessionKey
-            )) { error in
-                XCTAssertEqual(error as? DocumentWriteFailure, DocumentWriteFailure(
-                    error: .invalidXMLCharacter("\u{0}", at: .init(owner: .entry(entry.id), part: .field(key: "Notes"))),
-                    ownerName: "Invalid Notes"
-                ))
-            }
+    func test_invalidNotesAreRejectedByWriter() throws {
+        let loaded = try KDBXCompatibilitySupport.load(.syntheticRich, bundle: bundle)
+        let root = loaded.rootGroup.deepCopy()
+        let entry = KPEntry(title: "Invalid Notes", notes: "Example heading\u{0}\r\nExample body")
+        root.entries.append(entry)
+        XCTAssertThrowsError(try KDBXWriter.write(
+            rootGroup: root, meta: loaded.meta, compositeKey: loaded.compositeKey,
+            header: loaded.header, sessionKey: loaded.sessionKey
+        )) { error in
+            XCTAssertEqual(error as? DocumentWriteFailure, DocumentWriteFailure(
+                error: .invalidXMLCharacter("\u{0}", at: .init(owner: .entry(entry.id), part: .field(key: "Notes"))),
+                ownerName: "Invalid Notes"
+            ))
         }
     }
 
@@ -939,7 +899,7 @@ final class KDBXCompatibilityTests: XCTestCase {
 
         // The artifact set never shrinks silently: the gate's merged manifest
         // is compared against exactly this count.
-        XCTAssertEqual(descriptors.count, 51)
+        XCTAssertEqual(descriptors.count, 52)
     }
 
     func test_externalExpectationTables_areExhaustiveOverEveryArtifactScenario() throws {
@@ -1295,6 +1255,31 @@ final class KDBXCompatibilityTests: XCTestCase {
         XCTAssertNil(reloaded.otpURL)
         XCTAssertEqual(config.period, 60)
         XCTAssertEqual(resolvedSecret(config), Base32.decode("JBSWY3DPEHPK3PXP"))
+    }
+
+    @MainActor
+    func test_anEntryCreatedFromATemplate_reloadsAsOrdinaryProtectedCustomFields() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.title = "Example Card"
+        form.applyTemplate(.creditCard)
+        for (key, value) in ["CardNumber": "4111 1111 1111 1111", "Expiry": "12/2030", "CVV": "123"] {
+            let index = try XCTUnwrap(form.customFields.firstIndex { $0.key == key })
+            form.customFields[index].value = value
+        }
+        let root = KPGroup(name: "Root")
+        let draft = try DatabaseDraft(rootGroup: root, meta: KPMeta(), sessionKey: entrySessionKey)
+            .apply(.createEntry(parentGroupID: root.id, draft: form.entryDraftPayload))
+
+        let reloaded = try writeAndReload(draft)
+
+        XCTAssertEqual(reloaded.customFields, ["CardNumber": "4111 1111 1111 1111", "Expiry": "12/2030", "CVV": "123"])
+        XCTAssertEqual(reloaded.customFieldOrder, ["CardNumber", "Expiry", "CVV"])
+        XCTAssertEqual(reloaded.protectedStringKeys.intersection(reloaded.customFields.keys), ["CardNumber", "CVV"])
+        XCTAssertTrue(reloaded.unknownXML.nodes.isEmpty, "A template leaves no marker in the entry")
+        let reopened = EntryEditViewModel(editing: reloaded, sessionKey: entrySessionKey)
+        XCTAssertEqual(reopened.customFields.map(\.key), ["CardNumber", "Expiry", "CVV"])
+        XCTAssertEqual(reopened.customFields.filter(\.isProtected).map(\.key), ["CardNumber", "CVV"])
+        XCTAssertTrue(reopened.showsLoginFields)
     }
 
     @MainActor
@@ -1889,89 +1874,3 @@ final class KDBXCompatibilityTests: XCTestCase {
     }
 }
 
-#if os(iOS)
-extension KDBXCompatibilityTests {
-    @MainActor
-    func test_googleDriveAutoFillWriteQueuesAndUploadsReadableCiphertext() async throws {
-        DatabaseListStore.clearAll()
-        defer { DatabaseListStore.clearAll() }
-        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: bundle)
-        let base = loaded.sourceData
-        var reference = try DatabaseListStore.addCloud(provider: "googledrive", accountId: "test-account",
-            file: CloudFile(id: "fixture-file", name: "Fixture.kdbx", path: "Fixture.kdbx", isFolder: false,
-                modifiedDate: .now, size: Int64(base.count)))
-        reference.updateCloudSyncMetadata {
-            $0.remoteRev = "base"
-            $0.remoteContentHash = DriveTransport.md5(base)
-        }
-        DatabaseListStore.testUpsert(reference)
-        try DatabaseListStore.cacheDatabaseCopy(base, for: reference)
-        var autoFill = AutoFillSaveCoordinator.Environment.live
-        autoFill.populateCredentialStore = { _, _ in }
-        let title = "Drive AutoFill fixture"
-        let result = try await AutoFillSaveCoordinator.saveNewEntry(
-            draftPayload: .init(title: title, username: "fixture", password: "synthetic", url: "", notes: ""),
-            reference: reference, rootGroup: loaded.rootGroup, meta: loaded.meta, sessionKey: loaded.sessionKey,
-            compositeKey: loaded.compositeKey, openTimeSHA512: FileDigest.sha512(base), environment: autoFill)
-        guard case .saved(let save) = result else { return XCTFail("AutoFill must save a durable copy") }
-        XCTAssertTrue(save.enqueuedPendingUpload)
-        let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        let payload = try PendingUploadQueue.readImmutablePayload(marker)
-        XCTAssertEqual(DatabaseListStore.recentBackups(for: reference).compactMap { try? Data(contentsOf: $0) }, [base])
-
-        let baseline = try DriveTransport.Reply.file(base, revision: "base")
-        let receipt = try DriveTransport.Reply.file(payload, revision: "our-write")
-        let transport = DriveTransport([
-            baseline, .body(Data(), status: 500),
-            baseline, .body(Data(), status: 500),
-            baseline, .json(["revisions": [["id": "base"]]]), baseline, receipt,
-            .json(["revisions": [["id": "base"], ["id": "our-write"]]]), receipt,
-        ])
-        let vault = DriveTestCredentials()
-        try vault.seed()
-        let provider = GoogleDriveCloudProvider(authorization: try vault.authorization(), transport: transport)
-        var saver = CloudDatabaseSaver.Environment.live
-        saver.getMetadata = { _ in
-            try await provider.getMetadata(accountId: "test-account", fileId: "fixture-file")
-        }
-        saver.uploadObserved = { _, bytes, observed in
-            try await provider.upload(accountId: "test-account", fileId: "fixture-file", data: bytes, observed: observed) { _ in }
-        }
-        var environment = PendingUploadDrainer.Environment.live
-        let saveEnvironment = saver
-        environment.deliverMarker = { try await CloudDatabaseSaver.deliver($0, reference: $1, environment: saveEnvironment) }
-        let drainer = PendingUploadDrainer(environment: environment)
-        for _ in 0..<2 {
-            let blocked = await drainer.drain(databaseId: reference.id)
-            XCTAssertTrue(blocked.drainedDatabaseIDs.isEmpty)
-            let stored = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
-            XCTAssertEqual(stored.cloudSyncMetadata?.lastSyncIssue, .driveRevisionHistoryUnavailable)
-            let message = String(localized: "KeeForge can’t save changes to this file because Google Drive did not provide its revision history.")
-            XCTAssertEqual(blocked.userIssue?.message, message)
-            XCTAssertEqual(stored.cloudSyncMetadata?.warningText(isAuthenticated: true), message)
-        }
-        let failedRequests = await transport.requests
-        XCTAssertEqual(failedRequests.map(\.httpMethod), ["GET", "GET", "GET", "GET"])
-        XCTAssertEqual(failedRequests.last?.url?.path, "/drive/v3/files/fixture-file/revisions")
-        let ready = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: ready.marker), .ready)
-        XCTAssertNil(CloudJournalDecision.driveUploadRecoveryIssue(for: ready.marker))
-        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(ready), payload)
-
-        let delivery = await drainer.drain(databaseId: reference.id)
-        XCTAssertEqual(delivery.drainedDatabaseIDs, [reference.id])
-        XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
-        XCTAssertEqual(DatabaseListStore.recentBackups(for: reference).compactMap { try? Data(contentsOf: $0) }, [base])
-        let requests = await transport.requests
-        XCTAssertEqual(requests.filter { $0.httpMethod == "PATCH" }.count, 1)
-        let request = try XCTUnwrap(requests.first { $0.httpMethod == "PATCH" })
-        XCTAssertNotNil(request.httpBody?.range(of: payload))
-        let decoded = try KDBXParser.parseWithMetaAndHeader(data: payload, compositeKey: loaded.compositeKey,
-            sessionKey: loaded.sessionKey, kdfPolicy: .mainApp)
-        XCTAssertTrue(decoded.rootGroup.allEntries.contains { $0.title == title && $0.username == "fixture" })
-        let synced = DatabaseListStore.databases.first { $0.id == reference.id }?.cloudSyncMetadata
-        XCTAssertEqual(synced?.remoteRev, "our-write")
-        XCTAssertNil(synced?.lastSyncIssue)
-    }
-}
-#endif

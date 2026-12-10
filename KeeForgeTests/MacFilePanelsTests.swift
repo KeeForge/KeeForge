@@ -121,7 +121,7 @@ final class MacFilePanelsTests: XCTestCase {
         let imported = await panels.chooseImportFile()
         let key = await panels.saveKeyFile(suggestedName: "new.keyx")
         let copy = await panels.saveDatabaseCopy(suggestedName: "copy.kdbx")
-        let created = await panels.saveNewDatabase(suggestedName: "new.kdbx")
+        let created = await panels.saveDatabaseCopy(suggestedName: "new.kdbx")
         XCTAssertEqual([imported, key, copy, created], [url, url, url, url])
         XCTAssertEqual(names, ["new.keyx", "copy.kdbx", "new.kdbx"])
         XCTAssertEqual(types, [[.data], DocumentPickerService.databasePickerContentTypes, DocumentPickerService.databasePickerContentTypes])
@@ -158,14 +158,16 @@ private final class PanelSession: MacUnlockSession {
     var biometricUnlockAvailability: DatabaseViewModel.BiometricUnlockAvailability = .none
     var canRelinkDatabaseFile = false
     var keyFileAssociation: MacKeyFileAssociation?
+    var databaseReference = MacLockedPageFixtures.reference(filename: "vault.kdbx")
     private(set) var relinked: [URL] = []
     private(set) var unlockedWith: [(password: String, keyFileData: Data?)] = []
 
-    func unlock(password: String, keyFileData: Data?) async {
+    func unlock(password: String, keyFileData: Data?) async -> Bool {
         unlockedWith.append((password, keyFileData))
         state = .error(DatabaseOpenFailure(title: "Couldn't Unlock Database", summary: "Wrong key", technicalDetails: "",
             errorCode: "auth.invalid_credentials", category: .authentication, countsTowardFailedAttempts: true,
             canChooseDifferentFile: false))
+        return false
     }
 
     func unlockWithBiometrics() async -> DatabaseViewModel.BiometricUnlockOutcome { .cancelled }

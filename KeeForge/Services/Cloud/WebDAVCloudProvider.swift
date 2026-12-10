@@ -98,7 +98,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
             Self.makeCloudFile(from: $0, folderPath: path, includesAllFiles: includesAllFiles)
         }
         let filtered = Self.filter(files: files, query: query)
-        return filtered.sorted(by: Self.sortCloudFiles)
+        return filtered.sorted(by: CloudFile.folderFirstByName)
     }
 
     // MARK: - Download
@@ -251,6 +251,13 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         catch let error as CloudProviderError { throw CloudUploadFailure(underlying: error, outcome: .notDispatched) }
         catch { throw CloudCreationNotDispatched(underlying: error) }
         let fileURL = Self.url(forFileId: path, base: context.baseURL)
+
+        // URLSession may resend a PUT whose response was lost, so a 412 cannot prove the name
+        // was taken before this write. Only a name found before any PUT proves the conflict.
+        if let probe = try? await client.probe(url: fileURL, credential: context.credential), probe.statusCode == 207,
+           let existing = try? WebDAVPropfindParser.parse(data: probe.data, requestURL: fileURL, includeSelf: true), !existing.isEmpty {
+            throw CloudUploadFailure(underlying: .conflict(remoteRev: nil), outcome: .rejected)
+        }
 
         let response = try await send {
             try await $0.put(
@@ -491,12 +498,5 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         }
         let lowered = query.lowercased()
         return files.filter { $0.name.lowercased().contains(lowered) }
-    }
-
-    private static func sortCloudFiles(_ lhs: CloudFile, _ rhs: CloudFile) -> Bool {
-        if lhs.isFolder != rhs.isFolder {
-            return lhs.isFolder && !rhs.isFolder
-        }
-        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
     }
 }

@@ -21,6 +21,7 @@ struct EntryEditView: View {
 
     @State private var isTOTPSecretVisible: Bool
     @State private var revealedCustomFieldIDs: Set<UUID> = []
+    @State private var revealedStandardFields: Set<ProtectedStandardField> = []
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var customFieldNameWidth: CGFloat = 120
     /// Fields whose name is wider than the name column, so it sits above the value.
@@ -82,21 +83,23 @@ struct EntryEditView: View {
                 }
             }
 
-            Section("One-Time Password") {
-                if isTOTPConfigurationVisible {
-                    totpConfigurationRows
-                } else {
-                    totpEntryPathRows
+            if formViewModel.showsLoginFields {
+                Section("One-Time Password") {
+                    if isTOTPConfigurationVisible {
+                        totpConfigurationRows
+                    } else {
+                        totpEntryPathRows
+                    }
                 }
             }
 
             Section("Notes") {
-                TextEditor(text: $formViewModel.notes)
-                    .frame(minHeight: 180)
-                    .accessibilityIdentifier("entry-edit.notes-field")
+                notesEditor
             }
 
-            customFieldsSection
+            if leadsWithTemplateFields == false {
+                customFieldsSection
+            }
 
             EntryEditAttachmentsSection(
                 formViewModel: formViewModel,
@@ -296,6 +299,7 @@ struct EntryEditView: View {
             isPasswordVisible = false
             isTOTPSecretVisible = false
             revealedCustomFieldIDs = []
+            revealedStandardFields = []
             if ownsCoordinator { coordinator.deactivate() }
         }
         .alert(
@@ -360,6 +364,67 @@ struct EntryEditView: View {
             reason: String(localized: "View password"),
             isCurrentSource: { formViewModel.password == password }
         )
+    }
+
+    private func standardFieldVisibility(_ field: ProtectedStandardField) -> Binding<Bool> {
+        Binding(
+            get: { revealedStandardFields.contains(field) },
+            set: { isVisible in
+                if isVisible {
+                    revealedStandardFields.insert(field)
+                } else {
+                    revealedStandardFields.remove(field)
+                }
+            }
+        )
+    }
+
+    private func toggleStandardFieldVisibility(_ field: ProtectedStandardField) {
+        let value = formViewModel.value(of: field)
+        toggleProtectedFieldVisibility(
+            standardFieldVisibility(field),
+            reason: String(localized: "View protected field"),
+            isCurrentSource: { formViewModel.value(of: field) == value }
+        )
+    }
+
+    /// A protected Notes stays out of the editor until revealed: a masked multi-line field cannot be edited in place.
+    @ViewBuilder
+    private var notesEditor: some View {
+        if formViewModel.isProtected(.notes) && revealedStandardFields.contains(.notes) == false {
+            HStack(spacing: 12) {
+                Text(verbatim: PasswordVisualStyle.concealedText)
+                    .font(.body.monospaced())
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(Text("Notes"))
+                    .accessibilityIdentifier("entry-edit.notes-field")
+                notesVisibilityButton
+            }
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                TextEditor(text: $formViewModel.notes)
+                    .frame(minHeight: 180)
+                    .accessibilityIdentifier("entry-edit.notes-field")
+                if formViewModel.isProtected(.notes) {
+                    notesVisibilityButton
+                }
+            }
+        }
+    }
+
+    private var notesVisibilityButton: some View {
+        let isVisible = revealedStandardFields.contains(.notes)
+        let title = String(localized: "Notes")
+        return Button {
+            toggleStandardFieldVisibility(.notes)
+        } label: {
+            Image(systemName: isVisible ? "eye.slash.fill" : "eye.fill")
+                .frame(width: 30, height: 30)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(isVisible ? "Hide \(title)" : "Show \(title)")
+        .accessibilityIdentifier("entry-edit.notes-visibility-button")
     }
 
     private func toggleTOTPSecretVisibility() {
@@ -904,10 +969,18 @@ struct EntryEditView: View {
     @ViewBuilder
     private var basicsSections: some View {
         Section("Basics") {
+            if formViewModel.offersTemplates {
+                templatePicker
+            }
             identityFields
         }
-        Section {
-            urlFields
+        if leadsWithTemplateFields {
+            customFieldsSection
+        }
+        if formViewModel.showsLoginFields {
+            Section {
+                urlFields
+            }
         }
         Section("Tags") {
             tagFieldContent
@@ -922,11 +995,47 @@ struct EntryEditView: View {
                 .accessibilityIdentifier("entry-edit.title-field")
         }
 
+        if formViewModel.showsLoginFields {
+            loginFields
+        }
+    }
+
+    /// A template's own fields are what the entry is for, so they come right after the title.
+    private var leadsWithTemplateFields: Bool {
+        formViewModel.template.fields.isEmpty == false
+    }
+
+    private var templatePicker: some View {
+        Picker("Type", selection: Binding(
+            get: { formViewModel.template },
+            set: { formViewModel.applyTemplate($0) }
+        )) {
+            ForEach(EntryTemplate.allCases) { template in
+                Text(template.displayName).tag(template)
+            }
+        }
+        .accessibilityIdentifier("entry-edit.template")
+    }
+
+    @ViewBuilder
+    private var loginFields: some View {
         basicFieldRow("Username", inline: true) {
-            TextField("Username", text: $formViewModel.username)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("entry-edit.username-field")
+            if formViewModel.isProtected(.username) {
+                PasswordInputRow(
+                    title: String(localized: "Username"),
+                    text: $formViewModel.username,
+                    isVisible: standardFieldVisibility(.username),
+                    fieldAccessibilityIdentifier: "entry-edit.username-field",
+                    visibilityAccessibilityIdentifier: "entry-edit.username-visibility-button",
+                    onVisibilityToggle: { toggleStandardFieldVisibility(.username) },
+                    usesPasswordAutoFill: false
+                )
+            } else {
+                TextField("Username", text: $formViewModel.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("entry-edit.username-field")
+            }
         }
 
         basicFieldRow("Password") {
@@ -956,12 +1065,24 @@ struct EntryEditView: View {
     @ViewBuilder
     private var urlFields: some View {
         basicFieldRow("URL", inline: true) {
-            TextField("URL", text: $formViewModel.url)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .textContentType(.URL)
-                .accessibilityIdentifier("entry-edit.url-field")
+            if formViewModel.isProtected(.url) {
+                PasswordInputRow(
+                    title: String(localized: "URL"),
+                    text: $formViewModel.url,
+                    isVisible: standardFieldVisibility(.url),
+                    fieldAccessibilityIdentifier: "entry-edit.url-field",
+                    visibilityAccessibilityIdentifier: "entry-edit.url-visibility-button",
+                    onVisibilityToggle: { toggleStandardFieldVisibility(.url) },
+                    usesPasswordAutoFill: false
+                )
+            } else {
+                TextField("URL", text: $formViewModel.url)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .accessibilityIdentifier("entry-edit.url-field")
+            }
         }
 
         additionalURLRows

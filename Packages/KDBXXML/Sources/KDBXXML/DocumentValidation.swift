@@ -106,8 +106,9 @@ extension KDBXDocument {
 
     private static func check(_ unknownXML: OpaqueXMLNodes, owner: Location.Owner) throws {
         for node in unknownXML.nodes {
-            let written = XMLText.replacingProtectedValues(in: node.xml) { _ in "" }
-            try check(written, owner, .element(node.elementName))
+            if let scalar = XMLText.firstInvalidScalar(outsideProtectedValuesIn: node.xml) {
+                throw WriteError.invalidXMLCharacter(scalar, at: Location(owner: owner, part: .element(node.elementName)))
+            }
         }
     }
 

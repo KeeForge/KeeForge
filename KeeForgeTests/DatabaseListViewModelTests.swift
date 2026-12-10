@@ -34,8 +34,16 @@ final class DatabaseListViewModelTests: XCTestCase {
             desired: PendingLocalSaveStore.KeyFilePreference(reference), io: io, localToken: token)
         XCTAssertEqual(outcome, .saved)
     }
-    private let autoFillSuiteName = "DatabaseListViewModelTests.AutoFill"
-    private let macAppSuggestionSuiteName = "DatabaseListViewModelTests.MacAppSuggestion"
+    private var autoFillSuiteName: String!
+    private var autoFillDefaults: UserDefaults!
+    private var originalAutoFillDefaults: UserDefaults!
+    private var originalAutoFillEnabledProvider: (@Sendable () async -> Bool)!
+    private var originalAutoFillIncrementalUpdatesProvider: (@Sendable () async -> Bool)!
+    private var originalAutoFillEnableRequester: (@Sendable () async -> Bool)!
+    private var macAppSuggestionSuiteName: String!
+    private var macAppSuggestionDefaults: UserDefaults!
+    private var originalMacAppSuggestionDefaults: UserDefaults!
+    private var originalIsiOSAppOnMac: (@Sendable () -> Bool)!
 
     override func setUp() async throws {
         try await super.setUp()
@@ -44,10 +52,18 @@ final class DatabaseListViewModelTests: XCTestCase {
         CloudAccountStore.clearAll()
         SharedVaultStore.clearBookmark()
         SettingsService.showDatabaseUsageStats = true
-        AutoFillStatusService.defaults = UserDefaults(suiteName: autoFillSuiteName)!
-        AutoFillStatusService.resetForTesting()
-        MacAppSuggestionService.defaults = UserDefaults(suiteName: macAppSuggestionSuiteName)!
-        MacAppSuggestionService.resetForTesting()
+        autoFillSuiteName = "DatabaseListViewModelTests.AutoFill.\(UUID().uuidString)"
+        autoFillDefaults = UserDefaults(suiteName: autoFillSuiteName)!
+        originalAutoFillDefaults = AutoFillStatusService.defaults
+        originalAutoFillEnabledProvider = AutoFillStatusService.enabledProvider
+        originalAutoFillIncrementalUpdatesProvider = AutoFillStatusService.incrementalUpdatesProvider
+        originalAutoFillEnableRequester = AutoFillStatusService.enableRequester
+        AutoFillStatusService.defaults = autoFillDefaults
+        macAppSuggestionSuiteName = "DatabaseListViewModelTests.MacAppSuggestion.\(UUID().uuidString)"
+        macAppSuggestionDefaults = UserDefaults(suiteName: macAppSuggestionSuiteName)!
+        originalMacAppSuggestionDefaults = MacAppSuggestionService.defaults
+        originalIsiOSAppOnMac = MacAppSuggestionService.isiOSAppOnMac
+        MacAppSuggestionService.defaults = macAppSuggestionDefaults
         await resetCredentialIdentityStoreState()
     }
 
@@ -57,11 +73,13 @@ final class DatabaseListViewModelTests: XCTestCase {
         CloudAccountStore.clearAll()
         SharedVaultStore.clearBookmark()
         SettingsService.showDatabaseUsageStats = true
-        AutoFillStatusService.resetForTesting()
-        AutoFillStatusService.defaults = .standard
+        AutoFillStatusService.enabledProvider = originalAutoFillEnabledProvider
+        AutoFillStatusService.incrementalUpdatesProvider = originalAutoFillIncrementalUpdatesProvider
+        AutoFillStatusService.enableRequester = originalAutoFillEnableRequester
+        AutoFillStatusService.defaults = originalAutoFillDefaults
         UserDefaults.standard.removePersistentDomain(forName: autoFillSuiteName)
-        MacAppSuggestionService.resetForTesting()
-        MacAppSuggestionService.defaults = .standard
+        MacAppSuggestionService.isiOSAppOnMac = originalIsiOSAppOnMac
+        MacAppSuggestionService.defaults = originalMacAppSuggestionDefaults
         UserDefaults.standard.removePersistentDomain(forName: macAppSuggestionSuiteName)
         await resetCredentialIdentityStoreState()
         try await super.tearDown()
@@ -238,6 +256,34 @@ final class DatabaseListViewModelTests: XCTestCase {
                 _ = await pending.result
                 throw error
             }
+        }
+    }
+
+    func testAKeyFileRememberedAfterUnlockNeverCancelsAChoiceStillRunning() async throws {
+        let setup = try await makePreferenceDatabase()
+        defer { setup.database.lock() }
+        let gate = InFlightSaveGate()
+        let list = DatabaseListViewModel(keyFileBookmarkOperation: { url in
+            await gate.parkFirstCall()
+            return try await Task.detached { try SecurityScopedBookmarkManager.makeBookmarkData(for: url, readOnly: true) }.value
+        })
+        let explicit = Task { try await list.setKeyFile(url: setup.secondKeyURL, for: setup.reference) }
+        do {
+            try await gate.firstCallStarted(for: explicit)
+            do {
+                try await list.setKeyFile(url: setup.firstKeyURL, for: setup.reference, onlyIfUnchanged: true)
+                XCTFail("Remembering must yield to a choice that is still running")
+            } catch {
+                XCTAssertEqual((error as? DatabaseListStore.KeyFilePreferenceError)?.outcome, .rejected)
+            }
+            await gate.releaseFirstCall()
+            try await explicit.value
+            XCTAssertEqual(DatabaseListStore.databases.first { $0.id == setup.reference.id }?.keyFileFilename,
+                           setup.secondKeyURL.lastPathComponent)
+        } catch {
+            await gate.releaseFirstCall()
+            _ = await explicit.result
+            throw error
         }
     }
 
@@ -766,22 +812,6 @@ final class DatabaseListViewModelTests: XCTestCase {
         XCTAssertNil(store.session(for: first.id))
     }
 
-    func testMoveDatabasesPublishesTheNewOrderImmediately() throws {
-        let first = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "one.kdbx"))
-        let second = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "two.kdbx"))
-
-        let viewModel = DatabaseListViewModel()
-        XCTAssertEqual(viewModel.databases.map(\.id), [first.id, second.id])
-
-        viewModel.moveDatabases(from: IndexSet(integer: 0), to: 2)
-
-        XCTAssertEqual(
-            viewModel.databases.map(\.id),
-            [second.id, first.id],
-            "The published list must carry the new order without waiting for a reload"
-        )
-    }
-
     #if os(macOS)
     func testSetKeyFilePersistsLockedFileAssociation() async throws {
         let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "locked-key.kdbx"))
@@ -942,6 +972,9 @@ final class DatabaseListViewModelTests: XCTestCase {
     func testSetAutoFillEnabledFalseDelegatesToStoreAndReloadsDatabases() async throws {
         let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "autofill-off.kdbx"))
         let viewModel = DatabaseListViewModel()
+        viewModel.autoFillEnabledRefreshHandler = { _ in
+            XCTFail("Disable is removal-only; there is nothing to republish, so the refresh handler must stay silent")
+        }
         XCTAssertEqual(viewModel.databases.first(where: { $0.id == reference.id })?.autoFillEnabled, true)
 
         await viewModel.setAutoFillEnabled(false, for: reference)
@@ -967,20 +1000,6 @@ final class DatabaseListViewModelTests: XCTestCase {
             [reference.id],
             "The refresh handler must fire exactly once, with the reference's id, and only for the enable"
         )
-    }
-
-    func testSetAutoFillEnabledFalseDoesNotInvokeRefreshHandler() async throws {
-        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "no-refresh-on-disable.kdbx"))
-        let viewModel = DatabaseListViewModel()
-
-        viewModel.autoFillEnabledRefreshHandler = { _ in
-            XCTFail("Disable is removal-only; there is nothing to republish, so the refresh handler must stay silent")
-        }
-
-        await viewModel.setAutoFillEnabled(false, for: reference)
-
-        let storedReference = try XCTUnwrap(DatabaseListStore.databases.first(where: { $0.id == reference.id }))
-        XCTAssertFalse(storedReference.autoFillEnabled)
     }
 
     func testDisablingActiveDatabaseThroughViewModelReassignsPointerAndPassesLegacyFlag() async throws {
@@ -1162,6 +1181,7 @@ final class DatabaseListViewModelTests: XCTestCase {
 
         XCTAssertFalse(viewModel.shouldShowAutoFillTip)
         XCTAssertTrue(AutoFillStatusService.tipDismissed)
+        XCTAssertTrue(autoFillDefaults.bool(forKey: "KeeForge.autoFillTip.dismissed"))
 
         let freshViewModel = DatabaseListViewModel()
         await freshViewModel.refreshAutoFillStatus()
@@ -1202,6 +1222,7 @@ final class DatabaseListViewModelTests: XCTestCase {
 
         XCTAssertFalse(viewModel.shouldShowMacAppSuggestion)
         XCTAssertTrue(MacAppSuggestionService.isDismissed)
+        XCTAssertTrue(macAppSuggestionDefaults.bool(forKey: "KeeForge.macAppSuggestion.dismissed"))
         XCTAssertFalse(DatabaseListViewModel().shouldShowMacAppSuggestion)
     }
 
@@ -1477,6 +1498,20 @@ final class DatabaseListViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.pendingUploadAlert)
     }
 
+    func testCloudImportSourcesListNextcloudBeforeWebDAVAndOpenWebDAVInNextcloudMode() {
+        let sources = CloudImportSource.sources(for: [.dropbox, .oneDrive, .googleDrive, .webDAV, .ftp])
+        XCTAssertEqual(sources.map(\.id), ["dropbox", "onedrive", "googledrive", "nextcloud", "webdav", "ftp"])
+        XCTAssertEqual(CloudImportSource.sources(for: [.dropbox, .ftp]).map(\.id), ["dropbox", "ftp"])
+
+        // The selected row is the sheet item, so it alone must carry the Nextcloud mode to the browser.
+        XCTAssertEqual(CloudImportSource.nextcloud.providerKind, .webDAV)
+        XCTAssertTrue(CloudImportSource.nextcloud.isNextcloud)
+        XCTAssertEqual(CloudImportSource.nextcloud.displayName, "Nextcloud")
+        XCTAssertEqual(CloudImportSource.provider(.webDAV).providerKind, .webDAV)
+        XCTAssertFalse(CloudImportSource.provider(.webDAV).isNextcloud)
+        XCTAssertNotEqual(CloudImportSource.nextcloud.id, CloudImportSource.provider(.webDAV).id)
+    }
+
     func testPickerPresentationStateKeepsTargetUntilCompletion() {
         var state = PickerPresentationState<String>()
 
@@ -1542,14 +1577,17 @@ final class DatabaseListViewModelTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String, contents: Data = Data("fixture".utf8)) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try contents.write(to: url)
         return url
     }

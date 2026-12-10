@@ -1,8 +1,7 @@
 import SwiftUI
 
 struct FaviconView: View {
-    let url: String?
-    let iconID: Int
+    let entry: KPEntry
     let size: CGFloat
     /// Image data of the entry's custom icon from `Meta/CustomIcons`. Takes
     /// precedence over favicons and the standard-icon fallback.
@@ -15,17 +14,12 @@ struct FaviconView: View {
         customIconData.flatMap { PlatformImage(data: $0) }
     }
 
-    private var domain: String? {
-        guard let url else { return nil }
-        return FaviconService.extractDomain(from: url)
-    }
-
     private var showFavicons: Bool {
         SettingsService.showWebsiteIcons
     }
 
     private var requestedDomain: String? {
-        customIconData == nil && showFavicons ? domain : nil
+        customIconData == nil && showFavicons ? entry.faviconDomain : nil
     }
 
     var body: some View {
@@ -65,8 +59,16 @@ struct FaviconView: View {
     }
 
     private var fallbackIcon: some View {
-        StandardIconView(iconID: iconID)
+        StandardIconView(iconID: entry.iconID)
             .font(.system(size: size * 0.6))
+    }
+}
+
+extension DatabaseViewModel {
+    /// The entry's custom icon, decoded once per icon until the session locks.
+    func customIcon(for entry: KPEntry) -> PlatformImage? {
+        guard let uuid = entry.customIconUUID, let data = customIconData(for: entry) else { return nil }
+        return customIconImages.image(for: uuid, data: data) { PlatformImage(data: $0) }
     }
 }
 
@@ -74,20 +76,20 @@ struct FaviconView: View {
 /// on and the entry has no custom icon.
 struct FaviconEntryIconView: View {
     let entry: KPEntry
-    var customIconData: Data? = nil
+    var customIcon: PlatformImage? = nil
     var size: CGFloat = Theme.Size.entryIcon
 
     @State private var loader = FaviconLoadModel()
 
     private var requestedDomain: String? {
-        guard customIconData == nil, SettingsService.showWebsiteIcons else { return nil }
-        return FaviconService.extractDomain(from: entry.url)
+        guard customIcon == nil, SettingsService.showWebsiteIcons else { return nil }
+        return entry.faviconDomain
     }
 
     var body: some View {
         EntryIconView(
             entry: entry,
-            customIconData: customIconData,
+            customIcon: customIcon,
             favicon: loader.domain == requestedDomain ? loader.image : nil,
             size: size
         )

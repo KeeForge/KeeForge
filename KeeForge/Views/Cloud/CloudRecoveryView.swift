@@ -3,6 +3,7 @@ import SwiftUI
 struct CloudRecoveryView: View {
     @State private var uploads: [PendingUploadQueue.StoredMarker] = []
     @State private var creations: [PendingUploadQueue.StoredCreation] = []
+    @State private var unreadableCreations: [PendingUploadQueue.UnreadableCreation] = []
     @State private var creationLifetime: CloudCreationLifetime
     @State private var references: [UUID: DatabaseReference] = [:]
     @State private var failure: String?
@@ -11,6 +12,7 @@ struct CloudRecoveryView: View {
     @State private var document = KDBXExportDocument(data: Data())
     @State private var filename = "KeeForge.kdbx"
     @State private var creationToDiscard: PendingUploadQueue.StoredCreation?
+    @State private var unreadableToRemove: PendingUploadQueue.UnreadableCreation?
 
     init(creationLifetime: CloudCreationLifetime = CloudCreationLifetime()) {
         _creationLifetime = State(initialValue: creationLifetime)
@@ -58,6 +60,23 @@ struct CloudRecoveryView: View {
                     }
                 }
             }
+            ForEach(unreadableCreations, id: \.name) { record in
+                Section("Unreadable Cloud Creation") {
+                    Text("KeeForge can't read this cloud creation record. Export its encrypted copy if you need it, then discard the record.")
+                    if record.hasPayload {
+                        Button("Export Encrypted Copy") {
+                            perform { (try PendingUploadQueue.readUnreadableCreationPayload(record), "KeeForge copy \(record.name).kdbx") }
+                        }
+                        .macPlainRowButton()
+                        .accessibilityIdentifier("cloud.recovery.unreadable.\(record.name).export")
+                    }
+                    if record.contents != nil {
+                        Button("Discard Changes", role: .destructive) { unreadableToRemove = record }
+                            .macPlainRowButton()
+                            .accessibilityIdentifier("cloud.recovery.unreadable.\(record.name).discard")
+                    }
+                }
+            }
             ForEach(uploads, id: \.id) { stored in
                 Section(references[stored.marker.databaseId]?.displayName ?? stored.marker.detachedFilename ?? String(localized: "Cloud")) {
                     if let issue = CloudJournalDecision.driveUploadRecoveryIssue(for: stored.marker) {
@@ -85,6 +104,18 @@ struct CloudRecoveryView: View {
         ), presenting: creationToDiscard) { stored in
             Button("Discard Changes", role: .destructive) { discardCreation(stored) }
             Button("Cancel", role: .cancel) { creationToDiscard = nil }
+        } message: { stored in
+            if stored.intent.phase == .attempting {
+                Text("The cloud file may already exist. Discarding deletes this encrypted copy and frees its name on this device. Export it first if you want to keep it.")
+            } else {
+                Text("This encrypted copy will be deleted. Export it first if you want to keep it.")
+            }
+        }
+        .alert("Discard changes?", isPresented: Binding(
+            get: { unreadableToRemove != nil }, set: { if !$0 { unreadableToRemove = nil } }
+        ), presenting: unreadableToRemove) { record in
+            Button("Discard Changes", role: .destructive) { removeUnreadable(record) }
+            Button("Cancel", role: .cancel) { unreadableToRemove = nil }
         } message: { _ in
             Text("This encrypted copy will be deleted. Export it first if you want to keep it.")
         }
@@ -98,16 +129,16 @@ struct CloudRecoveryView: View {
         failure = nil
         do {
             let listing = try await Task.detached {
+                try? CloudFileCreationCoordinator.completeRegisteredCreations()
                 try? PendingUploadQueue.cleanCompletedCreationPayloads()
                 try? PendingUploadQueue.cleanCompletedConflictCopyAttempts()
                 return try PendingUploadQueue.listCreationsForRecovery()
             }.value
             creations = listing.records.filter { $0.intent.phase != .completed }
-            if listing.hasUnreadableRecords {
-                failure = String(localized: "The cloud recovery record is unavailable or has changed. Keep your encrypted copies and reopen Cloud Recovery.")
-            }
+            unreadableCreations = listing.unreadable
         } catch {
             creations = []
+            unreadableCreations = []
             failure = error.localizedDescription
         }
         references = await Task.detached {
@@ -118,8 +149,7 @@ struct CloudRecoveryView: View {
             uploads = try await Task.detached {
                 let records = try PendingUploadQueue.readJournal()
                 let legacyIDs = Set(records.filter {
-                    $0.marker.journalVersion == nil && $0.marker.binding == nil
-                        && $0.marker.isPayloadFinalized == true && $0.marker.intendedPayloadPath == nil
+                    $0.marker.journalVersion == nil && $0.marker.binding == nil && $0.marker.intendedPayloadPath == nil
                 }.map { $0.marker.databaseId })
                 for id in legacyIDs {
                     guard let reference = available[id] else { continue }
@@ -165,7 +195,26 @@ struct CloudRecoveryView: View {
             do {
                 try await Task.detached {
                     try lifetime.claim()
-                    try PendingUploadQueue.discardPreparedCreation(stored)
+                    try CloudFileCreationCoordinator.discard(stored)
+                }.value
+            } catch { failure = error.localizedDescription }
+            busy = false
+            let actionFailure = failure
+            await reload()
+            if let actionFailure { failure = actionFailure }
+        }
+    }
+
+    private func removeUnreadable(_ record: PendingUploadQueue.UnreadableCreation) {
+        unreadableToRemove = nil
+        busy = true
+        failure = nil
+        let lifetime = creationLifetime
+        Task {
+            do {
+                try await Task.detached {
+                    try lifetime.claim()
+                    try PendingUploadQueue.removeUnreadableCreation(record)
                 }.value
             } catch { failure = error.localizedDescription }
             busy = false

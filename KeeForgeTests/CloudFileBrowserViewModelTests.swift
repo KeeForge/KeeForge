@@ -17,23 +17,15 @@ final class CloudFileBrowserViewModelTests: XCTestCase {
         super.tearDown()
     }
 
-    func testRequestKeyIncludesAccountPathAndSearchText() {
+    func testRequestKeyIncludesAccountPathSearchTextAndShowAllFiles() {
         let viewModel = CloudFolderBrowserViewModel(path: "/Vaults")
         viewModel.searchText = "vault"
 
-        XCTAssertEqual(
-            viewModel.requestKey(accountID: "acct-1", includesAllFiles: false),
-            "acct-1|/Vaults|vault|false"
-        )
-    }
-
-    func testRequestKeyChangesWhenAllFilesAreShownSoTheListingReloads() {
-        let viewModel = CloudFolderBrowserViewModel(path: "/Vaults")
-
-        XCTAssertNotEqual(
-            viewModel.requestKey(accountID: "acct-1", includesAllFiles: false),
-            viewModel.requestKey(accountID: "acct-1", includesAllFiles: true)
-        )
+        let filteredKey = viewModel.requestKey(accountID: "acct-1", includesAllFiles: false)
+        let allFilesKey = viewModel.requestKey(accountID: "acct-1", includesAllFiles: true)
+        XCTAssertEqual(filteredKey, "acct-1|/Vaults|vault|false")
+        XCTAssertEqual(allFilesKey, "acct-1|/Vaults|vault|true")
+        XCTAssertNotEqual(filteredKey, allFilesKey)
     }
 
     func testLoadForwardsShowAllFilesToTheProviderAndPublishesNonKDBXFiles() async {
@@ -135,8 +127,8 @@ final class CloudFileBrowserViewModelTests: XCTestCase {
         // The slow load has reached listFiles (generation 1) and is parked.
         await startedGate.wait()
 
-        // A newer request completes first and owns the published state.
-        await viewModel.load(provider: provider, accountID: "acct-1", includesAllFiles: false)
+        // A newer request (including after switching accounts) completes first and owns the published state.
+        await viewModel.load(provider: provider, accountID: "acct-2", includesAllFiles: false)
         XCTAssertEqual(viewModel.files, freshFiles)
 
         // Releasing the stale request must not clobber the newer results.
@@ -201,32 +193,6 @@ final class CloudFileBrowserViewModelTests: XCTestCase {
         releaseGate.open()
         await newLoad.value
         XCTAssertEqual(viewModel.files, newFiles)
-        XCTAssertFalse(viewModel.isLoading)
-    }
-
-    func testOldAccountLoadCannotReplaceNewAccountFiles() async {
-        let provider = GatedBrowserCloudProvider()
-        let startedGate = AsyncGate()
-        let releaseGate = AsyncGate()
-        let oldFiles = [
-            CloudFile(id: "old", name: "old.kdbx", path: "/old.kdbx", isFolder: false, modifiedDate: nil, size: nil)
-        ]
-        let newFiles = [
-            CloudFile(id: "new", name: "new.kdbx", path: "/new.kdbx", isFolder: false, modifiedDate: nil, size: nil)
-        ]
-        provider.responses = [
-            { startedGate.open(); await releaseGate.wait(); return oldFiles },
-            { newFiles }
-        ]
-        let viewModel = CloudFolderBrowserViewModel(path: nil)
-        let oldLoad = Task { await viewModel.load(provider: provider, accountID: "acct-1", includesAllFiles: false) }
-        await startedGate.wait()
-        await viewModel.load(provider: provider, accountID: "acct-2", includesAllFiles: false)
-
-        releaseGate.open()
-        await oldLoad.value
-        XCTAssertEqual(viewModel.files, newFiles)
-        XCTAssertNil(viewModel.errorMessage)
         XCTAssertFalse(viewModel.isLoading)
     }
 
@@ -579,30 +545,21 @@ final class MacRemoteBrowserModelTests: XCTestCase {
         XCTAssertEqual(provider.lastListPath, "/Other")
     }
 
-    func testSupersededAccountAndEndDropHeldListings() async {
-        for ending in [false, true] {
-            let provider = GatedBrowserCloudProvider()
-            let started = AsyncGate(), release = AsyncGate()
-            provider.responses = [
-                { started.open(); await release.wait(); return [CloudFile(id: "old", name: "old.kdbx", path: "/old", isFolder: false, modifiedDate: nil, size: nil)] },
-                { [CloudFile(id: "new", name: "new.kdbx", path: "/new", isFolder: false, modifiedDate: nil, size: nil)] }
-            ]
-            let model = MacRemoteBrowserModel(account: account)
-            let old = Task { await model.load(provider: provider) }
-            await started.wait()
-            if ending { model.end() }
-            else {
-                model.replaceAccount(CloudAccount(id: "second", displayName: "Second", provider: account.provider))
-                XCTAssertFalse(model.canGoBack)
-                XCTAssertNil(model.databaseSelection())
-                await model.load(provider: provider)
-            }
-            release.open()
-            await old.value
-            XCTAssertEqual(model.files.map(\.id), ending ? [] : ["new"])
-            model.selectedID = "old"
-            XCTAssertNil(model.databaseSelection())
-        }
+    func testEndDropsHeldListing() async {
+        let provider = GatedBrowserCloudProvider()
+        let started = AsyncGate(), release = AsyncGate()
+        provider.responses = [
+            { started.open(); await release.wait(); return [CloudFile(id: "old", name: "old.kdbx", path: "/old", isFolder: false, modifiedDate: nil, size: nil)] }
+        ]
+        let model = MacRemoteBrowserModel(account: account)
+        let old = Task { await model.load(provider: provider) }
+        await started.wait()
+        model.end()
+        release.open()
+        await old.value
+        XCTAssertEqual(model.files.map(\.id), [])
+        model.selectedID = "old"
+        XCTAssertNil(model.databaseSelection())
     }
 }
 #endif

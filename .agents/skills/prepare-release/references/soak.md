@@ -36,6 +36,23 @@ Two habits keep this honest when the targets are relaxed:
   the `v{version}` tag message ([post-approval shipped tag](../../ship-release/SKILL.md#create-the-shipped-tag-after-review-approval-and-final-go)). This costs nothing and makes the pattern visible over several
   releases, which is the thing worth knowing.
 
+Also check performance on real hardware during the soak and report it with the four numbers. Like
+the soak targets these inform the go decision; the blocking check is the
+[performance gate](candidate.md#run-the-performance-gate):
+
+- **Signposts on a device.** Profile the candidate's Release build on the slowest supported iPhone
+  you have, with a large test database (never a personal one), following "Profiling unlock, save,
+  and lock" in `docs/performance.md`: unlock, edit, save, lock, and fill once with AutoFill. Report
+  the longest `Unlock decrypt and parse`, `Save`, `Lock`, and `Derived state rebuild` intervals, and
+  any main-thread interval over 100 ms. Compare them with the previous release's numbers in
+  `docs/performance.md` when it records them; a phase that grew by more than a quarter is a finding
+  to explain before shipping.
+- **Xcode Organizer.** Review Metrics and Reports for the previous shipped version and for this
+  candidate's TestFlight builds once data has arrived ("After a release: Xcode Organizer" in
+  `docs/performance.md`): new hang signatures in unlock, save, lock, or AutoFill, and the
+  90th-percentile launch time and memory against the previous version. TestFlight metrics are often
+  below Apple's reporting threshold during a soak; say "no data yet" rather than "no regressions".
+
 Watch all three feedback channels: screenshot feedback, Send Beta Feedback text, and crash
 reports — all under **TestFlight → Feedback** in App Store Connect.
 

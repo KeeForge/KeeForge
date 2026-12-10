@@ -17,9 +17,6 @@ class KeeForgeUITestCase: XCTestCase {
     /// the historical behavior: the fixture is written to a per-launch tmp
     /// directory and registered.
     enum DatabaseFixtureDisposition: String {
-        /// Written to the top level of the app's Documents directory and
-        /// registered as a Documents-resident database.
-        case documents
         /// Written to Documents but NOT registered — the app's launch
         /// `DocumentsVaultScanner` scan must discover it.
         case documentsUnregistered = "documents-unregistered"
@@ -1394,30 +1391,6 @@ class KeeForgeUITestCase: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
         return nil
-    }
-
-    @discardableResult
-    func openAnyEntry(maxDepth: Int = 8) -> Bool {
-        for _ in 0..<maxDepth {
-            if let entry = waitForHittableNavigationLink(identifier: "entry.navlink", timeout: 3) {
-                entry.tap()
-                return true
-            }
-
-            if let entry = tryRevealEntryInCurrentList() {
-                entry.tap()
-                return true
-            }
-
-            if let group = findNonEmptyGroup() {
-                group.tap()
-                continue
-            }
-
-            return false
-        }
-
-        return false
     }
 
     func firstVisibleEntryLabel(navigatingGroups maxDepth: Int = 8) -> String? {

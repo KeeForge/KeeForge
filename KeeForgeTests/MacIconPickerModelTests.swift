@@ -19,6 +19,15 @@ final class MacIconPickerModelTests: XCTestCase {
         XCTAssertFalse(model.canUse)
     }
 
+    func testAProtectedWebsiteKeepsTheDownloadButHidesItsHost() {
+        let model = MacIconPickerModel(purpose: .entry, selection: .standard(iconID: 0),
+                                       websiteURL: "https://example.com", isWebsiteURLProtected: true)
+        XCTAssertEqual(model.websiteHost, "example.com")
+        XCTAssertNil(model.shownWebsiteHost)
+        let open = MacIconPickerModel(purpose: .entry, selection: .standard(iconID: 0), websiteURL: "https://example.com")
+        XCTAssertEqual(open.shownWebsiteHost, "example.com")
+    }
+
     func testEntryCustomSelectionRefreshAndSuccessfulDownload() async {
         let first = DatabaseViewModel.CustomIcon(id: UUID(), data: Data([1]))
         let second = DatabaseViewModel.CustomIcon(id: UUID(), data: Data([2]))

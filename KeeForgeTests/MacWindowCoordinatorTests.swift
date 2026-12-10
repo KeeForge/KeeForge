@@ -201,6 +201,80 @@ final class MacWindowCoordinatorTests: XCTestCase {
         await save.value
     }
 
+    // MARK: - Unlock form key file
+
+    func testKeyFilePickedOnTheUnlockFormIsRememberedOnlyOnceItUnlocks() async throws {
+        let (databaseURL, keyFileURL) = try temporaryKeyFileDatabase()
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        list.reload()
+        start()
+        coordinator.open(reference)
+        let controller = try XCTUnwrap(coordinator.databaseWindows[reference.id])
+        let form = controller.unlockForm
+        await form.useKeyFile(at: keyFileURL)
+        XCTAssertEqual(form.keyLine, .picked("demo-keyfile.key"))
+
+        form.password = "wrong password"
+        await form.submit()
+        XCTAssertNotEqual(controller.session.state, .unlocked)
+        XCTAssertNil(try storedReference(reference.id).keyFileBookmarkData, "A failed attempt saves nothing")
+
+        form.password = "demo"
+        await form.submit()
+        XCTAssertEqual(controller.session.state, .unlocked)
+        let stored = try storedReference(reference.id)
+        XCTAssertEqual(stored.keyFileFilename, "demo-keyfile.key")
+        XCTAssertEqual(DatabaseListStore.resolveKeyFileURL(for: stored)?.resolvingSymlinksInPath(),
+                       keyFileURL.resolvingSymlinksInPath())
+        XCTAssertEqual(controller.session.keyFileAssociation, MacKeyFileAssociation(reference: stored))
+
+        // What a later launch's unlock form reads for this database.
+        let relaunched = DatabaseViewModel(databaseReference: stored)
+        let associated = await relaunched.loadAssociatedKeyFile()
+        XCTAssertEqual(associated?.data, try Data(contentsOf: keyFileURL))
+        XCTAssertEqual(associated?.filename, "demo-keyfile.key")
+    }
+
+    func testAKeyFileRememberedLateNeverReplacesARekeySinceTheUnlock() async throws {
+        let (databaseURL, keyFileURL) = try temporaryKeyFileDatabase()
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        list.reload()
+        start()
+        coordinator.open(reference)
+        let controller = try XCTUnwrap(coordinator.databaseWindows[reference.id])
+        let unlockedReference = controller.session.databaseReference
+        let didUnlock = await controller.session.unlock(password: "demo", keyFileData: try Data(contentsOf: keyFileURL))
+        XCTAssertTrue(didUnlock)
+        try await controller.session.changeMasterKey(newPassword: "rekeyed without a key file", newKeyFileData: nil,
+            newKeyFileBookmarkData: nil, newKeyFileFilename: nil)
+        list.reload()
+        let rekeyed = try storedReference(reference.id)
+
+        await controller.rememberKeyFile(keyFileURL, unlockedReference)
+
+        let stored = try storedReference(reference.id)
+        XCTAssertNil(stored.keyFileBookmarkData, "The removed key file must not come back")
+        XCTAssertNil(stored.keyFileFilename)
+        XCTAssertEqual(stored.lastMasterKeyChangeAt, rekeyed.lastMasterKeyChangeAt)
+    }
+
+    func testAKeyFileRememberedLateNeverReplacesANewerSetKeyFile() async throws {
+        let (databaseURL, keyFileURL) = try temporaryKeyFileDatabase()
+        let otherKeyFileURL = keyFileURL.deletingLastPathComponent().appendingPathComponent("chosen-later.key")
+        try FileManager.default.copyItem(at: keyFileURL, to: otherKeyFileURL)
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        list.reload()
+        start()
+        coordinator.open(reference)
+        let controller = try XCTUnwrap(coordinator.databaseWindows[reference.id])
+        let unlockedReference = controller.session.databaseReference
+        try await list.setKeyFile(url: otherKeyFileURL, for: reference)
+
+        await controller.rememberKeyFile(keyFileURL, unlockedReference)
+
+        XCTAssertEqual(try storedReference(reference.id).keyFileFilename, "chosen-later.key")
+    }
+
     // MARK: - Closing
 
     func testCommittedCloseRetiresOnlyItsSessionAndReleasesItsController() async throws {
@@ -711,6 +785,35 @@ final class MacWindowCoordinatorTests: XCTestCase {
         scheduled[0]()
         presented[1].answer(.alertSecondButtonReturn)
         XCTAssertEqual(answers, [true])
+    }
+
+    /// Closing the Databases window drops its alert queue unanswered; a save question must decline at once,
+    /// not after the bridge's two-minute timeout.
+    func testBridgeSaveAlertDeclinesWhenTheDatabasesWindowClosesWhileShown() throws {
+        try assertSaveAlertDeclinesOnWindowClose(queued: false)
+    }
+
+    func testBridgeSaveAlertDeclinesWhenTheDatabasesWindowClosesWhileQueued() throws {
+        try assertSaveAlertDeclinesOnWindowClose(queued: true)
+    }
+
+    private func assertSaveAlertDeclinesOnWindowClose(queued: Bool) throws {
+        start()
+        var presented: [(alert: NSAlert, answer: @MainActor (NSApplication.ModalResponse) -> Void)] = []
+        let shell = MacBrowserBridgeWindowShell(coordinator: coordinator,
+            present: { alert, _, completion in presented.append((alert, completion)) },
+            schedule: { _, _ in })
+        if queued { shell.showPairingFailure() }
+        var answers: [UUID?] = []
+        let content = MacBrowserSaveAlertContent(.init(destinations: [.init(db: UUID(), dbName: "Personal", groupName: "Logins")],
+                                                       title: "example.com", host: "example.com", username: "demo"))
+        shell.showSave(content) { answers.append($0) }
+        XCTAssertEqual(presented.count, 1, queued ? "The save alert waits behind the failure alert" : "The save alert is shown")
+        try XCTUnwrap(coordinator.databasesWindow).close()
+        XCTAssertEqual(answers, [nil])
+        presented.last?.answer(.alertSecondButtonReturn)
+        shell.dismissSave()
+        XCTAssertEqual(answers, [nil], "Nothing answers twice")
     }
 
     func testQueuedURLForARestoredDatabaseFrontsItAndMissingDatabasesAreSkipped() throws {
@@ -1266,6 +1369,24 @@ final class MacWindowCoordinatorTests: XCTestCase {
 
     private func item(_ selector: String) -> NSMenuItem {
         NSMenuItem(title: "", action: NSSelectorFromString(selector), keyEquivalent: "")
+    }
+
+    private func storedReference(_ id: UUID) throws -> DatabaseReference {
+        try XCTUnwrap(DatabaseListStore.readDatabasesStrict().first { $0.id == id })
+    }
+
+    /// `demo-keyfile.kdbx` (password `demo`) and its key file, side by side in a throwaway folder.
+    private func temporaryKeyFileDatabase() throws -> (database: URL, keyFile: URL) {
+        let bundle = Bundle(for: Self.self)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let database = directory.appendingPathComponent("demo-keyfile.kdbx")
+        let keyFile = directory.appendingPathComponent("demo-keyfile.key")
+        try FileManager.default.copyItem(at: TestDatabaseSupport.fixtureURL(named: "demo-keyfile", bundle: bundle), to: database)
+        try FileManager.default.copyItem(
+            at: TestDatabaseSupport.fixtureURL(named: "demo-keyfile", extension: "key", bundle: bundle), to: keyFile)
+        return (database, keyFile)
     }
 
     private func temporaryCopyOfFixture(named name: String) throws -> URL {

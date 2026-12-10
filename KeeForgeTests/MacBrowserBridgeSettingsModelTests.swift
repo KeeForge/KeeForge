@@ -165,6 +165,7 @@ final class MacBrowserBridgeSettingsModelTests: XCTestCase {
     func testBridgeKeyUnavailabilityText() async throws {
         keychain.fails = true
         let path = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bs-\(UUID().uuidString.prefix(6))").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
         controller = MacBrowserBridgeController(defaults: defaults, store: store, socketPath: path)
         let model = makeModel()
         model.isEnabled = true
@@ -172,6 +173,18 @@ final class MacBrowserBridgeSettingsModelTests: XCTestCase {
         await waitFor { self.controller.unavailability != nil }
         XCTAssertEqual(model.unavailabilityMessage,
                        String(localized: "Browser extensions can’t connect because KeeForge couldn’t read its browser key from the Keychain."))
+    }
+
+    func testPathTooLongUnavailabilityText() async throws {
+        let path = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(String(repeating: "b", count: 104)).path
+        controller = MacBrowserBridgeController(defaults: defaults, store: store, socketPath: path)
+        let model = makeModel()
+        model.isEnabled = true
+        controller.start()
+        await waitFor { self.controller.unavailability != nil }
+        XCTAssertEqual(controller.unavailability, .pathTooLong)
+        XCTAssertEqual(model.unavailabilityMessage,
+                       String(localized: "Browser extensions can’t connect because KeeForge’s socket path is longer than macOS allows. This can happen when the account name is long."))
     }
 
     func testDatesUseTheInjectedClockAndLocale() async throws {

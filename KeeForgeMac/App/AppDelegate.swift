@@ -17,8 +17,8 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
     private var browserBridgePrompts: MacBrowserBridgePrompts?
     private let browserHostRepairObservation = MacObservation()
     private lazy var browserHosts = BrowserHostInstaller { [weak self] request in
-        await MacFilePanels.presentAsSheet(MacFilePanels.makeBrowserFolderPanel(for: request),
-                                           on: self?.settingsWindowController?.window)
+        await MacFilePanels.presentSaveAsSheet(MacFilePanels.makeBrowserFolderPanel(for: request),
+                                               on: self?.settingsWindowController?.window)
     }
     private let macSSHAgent = MacSSHAgentController()
     private let appAppearance = MacAppAppearance()
@@ -45,7 +45,6 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
         guard !didLaunch else { return }
         didLaunch = true
         appAppearance.start()
-        AutoFillDiagnostics.migrateLegacyLogLocation()
         screenProtectionService.update(sceneIsActive: NSApp.isActive)
         AttachmentPreviewFileStore.purgeOrphanedFiles()
         DatabaseExportService.purgeShareFiles()
@@ -92,6 +91,7 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
         self.browserBridgePrompts = browserBridgePrompts
         macBrowserBridge.reveal = { [weak browserBridgePrompts] in browserBridgePrompts?.reveal(entryID: $0, databaseID: $1) }
         macBrowserBridge.unlock = { [weak browserBridgePrompts] in browserBridgePrompts?.unlock(databaseID: $0) }
+        macBrowserBridge.confirmSave = { [weak browserBridgePrompts] in await browserBridgePrompts?.confirmSave($0) ?? .declined }
         macBrowserBridge.start()
         repairBrowserHostsOnceListening()
         // Database commands resolve through the coordinator while another window has focus.
@@ -139,6 +139,14 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
     // Queued by the coordinator until the launch presentations are done.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls { windowCoordinator.handleOpenURL(url) }
+    }
+
+    /// The system's credential exchange: another app's export picked KeeForge.
+    func application(_ application: NSApplication, continue userActivity: NSUserActivity,
+                     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard #available(macOS 26.0, *), let token = CredentialExchange.importToken(from: userActivity) else { return false }
+        windowCoordinator.receivePasskeyImport(token: token)
+        return true
     }
 
     override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {

@@ -12,7 +12,9 @@ enum SettingsService {
         static let autoUnlockWithFaceID = "KeeForge.autoUnlockWithFaceID"
         static let quickUnlockPasswordInterval = "KeeForge.quickUnlockPasswordInterval"
         static let showWebsiteIcons = "KeeForge.showWebsiteIcons"
+        static let searchProtectedFields = "KeeForge.searchProtectedFields"
         static let showDatabaseUsageStats = "KeeForge.showDatabaseUsageStats"
+        static let showPasswordStrengthInLists = "KeeForge.showPasswordStrengthInLists"
         static let showWhatsNewAfterUpdates = "KeeForge.showWhatsNewAfterUpdates"
         static let quickAutoFillEnabled = "KeeForge.quickAutoFillEnabled"
         static let autoFillCopyTOTP = "KeeForge.autoFillCopyTOTP"
@@ -430,6 +432,19 @@ enum SettingsService {
         }
     }
 
+    /// In-app search only; the AutoFill picker always searches protected fields.
+    static var searchProtectedFields: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: Key.searchProtectedFields) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: Key.searchProtectedFields)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Key.searchProtectedFields)
+        }
+    }
+
     static var showDatabaseUsageStats: Bool {
         get {
             if UserDefaults.standard.object(forKey: Key.showDatabaseUsageStats) == nil {
@@ -439,6 +454,16 @@ enum SettingsService {
         }
         set {
             UserDefaults.standard.set(newValue, forKey: Key.showDatabaseUsageStats)
+        }
+    }
+
+    /// Off unless chosen: a row's rating is shown without the reveal gate.
+    static var showPasswordStrengthInLists: Bool {
+        get {
+            UserDefaults.standard.bool(forKey: Key.showPasswordStrengthInLists)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Key.showPasswordStrengthInLists)
         }
     }
 
@@ -509,12 +534,11 @@ enum SettingsService {
         }
     }
 
-    // MARK: - Block Screen Capture (macOS)
+    // MARK: - Block Screen Capture
     //
-    // macOS-only in the UI, but the key exists cross-platform so the setting
-    // round-trips in shared tests; iOS shields via `UIScreen.isCaptured`
-    // instead. App-local defaults, not the App Group — a per-device UI
-    // preference, not extension state.
+    // macOS keeps windows out of capture; iOS covers the app while
+    // `UIScreen.isCaptured`. App-local defaults, not the App Group — a
+    // per-device UI preference, not extension state.
 
     static var blockScreenCapture: Bool {
         get {

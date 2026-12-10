@@ -47,65 +47,100 @@ final class PendingUploadDrainerTests: XCTestCase {
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: context.reference.id).isEmpty)
     }
 
-    func test_drain_provisionalMarkerIsNotDroppedAsAlreadyUploaded() async throws {
-        let context = try makeContext()
-        let provisional = try enqueueLegacy(for: context.reference, bytes: context.payload, finalized: false)
+    func test_drain_v1_23ProvisionalMarkerWhoseCacheStillHoldsItsBaseIsRetired() async throws {
+        // 1.23 AutoFill wrote this marker before encrypting; a kill before the cache replacement left it behind.
+        let reference = registeredReference()
+        let base = Data("v1.23-base-ciphertext".utf8)
+        try DatabaseListStore.cacheDatabaseCopy(base, for: reference)
+        let stale = try writeV1_23Marker(for: reference, openTimeSHA512: FileDigest.sha512(base), isPayloadFinalized: false)
+        XCTAssertEqual(CloudJournalDecision.state(of: stale.marker), .legacy)
+        XCTAssertFalse(CloudJournalDecision.permitsMutation([stale.marker], changingKey: false))
         let transport = CloudJournalTransport()
-        let drainer = PendingUploadDrainer(environment: context.drainerEnvironment(saver: context.environment(transport: transport)))
-        let outcome = await drainer.drainAll()
-        XCTAssertEqual(outcome.drainedDatabaseIDs, [context.reference.id])
-        XCTAssertEqual(transport.effects.uploads, [.init(bytes: context.payload, revision: "rev-1")])
-        let remaining = try PendingUploadQueue.readJournal(for: context.reference.id)
-        XCTAssertEqual(remaining.map(\.id), [provisional.id])
-        XCTAssertEqual(remaining.first?.marker, provisional.marker)
-        XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
+        let outcome = await PendingUploadDrainer(environment: drainerEnvironment(
+            saver: transportEnvironment(reference: reference, transport: transport))).drainAll()
+        XCTAssertTrue(outcome.conflictDatabaseIDs.isEmpty)
+        XCTAssertTrue(transport.effects.uploads.isEmpty)
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty, "Its save never replaced the cache, so it covers nothing")
+        XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference)), base)
+        XCTAssertEqual(DatabaseListStore.remove(observed: try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })), .removed)
     }
 
-    func test_drain_legacyMarkerWithoutPhaseRetainsUnidentifiedPayload() async throws {
-        // A shipped marker without a phase may identify the base, never the saved payload.
+    func test_drain_v1_23ProvisionalMarkerOverItsSavedCacheBecomesAMergeableConflict() async throws {
+        // A kill between the cache replacement and finalization leaves the AutoFill save only in the cache.
+        let reference = registeredReference()
+        let base = Data("v1.23-base-ciphertext".utf8)
+        let saved = Data("v1.23-autofill-ciphertext".utf8)
+        try DatabaseListStore.cacheDatabaseCopy(saved, for: reference)
+        let backups = DatabaseListStore.databaseBackupDirectoryURL(for: reference)
+        try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
+        try base.write(to: backups.appendingPathComponent("20261201-100000-000000.kdbx"))
+        let provisional = try writeV1_23Marker(for: reference, openTimeSHA512: FileDigest.sha512(base), isPayloadFinalized: false)
+        let transport = CloudJournalTransport()
+        let outcome = await PendingUploadDrainer(environment: drainerEnvironment(
+            saver: transportEnvironment(reference: reference, transport: transport))).drainAll()
+        XCTAssertEqual(outcome.conflictDatabaseIDs, [reference.id])
+        XCTAssertTrue(transport.effects.uploads.isEmpty, "A legacy payload never gains delivery authority")
+        let identified = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first { $0.id == provisional.id })
+        XCTAssertEqual(identified.marker.isPayloadFinalized, true)
+        XCTAssertTrue(identified.marker.isConflicted)
+        XCTAssertEqual(identified.marker.openTimeSHA512, FileDigest.sha512(saved))
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(identified), saved, "Cloud Recovery exports the saved change")
+        guard case .recovered(let payloads) = PendingUploadRecovery.lookUpPayloads(for: reference) else {
+            return XCTFail("Merge must find the AutoFill save, not the base backup")
+        }
+        XCTAssertEqual(payloads.map(\.data), [saved])
+        XCTAssertNotEqual(DatabaseListStore.remove(observed: try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })),
+                          .removed, "Removal still waits for the user's decision")
+
+        let discarded1 = await CloudSyncCoordinator.discardConflictedPendingUploads(for: reference)
+        XCTAssertEqual(discarded1, 1)
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: backups, includingPropertiesForKeys: nil).contains {
+            $0.lastPathComponent.contains(DatabaseListStore.retainedBackupSuffix) && (try? Data(contentsOf: $0)) == saved
+        }, "Discard keeps the change in a retained backup")
+        XCTAssertEqual(DatabaseListStore.remove(observed: try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })), .removed)
+    }
+
+    func test_drain_legacyMarkerWithoutPhaseIsIdentifiedFromItsCache() async throws {
+        // A shipped marker without a phase may identify the base, never the saved payload; the cache is the change.
         let reference = registeredReference()
         let bytes = Data("legacy-cache-ciphertext".utf8)
         try DatabaseListStore.cacheDatabaseCopy(bytes, for: reference)
-        let path = try PendingUploadQueue.makeRelativeAppGroupPath(for: DatabaseListStore.cacheLocation(for: reference))
-        let shippedJSON = """
-        {"databaseId":"\(reference.id.uuidString)","encryptedBytesCacheURL":"\(path)",
-         "openTimeSHA512":"\(FileDigest.sha512(bytes).base64EncodedString())","expectedRev":"rev-1","createdAt":0}
-        """
-        let decoded = try JSONDecoder().decode(PendingUploadQueue.Marker.self, from: Data(shippedJSON.utf8))
-        XCTAssertNil(decoded.isPayloadFinalized)
-        let stored = try PendingUploadQueue.enqueue(decoded, notifying: false)
-        let encoded = try Data(contentsOf: stored.fileURL)
-        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("isPayloadFinalized"))
-        XCTAssertNil(try JSONDecoder().decode(PendingUploadQueue.Marker.self, from: encoded).isPayloadFinalized)
-        let transport = CloudJournalTransport()
-        let saver = transportEnvironment(reference: reference, transport: transport)
-        let outcome = await PendingUploadDrainer(environment: drainerEnvironment(saver: saver)).drainAll()
-        XCTAssertEqual(outcome.conflictDatabaseIDs, [reference.id])
-        XCTAssertTrue(transport.effects.uploads.isEmpty)
-        XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference)), bytes)
-        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [stored.id])
-        guard case .unidentified = PendingUploadRecovery.lookUpPayloads(for: reference) else {
-            return XCTFail("Matching a legacy base hash is not payload authority")
-        }
-    }
-
-    func test_drain_legacyConflictDoesNotMutateProvisionalSibling() async throws {
-        let reference = registeredReference()
-        let bytes = Data("legacy-sibling-ciphertext".utf8)
-        try DatabaseListStore.cacheDatabaseCopy(bytes, for: reference)
-        let unknown = try enqueueLegacy(for: reference, bytes: bytes, finalized: nil)
-        let provisional = try enqueueLegacy(for: reference, bytes: bytes, finalized: false)
+        let stored = try writeV1_23Marker(for: reference, openTimeSHA512: Data("v1.15-base-sha".utf8), isPayloadFinalized: nil)
+        XCTAssertNil(stored.marker.isPayloadFinalized)
         let transport = CloudJournalTransport()
         let outcome = await PendingUploadDrainer(environment: drainerEnvironment(
             saver: transportEnvironment(reference: reference, transport: transport))).drainAll()
         XCTAssertEqual(outcome.conflictDatabaseIDs, [reference.id])
         XCTAssertTrue(transport.effects.uploads.isEmpty)
-        let remaining = try PendingUploadQueue.readJournal(for: reference.id)
-        let conflicted = try XCTUnwrap(remaining.first { $0.id == unknown.id })
-        XCTAssertTrue(conflicted.marker.isConflicted)
-        XCTAssertNil(conflicted.marker.isPayloadFinalized)
-        XCTAssertEqual(remaining.first { $0.id == provisional.id }?.marker, provisional.marker)
         XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference)), bytes)
+        let identified = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
+        XCTAssertEqual(identified.id, stored.id)
+        XCTAssertEqual(identified.marker.isPayloadFinalized, true)
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(identified), bytes)
+        guard case .recovered(let payloads) = PendingUploadRecovery.lookUpPayloads(for: reference) else {
+            return XCTFail("The cache holds the change the marker covers")
+        }
+        XCTAssertEqual(payloads.map(\.data), [bytes])
+    }
+
+    func test_discard_v1_23ProvisionalMarkerWithItsCacheGoneClearsTheBlock() async throws {
+        let reference = registeredReference()
+        let provisional = try writeV1_23Marker(for: reference, openTimeSHA512: Data("base-sha".utf8), isPayloadFinalized: false)
+        try? FileManager.default.removeItem(at: DatabaseListStore.cacheLocation(for: reference))
+        let transport = CloudJournalTransport()
+        _ = await PendingUploadDrainer(environment: drainerEnvironment(
+            saver: transportEnvironment(reference: reference, transport: transport))).drainAll()
+        let kept = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
+        XCTAssertEqual(kept.id, provisional.id)
+        XCTAssertTrue(kept.marker.isConflicted, "The list offers Discard for it")
+        guard case .unidentified = PendingUploadRecovery.lookUpPayloads(for: reference) else {
+            return XCTFail("No copy on the device can stand in for the change")
+        }
+        let discarded2 = await CloudSyncCoordinator.discardConflictedPendingUploads(for: reference)
+        XCTAssertEqual(discarded2, 1)
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
+        XCTAssertTrue(transport.effects.uploads.isEmpty)
     }
 
     func testLegacyFinalizedMatchingStrongRevisionWithoutBaselineExportsOriginalFactorsInsteadOfBlindDelivery() async throws {
@@ -170,7 +205,19 @@ final class PendingUploadDrainerTests: XCTestCase {
     }
 
     func test_drain_conflict_marksConflicted_keepsMarker() async throws {
-        try await assertRemoteConflict(remote: Data("changed-remote".utf8))
+        let context = try makeContext()
+        let transport = CloudJournalTransport(remote: Data("changed-remote".utf8), revision: "rev-2")
+        let outcome = await PendingUploadDrainer(environment: context.drainerEnvironment(saver: context.environment(transport: transport))).drainAll()
+        XCTAssertTrue(outcome.drainedDatabaseIDs.isEmpty)
+        XCTAssertEqual(outcome.conflictDatabaseIDs, [context.reference.id])
+        XCTAssertTrue(transport.effects.uploads.isEmpty)
+        let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: context.reference.id).first)
+        XCTAssertEqual(marker.id, context.stored.id)
+        XCTAssertTrue(marker.marker.isConflicted)
+        XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
+        XCTAssertEqual(try Data(contentsOf: context.payloadURL), context.payload)
+        guard case .recovered(let sources) = PendingUploadRecovery.lookUpPayloads(for: context.reference) else { return XCTFail("Conflict must expose exact intended bytes") }
+        XCTAssertEqual(sources.map(\.data), [context.payload])
     }
 
     func test_drain_payloadShaMismatch_marksConflicted_doesNotPush() async throws {
@@ -201,10 +248,6 @@ final class PendingUploadDrainerTests: XCTestCase {
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         XCTAssertEqual(retained.marker, context.stored.marker)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), context.payload)
-    }
-
-    func test_drain_crossDeviceConflict_isNotAutoRebased() async throws {
-        try await assertRemoteConflict(remote: Data("foreign-device-ciphertext".utf8), revision: "rev-2")
     }
 
     func test_drain_offline_keepsMarkerUnchanged() async throws {
@@ -254,24 +297,6 @@ final class PendingUploadDrainerTests: XCTestCase {
         XCTAssertEqual(outcome.drainedDatabaseIDs, [context.reference.id])
         XCTAssertTrue(outcome.conflictDatabaseIDs.isEmpty)
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: context.reference.id).isEmpty)
-    }
-
-    func test_drain_appSaveCompletedDuringAutoFillSession_isNotForcePushed() async throws {
-        try await assertRemoteConflict(remote: Data("app-save-ciphertext".utf8), revision: "rev-B")
-    }
-
-    func test_drain_legacyMarkerWithoutBaseRev_isNeverAutoRebased() async throws {
-        let reference = registeredReference()
-        let bytes = Data("legacy-payload-without-proven-base".utf8)
-        try DatabaseListStore.cacheDatabaseCopy(bytes, for: reference)
-        let stored = try enqueueLegacy(for: reference, bytes: bytes, finalized: true, baseRev: nil)
-        let transport = CloudJournalTransport(remote: Data("remote-head".utf8), revision: "rev-2")
-        let outcome = await PendingUploadDrainer(environment: drainerEnvironment(saver: transportEnvironment(reference: reference, transport: transport))).drainAll()
-        XCTAssertEqual(outcome.conflictDatabaseIDs, [reference.id])
-        XCTAssertTrue(transport.effects.uploads.isEmpty)
-        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [stored.id])
-        guard case .recovered(let sources) = PendingUploadRecovery.lookUpPayloads(for: reference) else { return XCTFail("Recovery must expose the legacy payload") }
-        XCTAssertEqual(sources.map(\.data), [bytes])
     }
 
     func testThreeConfirmedAncestorsRetireWithoutReplacingTheCurrentDescendantOrResending() async throws {
@@ -409,9 +434,10 @@ final class PendingUploadDrainerTests: XCTestCase {
         let attempted = try XCTUnwrap(PendingUploadQueue.readJournal(for: context.reference.id).first)
         XCTAssertNotNil(attempted.marker.uploadAttemptID)
         XCTAssertNil(attempted.marker.confirmedAt)
+        XCTAssertEqual(CloudJournalDecision.state(of: attempted.marker), .unresolved)
         for _ in 0..<2 {
             let retry = await PendingUploadDrainer(environment: environment).drainAll()
-            XCTAssertEqual(retry.skippedDatabaseIDs, [context.reference.id])
+            XCTAssertEqual(retry.conflictDatabaseIDs, [context.reference.id], "Reported for the user to merge or discard")
         }
         XCTAssertEqual(transport.effects.uploads, [.init(bytes: context.payload, revision: "rev-1")])
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: context.reference.id).first?.marker, attempted.marker)
@@ -453,26 +479,44 @@ final class PendingUploadDrainerTests: XCTestCase {
         }
     }
 
-    private func assertRemoteConflict(remote: Data, revision: String = "rev-2") async throws {
-        let context = try makeContext()
-        let transport = CloudJournalTransport(remote: remote, revision: revision)
-        let outcome = await PendingUploadDrainer(environment: context.drainerEnvironment(saver: context.environment(transport: transport))).drainAll()
-        XCTAssertTrue(outcome.drainedDatabaseIDs.isEmpty)
-        XCTAssertEqual(outcome.conflictDatabaseIDs, [context.reference.id])
-        XCTAssertTrue(transport.effects.uploads.isEmpty)
-        let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: context.reference.id).first)
-        XCTAssertEqual(marker.id, context.stored.id)
-        XCTAssertTrue(marker.marker.isConflicted)
-        XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
-        XCTAssertEqual(try Data(contentsOf: context.payloadURL), context.payload)
-        guard case .recovered(let sources) = PendingUploadRecovery.lookUpPayloads(for: context.reference) else { return XCTFail("Conflict must expose exact intended bytes") }
-        XCTAssertEqual(sources.map(\.data), [context.payload])
-    }
-
     private func registeredReference() -> DatabaseReference {
         let reference = makeCloudReference()
         DatabaseListStore.testUpsert(reference)
         return reference
+    }
+
+    func test_drain_backgroundTaskExpiryEndsTheTaskOnceAndTheUploadStillCompletes() async throws {
+        let context = try makeContext()
+        let uploadStarted = XCTestExpectation(description: "Journal upload entered")
+        let resumeUpload = AsyncSignal()
+        let transport = CloudJournalTransport(beforeUpload: {
+            uploadStarted.fulfill()
+            await resumeUpload.wait()
+        })
+        let tasks = RecordingBackgroundTaskSystem()
+        let manager = AppBackgroundTaskManager(system: tasks.system)
+        let drainEnded = XCTestExpectation(description: "The drain ended its background task")
+        var environment = context.drainerEnvironment(saver: context.environment(transport: transport))
+        environment.beginBackgroundTask = { manager.begin(named: $0) }
+        environment.endBackgroundTask = { handle in
+            manager.end(handle)
+            drainEnded.fulfill()
+        }
+        let drainer = PendingUploadDrainer(environment: environment)
+
+        let drain = Task { await drainer.drainAll() }
+        await fulfillment(of: [uploadStarted], timeout: 5)
+        XCTAssertEqual(tasks.started, [1])
+        tasks.expire(1)
+        XCTAssertEqual(tasks.ended, [1])
+        resumeUpload.signal()
+        let outcome = await drain.value
+        await fulfillment(of: [drainEnded], timeout: 5)
+
+        XCTAssertEqual(tasks.ended, [1])
+        XCTAssertEqual(outcome.drainedDatabaseIDs, [context.reference.id])
+        XCTAssertEqual(transport.effects.uploads, [.init(bytes: context.payload, revision: "rev-1")])
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: context.reference.id).isEmpty)
     }
 
     private func makeContext(install: Bool = true) throws -> CloudJournalTestContext {
@@ -484,6 +528,28 @@ final class PendingUploadDrainerTests: XCTestCase {
             encryptedBytesCacheURL: PendingUploadQueue.makeRelativeAppGroupPath(for: DatabaseListStore.cacheLocation(for: reference)),
             openTimeSHA512: FileDigest.sha512(bytes), expectedRev: reference.expectedCloudRevision,
             createdAt: .now, baseRev: baseRev, isPayloadFinalized: finalized), notifying: false)
+    }
+
+    /// The exact shape 1.23.0 wrote: its encoder had no journal fields.
+    private func writeV1_23Marker(for reference: DatabaseReference, openTimeSHA512: Data, isPayloadFinalized: Bool?) throws -> PendingUploadQueue.StoredMarker {
+        let cachePath = try PendingUploadQueue.makeRelativeAppGroupPath(for: DatabaseListStore.cacheLocation(for: reference))
+        let placeholder = try PendingUploadQueue.enqueue(.init(databaseId: reference.id, encryptedBytesCacheURL: cachePath,
+            openTimeSHA512: Data(), expectedRev: nil, createdAt: .now), notifying: false)
+        let phase = isPayloadFinalized.map { "\n  \"isPayloadFinalized\" : \($0)," } ?? ""
+        let json = """
+        {
+          "baseRev" : "rev-1",
+          "createdAt" : \(Date.now.timeIntervalSinceReferenceDate),
+          "databaseId" : "\(reference.id.uuidString)",
+          "encryptedBytesCacheURL" : "\(cachePath)",
+          "expectedRev" : "rev-1",
+          "generation" : 0,
+          "isConflicted" : false,\(phase)
+          "openTimeSHA512" : "\(openTimeSHA512.base64EncodedString())"
+        }
+        """
+        try Data(json.utf8).write(to: placeholder.fileURL)
+        return try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first { $0.id == placeholder.id })
     }
 
     private func transportEnvironment(reference: DatabaseReference, transport: CloudJournalTransport) -> CloudDatabaseSaver.Environment {

@@ -97,9 +97,10 @@ struct EntryListView: View {
                 EntrySelectionRow(entryID: entry.id, viewModel: viewModel, identifier: "search.entry.navlink") {
                     EntryRow(
                         entry: entry,
-                        username: viewModel.resolvingFieldReferences(entry.username),
-                        customIconData: viewModel.customIconData(for: entry),
-                        folderPath: viewModel.folderPath(forEntryID: entry.id)
+                        username: viewModel.resolvingFieldReferences(of: .username, in: entry),
+                        customIcon: viewModel.customIcon(for: entry),
+                        folderPath: viewModel.folderPath(forEntryID: entry.id),
+                        passwordStrength: viewModel.listPasswordStrength(for: entry)
                     )
                 }
                 .macHoverHighlight()
@@ -122,9 +123,10 @@ struct EntryListView: View {
             } label: {
                 EntryRow(
                     entry: entry,
-                    username: viewModel.resolvingFieldReferences(entry.username),
-                    customIconData: viewModel.customIconData(for: entry),
-                    folderPath: viewModel.folderPath(forEntryID: entry.id)
+                    username: viewModel.resolvingFieldReferences(of: .username, in: entry),
+                    customIcon: viewModel.customIcon(for: entry),
+                    folderPath: viewModel.folderPath(forEntryID: entry.id),
+                    passwordStrength: viewModel.listPasswordStrength(for: entry)
                 )
             }
             .accessibilityIdentifier("search.entry.navlink")

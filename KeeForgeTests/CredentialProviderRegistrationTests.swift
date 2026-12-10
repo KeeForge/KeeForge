@@ -86,32 +86,34 @@ final class CredentialProviderRegistrationTests: XCTestCase {
     }
 
     func test_prepare_nonES256_presentsDeferredFailure_thenCancelsFailed() throws {
-        let (coordinator, presenter) = makeCoordinator()
-        try seedResolvableDefaultDatabase()
-        presenter.isPresentationActive = false
+        for algorithms: [ASCOSEAlgorithmIdentifier] in [[], [ASCOSEAlgorithmIdentifier(rawValue: -257)]] {
+            let (coordinator, presenter) = makeCoordinator()
+            try seedResolvableDefaultDatabase()
+            presenter.isPresentationActive = false
 
-        coordinator.prepareInterface(
-            forPasskeyRegistration: makeRegistrationRequest(supportedAlgorithms: [])
-        )
+            coordinator.prepareInterface(
+                forPasskeyRegistration: makeRegistrationRequest(supportedAlgorithms: algorithms)
+            )
 
-        XCTAssertNotNil(coordinator.pendingPasskeyRegistrationFailureMessage)
-        XCTAssertNil(coordinator.pendingPasskeyRegistrationRequest)
-        XCTAssertFalse(coordinator.pendingUnlock)
-        XCTAssertTrue(
-            presenter.cancelledErrorCodes.isEmpty,
-            "The failure must be shown to the user before the request is cancelled"
-        )
+            XCTAssertNotNil(coordinator.pendingPasskeyRegistrationFailureMessage, "Expected rejection for \(algorithms)")
+            XCTAssertNil(coordinator.pendingPasskeyRegistrationRequest)
+            XCTAssertFalse(coordinator.pendingUnlock)
+            XCTAssertTrue(
+                presenter.cancelledErrorCodes.isEmpty,
+                "The failure must be shown to the user before the request is cancelled"
+            )
 
-        presenter.isPresentationActive = true
-        coordinator.presentationDidBecomeActive()
+            presenter.isPresentationActive = true
+            coordinator.presentationDidBecomeActive()
 
-        let failure = try XCTUnwrap(presenter.passkeyRegistrationFailure)
-        XCTAssertFalse(failure.message.isEmpty)
+            let failure = try XCTUnwrap(presenter.passkeyRegistrationFailure)
+            XCTAssertFalse(failure.message.isEmpty)
 
-        failure.onAcknowledge()
+            failure.onAcknowledge()
 
-        XCTAssertEqual(presenter.cancelledError?.code, .failed)
-        assertCleanedUp(coordinator)
+            XCTAssertEqual(presenter.cancelledError?.code, .failed)
+            assertCleanedUp(coordinator)
+        }
     }
 
     func test_prepare_noEnabledDatabases_presentsDeferredEmptyState_thenCancelsUserCanceled() throws {
@@ -394,7 +396,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
             saveDraft: { [recorder] draft, _, _, _ in
                 recorder.events.append("saveDraft")
                 return .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                    newSHA512: Data("installed-warning-sha".utf8), enqueuedPendingUpload: false))
+                    newSHA512: Data("installed-warning-sha".utf8)))
             }
         )
         coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
@@ -490,6 +492,44 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         assertCleanedUp(coordinator)
     }
 
+    func test_save_duringUploadAttempt_explainsAndSavesWhenTriedAgain() async throws {
+        let (coordinator, presenter) = makeCoordinator()
+        let reference = try TestDatabaseSupport.makeReference(
+            for: makeTemporaryFileURL(name: "target.kdbx")
+        )
+        seedUnlockedVaultState(coordinator)
+        coordinator.activeDatabaseReference = reference
+        let recorder = Recorder()
+        coordinator.saveEnvironment = makeRecordingEnvironment(
+            recorder,
+            saveDraft: { [recorder] draft, _, _, _ in
+                recorder.events.append("saveDraft")
+                guard recorder.events.filter({ $0 == "saveDraft" }).count > 1 else {
+                    throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
+                }
+                return .saved(.init(savedRootGroup: draft.rootGroup, newSHA512: Data("new-sha".utf8)))
+            }
+        )
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+        let creator = try XCTUnwrap(presenter.passkeyCreator)
+
+        let refused = await creator.onSave("My Passkey")
+
+        guard case .showError(let message) = refused else {
+            return XCTFail("Expected the upload explanation, got \(refused)")
+        }
+        XCTAssertEqual(message, String(localized: "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge."))
+        XCTAssertNil(presenter.completedRegistration)
+        XCTAssertTrue(presenter.cancelledErrorCodes.isEmpty, "The creator stays open so Save can be tried again")
+
+        guard case .completed = await creator.onSave("My Passkey") else {
+            return XCTFail("Expected the retry to complete the registration")
+        }
+        XCTAssertNotNil(presenter.completedRegistration)
+        XCTAssertEqual(recorder.events.filter { $0 == "saveDraft" }.count, 2)
+    }
+
     func test_save_finishesAfterCancellation_doesNotRestoreClearedVault() async throws {
         try await assertLateSaveIsIgnored(startsReplacementRequest: false)
     }
@@ -554,8 +594,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
                 recorder.savedRootGroups.append(draft.rootGroup)
                 return .saved(AutoFillSaveCoordinator.SaveOutcome(
                     savedRootGroup: draft.rootGroup,
-                    newSHA512: Data("old-save-sha".utf8),
-                    enqueuedPendingUpload: false
+                    newSHA512: Data("old-save-sha".utf8)
                 ))
             }
         )
@@ -739,8 +778,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
                 return .saved(
                     AutoFillSaveCoordinator.SaveOutcome(
                         savedRootGroup: draft.rootGroup,
-                        newSHA512: Data("new-sha".utf8),
-                        enqueuedPendingUpload: false
+                        newSHA512: Data("new-sha".utf8)
                     )
                 )
             },

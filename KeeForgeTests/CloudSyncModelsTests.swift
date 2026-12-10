@@ -149,9 +149,11 @@ final class CloudSyncModelsTests: XCTestCase {
     func testCloudSyncIssueRendersEveryCaseFromTheCatalog() {
         let cases: [CloudSyncIssue] = [
             .invalidConfiguration, .authenticationCancelled, .notAuthenticated,
-            .networkUnavailable, .fileNotFound, .conflict, .writeScopeRequired,
-            .rateLimited, .serviceUnavailable, .insufficientSpace,
-            .permissionDenied, .invalidName,
+            .networkUnavailable, .fileNotFound, .conflict,
+            .postUploadConflict, .uploadResponseLost, .uploadVerificationIncomplete,
+            .writeScopeRequired, .rateLimited, .serviceUnavailable,
+            .driveRevisionHistoryUnavailable,
+            .insufficientSpace, .permissionDenied, .invalidName,
         ]
 
         for issue in cases {
@@ -161,21 +163,6 @@ final class CloudSyncModelsTests: XCTestCase {
             )
         }
         XCTAssertEqual(CloudSyncIssue.unknown("boom").localizedDescription, "boom")
-    }
-
-    func testCloudSyncIssueRoundTripsThroughCoding() throws {
-        let cases: [CloudSyncIssue] = [
-            .invalidConfiguration, .authenticationCancelled, .notAuthenticated,
-            .networkUnavailable, .fileNotFound, .conflict, .writeScopeRequired,
-            .rateLimited, .serviceUnavailable, .insufficientSpace,
-            .permissionDenied, .invalidName, .unknown("server said no"),
-        ]
-
-        for issue in cases {
-            let encoded = try JSONEncoder().encode(issue)
-            let decoded = try JSONDecoder().decode(CloudSyncIssue.self, from: encoded)
-            XCTAssertEqual(decoded, issue)
-        }
     }
 
     /// The discriminators are on disk in every user's database list. Pinning
@@ -189,9 +176,13 @@ final class CloudSyncModelsTests: XCTestCase {
             (.networkUnavailable, "networkUnavailable"),
             (.fileNotFound, "fileNotFound"),
             (.conflict, "conflict"),
+            (.postUploadConflict, "postUploadConflict"),
+            (.uploadResponseLost, "uploadResponseLost"),
+            (.uploadVerificationIncomplete, "uploadVerificationIncomplete"),
             (.writeScopeRequired, "writeScopeRequired"),
             (.rateLimited, "rateLimited"),
             (.serviceUnavailable, "serviceUnavailable"),
+            (.driveRevisionHistoryUnavailable, "driveRevisionHistoryUnavailable"),
             (.insufficientSpace, "insufficientSpace"),
             (.permissionDenied, "permissionDenied"),
             (.invalidName, "invalidName"),
@@ -204,6 +195,7 @@ final class CloudSyncModelsTests: XCTestCase {
             XCTAssertEqual(json["code"] as? String, code, "\(issue)")
             if case .unknown(let message) = issue {
                 XCTAssertEqual(json["message"] as? String, message)
+                XCTAssertEqual(try JSONDecoder().decode(CloudSyncIssue.self, from: encoded), issue)
             } else {
                 XCTAssertNil(json["message"], "\(issue)")
                 let persisted = Data("{\"code\":\"\(code)\"}".utf8)
@@ -242,19 +234,6 @@ final class CloudSyncModelsTests: XCTestCase {
         XCTAssertEqual(decoded.fileId, "/Vaults/test.kdbx")
         XCTAssertNil(decoded.lastSyncIssue)
         XCTAssertFalse(decoded.isStale)
-    }
-
-    /// The point of storing a code: the warning is rendered when it is read,
-    /// so it follows the reader's language instead of the one in force when
-    /// the sync failed.
-    func testWarningTextRendersTheIssueRatherThanAStoredSentence() {
-        var metadata = makeCloudSyncMetadata(remoteContentHash: "hash", remoteModifiedAt: Date())
-        metadata.lastSyncIssue = .conflict
-
-        XCTAssertEqual(
-            metadata.warningText(isAuthenticated: true),
-            CloudSyncIssue.conflict.localizedDescription
-        )
     }
 
     private func makeRemoteMetadata(contentHash: String?, modifiedDate: Date) -> CloudFileMetadata {

@@ -93,6 +93,22 @@ enum QuickUnlockKeychain {
         return .stored
     }
 
+    /// Whether persisting after a quick unlock that the stored express key
+    /// opened would leave both items and the interval as they are. The
+    /// express key's binding proves the stored key opens this version. Not
+    /// redundant while `.always` must expire the items, a legacy item still
+    /// needs migrating, or the interval has no start date yet.
+    static func isRewriteRedundant(
+        afterExpressUnlockOf reference: DatabaseReference,
+        in defaults: UserDefaults = AppGroupContainer.defaults
+    ) -> Bool {
+        guard reference.hardwareKey == nil, reference.legacyKeychainFilename == nil,
+              SettingsService.quickUnlockPasswordInterval != .always else { return false }
+        return withMasterKeyEntries(for: reference.id, access: .read, in: defaults) {
+            $0[reference.id.uuidString] is Date
+        }
+    }
+
     // MARK: - Password interval
 
     private static let masterKeyEntriesKey = "KeeForge.quickUnlockMasterKeyEntries"

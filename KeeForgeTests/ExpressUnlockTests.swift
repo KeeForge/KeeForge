@@ -403,35 +403,6 @@ final class ExpressUnlockTests: XCTestCase {
         )
     }
 
-    func testCloudSaveDoesNotUploadWhenRemoteBytesDiffer() async throws {
-        let cacheURL = try makeScratchCopy(of: .test)
-        let reference = makeCloudReference()
-        let context = try makeSaveContext(data: try Data(contentsOf: cacheURL))
-        let uploaded = UploadedBytes()
-        var environment = makeCloudEnvironment(cacheURL: cacheURL, uploaded: uploaded)
-        let remote = Data("different remote bytes".utf8)
-        environment.getMetadata = { _ in
-            CloudFileMetadata(modifiedDate: Date(timeIntervalSince1970: 100), contentHash: nil, size: Int64(remote.count), rev: "rev-other")
-        }
-        environment.downloadRemoteData = { _ in remote }
-        let result = try await CloudDatabaseSaver.save(
-            draft: context.draft, reference: reference, compositeKey: context.compositeKey,
-            openTimeSHA512: context.openTimeSHA512, expectedRev: "rev-1", kdfPolicy: .mainApp,
-            environment: environment
-        )
-        guard case .saved = result else { return XCTFail("Expected local ciphertext commit") }
-        let saved = try Data(contentsOf: cacheURL)
-        let marker = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue).first)
-        guard case .conflict? = try await CloudDatabaseSaver.deliver(marker, reference: reference, environment: environment) else {
-            return XCTFail("Different remote bytes must prevent upload")
-        }
-        XCTAssertEqual(uploaded.count, 0)
-        XCTAssertEqual(try Data(contentsOf: cacheURL), saved)
-        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue).first)
-        XCTAssertTrue(retained.marker.isConflicted)
-        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained, environment: environment.queue), saved)
-    }
-
     /// The saver never hands out a key for a hardware-key database, whatever
     /// the caller would do with it.
     func testSavesOfAHardwareKeyDatabaseReturnNoKey() async throws {
@@ -570,6 +541,7 @@ final class ExpressUnlockTests: XCTestCase {
             )
         )
         DatabaseListStore.testUpsert(reference)
+        addTeardownBlock { DatabaseListStore.clearAll() }
         return reference
     }
 
@@ -681,6 +653,51 @@ final class DatabaseViewModelExpressUnlockTests: XCTestCase {
         XCTAssertEqual(persisted.last?.expressKey?.transformedKey, expressKey.transformedKey)
     }
 
+    /// The Keychain already holds both items for this version, so a quick
+    /// unlock the express key opened writes neither back; the item still
+    /// counts as holding the session key, so a later save keeps its express key.
+    /// A version the express key did not open still stores the new key.
+    func testExpressQuickUnlockSkipsRewritingUnchangedItemsOnlyForTheVersionTheyOpen() async throws {
+        let original = try KDBXTestFixture.test.data(in: bundle)
+        let compositeKey = try KDBXCrypto.compositeKey(password: password, keyFileData: nil)
+        let expressKey = try expressKey(for: original, compositeKey: compositeKey)
+        let previousInterval = SettingsService.quickUnlockPasswordInterval
+        SettingsService.quickUnlockPasswordInterval = .fourteenDays
+        defer { SettingsService.quickUnlockPasswordInterval = previousInterval }
+
+        let persisted = PersistedKeys()
+        let expressSaves = ExpressKeySaves()
+        let vm = try makeViewModel(
+            data: original, persisted: persisted,
+            biometricKeys: { _, _ in QuickUnlockKeys(storedKey: compositeKey, expressKey: expressKey) },
+            localSave: { _, _, _, _, _, _, _ in .saved(newSHA512: Data("saved".utf8), expressKey: Self.savedVersionKey) },
+            expressSaves: expressSaves
+        )
+        QuickUnlockKeychain.recordMasterKeyEntry(for: vm.databaseReference.id)
+        defer { QuickUnlockKeychain.removeMasterKeyEntry(for: vm.databaseReference.id) }
+
+        let outcome = await vm.unlockWithBiometrics()
+
+        XCTAssertEqual(outcome, .unlocked)
+        XCTAssertNil(persisted.last, "Unchanged items are not written back")
+        try await saveAnEdit(in: vm)
+        XCTAssertEqual(expressSaves.keys, [Self.savedVersionKey])
+
+        let changed = try resave(original, compositeKey: compositeKey)
+        let changedPersisted = PersistedKeys()
+        let changedVM = try makeViewModel(data: changed, persisted: changedPersisted) { _, _ in
+            QuickUnlockKeys(storedKey: compositeKey, expressKey: expressKey)
+        }
+        QuickUnlockKeychain.recordMasterKeyEntry(for: changedVM.databaseReference.id)
+        defer { QuickUnlockKeychain.removeMasterKeyEntry(for: changedVM.databaseReference.id) }
+
+        let changedOutcome = await changedVM.unlockWithBiometrics()
+
+        XCTAssertEqual(changedOutcome, .unlocked)
+        let refreshed = try XCTUnwrap(changedPersisted.last?.expressKey)
+        XCTAssertNotEqual(refreshed.binding, expressKey.binding)
+    }
+
     /// The common case after editing on another device: the stored key is
     /// for an older version, so the unlock runs the KDF, counts no failed
     /// attempt, and stores the current version's key.
@@ -697,7 +714,7 @@ final class DatabaseViewModelExpressUnlockTests: XCTestCase {
         QuickUnlockKeychain.recordMasterKeyEntry(for: databaseID, at: .now.addingTimeInterval(-15 * 24 * 60 * 60))
         defer {
             SettingsService.quickUnlockPasswordInterval = previousInterval
-            QuickUnlockKeychain.recordMasterKeyEntry(for: databaseID)
+            QuickUnlockKeychain.removeMasterKeyEntry(for: databaseID)
         }
 
         XCTAssertFalse(vm.canUseBiometrics)

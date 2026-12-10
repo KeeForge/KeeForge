@@ -49,16 +49,18 @@ struct EntryRowActions {
         entry?.hasPassword == true && session.sessionKey != nil
     }
 
-    /// A username whose field references reach a protected value waits on the
-    /// same gate as Copy Password; any other copies at once.
-    func copyUsername(using action: EntrySecretAction, copy: @escaping @MainActor (String) -> Void) {
-        guard let entry else { return }
+    /// A protected username, or one whose field references reach a protected
+    /// value, waits on the same gate as Copy Password; any other copies at once.
+    @discardableResult
+    func copyUsername(using action: EntrySecretAction, copy: @escaping @MainActor (String) -> Void) -> Task<Void, Never>? {
+        guard let entry else { return nil }
         let session = session
-        switch session.fieldReferenceResolution(of: entry.username) {
+        switch session.fieldReferenceResolution(of: .username, in: entry) {
         case .resolved(let username):
             copy(username)
+            return nil
         case .needsProtectedValue:
-            copySecret(reason: String(localized: "Copy protected field"), using: action, copy: copy) {
+            return copySecret(reason: String(localized: "Copy protected field"), using: action, copy: copy) {
                 session.resolvingFieldReferencesIncludingProtectedValues($0.username)
             }
         }
@@ -86,25 +88,26 @@ struct EntryRowActions {
         copy(TOTPGenerator.generateCode(config: config, sessionKey: sessionKey))
     }
 
+    @discardableResult
     private func copySecret(
         reason: String,
         using action: EntrySecretAction,
         copy: @escaping @MainActor (String) -> Void,
         value: @escaping @MainActor (KPEntry) -> String
-    ) {
+    ) -> Task<Void, Never>? {
         let session = session
         let entryID = entryID
         let isCurrent = EntrySecretAction.currentSession(session)
-        guard isCurrent() else { return }
+        guard isCurrent() else { return nil }
         let disclose: @MainActor () -> Void = {
             guard let currentEntry = session.entry(withID: entryID) else { return }
             copy(value(currentEntry))
         }
         guard session.secretAccess.requiresAuthentication else {
             disclose()
-            return
+            return nil
         }
-        action.perform(
+        return action.perform(
             authenticate: {
                 try await session.secretAccess.authenticate(reason: reason)
             },

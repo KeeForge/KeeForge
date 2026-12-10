@@ -7,6 +7,7 @@ import SwiftUI
 struct MacQuickSearchView: View {
     @Bindable var model: MacQuickSearchViewModel
     @FocusState private var isSearchFieldFocused: Bool
+    @State private var searchSelection: TextSelection?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
@@ -119,7 +120,7 @@ struct MacQuickSearchView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("Search \(databaseName)", text: $model.query)
+            TextField("Search \(databaseName)", text: $model.query, selection: $searchSelection)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($isSearchFieldFocused)
@@ -232,8 +233,7 @@ struct MacQuickSearchView: View {
     /// Standard, custom and opt-in website icons, as everywhere else on Mac.
     private func icon(for result: MacQuickSearchViewModel.Result, isSelected: Bool) -> some View {
         FaviconView(
-            url: result.entry.url,
-            iconID: result.entry.iconID,
+            entry: result.entry,
             size: 18,
             customIconData: model.customIconData(for: result)
         )
@@ -316,10 +316,12 @@ struct MacQuickSearchView: View {
     }
 
     /// The panel only becomes key as it is shown, so focus is requested on the
-    /// next turn rather than during the same update.
+    /// next turn rather than during the same update. A kept search comes back
+    /// selected, so typing starts a new one.
     private func focusSearchField() {
         Task { @MainActor in
             isSearchFieldFocused = true
+            searchSelection = TextSelection(range: model.query.startIndex..<model.query.endIndex)
         }
     }
 }

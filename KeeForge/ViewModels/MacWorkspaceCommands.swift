@@ -36,14 +36,23 @@ struct MacWorkspaceCommands {
     }
 
     /// Import outranks every other window sheet, so it waits until none is up rather than ending one.
-    var canImportPasswords: Bool {
-        guard let session = unfrozen, !presentation.hasWorkspaceSheet else { return false }
+    var canImportPasswords: Bool { !presentation.passwordImport && canRunPasswordImport }
+
+    /// The open Import sheet's own check: what File ▸ Import Passwords… needs, apart from its own request.
+    var canRunPasswordImport: Bool {
+        guard let session = unfrozen, !presentation.hasSheetOtherThanImport else { return false }
         return !session.isReadOnly && !session.isSaving
     }
 
     func importPasswords() {
         guard canImportPasswords else { return }
         presentation.passwordImport = true
+    }
+
+    /// The private keys leave the app, so the export waits for a quiet window like Import does.
+    var canExportPasskeys: Bool {
+        guard PasskeyExportViewModel.isAvailable, let session = unfrozen, !presentation.hasWorkspaceSheet else { return false }
+        return session.passkeyEntries.isEmpty == false
     }
 
     var canExportDatabase: Bool {
@@ -110,13 +119,17 @@ struct MacWorkspaceCommands {
         return MacEntryListSnapshot.listIsEmpty(session: session) == false
     }
 
+    var canChooseSortDirection: Bool {
+        canSort && unlocked?.sortOrder.usesDirection == true
+    }
+
     func setSortOrder(_ order: DatabaseViewModel.SortOrder) {
         guard canSort, let session else { return }
         session.sortOrder = order
     }
 
     func setSortAscending(_ ascending: Bool) {
-        guard canSort, let session else { return }
+        guard canChooseSortDirection, let session else { return }
         session.sortAscending = ascending
     }
 

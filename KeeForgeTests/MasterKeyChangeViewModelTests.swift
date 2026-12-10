@@ -54,6 +54,9 @@ final class MasterKeyChangeViewModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: directory)
+        }
         let url = directory.appendingPathComponent(name, isDirectory: false)
         try contents.write(to: url, options: .atomic)
         return url
@@ -75,6 +78,8 @@ final class MasterKeyChangeViewModelTests: XCTestCase {
             XCTAssertNotNil(vm.completedWarning)
             XCTAssertEqual(vm.newPassword, "new master password")
             vm.newPassword = "edited after warning"
+            vm.confirmPassword = "edited after warning"
+            XCTAssertNil(vm.validationError)
             let second = await vm.performChange()
             XCTAssertFalse(second)
             XCTAssertEqual(calls, 1)
@@ -503,11 +508,14 @@ final class MasterKeyChangeViewModelTests: XCTestCase {
         let succeeded = await viewModel.performConfirmedChange {
             log.events.append("authenticate")
             viewModel.cancelPendingChange()
+            XCTAssertEqual(viewModel.newPassword, "")
+            XCTAssertEqual(viewModel.confirmPassword, "")
+            viewModel.newPassword = "refilled-password"
+            viewModel.confirmPassword = "refilled-password"
         }
 
         XCTAssertFalse(succeeded)
         XCTAssertEqual(log.events, ["authenticate"])
-        XCTAssertEqual(viewModel.newPassword, "")
         XCTAssertNil(viewModel.changeError)
     }
 
@@ -631,7 +639,11 @@ final class MasterKeyChangeViewModelTests: XCTestCase {
         viewModel.newPassword = "new-password"
         viewModel.confirmPassword = "new-password"
         viewModel.cancelPendingChange()
+        XCTAssertEqual(viewModel.newPassword, "")
+        XCTAssertEqual(viewModel.confirmPassword, "")
 
+        viewModel.newPassword = "refilled-password"
+        viewModel.confirmPassword = "refilled-password"
         let succeeded = await viewModel.performChange()
 
         XCTAssertFalse(succeeded)
@@ -769,7 +781,7 @@ final class MasterKeyChangeViewModelTests: XCTestCase {
         )
         XCTAssertEqual(
             MasterKeyChangeViewModel.message(for: DatabaseViewModel.RekeyError.pendingUploadsExist),
-            "This database has pending AutoFill changes. Let them finish syncing, then try again."
+            "This database has changes waiting to upload. Let them finish uploading, then try again."
         )
         XCTAssertEqual(
             MasterKeyChangeViewModel.message(for: DatabaseViewModel.RekeyError.conflict),

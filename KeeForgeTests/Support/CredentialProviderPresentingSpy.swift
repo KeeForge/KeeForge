@@ -37,7 +37,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
         let entries: [KPEntry]
         let searchEntries: [KPEntry]
         let possibleEntries: [KPEntry]
-        let customIcons: [UUID: Data]
         let initialSearchText: String
         let sharedCopyDate: Date?
         let databaseSwitcher: CredentialProviderDatabaseSwitcherContext?
@@ -112,8 +111,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
     /// `onUnlockErrorPresented` — lets async flows (a real unlock task)
     /// await the re-presented search with an expectation.
     var onSearchViewPresented: (() -> Void)?
-    var onPasskeyCreatorPresented: (() -> Void)?
-    var onEntryCreatorPresented: (() -> Void)?
     /// Fired before `completedRegistration` is recorded so ordering-sensitive
     /// tests can log the completion against other observed events.
     var onCompleteRegistrationRequest: ((ASPasskeyRegistrationCredential) -> Void)?
@@ -137,7 +134,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
             entries: entries,
             searchEntries: searchEntries,
             possibleEntries: possibleEntries,
-            customIcons: customIcons,
             initialSearchText: initialSearchText,
             sharedCopyDate: sharedCopyDate,
             databaseSwitcher: databaseSwitcher,
@@ -168,7 +164,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
             onSave: onSave,
             onCancel: onCancel
         )
-        onEntryCreatorPresented?()
     }
 
     func presentPasskeyCreator(
@@ -177,7 +172,6 @@ final class CredentialProviderPresentingSpy: CredentialProviderPresenting {
         onCancel: @escaping () -> Void
     ) {
         passkeyCreator = PasskeyCreator(context: context, onSave: onSave, onCancel: onCancel)
-        onPasskeyCreatorPresented?()
     }
 
     func presentPasskeyRegistrationFailure(

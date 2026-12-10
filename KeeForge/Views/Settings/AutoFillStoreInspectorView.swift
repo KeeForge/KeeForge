@@ -109,7 +109,7 @@ final class AutoFillStoreInspectorViewModel {
     /// the generic executor, so both the enumeration and the parsing stay off
     /// main (repo rule), and only the Sendable `InspectorStoreSnapshot` crosses
     /// back to the caller.
-    nonisolated static func buildSnapshot(
+    private nonisolated static func buildSnapshot(
         store: any CredentialIdentityStoreProviding,
         capabilities: CredentialIdentityStoreCapabilities,
         databaseName: @Sendable (UUID) -> String?

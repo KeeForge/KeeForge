@@ -96,13 +96,25 @@ final class FaviconIconEncoderTests: XCTestCase {
     }
 
     func test_iconData_redrawsASmallGrayscaleSourceAtItsOwnSize() throws {
-        let data = try XCTUnwrap(FaviconIconEncoder.iconData(from: platformImage(grayscaleImage(width: 32, height: 32))))
-        XCTAssertEqual(try pixelSize(of: data), CGSize(width: 32, height: 32))
+        let input = platformImage(grayscaleImage(width: 32, height: 32))
+        XCTAssertEqual(try bridgedCGImage(from: input).colorSpace?.model, .monochrome)
+
+        let data = try XCTUnwrap(FaviconIconEncoder.iconData(from: input))
+        let output = try decodedImage(from: data)
+        XCTAssertEqual(CGSize(width: output.width, height: output.height), CGSize(width: 32, height: 32))
+        XCTAssertEqual(output.colorSpace?.model, .rgb)
+        XCTAssertEqual(output.bitsPerComponent, 8)
     }
 
     func test_iconData_redrawsASmallIndexedSourceAtItsOwnSize() throws {
-        let data = try XCTUnwrap(FaviconIconEncoder.iconData(from: platformImage(indexedImage(width: 32, height: 32))))
-        XCTAssertEqual(try pixelSize(of: data), CGSize(width: 32, height: 32))
+        let input = platformImage(indexedImage(width: 32, height: 32))
+        XCTAssertEqual(try bridgedCGImage(from: input).colorSpace?.model, .indexed)
+
+        let data = try XCTUnwrap(FaviconIconEncoder.iconData(from: input))
+        let output = try decodedImage(from: data)
+        XCTAssertEqual(CGSize(width: output.width, height: output.height), CGSize(width: 32, height: 32))
+        XCTAssertEqual(output.colorSpace?.model, .rgb)
+        XCTAssertEqual(output.bitsPerComponent, 8)
     }
 
     // MARK: - Helpers
@@ -190,9 +202,21 @@ final class FaviconIconEncoderTests: XCTestCase {
         #endif
     }
 
-    private func pixelSize(of data: Data) throws -> CGSize {
+    private func bridgedCGImage(from image: PlatformImage) throws -> CGImage {
+        #if canImport(UIKit)
+        return try XCTUnwrap(image.cgImage)
+        #else
+        return try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        #endif
+    }
+
+    private func decodedImage(from data: Data) throws -> CGImage {
         let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
-        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    private func pixelSize(of data: Data) throws -> CGSize {
+        let image = try decodedImage(from: data)
         return CGSize(width: image.width, height: image.height)
     }
 }

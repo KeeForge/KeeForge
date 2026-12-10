@@ -1,4 +1,5 @@
 #if os(iOS)
+import CryptoKit
 import KDBXKit
 import SwiftUI
 import XCTest
@@ -35,6 +36,45 @@ final class ViewRenderTests: XCTestCase {
         }))], named: "local-save-recovery")
     }
 
+    // MARK: Vault root
+
+    func testCloudSyncStatusRow() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll() }
+        let fixture = KDBXTestFixture.test
+        let bytes = try fixture.data(in: Bundle(for: Self.self))
+        var screens: [(String, AnyView)] = []
+        for (caption, status) in [("Opened without checking", CloudSyncResolution.Status.refreshSkipped),
+                                  ("Offline cached copy", .offlineCached)] {
+            let file = CloudFile(id: "/\(caption).kdbx", name: "DatabaseRedux.kdbx", path: "/\(caption).kdbx",
+                                 isFolder: false, modifiedDate: nil, size: nil)
+            var ref = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue, accountId: "account", file: file)
+            ref.cloudSyncPolicy = .manual
+            ref.updateCloudSyncMetadata { $0.lastSyncedAt = .now.addingTimeInterval(-180) }
+            DatabaseListStore.testUpsert(ref)
+            let vm = DatabaseViewModel(databaseReference: ref, cloudSyncOperation: { reference, _ in
+                CloudSyncResolution(reference: reference, localURL: DatabaseListStore.cacheLocation(for: reference),
+                                    data: bytes, status: status)
+            })
+            await vm.unlock(password: fixture.password)
+            XCTAssertEqual(vm.state, .unlocked)
+            screens.append((caption, AnyView(NavigationStack {
+                List {
+                    Section { CloudSyncStatusRow(viewModel: vm) }
+                    Section { Text(verbatim: "Banking") }
+                }
+                .navigationTitle("DatabaseRedux")
+            })))
+        }
+        try renderScreens(screens, named: "cloud-sync-status-row")
+    }
+
+    func testDatabaseListToolbar() throws {
+        try renderScreens([("Database list", AnyView(NavigationStack {
+            DatabaseListView(viewModel: DatabaseListViewModel(), onSelectDatabase: { _ in }, onCreateDatabase: { _ in })
+        }))], named: "database-list")
+    }
+
     // MARK: Database list rows
 
     func testDatabaseListRows() throws {
@@ -69,6 +109,72 @@ final class ViewRenderTests: XCTestCase {
         try render(rows, named: "database-rows")
     }
 
+    func testEntryRowPasswordStrength() throws {
+        let totp = TOTPConfig(secret: EncryptedValue(sealedData: Data([0]), hasValue: true))
+        let states: [(String, KPEntry, PasswordStrengthEstimate.Level?)] = [
+            ("Very weak", KPEntry(title: "Example Bank", username: "jdoe"), .veryWeak),
+            ("Weak", KPEntry(title: "Example Mail", username: "jdoe@example.com"), .weak),
+            ("Good, with a code", KPEntry(title: "Example Git", username: "jdoe", totpConfig: totp), .good),
+            ("Very good, expired", KPEntry(title: "Example Shop", username: "jdoe", expires: true,
+                                           expiryTime: .now.addingTimeInterval(-60)), .veryGood),
+            ("No rating (setting off, empty or reference)", KPEntry(title: "Example Forum", username: "jdoe"), nil),
+        ]
+        let rows = states.map { caption, entry, level in
+            RenderedState(caption: caption) {
+                EntryRow(entry: entry, username: entry.username, passwordStrength: level)
+            }
+        }
+        try render(rows, named: "entry-row-strength")
+    }
+
+    func testDisplaySettingsWithPasswordStrength() throws {
+        let screen = NavigationStack {
+            DisplaySettingsView(
+                showWebsiteIcons: .constant(false),
+                showDatabaseUsageStats: .constant(true),
+                showPasswordStrengthInLists: .constant(true),
+                showWhatsNewAfterUpdates: .constant(true),
+                appearanceMode: .constant(.system),
+                appAccentColor: .constant(nil),
+                sortOrder: .constant(.title),
+                sortAscending: .constant(true),
+                clearFaviconCache: {}
+            )
+        }
+        try renderScreens([("Show Password Strength on", AnyView(screen))], named: "display-settings")
+    }
+
+    func testEntryRows() throws {
+        let iconData = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 8, y: 8, width: 16, height: 16))
+        }
+        let customIcon = UIImage(data: iconData)
+        let states: [(String, KPEntry, UIImage?)] = [
+            ("Custom icon", KPEntry(title: "Router Admin", username: "admin"), customIcon),
+            ("Monogram", KPEntry(title: "GitHub", username: "octocat"), nil),
+            ("Standard icon", KPEntry(title: "Mail Account", username: "me@example.com", iconID: 19), nil),
+            ("Untitled, no username", KPEntry(title: ""), nil),
+        ]
+        let rows = states.map { caption, entry, icon in
+            RenderedState(caption: caption) {
+                EntryRow(entry: entry, username: entry.username, customIcon: icon, folderPath: "Personal / Work")
+            }
+        }
+        try render(rows, named: "entry-rows")
+    }
+
+    // MARK: Save notices
+
+    func testSaveNotices() throws {
+        let session = DatabaseViewModel(databaseReference: reference("Personal"))
+        try render([
+            RenderedState(caption: "Changes not saved", card: false) { UnsavedChangesBanner(viewModel: session) },
+        ], named: "save-notices")
+    }
+
     // MARK: Unlock failures
 
     func testUnlockFailureCards() throws {
@@ -101,6 +207,65 @@ final class ViewRenderTests: XCTestCase {
             ("Synced, decrypting", opening(.decrypting, reachedCloud: true)),
             ("Sync skipped, decrypting", opening(.decrypting)),
         ], named: "database-opening")
+    }
+
+    // MARK: Cloud sync status
+
+    /// The vault root's sync row while a change saved through AutoFill waits
+    /// to upload, after the open and after Sync Now.
+    func testCloudSyncStatusAutoFillPending() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll() }
+        let data = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        let file = CloudFile(id: "/Passwords.kdbx", name: "Passwords.kdbx", path: "/Passwords.kdbx",
+            isFolder: false, modifiedDate: Date(timeIntervalSince1970: 100), size: Int64(data.count))
+        var stored = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue, accountId: "account", file: file)
+        stored.cloudSyncPolicy = .manual
+        stored.updateCloudSyncMetadata { $0.lastSyncedAt = .now.addingTimeInterval(-9) }
+        DatabaseListStore.testUpsert(stored)
+        let reference = stored
+        var queued = PendingUploadQueue.Marker(databaseId: reference.id, encryptedBytesCacheURL: "render",
+            openTimeSHA512: FileDigest.sha512(data), expectedRev: nil, createdAt: .now)
+        queued.remoteBaseSHA512 = FileDigest.sha512(data)
+        let source = PendingUploadQueue.StoredMarker(id: UUID(), fileURL: URL(fileURLWithPath: "/render.json"), marker: queued)
+
+        func unlockedSession(syncWithQueuedSource: Bool?) async -> DatabaseViewModel {
+            let cached: DatabaseViewModel.CloudSyncOperation = { reference, _ in
+                CloudSyncResolution(reference: reference, localURL: URL(fileURLWithPath: "/render.kdbx"), data: data, status: .refreshSkipped)
+            }
+            let refresh: DatabaseViewModel.CloudSyncOperation = { reference, _ in
+                var resolution = CloudSyncResolution(reference: reference, localURL: URL(fileURLWithPath: "/render.kdbx"),
+                    data: data, status: syncWithQueuedSource == true ? .downloaded : .current)
+                if syncWithQueuedSource == true { resolution.pendingUploadSources = [source] }
+                return resolution
+            }
+            let session = DatabaseViewModel(databaseReference: reference, cloudSyncOperation: cached,
+                cloudRefreshOperation: refresh, pendingUploadMarkerCheck: { _ in true })
+            await session.unlock(password: "testpassword123")
+            if syncWithQueuedSource != nil { await session.syncCloudNow() }
+            return session
+        }
+
+        let opened = await unlockedSession(syncWithQueuedSource: nil)
+        let syncedWhileQueued = await unlockedSession(syncWithQueuedSource: true)
+        let syncedWithNothingNewer = await unlockedSession(syncWithQueuedSource: false)
+        defer { [opened, syncedWhileQueued, syncedWithNothingNewer].forEach { $0.lock() } }
+        XCTAssertTrue(opened.isCloudRefreshPending)
+        XCTAssertTrue(opened.hasPendingCloudUploads)
+        XCTAssertEqual(syncedWhileQueued.cloudSyncOutcome, .uploadsPending)
+        XCTAssertNil(syncedWhileQueued.saveConflict)
+        XCTAssertEqual(syncedWithNothingNewer.cloudSyncOutcome, .uploadsPending)
+        try render([
+            RenderedState(caption: "Opened from the cache, AutoFill change waiting") {
+                CloudSyncStatusRow(viewModel: opened)
+            },
+            RenderedState(caption: "Sync Now while the AutoFill upload is queued") {
+                CloudSyncStatusRow(viewModel: syncedWhileQueued)
+            },
+            RenderedState(caption: "Sync Now, nothing newer, change still waiting") {
+                CloudSyncStatusRow(viewModel: syncedWithNothingNewer)
+            },
+        ], named: "cloud-sync-autofill-pending")
     }
 
     // MARK: Sheets
@@ -176,7 +341,7 @@ final class ViewRenderTests: XCTestCase {
     }
 
     func testSecuritySettings() throws {
-        let states = [SettingsService.AuthenticationGracePeriod.never, .fiveMinutes].map { period in
+        let states = [(SettingsService.AuthenticationGracePeriod.never, true), (.fiveMinutes, false)].map { period, blockScreenCapture in
             (period.title, AnyView(NavigationStack {
                 SecuritySettingsView(
                     autoLockTimeout: .constant(.fiveMinutes),
@@ -185,6 +350,8 @@ final class ViewRenderTests: XCTestCase {
                     authenticationGracePeriod: .constant(period),
                     quickUnlockPasswordInterval: .constant(.never),
                     autoUnlockWithFaceID: .constant(false),
+                    blockScreenCapture: .constant(blockScreenCapture),
+                    searchProtectedFields: .constant(blockScreenCapture),
                     biometricType: .faceID
                 )
             }))
@@ -196,15 +363,26 @@ final class ViewRenderTests: XCTestCase {
         let saved = SettingsService.passwordGeneratorOptions
         defer { SettingsService.passwordGeneratorOptions = saved }
 
-        var states: [(String, AnyView)] = []
+        // One render per state: the sheet's model reads the saved options when it first renders.
         SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(length: 24)
-        states.append(("Password, 24 characters", AnyView(PasswordGeneratorSheet(onUse: { _ in }))))
+        try renderScreens([("Password, 24 characters", AnyView(PasswordGeneratorSheet(onUse: { _ in })))],
+                          named: "password-generator")
         SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(length: PasswordGenerator.lengthRange.upperBound)
-        states.append(("Password, maximum length", AnyView(PasswordGeneratorSheet(onUse: { _ in }))))
-        try renderScreens(states, named: "password-generator")
+        try renderScreens([("Password, maximum length", AnyView(PasswordGeneratorSheet(onUse: { _ in })))],
+                          named: "password-generator-maximum-length")
 
         SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(mode: .passphrase)
         try renderScreens([("Passphrase", AnyView(PasswordGeneratorSheet(onUse: { _ in })))], named: "password-generator-passphrase")
+
+        SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(excludedCharacters: "xyz")
+        try renderScreens([("Standalone, excluded characters", AnyView(PasswordGeneratorSheet()))],
+                          named: "password-generator-standalone-excluded")
+        SettingsService.passwordGeneratorOptions = PasswordGenerator.Options(
+            includeUppercase: false, includeLowercase: false, includeDigits: true, includeSymbols: false,
+            excludedCharacters: "0123456789"
+        )
+        try renderScreens([("Standalone, every character excluded", AnyView(PasswordGeneratorSheet()))],
+                          named: "password-generator-standalone-no-characters")
     }
 
     func testEntryEditor() throws {
@@ -225,16 +403,85 @@ final class ViewRenderTests: XCTestCase {
         let editor = NavigationStack {
             EntryEditView(formViewModel: form, databaseViewModel: DatabaseViewModel(databaseReference: reference("Personal")))
         }
-        try renderScreens([("New entry, filled", AnyView(editor))], named: "entry-editor")
+        let shielded = EntryEditViewModel(
+            mode: .edit(entryID: UUID()),
+            title: "Example",
+            username: "ada@example.com",
+            password: "correct-Horse-battery-staple-42",
+            url: "https://example.com",
+            notes: "Recovery codes in the safe",
+            protectedStandardFields: [.username, .url, .notes]
+        )
+        let protectedEditor = NavigationStack {
+            EntryEditView(formViewModel: shielded, databaseViewModel: DatabaseViewModel(databaseReference: reference("Personal")))
+        }
+        try renderScreens([
+            ("New entry, filled", AnyView(editor)),
+            ("Editing, protected fields", AnyView(protectedEditor)),
+        ], named: "entry-editor")
+    }
+
+    func testEntryEditorTemplates() throws {
+        let database = DatabaseViewModel(databaseReference: reference("Personal"))
+        let card = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        card.title = "Example Card"
+        card.applyTemplate(.creditCard)
+        if let holder = card.customFields.firstIndex(where: { $0.key == "CardHolderName" }) {
+            card.customFields[holder].value = "Jane Example"
+        }
+        let note = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        note.title = "Example Note"
+        note.notes = "Wi-Fi at the cabin: example-network"
+        note.applyTemplate(.secureNote)
+        try renderScreens([
+            ("New entry, Credit Card", AnyView(NavigationStack { EntryEditView(formViewModel: card, databaseViewModel: database) })),
+            ("New entry, Secure Note", AnyView(NavigationStack { EntryEditView(formViewModel: note, databaseViewModel: database) })),
+        ], named: "entry-editor-template")
+    }
+
+    // MARK: Passkey exchange
+
+    func testPasskeyExchange() async throws {
+        let key = SymmetricKey(size: .bits256)
+        func passkey(_ title: String, _ relyingPartyID: String, _ userName: String,
+                     privateKey: Data = P256.Signing.PrivateKey().derRepresentation,
+                     carriesExtensionState: Bool = false) -> ExchangedPasskey {
+            ExchangedPasskey(itemTitle: title, relyingPartyID: relyingPartyID, userName: userName, userDisplayName: userName,
+                             credentialID: Data((0..<32).map { _ in UInt8.random(in: 0...255) }),
+                             userHandle: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), privateKey: privateKey,
+                             carriesExtensionState: carriesExtensionState)
+        }
+        let storedBatch = ExchangedPasskeyBatch(sourceName: "", passkeys: [passkey("Example", "example.com", "ada@example.com")],
+                                                otherCredentialCount: 0)
+        let root = KPGroup(name: "Personal", groups: [KPGroup(name: "Work")])
+        let stored = try DatabaseDraft(rootGroup: root, meta: KPMeta(), sessionKey: key)
+            .creatingEntries(PasskeyImport.preview(of: storedBatch, existing: []).items.map(\.draft), inGroup: root.id)
+            .rootGroup
+        let session = try await TestDatabaseSupport.makeUnlockedSession(root: stored, key: key, bundle: Bundle(for: Self.self))
+        defer { session.lockRequest(force: true) }
+
+        let batch = ExchangedPasskeyBatch(sourceName: "Example Passwords", passkeys: [
+            passkey("Example Shop", "shop.example.net", "ada"),
+            passkey("Example Mail", "mail.example.org", "ada@example.org"),
+            passkey("Legacy", "legacy.example.org", "ada", privateKey: P384.Signing.PrivateKey().derRepresentation),
+            passkey("Example Notes", "notes.example.com", "ada", carriesExtensionState: true),
+        ], otherCredentialCount: 4)
+        // The view's own read could not resume while the render blocks the main actor.
+        let importModel = PasskeyImportView.makeModel(session: session, loader: { batch })
+        await importModel.load()
+        try renderScreens([
+            ("Import preview", AnyView(PasskeyImportView(session: session, model: importModel, onFinished: {}))),
+            ("Export row", AnyView(NavigationStack { Form { Section { PasskeyExportRow(session: session) } } })),
+        ], named: "passkey-exchange")
     }
 
     /// Whole screens need a real window: `ImageRenderer` draws Form, Toggle,
     /// Slider and Picker as placeholders.
     private func renderScreens(_ states: [(String, AnyView)], named name: String) throws {
-        let columns: [(size: CGSize, type: DynamicTypeSize, label: String)] = [
-            (CGSize(width: 375, height: 1800), .large, "375pt"),
-            (CGSize(width: 440, height: 1800), .large, "440pt"),
-            (CGSize(width: 440, height: 2400), .accessibility2, "440pt AX2"),
+        let columns: [(size: CGSize, type: DynamicTypeSize)] = [
+            (CGSize(width: 375, height: 1800), .large),
+            (CGSize(width: 440, height: 1800), .large),
+            (CGSize(width: 440, height: 2400), .accessibility2),
         ]
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,

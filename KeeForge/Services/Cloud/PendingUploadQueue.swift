@@ -223,7 +223,8 @@ enum PendingUploadQueue {
         var detachedFilename: String?
         var uploadRecoveryIssue: CloudSyncIssue?
         var observedUploadRevision: String?
-        var discardRequested: Bool?
+        /// The attempt ended without a response proving its outcome (`CloudJournalDecision.State.unresolved`).
+        var attemptOutcomeUnknown: Bool?
         var requiresLocalRecovery: Bool?
         var absorbedOperationIDs: [UUID]?
         var predecessorSHA512: Data?
@@ -289,7 +290,7 @@ enum PendingUploadQueue {
             detachedFilename = try container.decodeIfPresent(String.self, forKey: .detachedFilename)
             uploadRecoveryIssue = try container.decodeIfPresent(CloudSyncIssue.self, forKey: .uploadRecoveryIssue)
             observedUploadRevision = try container.decodeIfPresent(String.self, forKey: .observedUploadRevision)
-            discardRequested = try container.decodeIfPresent(Bool.self, forKey: .discardRequested)
+            attemptOutcomeUnknown = try container.decodeIfPresent(Bool.self, forKey: .attemptOutcomeUnknown)
             requiresLocalRecovery = try container.decodeIfPresent(Bool.self, forKey: .requiresLocalRecovery)
             absorbedOperationIDs = try container.decodeIfPresent([UUID].self, forKey: .absorbedOperationIDs)
             predecessorSHA512 = try container.decodeIfPresent(Data.self, forKey: .predecessorSHA512)
@@ -338,7 +339,7 @@ enum PendingUploadQueue {
         static let live = Environment(
             appGroupContainerURL: { AppGroupContainer.url },
             createDirectory: { url in
-                guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }; try createDurableDirectory(at: url, anchor: anchor)
+                let anchor = AppGroupContainer.url; try createDurableDirectory(at: url, anchor: anchor)
             },
             listDirectory: { url in
                 try FileManager.default.contentsOfDirectory(
@@ -478,6 +479,24 @@ enum PendingUploadQueue {
         return records.sorted { $0.marker.createdAt == $1.marker.createdAt ? $0.id.uuidString < $1.id.uuidString : $0.marker.createdAt < $1.marker.createdAt }
     }
 
+    /// `liveAttempts` is asked about the journal's attempting markers after reading it, so an attempt it lists was still
+    /// being sent when its marker was read. One that ended in between looks unregistered; reading once more sees its final marker.
+    static func readWithLiveAttempts(
+        _ read: () throws -> [StoredMarker], liveAttempts: ((Set<UUID>) -> Set<UUID>)?
+    ) throws -> (journal: [StoredMarker], live: Set<UUID>) {
+        func attempting(_ journal: [StoredMarker]) -> Set<UUID> {
+            Set(journal.compactMap { CloudJournalDecision.state(of: $0.marker) == .attempting ? $0.marker.uploadAttemptID : nil })
+        }
+        let first = try read()
+        guard let liveAttempts else { return (first, []) }
+        let live = liveAttempts(attempting(first))
+        guard first.contains(where: {
+            CloudJournalDecision.state(of: $0.marker) == .attempting && !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
+        }) else { return (first, live) }
+        let second = try read()
+        return (second, liveAttempts(attempting(second)))
+    }
+
     static func drop(_ storedMarker: StoredMarker) throws {
         try drop(storedMarker, environment: .live)
     }
@@ -490,8 +509,10 @@ enum PendingUploadQueue {
     /// snapshot the caller handled. A late AutoFill finalization changes the
     /// marker in place; deleting by id alone would then discard a different,
     /// still-unuploaded payload.
+    /// `retiringUnresolved` is only for an explicit discard or a merge that consumed the attempt's payload.
     @discardableResult
-    static func dropIfUnchanged(_ storedMarker: StoredMarker, environment: Environment = .live) throws -> Bool {
+    static func dropIfUnchanged(_ storedMarker: StoredMarker, retiringUnresolved: Bool = false,
+                                environment: Environment = .live) throws -> Bool {
         try withExclusiveMarkerLock(for: storedMarker.fileURL) {
             guard let data = try? environment.readData(storedMarker.fileURL),
                   let current = try? environment.decodeMarker(data),
@@ -499,7 +520,8 @@ enum PendingUploadQueue {
                 return false
             }
             guard (current.journalVersion == nil && current.binding == nil) || current.binding?.isRecognized == true else { return false }
-            guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil else { return false }
+            guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil
+                || (retiringUnresolved && CloudJournalDecision.state(of: current) == .unresolved) else { return false }
             do {
                 try environment.removeItem(storedMarker.fileURL)
                 try environment.synchronizeRetirementDirectory(storedMarker.fileURL.deletingLastPathComponent())
@@ -699,7 +721,8 @@ enum PendingUploadQueue {
         let journal = try readJournal(for: databaseID, environment: environment)
         for source in sources where source.id != owner.id {
             guard source.marker.confirmedAt == nil,
-                  source.marker.uploadAttemptID == nil || source.marker.attemptIsFenced == true,
+                  source.marker.uploadAttemptID == nil || source.marker.attemptIsFenced == true
+                    || CloudJournalDecision.state(of: source.marker) == .unresolved,
                   journal.contains(where: { $0.id == source.id && $0.marker == source.marker }),
                   FileDigest.sha512(try readImmutablePayload(source, environment: environment)) == source.marker.intendedPayloadSHA512 else {
                 throw SaveError.saveContextUnavailable
@@ -710,7 +733,7 @@ enum PendingUploadQueue {
         owner = try update(owner, environment: environment)
         for source in sources where source.id != owner.id {
             onStage("transfer-drop-sync")
-            guard try dropIfUnchanged(source, environment: environment) else { throw SaveError.saveContextUnavailable }
+            guard try dropIfUnchanged(source, retiringUnresolved: true, environment: environment) else { throw SaveError.saveContextUnavailable }
         }
     }
 
@@ -731,20 +754,86 @@ enum PendingUploadQueue {
         return try body()
     }
 
-    // Held across provider IO so removal cannot detach a live upload.
-    static func acquireDeliveryLock(for databaseID: UUID, environment: Environment = .live) throws -> Int32 {
-        let directory = environment.appGroupContainerURL().appendingPathComponent("pending-upload-locks", isDirectory: true)
-        try environment.createDirectory(directory)
-        let lockURL = directory.appendingPathComponent(databaseID.uuidString + ".delivery.lock")
-        let fd = Darwin.open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
-        guard fd >= 0 else { throw POSIXError(.EIO) }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-            let error = errno
-            Darwin.close(fd)
-            throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO)
+    /// The app holds one for each upload attempt it is sending, so another process can tell that attempt from one left uncertain.
+    /// The kernel drops the lock when the holder closes it or dies; nobody ever waits on it.
+    final class AttemptLease: @unchecked Sendable {
+        let attemptID: UUID
+        private let url: URL
+        private let lock = NSLock()
+        private var descriptor: Int32
+
+        fileprivate init(attemptID: UUID, url: URL, descriptor: Int32) {
+            self.attemptID = attemptID
+            self.url = url
+            self.descriptor = descriptor
         }
-        return fd
+
+        deinit { release() }
+
+        /// Unlinks first, so a probe finds either no file or a file whose lock has gone.
+        func release() {
+            lock.withLock {
+                guard descriptor >= 0 else { return }
+                _ = Darwin.unlink(url.path)
+                _ = Darwin.close(descriptor)
+                descriptor = -1
+            }
+        }
     }
+
+    static let attemptLeaseSuffix = ".attempt.lock"
+
+    private static func attemptLeaseDirectory(_ environment: Environment) -> URL {
+        environment.appGroupContainerURL().appendingPathComponent("pending-upload-locks", isDirectory: true)
+    }
+
+    private static func attemptLeaseURL(_ attemptID: UUID, _ environment: Environment) -> URL {
+        attemptLeaseDirectory(environment).appendingPathComponent(attemptID.uuidString + attemptLeaseSuffix)
+    }
+
+    /// Nil when the lease cannot be taken; the attempt then reads as not live, which only refuses more.
+    static func acquireAttemptLease(_ attemptID: UUID, environment: Environment = .live) -> AttemptLease? {
+        guard (try? environment.createDirectory(attemptLeaseDirectory(environment))) != nil else { return nil }
+        let url = attemptLeaseURL(attemptID, environment)
+        // CLOEXEC: a spawned helper must not inherit the lock and outlive the app with it.
+        let fd = Darwin.open(url.path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else { return nil }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            _ = Darwin.unlink(url.path)
+            _ = Darwin.close(fd)
+            return nil
+        }
+        return AttemptLease(attemptID: attemptID, url: url, descriptor: fd)
+    }
+
+    /// The attempts among `candidates` whose sender still holds its lease. A probe never creates a file or keeps a lock,
+    /// and takes a shared lock so concurrent probes never read each other as a holder.
+    static func leasedAttempts(_ candidates: Set<UUID>, environment: Environment = .live) -> Set<UUID> {
+        candidates.filter { attemptID in
+            let fd = Darwin.open(attemptLeaseURL(attemptID, environment).path, O_RDONLY | O_CLOEXEC)
+            guard fd >= 0 else { return false }
+            defer { Darwin.close(fd) }
+            guard flock(fd, LOCK_SH | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }
+            flock(fd, LOCK_UN)
+            return false
+        }
+    }
+
+    /// Removes leases a dead process left behind. Unlinking without locking can only make a probe read not live.
+    static func sweepAttemptLeases(keeping held: Set<UUID>, environment: Environment = .live) {
+        guard let files = try? environment.listDirectory(attemptLeaseDirectory(environment)) else { return }
+        for file in files where file.lastPathComponent.hasSuffix(attemptLeaseSuffix) {
+            guard let attemptID = UUID(uuidString: String(file.lastPathComponent.dropLast(attemptLeaseSuffix.count))),
+                  !held.contains(attemptID) else { continue }
+            _ = Darwin.unlink(file.path)
+        }
+    }
+
+    /// `prepare` refused an ordinary commit only because of upload attempts not known to be live, before writing anything.
+    struct AwaitsUploadAttempts: Error {}
+
+    /// `prepare` refused an ordinary commit only because of unresolved attempts, before writing anything.
+    struct AwaitsResolution: Error {}
 
     static func hasRekeyJournal(for databaseID: UUID, environment: Environment = .live) -> Bool {
         (try? readJournal(for: databaseID, environment: environment).contains { $0.marker.keyChange != nil }) ?? true
@@ -755,7 +844,7 @@ enum PendingUploadQueue {
         reference: DatabaseReference, currentData: Data, intendedData: Data,
         cacheURL: URL, keyChange: KeyChange? = nil,
         remoteBaseSHA512: Data? = nil, authenticatedMergeSources: [StoredMarker]? = nil,
-        operationID: UUID = UUID(), environment: Environment = .live
+        operationID: UUID = UUID(), liveAttempts: ((Set<UUID>) -> Set<UUID>)? = nil, environment: Environment = .live
     ) throws -> StoredMarker {
         let binding = try JournalBinding.capture(reference: reference, operationID: operationID, keyChange: keyChange)
         guard let current = try DatabaseListStore.readDatabasesStrict().first(where: { $0.id == reference.id }),
@@ -770,14 +859,22 @@ enum PendingUploadQueue {
         }
         try preserveLegacyPayloads(for: reference, environment: environment)
         let currentSHA = FileDigest.sha512(currentData)
-        let markers = try readJournal(for: reference.id, environment: environment).map { try recoverPrepared($0, environment: environment) }
-        guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil),
+        let readMarkers = { () throws -> [StoredMarker] in
+            try readJournal(for: reference.id, environment: environment).map { try recoverPrepared($0, environment: environment) }
+        }
+        let (markers, live) = try readWithLiveAttempts(readMarkers, liveAttempts: liveAttempts)
+        let merging = authenticatedMergeSources != nil
+        guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil, chainingOnto: live, merging: merging),
+              markers.allSatisfy({ marker in CloudJournalDecision.state(of: marker.marker) != .unresolved
+                  || authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true }),
               !markers.contains(where: { $0.marker.journalVersion == nil })
                 || (authenticatedMergeSources?.count == markers.count && markers.allSatisfy { marker in
                     authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true
                         && CloudJournalDecision.permitsAuthenticatedMergeSource(marker, reference: reference)
                 }) else {
-            throw SaveError.saveContextUnavailable
+            guard keyChange == nil else { throw SaveError.saveContextUnavailable }
+            if CloudJournalDecision.mutationAwaitsUploadAttempts(markers.map(\.marker), chainingOnto: live) { throw AwaitsUploadAttempts() }
+            throw CloudJournalDecision.mutationAwaitsResolution(markers.map(\.marker)) ? AwaitsResolution() : SaveError.saveContextUnavailable
         }
         if let keyChange {
             guard markers.isEmpty, keyChange.epoch != reference.cloudSyncMetadata?.keyEpoch else {
@@ -785,6 +882,10 @@ enum PendingUploadQueue {
             }
         }
         let predecessor = markers.last { $0.marker.isPayloadFinalized == true && $0.marker.openTimeSHA512 == currentSHA }
+        guard CloudJournalDecision.descends(from: markers.filter { CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live) },
+                                            predecessor: predecessor, journal: markers) else {
+            throw SaveError.saveContextUnavailable
+        }
         let directory = queueDirectoryURL(for: reference.id, environment: environment)
         try environment.createDirectory(directory)
         let payloadURL = directory.appendingPathComponent("\(operationID.uuidString).kdbx")
@@ -792,8 +893,9 @@ enum PendingUploadQueue {
         var marker = Marker(
             databaseId: reference.id,
             encryptedBytesCacheURL: try makeRelativeAppGroupPath(for: cacheURL, environment: environment),
-            openTimeSHA512: currentSHA, expectedRev: predecessor?.marker.expectedRev ?? reference.expectedCloudRevision,
-            createdAt: .now, baseRev: predecessor?.marker.baseRev ?? reference.expectedCloudRevision,
+            // The registry read under this lock: a parent that retired since the caller's snapshot has published its revision.
+            openTimeSHA512: currentSHA, expectedRev: predecessor?.marker.expectedRev ?? afterRecovery.expectedCloudRevision,
+            createdAt: .now, baseRev: predecessor?.marker.baseRev ?? afterRecovery.expectedCloudRevision,
             isPayloadFinalized: false
         )
         marker.journalVersion = 1
@@ -820,20 +922,51 @@ enum PendingUploadQueue {
     static func preserveLegacyPayloads(for reference: DatabaseReference, environment: Environment = .live) throws {
         let backups = DatabaseListStore.recentBackups(for: reference)
         for stored in try readJournal(for: reference.id, environment: environment)
-        where stored.marker.journalVersion == nil && stored.marker.isPayloadFinalized == true
-            && stored.marker.intendedPayloadPath == nil && stored.marker.binding == nil {
-            let candidates = [resolveAppGroupURL(for: stored.marker.encryptedBytesCacheURL, environment: environment)] + backups
+        where stored.marker.journalVersion == nil && stored.marker.intendedPayloadPath == nil && stored.marker.binding == nil {
+            let cacheURL = resolveAppGroupURL(for: stored.marker.encryptedBytesCacheURL, environment: environment)
+            guard stored.marker.isPayloadFinalized == true else {
+                try identifyLegacyProvisional(stored, cache: try? environment.readData(cacheURL), environment: environment)
+                continue
+            }
+            let candidates = [cacheURL] + backups
             guard let bytes = candidates.lazy.compactMap({ try? environment.readData($0) })
                 .first(where: { FileDigest.sha512($0) == stored.marker.openTimeSHA512 }) else { continue }
-            let payloadURL = stored.fileURL.deletingPathExtension().appendingPathExtension("kdbx")
-            try environment.writeMarkerAtomically(bytes, payloadURL)
-            var promoted = stored
-            promoted.marker.remoteBaseSHA512 = nil
-            promoted.marker.intendedPayloadSHA512 = stored.marker.openTimeSHA512
-            promoted.marker.intendedPayloadPath = try makeRelativeAppGroupPath(for: payloadURL, environment: environment)
-            // A stale generation aborts the caller's replacement/prune instead of publishing stale ownership.
-            _ = try update(promoted, environment: environment)
+            try promoteLegacy(stored, payload: bytes, conflicted: stored.marker.isConflicted, environment: environment)
         }
+    }
+
+    /// A pre-1.24 marker that never recorded its payload hash: `false` from an AutoFill save interrupted before
+    /// finalization, `nil` from before the phase was recorded. Its recorded hash may be the save's base, so the
+    /// cache is the only copy that is sure to hold any change it covered: nothing writes the cache while the marker
+    /// blocks mutation and sync-down. A provisional marker whose cache still holds its base never saw its save
+    /// replace the cache and covers nothing; anything else is snapshotted from the cache as a conflicted legacy
+    /// payload, which is never delivered and resolves through merge, export or discard.
+    private static func identifyLegacyProvisional(_ stored: StoredMarker, cache: Data?, environment: Environment) throws {
+        guard let cache else {
+            if !stored.marker.isConflicted { _ = try markConflicted(stored, environment: environment) }
+            return
+        }
+        let cacheSHA = FileDigest.sha512(cache)
+        if stored.marker.isPayloadFinalized == false, cacheSHA == stored.marker.openTimeSHA512 {
+            _ = try dropIfUnchanged(stored, environment: environment)
+            return
+        }
+        var identified = stored
+        identified.marker.openTimeSHA512 = cacheSHA
+        identified.marker.isPayloadFinalized = true
+        try promoteLegacy(identified, payload: cache, conflicted: true, environment: environment)
+    }
+
+    private static func promoteLegacy(_ stored: StoredMarker, payload: Data, conflicted: Bool, environment: Environment) throws {
+        let payloadURL = stored.fileURL.deletingPathExtension().appendingPathExtension("kdbx")
+        try environment.writeMarkerAtomically(payload, payloadURL)
+        var promoted = stored
+        promoted.marker.isConflicted = conflicted
+        promoted.marker.remoteBaseSHA512 = nil
+        promoted.marker.intendedPayloadSHA512 = FileDigest.sha512(payload)
+        promoted.marker.intendedPayloadPath = try makeRelativeAppGroupPath(for: payloadURL, environment: environment)
+        // A stale generation aborts the caller's replacement/prune instead of publishing stale ownership.
+        _ = try update(promoted, environment: environment)
     }
 
     /// Only new journals contain enough evidence to recover an interrupted finalization.
@@ -1070,6 +1203,8 @@ extension PendingUploadQueue {
         return metadata.localHeadOperationID == intent.operationID
     }
 
+    #if DEBUG
+    // Strict listing for tests; production paths use `listCreationsForRecovery` so one bad record blocks nothing unrelated.
     static func listCreations(environment: Environment = .live) throws -> [StoredCreation] {
         let directory = creationDirectory(environment)
         try environment.createDirectory(directory)
@@ -1079,10 +1214,24 @@ extension PendingUploadQueue {
             return StoredCreation(intent: try decodeCreation(data, id: id), serialized: data)
         }
     }
+    #endif
+
+    // A record this build cannot decode. Its destination, when still legible, decides what it may block.
+    struct UnreadableCreation: Sendable, Equatable {
+        struct Destination: Codable, Equatable, Sendable {
+            let provider: String
+            let accountID: String
+            let target: String
+        }
+        let name: String
+        let contents: Data?
+        let destination: Destination?
+        var hasPayload: Bool
+    }
 
     struct CreationRecoveryListing: Sendable {
         let records: [StoredCreation]
-        let hasUnreadableRecords: Bool
+        let unreadable: [UnreadableCreation]
     }
 
     static func readCreation(_ id: UUID, environment: Environment = .live) throws -> StoredCreation {
@@ -1090,20 +1239,58 @@ extension PendingUploadQueue {
         return StoredCreation(intent: try decodeCreation(data, id: id), serialized: data)
     }
 
+    static func readCreationIfPresent(_ id: UUID, environment: Environment = .live) throws -> StoredCreation? {
+        let directory = creationDirectory(environment)
+        try environment.createDirectory(directory)
+        let name = creationURL(id, environment).lastPathComponent
+        guard try environment.listDirectory(directory).contains(where: { $0.lastPathComponent == name }) else { return nil }
+        return try readCreation(id, environment: environment)
+    }
+
     static func listCreationsForRecovery(environment: Environment = .live) throws -> CreationRecoveryListing {
         let directory = creationDirectory(environment)
         try environment.createDirectory(directory)
+        let entries = try environment.listDirectory(directory)
+        let names = Set(entries.map(\.lastPathComponent))
         var records: [StoredCreation] = []
-        var unreadable = false
-        for url in try environment.listDirectory(directory) where url.pathExtension == "creation" {
-            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else {
-                unreadable = true
+        var unreadable: [UnreadableCreation] = []
+        for url in entries where url.pathExtension == "creation" {
+            let name = url.deletingPathExtension().lastPathComponent
+            let contents = try? environment.readData(url)
+            if let id = UUID(uuidString: name), let contents, let intent = try? decodeCreation(contents, id: id) {
+                records.append(StoredCreation(intent: intent, serialized: contents))
                 continue
             }
-            do { records.append(try readCreation(id, environment: environment)) }
-            catch { unreadable = true }
+            let destination = contents.flatMap { try? JSONDecoder().decode(UnreadableCreation.Destination.self, from: $0) }
+            unreadable.append(UnreadableCreation(name: name, contents: contents, destination: destination,
+                                                 hasPayload: names.contains(name + ".kdbx")))
         }
-        return CreationRecoveryListing(records: records, hasUnreadableRecords: unreadable)
+        return CreationRecoveryListing(records: records, unreadable: unreadable)
+    }
+
+    static func readUnreadableCreationPayload(_ record: UnreadableCreation, environment: Environment = .live) throws -> Data {
+        try environment.readData(creationDirectory(environment).appendingPathComponent(record.name + ".kdbx"))
+    }
+
+    // Explicit, user-confirmed removal of a record nothing can decode, retry or complete.
+    // It must be byte-for-byte the record the user saw; an unread record has no such proof.
+    static func removeUnreadableCreation(_ record: UnreadableCreation, environment: Environment = .live) throws {
+        guard let contents = record.contents, !record.name.isEmpty, !record.name.contains("/") else { throw CreationError.changed }
+        try withCreationLock("operation-" + record.name, environment: environment) {
+            let directory = creationDirectory(environment)
+            let markerURL = directory.appendingPathComponent(record.name + ".creation")
+            guard try environment.readData(markerURL) == contents else { throw CreationError.changed }
+            if let id = UUID(uuidString: record.name), (try? decodeCreation(contents, id: id)) != nil { throw CreationError.changed }
+            do {
+                try environment.removeItem(markerURL)
+                try environment.synchronizeRetirementDirectory(directory)
+            } catch {
+                try? environment.writeMarkerAtomically(contents, markerURL)
+                throw error
+            }
+            try? environment.removeItem(directory.appendingPathComponent(record.name + ".kdbx"))
+            try? environment.removeItem(directory.appendingPathComponent(record.name + ".stage"))
+        }
     }
 
     private static func withCreationLock<T>(_ name: String, environment: Environment, _ body: () throws -> T) throws -> T {
@@ -1136,9 +1323,12 @@ extension PendingUploadQueue {
                                     target: target, payloadSHA512: FileDigest.sha512(payload), referenceTemplate: referenceTemplate,
                                     isConflictCopy: isConflictCopy, conflictBatchID: conflictBatchID, phase: .prepared, receipt: nil)
         return try withCreationLocks(intent, environment: environment) {
-            let records = try listCreations(environment: environment)
-            guard !records.contains(where: { $0.intent.operationID == operationID }) else { throw CreationError.changed }
-            guard !records.contains(where: { $0.intent.phase != .completed && $0.intent.provider == provider && $0.intent.accountID == accountID && $0.intent.target == target }) else { throw CreationError.reserved }
+            let listing = try listCreationsForRecovery(environment: environment)
+            guard !listing.records.contains(where: { $0.intent.operationID == operationID }),
+                  !listing.unreadable.contains(where: { $0.name == operationID.uuidString }) else { throw CreationError.changed }
+            guard !listing.records.contains(where: { $0.intent.phase != .completed && $0.intent.provider == provider && $0.intent.accountID == accountID && $0.intent.target == target }) else { throw CreationError.reserved }
+            // An unreadable record can never be retried or completed, so it reserves only a destination it still names.
+            guard !listing.unreadable.contains(where: { $0.destination == .init(provider: provider, accountID: accountID, target: target) }) else { throw CreationError.reserved }
             let payloadURL = creationPayloadURL(operationID, environment)
             guard !(try environment.listDirectory(creationDirectory(environment))).contains(where: { $0.lastPathComponent == payloadURL.lastPathComponent }) else { throw CreationError.changed }
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
@@ -1168,11 +1358,13 @@ extension PendingUploadQueue {
         }
     }
 
-    static func discardPreparedCreation(_ stored: StoredCreation, environment: Environment = .live) throws {
+    // Explicit discard of an unfinished record the user saw. An attempt still being sent by this
+    // process (`isLive`) belongs to its invocation and stays.
+    static func discardUnfinishedCreation(_ stored: StoredCreation, isLive: (UUID) -> Bool, environment: Environment = .live) throws {
         try withCreationLocks(stored.intent, environment: environment) {
             let id = stored.intent.operationID
             let markerURL = creationURL(id, environment)
-            guard stored.intent.phase == .prepared,
+            guard stored.intent.phase == .prepared || (stored.intent.phase == .attempting && !isLive(id)),
                   try environment.readData(markerURL) == stored.serialized,
                   try decodeCreation(stored.serialized, id: id) == stored.intent else { throw CreationError.changed }
             do {
@@ -1187,9 +1379,27 @@ extension PendingUploadQueue {
         }
     }
 
+    // After the confirmed removal of the database a creation registered. Only confirmed and completed
+    // records can name a registered database, and the remote already holds a confirmed record's bytes.
+    static func retireCreations(forDatabase id: UUID, environment: Environment = .live) throws {
+        for stored in try listCreationsForRecovery(environment: environment).records
+        where !stored.intent.isConflictCopy && stored.intent.referenceTemplate.id == id
+            && (stored.intent.phase == .confirmed || stored.intent.phase == .completed) {
+            try withCreationLocks(stored.intent, environment: environment) {
+                let operationID = stored.intent.operationID
+                let markerURL = creationURL(operationID, environment)
+                guard try environment.readData(markerURL) == stored.serialized else { return }
+                try environment.removeItem(markerURL)
+                try environment.synchronizeRetirementDirectory(markerURL.deletingLastPathComponent())
+                try? environment.removeItem(creationPayloadURL(operationID, environment))
+                try? environment.removeItem(creationStageURL(operationID, environment))
+            }
+        }
+    }
+
     // Reconfirm a completed receipt before removing copies left by an interrupted cleanup.
     static func cleanCompletedCreationPayloads(environment: Environment = .live) throws {
-        for stored in try listCreations(environment: environment) where stored.intent.phase == .completed {
+        for stored in try listCreationsForRecovery(environment: environment).records where stored.intent.phase == .completed {
             try withCreationLocks(stored.intent, environment: environment) {
                 let id = stored.intent.operationID
                 let markerURL = creationURL(id, environment)
@@ -1203,7 +1413,7 @@ extension PendingUploadQueue {
     }
 
     static func cleanCompletedConflictCopyAttempts(environment: Environment = .live) throws {
-        let records = try listCreations(environment: environment)
+        let records = try listCreationsForRecovery(environment: environment).records
         for completed in records where completed.intent.phase == .completed && completed.intent.isConflictCopy {
             guard let batch = completed.intent.conflictBatchID else { continue }
             let confirmed = try withCreationLocks(completed.intent, environment: environment) {
@@ -1217,7 +1427,7 @@ extension PendingUploadQueue {
             for candidate in records where candidate.intent.phase == .prepared && candidate.intent.isConflictCopy
                 && candidate.intent.conflictBatchID == batch && candidate.intent.provider == completed.intent.provider
                 && candidate.intent.accountID == completed.intent.accountID && candidate.intent.payloadSHA512 == completed.intent.payloadSHA512 {
-                try? discardPreparedCreation(candidate, environment: environment)
+                try? discardUnfinishedCreation(candidate, isLive: { _ in false }, environment: environment)
             }
         }
     }

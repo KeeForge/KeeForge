@@ -9,9 +9,9 @@ import Foundation
 /// StoreKit is meaningless in a direct one — so the split is a build-time
 /// condition, not a runtime setting.
 ///
-/// `KEEFORGE_DIRECT_DOWNLOAD` is defined by the `KeeForgeMacDirect` target only
-/// (see `project.yml`). Every other target, including iOS, is an App Store
-/// build.
+/// `KEEFORGE_DIRECT_DOWNLOAD` is defined only by the `KeeForgeMac` overlay in
+/// `project-direct.yml`. Every other build, including iOS and the base
+/// `project.yml` Mac App Store build, is an App Store build.
 enum DistributionChannel {
     case appStore
     case directDownload
@@ -28,12 +28,5 @@ enum DistributionChannel {
     /// Store install. A direct build offers GitHub Sponsors instead.
     static var supportsStoreKit: Bool {
         current == .appStore
-    }
-
-    /// Only the direct build updates itself; the App Store build is updated by
-    /// the App Store, and shipping a user-reachable updater there is grounds
-    /// for rejection.
-    static var supportsInAppUpdates: Bool {
-        current == .directDownload
     }
 }

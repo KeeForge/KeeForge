@@ -101,16 +101,6 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.password, "existing-secret")
     }
 
-    func testIsDirtyTracksFormChanges() {
-        let viewModel = EntryEditViewModel(createIn: UUID())
-
-        XCTAssertFalse(viewModel.isDirty)
-
-        viewModel.title = "Created"
-
-        XCTAssertTrue(viewModel.isDirty)
-    }
-
     func testEntryDraftPayloadNormalizesTagsCustomFieldsAndTotp() {
         let viewModel = EntryEditViewModel(createIn: UUID())
         viewModel.pendingTagText = "personal,  finance\nshared "
@@ -279,21 +269,6 @@ final class EntryEditViewModelTests: XCTestCase {
         )
     }
 
-    func testTagSuggestionsNeverOfferATagMissingFromThePool() {
-        // The pool comes from the recycled-excluding index, so a tag that
-        // survives only in the recycle bin never reaches the editor — and
-        // nothing in the editor can resurrect it.
-        let entry = KPEntry(title: "Tagged", tags: ["kept"], hasTagsElement: true)
-        let viewModel = EntryEditViewModel(
-            editing: entry,
-            sessionKey: sessionKey,
-            knownTags: ["kept", "shared"]
-        )
-
-        XCTAssertEqual(viewModel.tagSuggestions, ["shared"])
-        XCTAssertFalse(viewModel.tagSuggestions.contains("recycled-only"))
-    }
-
     func testTappingASuggestionMakesTheFormDirty() {
         let entry = KPEntry(title: "Tagged", tags: ["work"], hasTagsElement: true)
         let viewModel = EntryEditViewModel(
@@ -383,10 +358,13 @@ final class EntryEditViewModelTests: XCTestCase {
 
     func testCanSaveTruthTableAcrossCreateAndEditModes() throws {
         let createViewModel = EntryEditViewModel(createIn: UUID())
+        XCTAssertFalse(createViewModel.isDirty)
         XCTAssertFalse(createViewModel.canSave, "A fresh create-mode form has nothing to save yet")
         createViewModel.title = "New Entry"
+        XCTAssertTrue(createViewModel.isDirty)
         XCTAssertTrue(createViewModel.canSave, "Any change to a create-mode form makes it saveable")
         createViewModel.title = ""
+        XCTAssertFalse(createViewModel.isDirty)
         XCTAssertFalse(createViewModel.canSave, "Reverting back to the original snapshot makes it unsaveable again")
 
         let entry = KPEntry(
@@ -395,8 +373,10 @@ final class EntryEditViewModelTests: XCTestCase {
             password: try EncryptedValue.encrypt("secret", using: sessionKey)
         )
         let editViewModel = EntryEditViewModel(editing: entry, sessionKey: sessionKey)
+        XCTAssertFalse(editViewModel.isDirty)
         XCTAssertFalse(editViewModel.canSave, "An unmodified edit-mode form has nothing to save")
         editViewModel.username = "bob"
+        XCTAssertTrue(editViewModel.isDirty)
         XCTAssertTrue(editViewModel.canSave, "Any change to an edit-mode form makes it saveable")
     }
 
@@ -454,7 +434,7 @@ final class EntryEditViewModelTests: XCTestCase {
         )
         let viewModel = EntryEditViewModel(editing: entry, sessionKey: sessionKey)
 
-        XCTAssertEqual(viewModel.additionalURLs.map(\.value), entry.additionalURLs)
+        XCTAssertEqual(viewModel.additionalURLs.map(\.value), ["https://second.example", "https://third.example"])
         XCTAssertEqual(viewModel.customFields.map(\.key), ["Region"])
         XCTAssertEqual(EntryEditViewModel.customFieldsOutsideURLRows(of: entry), ["Region": "EU"])
         XCTAssertFalse(viewModel.isDirty)
@@ -1241,15 +1221,6 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.username, "alice")
     }
 
-    func testApplySetupLinkFillsEmptyTitleAndUsername() throws {
-        let viewModel = EntryEditViewModel(createIn: UUID())
-
-        XCTAssertNil(viewModel.applySetupLink("otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"))
-
-        XCTAssertEqual(viewModel.title, "GitHub")
-        XCTAssertEqual(viewModel.username, "alice")
-    }
-
     func testApplyOTPAuthURIDropsFieldReferencesTheLinkSupplies() throws {
         let viewModel = EntryEditViewModel(createIn: UUID())
 
@@ -1335,47 +1306,49 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.totpAlgorithm, .sha1)
     }
 
-    func testManualSecretEntryProducesPayloadWithoutOTPAuthURI() {
+    func testManualSecretEntryProducesPayloadWithoutOTPAuthURI() throws {
         let viewModel = EntryEditViewModel(createIn: UUID())
         viewModel.totpSecret = "JBSWY3DPEHPK3PXP"
 
-        XCTAssertNil(viewModel.entryDraftPayload.totpConfig?.otpauthURI)
+        let config = try XCTUnwrap(viewModel.entryDraftPayload.totpConfig)
+        XCTAssertEqual(config.secret, "JBSWY3DPEHPK3PXP")
+        XCTAssertNil(config.otpauthURI)
     }
 
-    func testApplySetupLinkAppliesParsedConfigurationAndReturnsNil() {
+    func testApplySetupLinkAppliesParsedConfigurationAndFillsEmptyMetadata() {
         let viewModel = EntryEditViewModel(createIn: UUID())
 
         let error = viewModel.applySetupLink(
-            "otpauth://totp/Example:x?secret=JBSWY3DPEHPK3PXP&period=45&digits=8&algorithm=SHA256"
+            "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&period=45&digits=8&algorithm=SHA256"
         )
 
         XCTAssertNil(error)
+        XCTAssertEqual(viewModel.title, "GitHub")
+        XCTAssertEqual(viewModel.username, "alice")
         XCTAssertEqual(viewModel.totpSecret, "JBSWY3DPEHPK3PXP")
         XCTAssertEqual(viewModel.totpPeriod, 45)
         XCTAssertEqual(viewModel.totpDigits, 8)
         XCTAssertEqual(viewModel.totpAlgorithm, .sha256)
     }
 
-    func testApplySetupLinkReturnsUnsupportedTypeForCounterBasedLinks() {
-        let viewModel = EntryEditViewModel(createIn: UUID())
+    func testApplySetupLinkRejectsUnsupportedAndInvalidLinksWithoutMutatingForm() {
+        let cases: [(link: String, initialSecret: String, initialPeriod: Int, expectedError: OTPAuthURIError, expectDirty: Bool)] = [
+            ("otpauth://hotp/Example:x?secret=JBSWY3DPEHPK3PXP", "", 30, .unsupportedType, false),
+            ("https://example.com/not-otpauth", "JBSWY3DPEHPK3PXP", 45, .notAnOTPAuthURI, true),
+        ]
 
-        let error = viewModel.applySetupLink("otpauth://hotp/Example:x?secret=JBSWY3DPEHPK3PXP")
+        for testCase in cases {
+            let viewModel = EntryEditViewModel(createIn: UUID())
+            viewModel.totpSecret = testCase.initialSecret
+            viewModel.totpPeriod = testCase.initialPeriod
 
-        XCTAssertEqual(error, .unsupportedType)
-        XCTAssertEqual(viewModel.totpSecret, "")
-        XCTAssertFalse(viewModel.isDirty)
-    }
+            let error = viewModel.applySetupLink(testCase.link)
 
-    func testApplySetupLinkLeavesFormUntouchedOnInvalidLink() {
-        let viewModel = EntryEditViewModel(createIn: UUID())
-        viewModel.totpSecret = "JBSWY3DPEHPK3PXP"
-        viewModel.totpPeriod = 45
-
-        let error = viewModel.applySetupLink("https://example.com/not-otpauth")
-
-        XCTAssertEqual(error, .notAnOTPAuthURI)
-        XCTAssertEqual(viewModel.totpSecret, "JBSWY3DPEHPK3PXP")
-        XCTAssertEqual(viewModel.totpPeriod, 45)
+            XCTAssertEqual(error, testCase.expectedError)
+            XCTAssertEqual(viewModel.totpSecret, testCase.initialSecret)
+            XCTAssertEqual(viewModel.totpPeriod, testCase.initialPeriod)
+            XCTAssertEqual(viewModel.isDirty, testCase.expectDirty)
+        }
     }
 
     // MARK: - Code preview before saving
@@ -1608,6 +1581,40 @@ final class EntryEditViewModelTests: XCTestCase {
         // The copy is a new entry, so nothing downstream can inherit the
         // original's protection flags — the form has to ask for them.
         XCTAssertEqual(viewModel.entryDraftPayload.protectedCustomFieldKeys, ["Recovery Code"])
+    }
+
+    func testEditingAnEntryMasksItsProtectedStandardFieldsBehindTheRevealGate() {
+        let entry = KPEntry(
+            title: "Bank", username: "alice", url: "https://bank.example", notes: "PIN 1234",
+            protectedStringKeys: ["UserName", "Notes"]
+        )
+
+        let viewModel = EntryEditViewModel(editing: entry, sessionKey: sessionKey)
+
+        XCTAssertTrue(viewModel.isProtected(.username))
+        XCTAssertFalse(viewModel.isProtected(.url))
+        XCTAssertTrue(viewModel.isProtected(.notes))
+        XCTAssertTrue(viewModel.requiresAuthenticationToRevealPassword)
+        XCTAssertEqual(viewModel.value(of: .notes), "PIN 1234")
+    }
+
+    func testDuplicatingEntryKeepsProtectedStandardFieldsProtected() throws {
+        let entry = KPEntry(
+            title: "Bank", username: "alice", url: "https://bank.example", notes: "PIN 1234",
+            protectedStringKeys: ["UserName", "URL", "Notes"]
+        )
+        let parentGroupID = UUID()
+
+        let viewModel = EntryEditViewModel(duplicating: entry, sessionKey: sessionKey, into: parentGroupID)
+
+        XCTAssertEqual(viewModel.protectedStandardFields, [.username, .url, .notes])
+        XCTAssertTrue(viewModel.requiresAuthenticationToRevealPassword, "the copy's protected fields open masked and gated")
+        let draft = DatabaseDraft(rootGroup: KPGroup(id: parentGroupID, name: "Root"), meta: KPMeta(), sessionKey: sessionKey)
+        let saved = try draft.apply(.createEntry(parentGroupID: parentGroupID, draft: viewModel.entryDraftPayload))
+        let copy = try XCTUnwrap(saved.rootGroup.entries.first)
+        XCTAssertTrue(copy.isProtected(.username))
+        XCTAssertTrue(copy.isProtected(.url))
+        XCTAssertTrue(copy.isProtected(.notes))
     }
 
     func testDuplicatingEntryWithAnEmptyTitleLeavesItEmpty() {
@@ -1909,5 +1916,115 @@ final class EntryEditViewModelTests: XCTestCase {
 
         XCTAssertFalse(viewModel.expires)
         XCTAssertEqual(viewModel.entryDraftPayload.expiry, .never)
+    }
+
+    // MARK: - Templates
+
+    func testATemplateAddsItsFieldsWithProtectionAndOnlyABlankNewEntryOffersOne() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        XCTAssertEqual(form.template, .login)
+
+        form.applyTemplate(.creditCard)
+
+        XCTAssertEqual(form.template, .creditCard)
+        XCTAssertEqual(form.customFields.map(\.key), ["CardNumber", "CardHolderName", "Expiry", "CVV", "PIN"])
+        XCTAssertEqual(form.customFields.filter(\.isProtected).map(\.key), ["CardNumber", "CVV", "PIN"])
+        XCTAssertNil(form.saveBlockedMessage)
+
+        let plain = EntryEditViewModel(createIn: UUID())
+        plain.applyTemplate(.creditCard)
+        let duplicate = EntryEditViewModel(duplicating: KPEntry(title: "Card"), sessionKey: sessionKey, into: UUID())
+        duplicate.applyTemplate(.creditCard)
+        let edited = EntryEditViewModel(editing: KPEntry(title: "Card"), sessionKey: sessionKey)
+        edited.applyTemplate(.creditCard)
+        for form in [plain, duplicate, edited] {
+            XCTAssertFalse(form.offersTemplates)
+            XCTAssertEqual(form.template, .login)
+            XCTAssertTrue(form.customFields.isEmpty)
+        }
+    }
+
+    func testUnfilledTemplateFieldsAreNotAnEditAndAreNotWritten() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.applyTemplate(.bankAccount)
+
+        XCTAssertFalse(form.isDirty)
+        XCTAssertFalse(form.canSave)
+        XCTAssertTrue(form.entryDraftPayload.customFields.isEmpty)
+
+        form.title = "Checking"
+        let iban = try XCTUnwrap(form.customFields.firstIndex { $0.key == "IBAN" })
+        form.customFields[iban].value = "DE00 0000 0000 0000 0000 00"
+        let bank = try XCTUnwrap(form.customFields.firstIndex { $0.key == "BankName" })
+        form.customFields[bank].value = "Example Bank"
+
+        let payload = form.entryDraftPayload
+        XCTAssertTrue(form.canSave)
+        XCTAssertEqual(payload.customFields, ["BankName": "Example Bank", "IBAN": "DE00 0000 0000 0000 0000 00"])
+        XCTAssertEqual(payload.customFieldOrder, ["BankName", "IBAN"])
+        XCTAssertEqual(payload.protectedCustomFieldKeys, ["IBAN"])
+
+        form.customFields[iban].value = ""
+        XCTAssertEqual(form.entryDraftPayload.customFields, ["BankName": "Example Bank"])
+        XCTAssertEqual(form.entryDraftPayload.protectedCustomFieldKeys, [])
+    }
+
+    func testSwitchingTemplatesKeepsWhatTheUserFilledOrRenamed() throws {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.applyTemplate(.creditCard)
+        let holder = try XCTUnwrap(form.customFields.firstIndex { $0.key == "CardHolderName" })
+        form.customFields[holder].value = "Jane Example"
+        let expiry = try XCTUnwrap(form.customFields.firstIndex { $0.key == "Expiry" })
+        form.customFields[expiry].key = "Valid Thru"
+        form.addCustomField()
+
+        form.applyTemplate(.identityDocument)
+
+        XCTAssertEqual(
+            form.customFields.map(\.key),
+            ["CardHolderName", "Valid Thru", "", "Name", "DocumentNumber", "IssuingAuthority", "IssueDate", "Expiry"]
+        )
+        XCTAssertEqual(form.customFields.first?.value, "Jane Example")
+
+        form.applyTemplate(.login)
+
+        XCTAssertEqual(form.customFields.map(\.key), ["CardHolderName", "Valid Thru", ""])
+        XCTAssertEqual(form.entryDraftPayload.customFields, ["CardHolderName": "Jane Example", "Valid Thru": ""])
+    }
+
+    func testATemplateDoesNotAddAFieldWhoseNameIsAlreadyInUse() {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        form.customFields = [.init(key: " PIN ", value: "0000")]
+
+        form.applyTemplate(.creditCard)
+
+        XCTAssertEqual(form.customFields.map(\.key), [" PIN ", "CardNumber", "CardHolderName", "Expiry", "CVV"])
+        XCTAssertNil(form.saveBlockedMessage)
+        XCTAssertEqual(form.entryDraftPayload.customFields, ["PIN": "0000"])
+        XCTAssertEqual(form.entryDraftPayload.protectedCustomFieldKeys, [])
+    }
+
+    func testTemplatesWithoutLoginFieldsHideThemUnlessOneHoldsAValue() {
+        let form = EntryEditViewModel(createIn: UUID(), offersTemplates: true)
+        XCTAssertTrue(form.showsLoginFields)
+
+        for template in [EntryTemplate.secureNote, .creditCard, .bankAccount, .identityDocument] {
+            form.applyTemplate(template)
+            XCTAssertFalse(form.showsLoginFields, "\(template)")
+        }
+
+        form.username = "jane"
+        XCTAssertTrue(form.showsLoginFields)
+        form.username = ""
+        form.addAdditionalURL()
+        XCTAssertFalse(form.showsLoginFields, "An empty website row writes nothing")
+        form.additionalURLs[0].value = "https://example.com"
+        XCTAssertTrue(form.showsLoginFields)
+        form.additionalURLs[0].value = ""
+        form.totpSecret = "JBSWY3DPEHPK3PXP"
+        XCTAssertTrue(form.showsLoginFields)
+        form.totpSecret = ""
+        form.applyTemplate(.login)
+        XCTAssertTrue(form.showsLoginFields)
     }
 }

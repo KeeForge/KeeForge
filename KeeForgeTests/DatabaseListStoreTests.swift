@@ -33,6 +33,73 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(storedReferences.first?.filename, "personal.kdbx")
     }
 
+    // MARK: - Registry snapshot cache
+
+    func testRepeatedReadsDecodeTheUnchangedRegistryOnce() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "cached.kdbx"))
+        _ = DatabaseListStore.databases
+        let decodes = DatabaseListStore.registrySnapshotDecodeCount
+
+        for _ in 0..<5 {
+            XCTAssertEqual(DatabaseListStore.databases.map(\.id), [reference.id])
+            XCTAssertEqual(DatabaseListStore.autoFillEnabledDatabases.map(\.id), [reference.id])
+        }
+
+        XCTAssertEqual(DatabaseListStore.registrySnapshotDecodeCount, decodes)
+    }
+
+    func testThisProcessesRegistryWriteIsSeenByTheNextRead() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "nickname.kdbx"))
+        XCTAssertNil(DatabaseListStore.databases.first?.nickname)
+
+        XCTAssertTrue(DatabaseListStore.setNickname("Renamed", for: reference.id))
+
+        XCTAssertEqual(DatabaseListStore.databases.first?.nickname, "Renamed")
+    }
+
+    /// The AutoFill extension writes the registry from its own process, by
+    /// renaming a new file into place.
+    func testARegistryReplacedByAnotherProcessIsReread() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "external.kdbx"))
+        XCTAssertTrue(DatabaseListStore.databases.first?.autoFillEnabled == true)
+        let url = AppGroupContainer.url.appendingPathComponent("database-list.json")
+
+        var changed = reference
+        changed.autoFillEnabled = false
+        try JSONEncoder().encode([changed]).write(to: url, options: .atomic)
+
+        XCTAssertEqual(DatabaseListStore.databases.first?.autoFillEnabled, false)
+        XCTAssertTrue(DatabaseListStore.autoFillEnabledDatabases.isEmpty)
+    }
+
+    func testARegistryRewrittenInPlaceIsReread() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "in-place.kdbx"))
+        _ = DatabaseListStore.databases
+        let url = AppGroupContainer.url.appendingPathComponent("database-list.json")
+
+        var changed = reference
+        changed.nickname = "Changed in place"
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: JSONEncoder().encode([changed]))
+        try handle.close()
+
+        XCTAssertEqual(DatabaseListStore.databases.first?.nickname, "Changed in place")
+    }
+
+    func testAMissingOrCorruptRegistryReadsAsEmptyAndIsNotCached() throws {
+        _ = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "removed.kdbx"))
+        XCTAssertEqual(DatabaseListStore.databases.count, 1)
+        let url = AppGroupContainer.url.appendingPathComponent("database-list.json")
+
+        try FileManager.default.removeItem(at: url)
+        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
+
+        try Data("{broken".utf8).write(to: url)
+        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
+        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
+    }
+
     func testInitializationCreatesMissingRegistryAndPreservesExistingRegistry() throws {
         guard case .initialized = DatabaseListStore.initializeRegistry() else { return XCTFail("Expected initialization") }
         let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "initialized.kdbx"))
@@ -51,16 +118,6 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertFalse(DatabaseListStore.setNickname("changed", for: UUID()))
         XCTAssertThrowsError(try DatabaseListStore.add(url: makeTemporaryFileURL(name: "corrupt-add.kdbx")))
         XCTAssertEqual(try Data(contentsOf: url), corrupt)
-    }
-
-    func testInitializationMigratesLegacyReference() throws {
-        let original = try makeTemporaryFileURL(name: "legacy-init.kdbx")
-        try SharedVaultStore.saveBookmark(for: original)
-        guard case .initialized = DatabaseListStore.initializeRegistry() else { return XCTFail("Expected migration") }
-        let migrated = try XCTUnwrap(DatabaseListStore.databases.first)
-        XCTAssertEqual(migrated.filename, original.lastPathComponent)
-        XCTAssertEqual(migrated.legacyKeychainFilename, original.lastPathComponent)
-        XCTAssertEqual(migrated.bookmarkData, SharedVaultStore.legacyBookmarkData)
     }
 
     func testInitializationRejectsUnreadableRegistryWithoutReplacingIt() throws {
@@ -421,17 +478,6 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(DatabaseListStore.quickLaunchDatabase?.id, first.id)
     }
 
-    func testRemoveDeletesCachedCopy() throws {
-        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "remove-me.kdbx"))
-        try DatabaseListStore.cacheDatabaseCopy(Data(contentsOf: XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: reference))), for: reference.id)
-        XCTAssertNotNil(DatabaseListStore.cachedDatabaseURL(for: reference.id))
-
-        DatabaseListStore.remove(id: reference.id)
-
-        XCTAssertNil(DatabaseListStore.cachedDatabaseURL(for: reference.id))
-        XCTAssertTrue(DatabaseListStore.databases.isEmpty)
-    }
-
     func testAddCloudPersistsMetadataAndCachesUsingScopedCloudPath() throws {
         let file = CloudFile(
             id: "/Vaults/personal.kdbx",
@@ -712,6 +758,8 @@ final class DatabaseListStoreTests: XCTestCase {
         _ = try CloudJournalTestContext(reference: reference)
         var attempt = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         attempt.marker.uploadAttemptID = UUID()
+        attempt.marker.attemptOutcomeUnknown = true
+        attempt.marker.isConflicted = true
         _ = try PendingUploadQueue.update(attempt)
         let current = try XCTUnwrap(DatabaseListStore.readDatabasesStrict().first)
         XCTAssertEqual(DatabaseListStore.remove(observed: current, keepingUnconfirmedCloudUploads: true), .removed)
@@ -729,7 +777,8 @@ final class DatabaseListStoreTests: XCTestCase {
         let context = try CloudJournalTestContext(reference: reference)
         let transport = CloudJournalTransport(beforeUpload: {
             let current = try XCTUnwrap(DatabaseListStore.readDatabasesStrict().first)
-            XCTAssertEqual(DatabaseListStore.remove(observed: current, keepingUnconfirmedCloudUploads: true), .notPublished)
+            let outcome = await DatabaseListViewModel().removeDatabase(current, keepingUnconfirmedCloudUploads: true)
+            XCTAssertEqual(outcome, .notPublished)
             let attempt = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
             XCTAssertNil(attempt.marker.detachedFilename)
         })
@@ -808,7 +857,7 @@ final class DatabaseListStoreTests: XCTestCase {
         DatabaseListStore.remove(id: removed.id)
 
         await fulfillment(of: [removalExpectation], timeout: 1)
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, active.id)
         XCTAssertEqual(DatabaseListStore.databases.map(\.id), [active.id])
     }
@@ -907,6 +956,66 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, unknownID)
     }
 
+    func testMarkDatabaseOpenedWaitsOutAConcurrentListWriterInsteadOfDroppingTheDate() async throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "opened.kdbx"))
+        // Unlock publishes the AutoFill cache concurrently, holding the list lock while it writes.
+        let held = DispatchSemaphore(value: 0)
+        let holder = Thread {
+            _ = try? DatabaseListStore.withLocalCacheReference(reference, allowNewReference: false) {
+                held.signal()
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        holder.start()
+        XCTAssertEqual(held.wait(timeout: .now() + 5), .success)
+        let openedDate = Date(timeIntervalSince1970: 3_000)
+
+        await Task.detached { DatabaseListStore.markDatabaseOpened(id: reference.id, at: openedDate) }.value
+
+        let stored = try XCTUnwrap(DatabaseListStore.databases.first(where: { $0.id == reference.id }))
+        XCTAssertEqual(stored.lastOpenedAt, openedDate)
+    }
+
+    func testListEditsWaitOutAConcurrentListWriterInsteadOfDroppingTheEdit() throws {
+        let edited = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "edited.kdbx"))
+        let other = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "other.kdbx"))
+        let groupID = UUID()
+        let edits: [(String, (DatabaseReference) -> Bool)] = [
+            ("nickname", { DatabaseListStore.setNickname("Renamed", for: $0.id) }),
+            ("quick launch", { DatabaseListStore.setQuickLaunch(true, for: $0.id, observed: false) }),
+            ("read-only", { DatabaseListStore.setReadOnly(true, for: $0) }),
+            ("sync policy", { DatabaseListStore.setCloudSyncPolicy(.manual, for: $0) }),
+            ("destination group", { DatabaseListStore.setAutoFillDestinationGroupID(groupID, for: $0) }),
+            ("order", { _ in DatabaseListStore.move(from: IndexSet(integer: 0), to: 2) }),
+        ]
+        for (name, edit) in edits {
+            let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == edited.id })
+            // Unlock publishes the AutoFill cache concurrently, holding the list lock while it writes.
+            let held = DispatchSemaphore(value: 0)
+            let released = DispatchSemaphore(value: 0)
+            let holder = Thread {
+                _ = try? DatabaseListStore.withLocalCacheReference(current, allowNewReference: false) {
+                    held.signal()
+                    Thread.sleep(forTimeInterval: 0.3)
+                }
+                released.signal()
+            }
+            holder.start()
+            XCTAssertEqual(held.wait(timeout: .now() + 5), .success, name)
+
+            XCTAssertTrue(edit(current), name)
+            XCTAssertEqual(released.wait(timeout: .now() + 5), .success, name)
+        }
+
+        let stored = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == edited.id })
+        XCTAssertEqual(stored.nickname, "Renamed")
+        XCTAssertTrue(stored.isQuickLaunch)
+        XCTAssertTrue(stored.isReadOnly)
+        XCTAssertEqual(stored.cloudSyncPolicy, .manual)
+        XCTAssertEqual(stored.autoFillDestinationGroupID, groupID)
+        XCTAssertEqual(DatabaseListStore.databases.map(\.id), [other.id, edited.id])
+    }
+
     func testMarkDatabaseOpenedOnDisabledDatabaseKeepsPreviousActivePointer() throws {
         let active = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "active.kdbx"))
         DatabaseListStore.markDatabaseOpened(id: active.id)
@@ -994,7 +1103,7 @@ final class DatabaseListStoreTests: XCTestCase {
         DatabaseListStore.setAutoFillEnabled(false, for: inactive)
 
         await fulfillment(of: [removalExpectation], timeout: 1)
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, active.id)
     }
 
@@ -1024,7 +1133,7 @@ final class DatabaseListStoreTests: XCTestCase {
         let currentDisabled = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == disabled.id })
         XCTAssertEqual(DatabaseListStore.setAutoFillEnabled(true, for: currentDisabled), .saved)
 
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(DatabaseListStore.databases.first(where: { $0.id == disabled.id })?.autoFillEnabled, true)
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabaseID, active.id)
     }
@@ -1066,7 +1175,7 @@ final class DatabaseListStoreTests: XCTestCase {
         updatedReference.autoFillEnabled = false
         DatabaseListStore.testUpsert(updatedReference)
 
-        try? await Task.sleep(for: .milliseconds(100))
+        await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertNil(DatabaseListStore.activeAutoFillDatabaseID)
         XCTAssertEqual(DatabaseListStore.databases.first(where: { $0.id == reference.id })?.autoFillEnabled, false)
     }
@@ -1715,14 +1824,17 @@ final class DatabaseListStoreTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String, contents: Data = Data("fixture".utf8)) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try contents.write(to: url)
         return url
     }

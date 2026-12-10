@@ -31,7 +31,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
     private let observation = MacObservation()
     private let noticeObservation = MacObservation()
     private let codeClock: MacVerificationCodeClock
-    /// The one timer that redraws the visible codes while Verification Codes is on screen.
+    /// The one timer that redraws the visible codes while a list with code rows is on screen.
     private(set) var verificationCodeTimer: Timer?
     /// Every code cell made, reuse queue included, so stopping can blank them all.
     private let codeCells = NSHashTable<MacVerificationCodeCellView>.weakObjects()
@@ -40,6 +40,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
     private(set) var snapshot: MacEntryListSnapshot?
     private var rows: [MacEntryListSnapshot.Row] = []
     private var contentRevision: Int?
+    private var showsPasswordStrength = false
     private var copied: MacCopyFeedback.Copied?
     private var isApplyingModel = false
 
@@ -203,7 +204,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
         })
         notices.onAction = { [weak self] action in
             guard let self else { return }
-            MacDatabaseStatusActions(session: session, presentation: presentation).perform(action, from: view.window)
+            MacDatabaseStatusActions(session: session, presentation: presentation).perform(action)
         }
         noticeObservation.start(reading: { [weak self] () -> [MacDatabaseStatus.Notice]? in
             guard let self else { return nil }
@@ -235,6 +236,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
         var isFrozen: Bool
         var isUnlocked: Bool
         var contentRevision: Int
+        var showsPasswordStrength: Bool
         var copied: MacCopyFeedback.Copied?
         var sortOrder: DatabaseViewModel.SortOrder
         var sortAscending: Bool
@@ -248,6 +250,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
             isFrozen: presentation.freezesWorkspace(session),
             isUnlocked: session.state == .unlocked,
             contentRevision: session.contentRevision,
+            showsPasswordStrength: session.showsPasswordStrengthInLists,
             copied: presentation.copyFeedback.copied,
             sortOrder: session.sortOrder,
             sortAscending: session.sortAscending
@@ -274,10 +277,11 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
             if rows.isEmpty == false, tableView.visibleRect.isEmpty == false { tableView.scrollRowToVisible(0) }
         } else if rows != new.rows {
             applyRowChanges(new.rows, refreshingAll: contentRevision != state.contentRevision)
-        } else if contentRevision != state.contentRevision {
+        } else if contentRevision != state.contentRevision || showsPasswordStrength != state.showsPasswordStrength {
             refreshCells { _ in true }
         }
         contentRevision = state.contentRevision
+        showsPasswordStrength = state.showsPasswordStrength
         if oldCopied != state.copied {
             let changed = Set([oldCopied?.entryID, state.copied?.entryID].compactMap(\.self))
             refreshCells { changed.contains($0.id) }
@@ -328,6 +332,14 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
             return (old.folderPath == nil) != (newRows[index].folderPath == nil)
         })
         if resized.isEmpty == false { tableView.noteHeightOfRows(withIndexesChanged: resized) }
+        // Gaining or losing a code swaps the row's cell class.
+        let recelled = IndexSet(newRows.indices.filter { index in
+            guard let old = oldByID[newRows[index].id] else { return false }
+            return old.hasVerificationCode != newRows[index].hasVerificationCode
+        })
+        if recelled.isEmpty == false {
+            tableView.reloadData(forRowIndexes: recelled, columnIndexes: IndexSet(integer: 0))
+        }
         refreshCells { refreshingAll || changed.contains($0.id) }
     }
 
@@ -345,7 +357,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
     // MARK: - Verification codes
 
     private var shouldRunVerificationCodeTimer: Bool {
-        isOnScreen && isUnlocked && snapshot?.showsVerificationCodes == true
+        isOnScreen && isUnlocked && snapshot?.hasLiveVerificationCodes == true
     }
 
     /// Starts the code timer with an immediate redraw, or stops it and forgets the codes shown.
@@ -492,14 +504,14 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         guard rows.indices.contains(row) else { return Self.rowHeight }
-        if snapshot?.showsVerificationCodes == true { return Self.rowHeight }
+        if snapshot?.showsVerificationCode(on: rows[row]) == true { return Self.rowHeight }
         return rows[row].folderPath == nil ? Self.rowHeight : Self.rowWithFolderHeight
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard rows.indices.contains(row), let snapshot else { return nil }
         let cell: MacEntryCellView
-        if snapshot.showsVerificationCodes {
+        if snapshot.showsVerificationCode(on: rows[row]) {
             let codeCell = tableView.makeView(withIdentifier: MacVerificationCodeCellView.codeReuseIdentifier,
                                               owner: self) as? MacVerificationCodeCellView
                 ?? MacVerificationCodeCellView(loadFavicon: loadFavicon)
@@ -515,12 +527,15 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
     }
 
     private func configure(_ cell: MacEntryCellView, row: MacEntryListSnapshot.Row, rowIdentifier: String) {
-        let username = session.resolvingFieldReferences(row.rawUsername)
+        let username = row.isUsernameProtected && row.rawUsername.isEmpty == false
+            ? PasswordVisualStyle.concealedText : session.resolvingFieldReferences(row.rawUsername)
         if let codeCell = cell as? MacVerificationCodeCellView {
             codeCell.configure(row, username: username, rowIdentifier: rowIdentifier,
-                               display: codeClock.display(for: row.id, session: session))
+                               display: codeClock.display(for: row.id, session: session),
+                               keepsStatusBadges: snapshot?.mode != .collection(.verificationCodes))
         } else {
-            cell.configure(row, username: username, rowIdentifier: rowIdentifier)
+            let strength = session.entry(withID: row.id).flatMap(session.listPasswordStrength(for:))
+            cell.configure(row, username: username, rowIdentifier: rowIdentifier, passwordStrength: strength)
         }
         cell.showCopied(presentation.copyFeedback.field(copiedFor: row.id))
     }
@@ -776,6 +791,7 @@ class MacEntryCellView: NSTableCellView {
     let verificationCodeGlyph = MacEntryBadgeView(.symbol("timer"), label: String(localized: "Has a verification code"),
                                                   identifier: "entry-row.totp")
     let sshGlyph = MacEntryBadgeView(.ssh, label: String(localized: "Has an SSH key"), identifier: "entry-row.ssh")
+    let strengthMeter = MacEntryStrengthMeterView()
     /// The tick a copy from this window leaves for `MacCopyFeedback.duration`.
     let copiedGlyph = NSImageView()
     private(set) var copiedField: MacCopyFeedback.Field?
@@ -794,7 +810,8 @@ class MacEntryCellView: NSTableCellView {
         folderRow = NSStackView(views: [folderField])
         let title = NSTextField(labelWithString: "")
         textStack = NSStackView(views: [title, usernameField, folderRow])
-        accessoryStack = NSStackView(views: [expiredGlyph, passkeyGlyph, verificationCodeGlyph, sshGlyph, copiedGlyph])
+        accessoryStack = NSStackView(views: [expiredGlyph, passkeyGlyph, verificationCodeGlyph, sshGlyph, strengthMeter,
+                                             copiedGlyph])
         super.init(frame: .zero)
         identifier = Self.reuseIdentifier
 
@@ -867,7 +884,8 @@ class MacEntryCellView: NSTableCellView {
         requestedFaviconDomain = nil
     }
 
-    func configure(_ row: MacEntryListSnapshot.Row, username: String, rowIdentifier: String) {
+    func configure(_ row: MacEntryListSnapshot.Row, username: String, rowIdentifier: String,
+                   passwordStrength: PasswordStrengthEstimate.Level? = nil) {
         icon = row.icon
         textField?.stringValue = row.title
         usernameField.stringValue = username
@@ -878,6 +896,7 @@ class MacEntryCellView: NSTableCellView {
         passkeyGlyph.isHidden = row.hasPasskey == false
         verificationCodeGlyph.isHidden = row.hasVerificationCode == false
         sshGlyph.isHidden = row.hasSSHKey == false
+        strengthMeter.level = passwordStrength
         toolTip = row.title
         // XCUITest drops a table cell's own identifier, so the title carries it.
         textField?.setAccessibilityIdentifier(rowIdentifier)
@@ -905,6 +924,7 @@ class MacEntryCellView: NSTableCellView {
         let emphasized = backgroundStyle == .emphasized
         imageView?.image = image(emphasized: emphasized)
         for badge in [expiredGlyph, passkeyGlyph, verificationCodeGlyph, sshGlyph] { badge.isEmphasized = emphasized }
+        strengthMeter.isEmphasized = emphasized
         copiedGlyph.contentTintColor = emphasized ? .white : .systemGreen
     }
 
@@ -1047,10 +1067,80 @@ final class MacEntryBadgeView: NSView {
     }
 }
 
+/// A row's password rating as four small segments; the tooltip and
+/// VoiceOver say the word. Hidden while `level` is nil.
+final class MacEntryStrengthMeterView: NSView {
+    static let segmentSize = NSSize(width: 7, height: 4)
+    static let segmentGap: CGFloat = 2
+
+    var level: PasswordStrengthEstimate.Level? {
+        didSet {
+            guard level != oldValue else { return }
+            isHidden = level == nil
+            let label = level.map { String(localized: "Password strength: \($0.title)") }
+            setAccessibilityLabel(label)
+            toolTip = label
+            needsDisplay = true
+        }
+    }
+
+    var isEmphasized = false {
+        didSet {
+            guard isEmphasized != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isHidden = true
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityIdentifier("entry-row.strength")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var intrinsicContentSize: NSSize {
+        let count = CGFloat(PasswordVisualStyle.segmentCount)
+        return NSSize(width: count * Self.segmentSize.width + (count - 1) * Self.segmentGap,
+                      height: Self.segmentSize.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let level else { return }
+        let y = (bounds.height - Self.segmentSize.height) / 2
+        for index in 0..<PasswordVisualStyle.segmentCount {
+            let x = CGFloat(index) * (Self.segmentSize.width + Self.segmentGap)
+            let rect = NSRect(x: x, y: y, width: Self.segmentSize.width, height: Self.segmentSize.height)
+            let radius = Self.segmentSize.height / 2
+            (index < level.filledSegments ? filledColor(level) : emptyColor).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        }
+    }
+
+    private var emptyColor: NSColor {
+        isEmphasized ? NSColor.white.withAlphaComponent(0.3) : .quaternaryLabelColor
+    }
+
+    private func filledColor(_ level: PasswordStrengthEstimate.Level) -> NSColor {
+        if isEmphasized { return .white }
+        return switch level {
+        case .veryWeak: .systemRed
+        case .weak: .systemOrange
+        case .good, .veryGood: .systemGreen
+        }
+    }
+}
+
 // MARK: - Verification-code cells
 
-/// A Verification Codes row: the usual title and username, with the live code
-/// trailing as a button that copies it, and a countdown ring.
+/// A row with a verification code, in Verification Codes or a group: the usual
+/// title and username, with the live code trailing as a button that copies it,
+/// and a countdown ring.
 final class MacVerificationCodeCellView: MacEntryCellView {
     static let codeReuseIdentifier = NSUserInterfaceItemIdentifier("entries.code-row")
     static let ringSize: CGFloat = 14
@@ -1091,12 +1181,16 @@ final class MacVerificationCodeCellView: MacEntryCellView {
         update(nil)
     }
 
+    /// A group's rows keep their expired and passkey badges; Verification Codes shows the code alone.
     func configure(_ row: MacEntryListSnapshot.Row, username: String, rowIdentifier: String,
-                   display: MacVerificationCodeClock.Display?) {
+                   display: MacVerificationCodeClock.Display?, keepsStatusBadges: Bool = false) {
         configure(row, username: username, rowIdentifier: rowIdentifier)
         entryID = row.id
         folderRow.isHidden = true
-        for glyph in [expiredGlyph, passkeyGlyph, verificationCodeGlyph] { glyph.isHidden = true }
+        verificationCodeGlyph.isHidden = true
+        if keepsStatusBadges == false {
+            for glyph in [expiredGlyph, passkeyGlyph] { glyph.isHidden = true }
+        }
         update(display)
     }
 
@@ -1436,7 +1530,8 @@ final class MacEntryListHeaderView: NSView {
             item.state = item.representedObject as? String == sortOrder.rawValue ? .on : .off
         }
         for item in sortDirectionItems {
-            item.state = item.representedObject as? Bool == sortAscending ? .on : .off
+            item.state = sortOrder.usesDirection && item.representedObject as? Bool == sortAscending ? .on : .off
+            item.isEnabled = sortOrder.usesDirection
         }
     }
 

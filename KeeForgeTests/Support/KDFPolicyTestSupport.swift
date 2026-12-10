@@ -151,23 +151,6 @@ extension CloudDatabaseSaver {
         reference: DatabaseReference,
         compositeKey: SymmetricKey,
         openTimeSHA512: Data,
-        expectedRev: String?
-    ) async throws -> SaveResult {
-        try await save(
-            draft: draft,
-            reference: reference,
-            compositeKey: compositeKey,
-            openTimeSHA512: openTimeSHA512,
-            expectedRev: expectedRev,
-            kdfPolicy: .mainApp
-        )
-    }
-
-    static func save(
-        draft: DatabaseDraft,
-        reference: DatabaseReference,
-        compositeKey: SymmetricKey,
-        openTimeSHA512: Data,
         expectedRev: String?,
         environment: Environment
     ) async throws -> SaveResult {

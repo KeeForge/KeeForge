@@ -99,8 +99,12 @@ ci_scripts/run_kdbx_compatibility_gate.sh
 KDBX_COMPAT_SCHEME=KeeForgeMac ci_scripts/run_kdbx_compatibility_gate.sh
 ```
 
+Run the [performance gate](candidate.md#run-the-performance-gate) on the same tree and record it as
+`gates.perf`. It is not an XCTest result, so it cannot be adjudicated: a regression is fixed, or the
+budget is changed in a reviewed commit and the gate rerun.
+
 Run `KeeForgeMacUITests/MacSmokeUITests` locally on an unlocked release Mac under the Xcode lock.
-The four cloud verdicts, both KDBX gates, and this smoke suite must all be accepted before either
+The four cloud verdicts, both KDBX gates, the performance gate, and this smoke suite must all be accepted before either
 platform reaches external testers. Record the smoke result and result-bundle/log path in the
 manifest.
 
@@ -164,8 +168,8 @@ the unlocked login session with the same scheme/selector and retain its result b
 
 **Every failed cloud test passes locally on its exact pair** → classify those failures as CI-only
 flakes and accept that affected cloud verdict. Record the local command, result, and reason in the
-manifest. Manual distribution may be used only after every cloud verdict, both KDBX gates, and
-local Mac smoke are accepted: identify the affected platform's TestFlight build from the manifest
+manifest. Manual distribution may be used only after every cloud verdict, both KDBX gates, the
+performance gate, and local Mac smoke are accepted: identify the affected platform's TestFlight build from the manifest
 and match its marketing version, platform build number, RC tag, and commit SHA before distributing.
 Proceed with the first Beta App Review action (when required) and each platform distribution when
 the user has already authorized that named candidate action in the current task; otherwise obtain
@@ -176,9 +180,9 @@ submission, or legal declarations. Never use the newest build by default.
 never amend or force-push the existing RC. Increment the global `repoBuild` on all five product
 targets (`KeeForge`, `KeeForgeAutoFill`, `KeeForgeMac`, `KeeForgeMacAutoFill`, and
 `KeeForgeBrowserHost`), run both KDBX
-gates again, rebuild all three artifacts (iOS, MAS, and direct Mac) from the new commit, and push
+gates and the performance gate again, rebuild all three artifacts (iOS, MAS, and direct Mac) from the new commit, and push
 the immutable `rc/{version}-b{repoBuild}` tag. Repeat every cloud verdict, both KDBX gates,
-local Mac smoke, artifact mapping, and any required soak.
+the performance gate, local Mac smoke, artifact mapping, and any required soak.
 
 ## Owner exceptions for a hosted test gate
 
@@ -190,7 +194,7 @@ obtain the owner's explicit acceptance for that gate before recording anything. 
 classified `failedTests`, and any supporting evidence, and add a root `ownerAcceptedExceptions`
 entry naming the `gate` with the `decision`, `acceptedAt`, and `authorizedBy`. The validator accepts
 the gate only with both records. Never record an excepted gate as passed. The Xcode Cloud archives,
-both KDBX gates, the Mac smoke, and both artifact checks have no exception.
+both KDBX gates, the performance gate, the Mac smoke, and both artifact checks have no exception.
 
 ## Non-test failures always block
 

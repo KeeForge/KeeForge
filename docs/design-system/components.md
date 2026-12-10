@@ -57,12 +57,13 @@ An entry in any list: icon, title, username, optional folder path, and trailing 
 ### Use
 - `EntryIcon` at `size-entry-icon`, then `space-icon-text`, then the text stack with `space-text-line` gaps.
 - Title in `row-title` `label` ("(untitled)" when empty); username in `subhead` `label-secondary`; folder path in `footnote` `label-secondary`, one line, truncated at the head, shown in collections and search.
-- Trailing, in this order: an Expired `StatusBadge` (danger), then `RowBadge` circles for a passkey (`person.badge.key.fill`) and a verification code (`timer`).
+- Trailing, in this order: an Expired `StatusBadge` (danger), then `RowBadge` circles for a passkey (`person.badge.key.fill`) and a verification code (`timer`), then the row's strength meter when Show Password Strength is on.
+- The row strength meter is the `StrengthMeter`'s four segments without a caption, `size-row-meter-segment-w` by `size-meter-segment-h`, scaled with caption; at accessibility text sizes it moves under the username so the badges keep their room. VoiceOver reads "Password strength: Weak". Nothing for an empty password or a field reference.
 - A row badge is a `caption-2` semibold glyph in the tint on a `size-badge` circle of `accent-soft`.
 - Long-press opens the row menu: the copy actions (Username, Password, Verification Code), then Duplicate, Move to Group, Change Icon and Select Entries, then Delete, with a divider between the three groups and an icon on every item.
 
 ### The consumer provides
-The entry, its resolved username, an optional custom icon and folder path.
+The entry, its resolved username, an optional custom icon and folder path, and the password's strength level or nothing.
 
 ## SummaryRow
 
@@ -145,7 +146,7 @@ The password string.
 
 ## StrengthMeter
 
-The password strength meter: four segments and a rating, used in entry details, the editor, New Database and the generator.
+The password strength meter: four segments and a rating, used in entry details, the editor, New Database and the generator. Entry rows show the segments alone (see `EntryRow`).
 
 ### Use
 - Segments are `size-meter-segment-w` by `size-meter-segment-h` capsules, `space-meter-segment` apart; filled in the level's color, empty in `fill`.

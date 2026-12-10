@@ -255,8 +255,17 @@ final class DropboxCloudProvider: CloudProvider, @unchecked Sendable {
         catch let error as CloudProviderError { throw CloudUploadFailure(underlying: error, outcome: .notDispatched) }
         catch { throw CloudCreationNotDispatched(underlying: error) }
 
+        var sent = false
         return try await withRetry {
-            try await self.performCreateFile(client: client, path: path, data: data, progress: progress)
+            let isResend = sent
+            sent = true
+            do {
+                return try await self.performCreateFile(client: client, path: path, data: data, progress: progress)
+            } catch CloudProviderError.conflict(let remoteRev) where !isResend {
+                // The upload is a POST URLSession never resends, so a conflict on the first send
+                // proves the name was taken. After a retried server error the file may be ours.
+                throw CloudUploadFailure(underlying: .conflict(remoteRev: remoteRev), outcome: .rejected)
+            }
         }
     }
 
@@ -465,7 +474,7 @@ final class DropboxCloudProvider: CloudProvider, @unchecked Sendable {
         }
 
         return aggregatedEntries.compactMap { Self.makeCloudFile(from: $0, includesAllFiles: includesAllFiles) }
-            .sorted(by: Self.sortCloudFiles)
+            .sorted(by: CloudFile.folderFirstByName)
     }
 
     private func searchFiles(
@@ -513,7 +522,7 @@ final class DropboxCloudProvider: CloudProvider, @unchecked Sendable {
         }
 
         let files = matches.compactMap { Self.makeCloudFile(from: $0, includesAllFiles: includesAllFiles) }
-        return Array(Set(files)).sorted(by: Self.sortCloudFiles)
+        return Array(Set(files)).sorted(by: CloudFile.folderFirstByName)
     }
 
     /// One client per account, kept for the process lifetime: each owns two
@@ -563,26 +572,7 @@ final class DropboxCloudProvider: CloudProvider, @unchecked Sendable {
     @MainActor
     private func presentingController(from anchor: ASPresentationAnchor) -> UIViewController? {
         let window = anchor
-        return topViewController(startingAt: window.rootViewController)
-    }
-
-    @MainActor
-    private func topViewController(startingAt root: UIViewController?) -> UIViewController? {
-        var current = root
-
-        while let presented = current?.presentedViewController {
-            current = presented
-        }
-
-        if let navigationController = current as? UINavigationController {
-            return topViewController(startingAt: navigationController.visibleViewController)
-        }
-
-        if let tabBarController = current as? UITabBarController {
-            return topViewController(startingAt: tabBarController.selectedViewController)
-        }
-
-        return current
+        return topmostPresentedViewController(startingAt: window.rootViewController)
     }
     #endif
 
@@ -811,14 +801,6 @@ final class DropboxCloudProvider: CloudProvider, @unchecked Sendable {
     private static func makeCloudFile(from match: Files.SearchMatchV2, includesAllFiles: Bool) -> CloudFile? {
         guard case .metadata(let metadata) = match.metadata else { return nil }
         return makeCloudFile(from: metadata, includesAllFiles: includesAllFiles)
-    }
-
-    private static func sortCloudFiles(_ lhs: CloudFile, _ rhs: CloudFile) -> Bool {
-        if lhs.isFolder != rhs.isFolder {
-            return lhs.isFolder && !rhs.isFolder
-        }
-
-        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
     }
 
     private static func mapGetMetadataError(_ error: CallError<Files.GetMetadataError>?) -> Error {

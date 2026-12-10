@@ -75,7 +75,6 @@ struct GroupEditView: View {
                 .accessibilityIdentifier("group-edit.save")
             }
 
-            #if os(iOS)
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") {
@@ -83,7 +82,6 @@ struct GroupEditView: View {
                 }
                 .accessibilityIdentifier("group-edit.keyboard-done")
             }
-            #endif
         }
         .overlay {
             if coordinator.isSubmitting && databaseViewModel.isSaving == false {

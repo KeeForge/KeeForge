@@ -39,6 +39,11 @@ final class CredentialProviderPickerCreationTests: XCTestCase {
         #endif
     }
 
+    // `AutoFillEntryCreatorView` and the creation route are `#if os(iOS)`, so
+    // the negative picker guards and creation flow below are unreachable in
+    // `KeeForgeMacTests` (covered by the Mac branch of the positive control above).
+#if os(iOS)
+
     func test_passwordPicker_readOnlyDatabase_hidesEntryCreation() throws {
         let (coordinator, presenter) = makeCoordinator()
         seedPickerState(coordinator, reference: makeLocalReference(isReadOnly: true))
@@ -76,10 +81,6 @@ final class CredentialProviderPickerCreationTests: XCTestCase {
             "Without a service identifier there is nothing to prefill the entry from"
         )
     }
-
-    // `AutoFillEntryCreatorView` and the creation route are `#if os(iOS)`, so
-    // everything below is unreachable in the `KeeForgeMacTests` build.
-#if os(iOS)
 
     // MARK: - What the creator is prefilled with
 
@@ -174,7 +175,7 @@ final class CredentialProviderPickerCreationTests: XCTestCase {
         var environment = AutoFillSaveCoordinator.Environment.live
         environment.saveDraft = { draft, _, _, _ in
             .committedWithoutConfirmedDurability(.init(savedRootGroup: draft.rootGroup,
-                newSHA512: Data("committed-picker".utf8), enqueuedPendingUpload: false, warningScope: .sharedCopy))
+                newSHA512: Data("committed-picker".utf8), warningScope: .sharedCopy))
         }
         coordinator.saveEnvironment = environment
         coordinator.presentPasswordMatchesOrFinish()

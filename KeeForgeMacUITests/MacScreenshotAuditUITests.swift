@@ -3,10 +3,6 @@ import CoreGraphics
 import ScreenCaptureKit
 import XCTest
 
-private extension CGRect {
-    var area: CGFloat { width * height }
-}
-
 /// Walks the app's primary screens and attaches per-window screenshots with
 /// `.keepAlways` lifetime, for visual UX auditing (screenshots from passing
 /// tests are otherwise discarded). Skipped unless launched with
@@ -830,6 +826,21 @@ final class MacScreenshotAuditUITests: MacUITestCase {
             settle(0.6)
             await snap("08i-new-entry")
             _ = await captureTOTPSetupLink()
+            let type = personalWindow.popUpButtons["entry-edit.template"].firstMatch
+            if type.waitForExistence(timeout: 5) {
+                type.click()
+                let creditCard = app.menuItems["Credit Card"].firstMatch
+                if creditCard.waitForExistence(timeout: 5) {
+                    creditCard.click()
+                    settle(0.6)
+                    await snap("08u-new-entry-credit-card")
+                } else {
+                    app.typeKey(.escape, modifierFlags: [])
+                    noteSkip("08u-new-entry-credit-card", reason: "Type listed no Credit Card")
+                }
+            } else {
+                noteSkip("08u-new-entry-credit-card", reason: "the new entry had no Type pop-up")
+            }
             titleField.click()
             app.typeText("Draft Entry")
             cancel.click()
@@ -858,11 +869,45 @@ final class MacScreenshotAuditUITests: MacUITestCase {
         if panel.waitForExistence(timeout: 5) {
             settle(0.6)
             await snapWindow(panel, panelName)
+            await captureGeneratorExcludedCharacters(in: panel)
             app.typeKey(.escape, modifierFlags: [])
             _ = panel.waitForNonExistence(timeout: 5)
         } else {
             noteSkip(panelName, reason: "Database > Password Generator opened no panel")
+            noteSkip("08l1-generator-panel-excluded-characters", reason: "no panel")
+            noteSkip("08l2-generator-panel-no-characters", reason: "no panel")
         }
+    }
+
+    /// Typed excluded characters (`08l1`), then every remaining character excluded (`08l2`);
+    /// restores the default options afterwards, since the panel persists them.
+    private func captureGeneratorExcludedCharacters(in panel: XCUIElement) async {
+        let exclude = panel.textFields["password-generator.excluded-characters"].firstMatch
+        guard exclude.exists else {
+            noteSkip("08l1-generator-panel-excluded-characters", reason: "the Exclude field is missing")
+            noteSkip("08l2-generator-panel-no-characters", reason: "the Exclude field is missing")
+            return
+        }
+        func replaceExcluded(with text: String) {
+            exclude.click()
+            exclude.typeKey("a", modifierFlags: .command)
+            exclude.typeKey(.delete, modifierFlags: [])
+            if text.isEmpty == false { exclude.typeText(text) }
+        }
+        let toggles = ["uppercase", "lowercase", "symbols"].map {
+            panel.checkBoxes["password-generator.charset-toggle.\($0)"].firstMatch
+        }
+        replaceExcluded(with: "xyz")
+        settle(0.6)
+        await snapWindow(panel, "08l1-generator-panel-excluded-characters")
+
+        toggles.forEach { $0.click() }
+        replaceExcluded(with: "0123456789")
+        settle(0.6)
+        await snapWindow(panel, "08l2-generator-panel-no-characters")
+
+        replaceExcluded(with: "")
+        toggles.forEach { $0.click() }
     }
 
     /// Detail variants from kitchen-sink: attachments, a protected custom field, tags, Large Type,
@@ -1447,21 +1492,6 @@ final class MacScreenshotAuditUITests: MacUITestCase {
             noteSkip("14a-autofill-matches", reason: "the store harness showed no picker")
         }
         attachCaptureReport()
-    }
-
-    func testCaptureTOTPSetupLink() async {
-        unlockSuccessfully(in: openDatabase(named: "Personal"))
-        guard typeAppShortcut("n"),
-              personalWindow.textFields["entry-edit.title-field"].waitForExistence(timeout: 8) else {
-            XCTFail("The entry editor did not open")
-            return
-        }
-        settle(0.6)
-        let captured = await captureTOTPSetupLink()
-        attachCaptureReport()
-        XCTAssertTrue(captured, "The Set Up sheet was not captured in both states")
-        let cancel = personalWindow.buttons["entry-edit.cancel"].firstMatch
-        if cancel.exists, cancel.isHittable { cancel.click() }
     }
 
     /// The Set Up sheet over the inline editor, empty and then with a link it refuses.

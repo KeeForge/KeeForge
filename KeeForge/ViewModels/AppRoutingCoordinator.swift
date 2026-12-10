@@ -38,6 +38,7 @@ final class AppRoutingCoordinator {
     private(set) var didResolveInitialRoute = false
     var whatsNewRelease: WhatsNewRelease?
     let enrollment: TOTPEnrollmentCoordinator
+    let passkeyImport: PasskeyImportCoordinator
     private(set) var databaseTransition: DatabaseTransition?
 
     private var pendingAutoOpenReference: DatabaseReference?
@@ -45,6 +46,7 @@ final class AppRoutingCoordinator {
 
     init() {
         enrollment = TOTPEnrollmentCoordinator()
+        passkeyImport = PasskeyImportCoordinator()
     }
 
     static func classify(_ url: URL) -> IncomingURL {
@@ -57,17 +59,17 @@ final class AppRoutingCoordinator {
 
     func resolveInitialRoute(
         hasActiveSession: Bool,
-        showsTransitionNotice: Bool,
         release: WhatsNewRelease?,
         autoOpenReference: DatabaseReference?
     ) -> DatabaseReference? {
         guard !didResolveInitialRoute else { return nil }
         didResolveInitialRoute = true
-        guard !hasActiveSession, !showsTransitionNotice else { return nil }
+        guard !hasActiveSession else { return nil }
         if let release {
             whatsNewRelease = release
             isLaunchPresentationPending = true
             enrollment.isLaunchPresentationPending = true
+            passkeyImport.isLaunchPresentationPending = true
             pendingAutoOpenReference = autoOpenReference
             return nil
         }
@@ -121,6 +123,7 @@ final class AppRoutingCoordinator {
     func finishLaunchPresentation() -> DatabaseReference? {
         isLaunchPresentationPending = false
         enrollment.isLaunchPresentationPending = false
+        passkeyImport.isLaunchPresentationPending = false
         whatsNewRelease = nil
         defer { pendingAutoOpenReference = nil }
         return pendingAutoOpenReference

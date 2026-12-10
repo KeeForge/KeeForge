@@ -1,11 +1,11 @@
 # DatabaseList Views
 
-**Scope:** the database list, creation, the per-database details hub, master-key and encryption changes, password import, export to Files, and the save-conflict alerts. Folder-wide UI rules are in `../AGENTS.md`; read it first.
+**Scope:** the database list, creation, the per-database details hub, master-key and encryption changes, password import, passkey import and export, export to Files, and the save-conflict alerts. Folder-wide UI rules are in `../AGENTS.md`; read it first.
 
 ## Ownership
 
 - `DatabaseDetailsView` is iOS only, one screen with two contexts. From the list it gets the app's `DatabaseListViewModel` and an `onSelectKeyFile` closure (the list owns that importer). From an unlocked database it gets `sessionViewModel`, creates its own list view model, and must install the `autoFillEnabledRefreshHandler` bridge itself.
-- With a session, nickname, read-only, and sync-policy edits route through the session so it refreshes its own copy of the reference. Session-only rows: AutoFill destination group, Change Master Key, Change Encryption Settings, Sync Now, Import Passwords, App Settings.
+- With a session, nickname, read-only, and sync-policy edits route through the session so it refreshes its own copy of the reference. Session-only rows: AutoFill destination group, Change Master Key, Change Encryption Settings, Sync Now, Import Passwords, Export Passkeys (iOS 26 and later), App Settings.
 - On macOS, Change Master Key and Change Encryption Settings are `MacMasterKeySheet` and `MacEncryptionSettingsSheet`, sheets on the native Database Settings sheet's Security tab, reached from a window's live session (Database Settings… or Database ▸ Change Master Key…). The launcher's settings have no session and offer neither. `MasterKeyChangeView` and `EncryptionSettingsView` are iOS presentations.
 - The details root is a hub of summary rows. A new setting goes into a page's section, never onto the hub. Row wording lives in the pure `DatabaseSettingsSummary`.
 - The per-database AutoFill toggle goes through `DatabaseListViewModel.setAutoFillEnabled`, never the store directly, so disabling removes identities and enabling republishes the open session.
@@ -18,13 +18,14 @@
 - iPhone and iPad list databases as plain `DatabaseListRow`s; the Mac's Databases window is AppKit (`../../../KeeForgeMac/App/MacDatabasesLauncherViewController.swift`). The badges and notices on both come from the pure `DatabaseRowStatusSummary` (the Mac row shows the first notice as its problem line); keep identifiers on the same meaning on both platforms. Pending uploads are a notice counted in words, not a badge. With Show Usage Stats off, a row says neither when its database was last opened nor when it last synced; sync warnings still show. On iOS a badge never truncates: badges move under the name, then one per line.
 - On iOS rows move only in Edit mode (`moveDisabled` plus the shared `EditMode` binding). Otherwise the reorder gesture competes with the long-press context menu and XCTest waits on animations.
 - `isSidebarColumn` is passed in by the host, not read from `horizontalSizeClass`, which a sidebar column reports as compact. It picks `.sidebar` over `.insetGrouped`; the grouped card renders darker than the column on iPadOS.
-- `DatabaseListView`, `DatabaseDetailsView` and `DatabaseCreationView` are iOS only. The Mac uses native sheets and alerts over this folder's view models (`../../../KeeForgeMac/App/`); of this folder's views it uses only the export presenter's `.databaseExporter` bridge, in the launcher and in `MacDatabaseSettingsSheet`.
+- `DatabaseListView`, `DatabaseDetailsView` and `DatabaseCreationView` are iOS only. The Mac uses native sheets and alerts over this folder's view models (`../../../KeeForgeMac/App/`); of this folder's views it uses only the export presenter's `.databaseExporter` bridge, in the launcher and in `MacDatabaseSettingsSheet`, and `PasskeyImportView`, in a database window's sheet.
 - On iOS, follow-ups to the pending-upload conflict alert, the database removal dialog, and a swipe action wait before presenting, because a dialog raised while the alert is dismissing or the cell is still open is dropped. Row dialogs stay attached to the row they act on. The Mac Databases window queues the same follow-ups natively (`MacDatabasesAlerts`).
 
 ### Details and the screens pushed from it
 
 - Importers, sheets, the export presenter, and the file-facts task hang off the `NavigationStack`, not the hub: the hub leaves the screen while a page is pushed, which cancels its tasks and leaves it unable to present.
 - That task is keyed on the session's `openTimeSHA512`, which every write through the session replaces, so file facts and backups refresh while the sheet stays open.
+- The Encryption page and Encryption Settings are pushed as typed routes, so each push of the form starts from the file. A closure-destination link keeps its pushed view's `@State` across pops, and a route link does nothing on a page a closure link pushed.
 - The read-only toggle is disabled for KDBX 3.1 and for a database with a hardware key configured, in both contexts; the savers reject both.
 - The master-key, encryption and import sheets register cancellation with their shell so teardown clears pending work synchronously.
 - `MasterKeyChangeView` is pushed inside the details sheet, never a nested sheet. Its back button is hidden so Cancel is the only way out and the edge-swipe cannot abort mid-edit. Cancel and `onDisappear` call `cancelPendingChange()`, so a dismissal during authentication aborts instead of rekeying with cleared fields.
@@ -37,6 +38,7 @@
 - `EncryptionSettingsView` has no confirmation or authentication on purpose: the key does not change and the save keeps a backup. Back and interactive dismissal are disabled while it saves. The Mac sheet's Benchmark times one derivation off the main actor only when clicked; a selection change, Save or closing discards its result. One benchmark derivation runs at a time app-wide, none starts while that database saves, and Save waits for a running one to finish before re-encrypting.
 - `DatabaseCreationView` blocks dismissal while creating; on disappearance `cancelPendingCreation()` clears secrets and rejects late results. It does not undo a cloud creation that already committed.
 - `PasswordImportView` discards its preview on disappearance and on lock, and blocks leaving while importing. Mac File ▸ Import Passwords… and empty-group import use `MacPasswordImportSheet`, the native form shell and group picker. It rechecks the workspace import guard on confirmation and discards plaintext on import, shell cancellation, and lock; the CSV is read once in place and never copied.
+- `PasskeyImportView` (iOS and Mac) reads the export once, discards its preview on disappearance, lock and shell cancellation, and blocks leaving while importing; Import is refused read-only and, on Mac, while an inline editor is open. `PasskeyExportRow` (iOS) and Mac File ▸ Export Passkeys… confirm in an alert naming the database before `PasskeyExportViewModel` authenticates; no screen shows a private key.
 
 ### Save conflict
 

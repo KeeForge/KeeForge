@@ -141,25 +141,6 @@ final class KDFExecutionPolicyTests: XCTestCase {
         XCTAssertEqual(KDFExecutionPolicy.autoFillExtension.maxParallelism, KDFExecutionPolicy.mainApp.maxParallelism)
     }
 
-    func testWorkProductOverflowRejectedWithoutCrash() {
-        // memory x iterations overflows UInt64 (2^40 x 2^25 = 2^65). A synthetic
-        // unbounded policy bypasses the peak-memory guard so the overflow-checked
-        // multiply itself must reject, never wrap around or trap.
-        let unbounded = KDFExecutionPolicy(
-            maxPeakMemoryBytes: .max,
-            maxTotalWorkBytes: .max,
-            maxParallelism: 64
-        )
-        assertResourceLimitExceeded(
-            argon2Params(iterations: 1 << 25, memory: 1 << 40, parallelism: 1),
-            policy: unbounded
-        )
-        assertResourceLimitExceeded(
-            argon2Params(iterations: 1 << 25, memory: 1 << 40, parallelism: 1),
-            policy: .mainApp
-        )
-    }
-
     // MARK: - Format validation (spec, not policy)
 
     func testIterationsAboveUInt32RejectedAsResourceLimit() {

@@ -54,9 +54,7 @@ struct GroupIconPickerView: View {
                 }
             }
             .navigationTitle(groupName.isEmpty ? String(localized: "Group Icon") : groupName)
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {

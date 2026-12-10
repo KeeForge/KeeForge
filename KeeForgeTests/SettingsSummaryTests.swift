@@ -12,44 +12,37 @@ final class SettingsSummaryRowTests: XCTestCase {
 }
 
 final class AppSettingsSummaryTests: XCTestCase {
-    func testSecurityNamesTheBiometricOnlyWhenOneIsPassedIn() {
-        XCTAssertEqual(
-            AppSettingsSummary.security(autoUnlockBiometric: .faceID, autoLockTimeout: .oneMinute, lockOnBackground: true),
-            "Face ID · Locks after 1 Minute"
-        )
-        XCTAssertEqual(
-            AppSettingsSummary.security(autoUnlockBiometric: .touchID, autoLockTimeout: .fiveMinutes, lockOnBackground: true),
-            "Touch ID · Locks after 5 Minutes"
-        )
-        XCTAssertEqual(
-            AppSettingsSummary.security(autoUnlockBiometric: .none, autoLockTimeout: .thirtySeconds, lockOnBackground: false),
-            "Locks after 30 Seconds"
-        )
-    }
-
-    func testSecurityDescribesEveryAutoLockTimeout() {
+    func testSecurityDescribesBiometricsAndEveryAutoLockTimeout() {
+        var cases: [(biometric: BiometricService.BiometricType, timeout: SettingsService.AutoLockTimeout, lockOnBackground: Bool, expected: String)] = [
+            (.faceID, .oneMinute, true, "Face ID · Locks after 1 Minute"),
+            (.touchID, .fiveMinutes, true, "Touch ID · Locks after 5 Minutes"),
+            (.none, .thirtySeconds, false, "Locks after 30 Seconds"),
+            (.none, .oneMinute, false, "Locks after 1 Minute"),
+            (.none, .fiveMinutes, false, "Locks after 5 Minutes"),
+            // With no timeout, background locking is the only lock left to report.
+            (.none, .never, true, "Locks in background"),
+            (.none, .never, false, "No auto-lock"),
+        ]
         #if os(iOS)
-        XCTAssertEqual(
-            AppSettingsSummary.security(autoUnlockBiometric: .none, autoLockTimeout: .immediately, lockOnBackground: false),
-            "Locks immediately"
-        )
+        cases.append((.none, .immediately, false, "Locks immediately"))
         #endif
-        // With no timeout, background locking is the only lock left to report.
-        XCTAssertEqual(
-            AppSettingsSummary.security(autoUnlockBiometric: .none, autoLockTimeout: .never, lockOnBackground: true),
-            "Locks in background"
-        )
-        XCTAssertEqual(
-            AppSettingsSummary.security(autoUnlockBiometric: .none, autoLockTimeout: .never, lockOnBackground: false),
-            "No auto-lock"
-        )
 
-        for timeout in SettingsService.AutoLockTimeout.allCases {
-            XCTAssertFalse(
-                AppSettingsSummary.security(autoUnlockBiometric: .none, autoLockTimeout: timeout, lockOnBackground: false).isEmpty,
-                "\(timeout) has no summary"
+        for testCase in cases {
+            XCTAssertEqual(
+                AppSettingsSummary.security(
+                    autoUnlockBiometric: testCase.biometric,
+                    autoLockTimeout: testCase.timeout,
+                    lockOnBackground: testCase.lockOnBackground
+                ),
+                testCase.expected,
+                "\(testCase.biometric) / \(testCase.timeout) / \(testCase.lockOnBackground)"
             )
         }
+        XCTAssertEqual(
+            Set(cases.filter { $0.biometric == .none }.map(\.timeout)),
+            Set(SettingsService.AutoLockTimeout.allCases),
+            "Every auto-lock timeout case must have an explicit summary row"
+        )
     }
 
     func testAutoFillCountsTheDatabasesThatAreIncluded() {

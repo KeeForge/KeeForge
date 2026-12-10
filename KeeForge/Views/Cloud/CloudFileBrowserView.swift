@@ -5,6 +5,8 @@ import UIKit
 
 struct CloudFileBrowserView: View {
     let providerID: String
+    /// Opens straight to the WebDAV form set up for a Nextcloud server.
+    var isNextcloud = false
     let onSelect: (CloudDatabaseSelection) -> Void
     let onFailure: (Error) -> Void
 
@@ -13,13 +15,16 @@ struct CloudFileBrowserView: View {
     @State private var isManualConnectPresented = false
     @State private var showsAllFiles = false
     @State private var driveSelectionTask: Task<Void, Never>?
+    @State private var hasOfferedNextcloudForm = false
 
     init(
         providerID: String,
+        isNextcloud: Bool = false,
         onSelect: @escaping (CloudDatabaseSelection) -> Void,
         onFailure: @escaping (Error) -> Void
     ) {
         self.providerID = providerID
+        self.isNextcloud = isNextcloud
         self.onSelect = onSelect
         self.onFailure = onFailure
         _session = State(initialValue: CloudFileBrowserSession(providerID: providerID))
@@ -27,6 +32,10 @@ struct CloudFileBrowserView: View {
 
     private var provider: CloudProvider? {
         session.provider
+    }
+
+    private func displayName(of provider: CloudProvider) -> String {
+        isNextcloud ? "Nextcloud" : provider.displayName
     }
 
     var body: some View {
@@ -55,16 +64,17 @@ struct CloudFileBrowserView: View {
                     } else {
                         ContentUnavailableView {
                             Label {
-                                Text("Connect \(provider.displayName)")
+                                Text("Connect \(displayName(of: provider))")
                             } icon: {
                                 CloudProviderIcon(
                                     provider: CloudProviderKind(rawValue: provider.id),
-                                    fallbackSystemName: provider.iconName
+                                    fallbackSystemName: provider.iconName,
+                                    isNextcloud: isNextcloud
                                 )
                             }
                         } description: {
                             VStack(spacing: 8) {
-                                Text("Sign in to browse your \(provider.displayName) databases.")
+                                Text("Sign in to browse your \(displayName(of: provider)) databases.")
                                 DropboxLowUserWarningNote(provider: provider)
                             }
                         } actions: {
@@ -84,7 +94,7 @@ struct CloudFileBrowserView: View {
                     )
                 }
             }
-            .navigationTitle(provider?.displayName ?? "Cloud")
+            .navigationTitle(provider.map { displayName(of: $0) } ?? "Cloud")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -124,10 +134,15 @@ struct CloudFileBrowserView: View {
         .id(session.selectedAccountID)
         .task {
             if !(provider is GoogleDriveCloudProvider) { session.refreshAccounts() }
+            if isNextcloud, !hasOfferedNextcloudForm {
+                hasOfferedNextcloudForm = true
+                isManualConnectPresented = true
+            }
         }
         .sheet(isPresented: $isManualConnectPresented) {
             ManualConnectSheet(
                 provider: session.provider,
+                isNextcloud: isNextcloud,
                 onConnected: { account in
                     session.adoptManualAccount(account)
                     isManualConnectPresented = false
@@ -382,12 +397,13 @@ struct CloudFolderPickerView: View {
 /// hosted sign-in.
 private struct ManualConnectSheet: View {
     let provider: CloudProvider?
+    var isNextcloud = false
     let onConnected: (CloudAccount) -> Void
     let onCancel: () -> Void
 
     var body: some View {
         if let connector = provider as? WebDAVConnecting {
-            WebDAVConnectView(connector: connector, onConnected: onConnected, onCancel: onCancel)
+            WebDAVConnectView(connector: connector, isNextcloud: isNextcloud, onConnected: onConnected, onCancel: onCancel)
         } else if let connector = provider as? FTPConnecting {
             FTPConnectView(connector: connector, onConnected: onConnected, onCancel: onCancel)
         }
@@ -408,14 +424,18 @@ private struct DropboxLowUserWarningNote: View {
 
 /// Renders a cloud provider glyph as a symbol image so it inherits font,
 /// weight, tint, and dark/light appearance from its context exactly like a
-/// built-in SF Symbol. Dropbox and OneDrive are custom template symbols in
-/// the asset catalog; WebDAV and FTP use system symbols.
+/// built-in SF Symbol. Dropbox, OneDrive, and Nextcloud are custom template
+/// symbols in the asset catalog; WebDAV and FTP use system symbols.
 struct CloudProviderIcon: View {
     let provider: CloudProviderKind?
     var fallbackSystemName = "icloud"
+    /// Nextcloud is the WebDAV provider set up for a Nextcloud server, so it is not a provider kind.
+    var isNextcloud = false
 
     var body: some View {
         switch provider {
+        case .webDAV where isNextcloud:
+            Image("NextcloudGlyph")
         case .dropbox:
             Image("DropboxGlyph")
         case .oneDrive:

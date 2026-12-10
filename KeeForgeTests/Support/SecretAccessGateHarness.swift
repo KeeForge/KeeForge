@@ -24,7 +24,7 @@ final class SecretAccessGateHarness {
     /// Runs while the prompt is up, before it answers.
     var duringPrompt: (() -> Void)?
     private(set) var promptReasons: [String] = []
-    private(set) var now = ContinuousClock.now
+    private var now = ContinuousClock.now
     private var settingWrites = 0
 
     private(set) lazy var gate = SecretAccessGate(

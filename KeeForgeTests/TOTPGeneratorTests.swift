@@ -76,10 +76,4 @@ final class TOTPGeneratorTests: XCTestCase {
         XCTAssertEqual(TOTPGenerator.code(for: nil, at: Self.t59), TOTPGenerator.placeholderCode)
         XCTAssertEqual(TOTPGenerator.placeholderCode, "------")
     }
-
-    func testBase32DecodeForwarderMatchesThePackage() {
-        // `KDBXParser` decodes stored secrets through this name.
-        XCTAssertEqual(TOTPGenerator.base32Decode("jbsw y3dp="), Data("Hello".utf8))
-        XCTAssertNil(TOTPGenerator.base32Decode("1NVALID"))
-    }
 }

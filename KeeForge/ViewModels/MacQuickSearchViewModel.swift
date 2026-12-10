@@ -53,8 +53,23 @@ final class MacQuickSearchViewModel {
     typealias DeviceOwnerAuthenticator = @MainActor (_ gate: SecretAccessGate) async -> Bool
     typealias ClipboardWriter = @MainActor (String) -> Void
 
+    typealias Clock = @MainActor () -> ContinuousClock.Instant
+    typealias Sleeper = @MainActor (Duration) async throws -> Void
+
     /// Long lists belong in the main window; the panel is for picking one.
     static let resultLimit = 50
+    /// How long a closed panel keeps its search, so the next field of the
+    /// same entry is a shortcut away rather than another search.
+    static let searchRetention: Duration = .seconds(60)
+
+    /// The session the panel last closed on with a search, by identity only,
+    /// so a retained search never keeps a closed database alive.
+    private struct RetainedSearch {
+        let databaseID: UUID
+        let session: ObjectIdentifier
+        let lockCycleID: Int
+        let hiddenAt: ContinuousClock.Instant
+    }
 
     var query = "" {
         didSet {
@@ -90,17 +105,25 @@ final class MacQuickSearchViewModel {
     @ObservationIgnored var sessionForDatabase: SessionResolver
     @ObservationIgnored private let authenticateDeviceOwner: DeviceOwnerAuthenticator
     @ObservationIgnored private let copyToClipboard: ClipboardWriter
+    @ObservationIgnored private let now: Clock
+    @ObservationIgnored private let sleep: Sleeper
+    @ObservationIgnored private var retainedSearch: RetainedSearch?
+    @ObservationIgnored private var retentionExpiry: Task<Void, Never>?
 
     init(
         focusedDatabaseID: @escaping FocusedDatabaseProvider = { nil },
         sessionForDatabase: @escaping SessionResolver = { _ in nil },
         authenticateDeviceOwner: @escaping DeviceOwnerAuthenticator = MacQuickSearchViewModel.deviceOwnerGate,
-        copyToClipboard: @escaping ClipboardWriter = { ClipboardService.copy($0) }
+        copyToClipboard: @escaping ClipboardWriter = { ClipboardService.copy($0) },
+        now: @escaping Clock = { .now },
+        sleep: @escaping Sleeper = { try await Task.sleep(for: $0) }
     ) {
         self.focusedDatabaseID = focusedDatabaseID
         self.sessionForDatabase = sessionForDatabase
         self.authenticateDeviceOwner = authenticateDeviceOwner
         self.copyToClipboard = copyToClipboard
+        self.now = now
+        self.sleep = sleep
     }
 
     /// Same gate as the entry detail view, the row context menus and ⇧⌘C:
@@ -149,14 +172,14 @@ final class MacQuickSearchViewModel {
 
     /// Display values for a result row, read from the live target session.
     func username(for result: Result) -> String {
-        sourceSession(for: result)?.resolvingFieldReferences(result.entry.username) ?? ""
+        sourceSession(for: result)?.resolvingFieldReferences(of: .username, in: result.entry) ?? ""
     }
 
-    /// "username · host", leaving out whichever the entry lacks. A URL whose
-    /// field reference reaches a protected value is left out, never shown.
+    /// "username · host", leaving out whichever the entry lacks. A protected URL, or one whose
+    /// field reference reaches a protected value, is left out, never shown.
     func subtitle(for result: Result) -> String {
         guard let session = sourceSession(for: result) else { return "" }
-        let host = session.fieldReferenceResolution(of: result.entry.url).value.flatMap(Self.host(of:))
+        let host = session.fieldReferenceResolution(of: .url, in: result.entry).value.flatMap(Self.host(of:))
         return [username(for: result), host ?? ""].filter { $0.isEmpty == false }.joined(separator: " · ")
     }
 
@@ -174,10 +197,55 @@ final class MacQuickSearchViewModel {
         canCopy(.password, from: result) ? .password : .username
     }
 
+    /// The search and selection survive a reopen within `searchRetention` of
+    /// this, while the same database stays focused and unlocked in between.
+    func panelDidHide() {
+        retentionExpiry?.cancel()
+        guard let session = unlockedTargetSession,
+              query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        else {
+            retainedSearch = nil
+            query = ""
+            return
+        }
+        retainedSearch = RetainedSearch(
+            databaseID: session.databaseReference.id,
+            session: ObjectIdentifier(session),
+            lockCycleID: session.lockCycleID,
+            hiddenAt: now()
+        )
+        // A lock does not reach this model, so the kept query must not outlive its window in memory.
+        retentionExpiry = Task { [weak self, sleep] in
+            do { try await sleep(Self.searchRetention) } catch { return }
+            guard Task.isCancelled == false else { return }
+            self?.dropRetainedSearch()
+        }
+    }
+
+    /// Any switch ends a kept search, even one back to its database before
+    /// the next opening. An open panel keeps its query and follows the focus.
+    func focusedDatabaseDidChange() {
+        dropRetainedSearch()
+    }
+
     func prepareForPresentation() {
+        retentionExpiry?.cancel()
+        retentionExpiry = nil
+        if isRetainedSearchCurrent == false {
+            query = ""
+            selectedResultID = nil
+        }
+        retainedSearch = nil
+        presentationID += 1
+    }
+
+    private func dropRetainedSearch() {
+        retentionExpiry?.cancel()
+        retentionExpiry = nil
+        guard retainedSearch != nil else { return }
+        retainedSearch = nil
         query = ""
         selectedResultID = nil
-        presentationID += 1
     }
 
     func perform(_ command: Command) {
@@ -229,7 +297,7 @@ final class MacQuickSearchViewModel {
             let contentRevision = source.contentRevision
             let presentationID = presentationID
             let authenticated = await authenticateDeviceOwner(source.secretAccess)
-            // Authentication hides the panel and clears its query without ending the copy.
+            // Authentication hides the panel without ending the copy.
             guard self.presentationID == presentationID else { return false }
             let sourceIsCurrent = sourceSession(for: result) === source
                 && source.lockCycleID == lockCycleID
@@ -288,6 +356,14 @@ final class MacQuickSearchViewModel {
         return session
     }
 
+    private var isRetainedSearchCurrent: Bool {
+        guard let retainedSearch, let session = unlockedTargetSession else { return false }
+        return session.databaseReference.id == retainedSearch.databaseID
+            && ObjectIdentifier(session) == retainedSearch.session
+            && session.lockCycleID == retainedSearch.lockCycleID
+            && now() - retainedSearch.hiddenAt < Self.searchRetention
+    }
+
     /// The host AutoFill matches the entry on, so the row never names a site the entry does not fill.
     private static func host(of url: String) -> String? {
         SiteHost(url)?.name
@@ -304,11 +380,11 @@ final class MacQuickSearchViewModel {
         }
     }
 
-    /// The password, and a username whose field references reach a protected value.
+    /// The password, and a protected username or one whose field references reach a protected value.
     private static func isGated(_ field: CopyField, of entry: KPEntry, in session: DatabaseViewModel) -> Bool {
         switch field {
         case .password: true
-        case .username: session.fieldReferenceResolution(of: entry.username) == .needsProtectedValue
+        case .username: session.fieldReferenceResolution(of: .username, in: entry) == .needsProtectedValue
         case .verificationCode: false
         }
     }
@@ -330,7 +406,7 @@ final class MacQuickSearchViewModel {
             if isAuthorized {
                 value = session.resolvingFieldReferencesIncludingProtectedValues(entry.username)
             } else {
-                guard let username = session.fieldReferenceResolution(of: entry.username).value else { return nil }
+                guard let username = session.fieldReferenceResolution(of: .username, in: entry).value else { return nil }
                 value = username
             }
         case .password:

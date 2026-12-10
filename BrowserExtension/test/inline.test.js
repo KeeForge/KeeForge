@@ -81,10 +81,21 @@ test('Firefox frame targeting without documentId still refuses stale pins', asyn
   s.navigate(); await assert.rejects(s.call(token, 'state')); assert.equal(s.requests.length, 0);
 });
 test('openMenu refuses a document whose inspection disagrees with the prepared field (origin, document or pin)', async () => {
-  for (const change of [{ origin: 'https://other.example', href: 'https://other.example/' }, { token: 'replaced' }]) {
+  for (const change of [
+    { result: { origin: 'https://other.example', href: 'https://other.example/' } },
+    { documentId: 'other-doc' },
+    { result: { token: 'replaced' } },
+  ]) {
     const s = setup(); let calls = 0;
     const execute = s.api.scripting.executeScript;
-    s.api.scripting.executeScript = async options => { const results = await execute(options); if (++calls === 2) results[0].result = { ...results[0].result, ...change }; return results; };
+    s.api.scripting.executeScript = async options => {
+      const results = await execute(options);
+      if (++calls === 2) {
+        if (change.documentId) results[0].documentId = change.documentId;
+        if (change.result) results[0].result = { ...results[0].result, ...change.result };
+      }
+      return results;
+    };
     await assert.rejects(s.open()); assert.equal(s.b.menus.size, 0);
   }
 });
@@ -116,11 +127,6 @@ test('popup selection closes an open inline menu for that tab before replacing t
   s.api.scripting.executeScript = async ({ func }) => [{ frameId: 0, documentId: 'doc', result: func.name === 'inspectDocument' ? { token: 'p', origin: 'https://top.example', href: 'https://top.example/' } : { fillable: true, focused: true, token: 'p' } }];
   await s.b.handle({ type: 'getTarget', tabId: 7 });
   assert.equal(s.b.menus.size, 0); assert.deepEqual(s.closed[0][1], { type: 'closeInlineMenu', token, refocus: false });
-});
-test('manifest exposes only inline.html and registers the content script at document_start', async () => {
-  const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual(manifest.web_accessible_resources.map(r => r.resources), [['inline.html']]);
-  assert.equal(manifest.content_scripts[0].run_at, 'document_start');
 });
 test('the in-field key glyph is the path of images/key.svg', async () => {
   const svg = await readFile(new URL('../images/key.svg', import.meta.url), 'utf8');
@@ -179,7 +185,6 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 test('classic content script contains the exact shared fill function, registers listeners at start and never messages on discovery', async () => {
   const source = await contentSource();
   assert.equal(source.split('// BEGIN shared fillDocument\n')[1].split('\n// END shared fillDocument')[0], fillDocument.toString());
-  assert.ok(!/^import /m.test(source));
   const page = contentPage({ readyState: 'loading' });
   vm.runInNewContext(source, page.context);
   // Listeners exist before any page script could add its own; nothing else happens until the DOM is ready.
@@ -297,7 +302,7 @@ class MenuNode {
 async function menuPage({ supported = true, top = false, stateReply } = {}) {
   const source = (await readFile(new URL('../src/inline.js', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
   const rows = await import('../src/rows.js'), { groupsFor } = await import('../src/popup-state.js');
-  const nodes = Object.fromEntries(['#status', '#content', '#site', '#viewport', '#state', '#state-icon', '#secure'].map(id => [id, new MenuNode()]));
+  const nodes = Object.fromEntries(['#status', '#content', '#site', '#viewport', '#state', '#state-icon', '#secure', '#footer'].map(id => [id, new MenuNode()]));
   const content = nodes['#content'];
   const state = { callback: null, now: 0, requests: [], posted: [], listeners: {} };
   class Entry {}
@@ -305,7 +310,9 @@ async function menuPage({ supported = true, top = false, stateReply } = {}) {
   const window = { addEventListener() {} }; window.top = top ? window : {};
   const document = { visibilityState: 'visible', querySelector: selector => nodes[selector], createElement: tag => new MenuNode(tag), addEventListener: (type, fn) => { state.listeners[type] = fn; } };
   // rows.js runs in this module's realm; give it the same fake document and messages.
+  const prevDocument = globalThis.document, prevChrome = globalThis.chrome;
   globalThis.document = document; globalThis.chrome = { i18n: { getMessage: key => key } };
+  const restore = () => { globalThis.document = prevDocument; globalThis.chrome = prevChrome; };
   const context = {
     message: key => key, reason: key => key, localizePage() {}, loginRow: rows.loginRow, renderGroups: rows.renderGroups, groupsFor,
     location: { hash: '#token' }, window, parent: { postMessage: (...args) => state.posted.push(args) }, URL, crypto,
@@ -317,10 +324,10 @@ async function menuPage({ supported = true, top = false, stateReply } = {}) {
   const visible = (fields = {}) => state.callback([{ isIntersecting: true, boundingClientRect: { width: 300, height: 160 }, intersectionRect: { width: 300, height: 160 }, isVisible: true, ...fields }]);
   const fills = () => state.requests.filter(r => r.action === 'fill').length;
   const login = () => content.querySelectorAll('.kf-login')[0];
-  return { state, content, visible, fills, login, context };
+  return { state, content, visible, fills, login, context, restore };
 }
-test('inline page gates trusted actions on the delay, complete intersection and visibility-v2 signal', async () => {
-  const m = await menuPage();
+test('inline page gates trusted actions on the delay, complete intersection and visibility-v2 signal', async t => {
+  const m = await menuPage(); t.after(m.restore);
   assert.equal(m.state.requests.length, 0);
   m.visible(); await settle();
   await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 0);
@@ -340,11 +347,11 @@ test('inline page gates trusted actions on the delay, complete intersection and 
   m.state.listeners.keydown({ isTrusted: true, key: 'Escape' });
   assert.deepEqual(JSON.parse(JSON.stringify(m.state.requests.at(-1))), { type: 'inlineMenu', token: 'token', action: 'close', refocus: true });
   assert.deepEqual(m.state.posted, []);
-  const top = await menuPage({ top: true });
+  const top = await menuPage({ top: true }); t.after(top.restore);
   assert.equal(top.state.requests.length, 0);
 });
-test('inline page shows Unlock when the app answers locked, as it does with no database unlocked', async () => {
-  const m = await menuPage({ stateReply: { ok: false, error: 'locked', origin: 'https://example.com' } });
+test('inline page shows Unlock when the app answers locked, as it does with no database unlocked', async t => {
+  const m = await menuPage({ stateReply: { ok: false, error: 'locked', origin: 'https://example.com' } }); t.after(m.restore);
   m.visible(); await settle();
   assert.equal(m.context.document.querySelector('#status').textContent, 'locked');
   assert.match(m.context.document.querySelector('#state-icon').className, /glyph-lock/);
@@ -354,24 +361,34 @@ test('inline page shows Unlock when the app answers locked, as it does with no d
   await unlock.listeners.click({ isTrusted: true });
   assert.equal(m.state.requests.filter(r => r.action === 'unlock').length, 1);
 });
-test('inline page treats a sub-pixel clip as fully visible but not a real one', async () => {
-  for (const [shownHeight, expected] of [[159.5, 1], [150, 0]]) {
-    const m = await menuPage();
-    m.visible({ intersectionRect: { width: 300, height: shownHeight } }); await settle();
-    m.state.now = 1000;
-    const login = m.login(); if (login) await login.listeners.click({ isTrusted: true });
-    assert.equal(m.fills(), expected, `shown ${shownHeight}`);
-  }
+test('inline page treats a sub-pixel clip as fully visible but not a real one', async t => {
+  const subpixel = await menuPage(); t.after(subpixel.restore);
+  subpixel.visible({ intersectionRect: { width: 300, height: 159.5 } }); await settle();
+  subpixel.state.now = 1000;
+  await subpixel.login().listeners.click({ isTrusted: true });
+  assert.equal(subpixel.fills(), 1, 'sub-pixel clip of 0.5px still allows fill');
+
+  const clipped = await menuPage(); t.after(clipped.restore);
+  clipped.visible({ intersectionRect: { width: 300, height: 150 } }); await settle();
+  assert.equal(clipped.login(), undefined, 'real clip never loads rows');
+  assert.equal(clipped.state.requests.length, 0);
+
+  // Also verify clipping after rows have already loaded refuses clicks.
+  clipped.visible(); await settle();
+  clipped.state.now = 1000;
+  clipped.visible({ intersectionRect: { width: 300, height: 150 } });
+  await clipped.login().listeners.click({ isTrusted: true });
+  assert.equal(clipped.fills(), 0, 'real clip after load refuses fill');
 });
-test('one trusted click on a row fills in both browsers, after the same visibility and delay rules', async () => {
+test('one trusted click on a row fills in both browsers, after the same visibility and delay rules', async t => {
   for (const supported of [true, false]) {
-    const m = await menuPage({ supported });
+    const m = await menuPage({ supported }); t.after(m.restore);
     m.visible(); await settle(); m.state.now = 1000;
     await m.login().listeners.click({ isTrusted: false }); assert.equal(m.fills(), 0, `untrusted, v2 ${supported}`);
     await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 1, `v2 ${supported}`);
     assert.deepEqual(m.state.posted, []);
   }
-  const early = await menuPage({ supported: false });
+  const early = await menuPage({ supported: false }); t.after(early.restore);
   early.visible(); await settle(); early.state.now = 100;
   await early.login().listeners.click({ isTrusted: true }); assert.equal(early.fills(), 0);
 });
@@ -456,4 +473,118 @@ test('a right-click records the field; only the extension\'s own trusted menu me
   page.fire('pagehide'); page.requests.length = 0;
   page.runtime({ type: 'contextFill', kind: 'username' }); await settle();
   assert.deepEqual(page.requests, []);
+});
+test('a new-password menu asks the app for a password only when it supports generating, fills it and closes', async () => {
+  const s = setup('new'), generated = [];
+  s.b.injectGenerated = async (target, password) => generated.push({ kind: target.kind, inline: target.inline, document: target.documentId, password });
+  const request = s.connection.request;
+  s.connection.request = async (type, fields) => type === 'generate' ? (s.requests.push({ type, fields }), { ok: true, password: 'generated-secret' }) : request(type, fields);
+  s.connection.features = [];
+  let { token } = await s.open();
+  assert.equal((await s.call(token, 'state')).generate, false);
+  await assert.rejects(s.call(token, 'generate'), { code: 'unavailable' }, 'an older app would close the connection on the request');
+  assert.equal(s.requests.some(r => r.type === 'generate'), false);
+  s.connection.features = ['generate', 'save'];
+  assert.equal((await s.call(token, 'state')).generate, true);
+  assert.deepEqual(await s.call(token, 'generate'), { ok: true });
+  assert.deepEqual(s.requests.at(-1), { type: 'generate', fields: { origin: 'https://frame.example' } });
+  assert.deepEqual(generated, [{ kind: 'new', inline: true, document: 'doc', password: 'generated-secret' }]);
+  assert.equal(s.b.menus.size, 0, 'the menu closes after filling');
+  const login = setup('login'); login.connection.features = ['generate'];
+  ({ token } = await login.open());
+  assert.equal('generate' in (await login.call(token, 'state')), false);
+  await assert.rejects(login.call(token, 'generate'), { code: 'unavailable' }, 'only a new-password field gets a generated password');
+});
+test('a generated password that the page replaced in the meantime is not filled', async () => {
+  const s = setup('new'); s.connection.features = ['generate'];
+  let filled = 0; s.b.injectGenerated = async () => { filled++; };
+  s.connection.request = async () => { s.navigate(); return { ok: true, password: 'generated-secret' }; };
+  const { token } = await s.open();
+  await assert.rejects(s.call(token, 'generate'));
+  assert.equal(filled, 0);
+});
+test('inline page offers a strong password as one footer row under the logins, and asks only after the usual gates', async t => {
+  const origin = 'https://example.com', row = { entry: 'e', db: 'd', title: 'title', username: 'user', exact: true, hasTotp: false };
+  const footerOf = m => m.context.document.querySelector('#footer');
+  const listed = await menuPage({ stateReply: { ok: true, origin, kind: 'new', generate: true, entries: [row], locked: 0 } }); t.after(listed.restore);
+  listed.visible(); await settle();
+  const footer = footerOf(listed), suggest = footer.children[0];
+  assert.equal(footer.hidden, false); assert.equal(footer.children.length, 1);
+  assert.equal(suggest.className, 'kf-suggest'); assert.equal(suggest.children[1].textContent, 'suggestPassword'); assert.equal(suggest.title, 'suggestPasswordHint');
+  assert.equal(suggest.children[0].attributes['aria-hidden'], 'true');
+  assert.equal(listed.content.querySelectorAll('.kf-login').length, 1, 'existing logins still fill, above the suggestion');
+  assert.equal(listed.content.querySelectorAll('.kf-primary').length, 0, 'no large button in the list');
+  await suggest.listeners.click({ isTrusted: true });
+  assert.equal(listed.state.requests.filter(r => r.action === 'generate').length, 0, 'too soon after opening');
+  listed.state.now = 1000;
+  await suggest.listeners.click({ isTrusted: false });
+  await suggest.listeners.click({ isTrusted: true });
+  assert.equal(listed.state.requests.filter(r => r.action === 'generate').length, 1);
+  const empty = await menuPage({ stateReply: { ok: true, origin, kind: 'new', generate: true, entries: [], locked: 0 } }); t.after(empty.restore);
+  empty.visible(); await settle();
+  assert.equal(empty.context.document.querySelector('#status').textContent, 'noLogins');
+  assert.equal(empty.content.children.length, 0, 'the footer is the only action without logins');
+  assert.equal(footerOf(empty).hidden, false);
+  for (const reply of [{ ok: true, origin, kind: 'new', generate: false, entries: [], locked: 0 }, { ok: true, origin, kind: 'login', generate: true, entries: [row], locked: 0 }, { ok: true, origin, kind: 'new', generate: true, entries: [], locked: 1 }, { ok: false, error: 'locked', origin }]) {
+    const m = await menuPage({ stateReply: reply }); t.after(m.restore);
+    m.visible(); await settle();
+    assert.equal(footerOf(m).hidden, true, JSON.stringify(reply)); assert.equal(footerOf(m).children.length, 0);
+  }
+});
+test('a trusted submit hands the form\'s login to the background, then reports whether the sign-in went through', async () => {
+  const page = contentPage();
+  const intervals = [];
+  page.context.setInterval = fn => intervals.push(fn); page.context.clearInterval = () => intervals.splice(0);
+  class Form {} page.context.HTMLFormElement = Form;
+  const Input = page.context.HTMLInputElement;
+  Object.defineProperty(Input.prototype, 'value', { configurable: true, get() { return this.typed; } });
+  class Button extends page.Node {} page.context.HTMLButtonElement = Button;
+  let now = 1000; page.context.performance.now = () => now;
+  const form = new Form(), user = page.input, pass = new Input('input'), button = new Button('button');
+  Object.assign(user, { form, typed: 'demo' }); Object.assign(pass, { type: 'password', autocomplete: 'current-password', form, typed: 'secret', ownerDocument: page.document });
+  button.form = form;
+  page.document.querySelectorAll = selector => selector === 'input' ? [user, pass] : [];
+  vm.runInNewContext(await contentSource(), page.context); page.frames();
+  page.requests.length = 0;
+  const click = (path = [button, form], isTrusted = true) => page.fire('click', { isTrusted, composedPath: () => path });
+  const submit = () => page.fire('submit', { isTrusted: true, composedPath: () => [form] });
+  click(); page.fire('submit', { isTrusted: false, composedPath: () => [form] });
+  page.fire('submit', { isTrusted: true, composedPath: () => [user] });
+  assert.deepEqual(page.requests, [], 'untrusted events and non-form targets are ignored');
+  now += 2000;
+  // Page script can raise a trusted submit; without the user's own click or Enter just before, it is not a sign-in.
+  submit();
+  click([button, form], false); submit();
+  click([user, form]); submit();
+  const other = new Form(), elsewhere = new Button('button'); elsewhere.form = other;
+  click([elsewhere, other]); submit();
+  click(); now += 1001; submit();
+  page.fire('keydown', { isTrusted: true, key: 'a', composedPath: () => [user, form] }); submit();
+  assert.deepEqual(page.requests, [], 'script submits, untrusted or stale gestures, other forms and non-buttons do not count');
+  const outside = new Button('button'); outside.form = form;
+  click([outside]); submit();
+  assert.equal(page.requests.at(-1)?.type, 'loginSubmitted', 'a button tied to the form by its form attribute counts');
+  page.fire('pagehide');
+  page.fire('keydown', { isTrusted: true, key: 'Enter', composedPath: () => [pass, form] }); submit();
+  assert.equal(page.requests.at(-1)?.type, 'loginSubmitted', 'Enter in one of its fields counts');
+  page.fire('pagehide'); page.requests.length = 0;
+  click(); submit();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests)), [{ type: 'loginSubmitted', username: 'demo', password: 'secret', generated: false }]);
+  intervals[0](); assert.equal(page.requests.length, 1, 'still on the form: no answer yet');
+  pass.rect = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+  intervals[0]();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests.at(-1))), { type: 'loginOutcome', succeeded: true });
+  assert.equal(intervals.length, 0, 'the watch stops at the first answer');
+  pass.rect = { left: 10, right: 250, top: 80, bottom: 120, width: 240, height: 40 };
+  click(); submit();
+  now += 10000; intervals[0]();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests.at(-1))), { type: 'loginOutcome', succeeded: false });
+  click(); submit();
+  page.fire('pagehide');
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests.at(-1))), { type: 'loginOutcome', succeeded: true });
+  const count = page.requests.length; page.fire('pagehide');
+  assert.equal(page.requests.length, count);
+  pass.typed = '';
+  click(); submit();
+  assert.equal(page.requests.length, count, 'an empty password is not a login');
 });

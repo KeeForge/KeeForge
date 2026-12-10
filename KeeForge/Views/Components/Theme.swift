@@ -92,6 +92,8 @@ enum Theme {
         static let unlockField: CGFloat = 54
         static let focusRing: CGFloat = 2
         static let meterSegment = CGSize(width: 16, height: 4)
+        /// The entry row's mini strength meter.
+        static let rowMeterSegment = CGSize(width: 7, height: 4)
     }
 
     // MARK: Type

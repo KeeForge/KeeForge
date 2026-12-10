@@ -139,7 +139,8 @@ final class MacWorkspaceSheets {
         } else if let entryID = presentation.entryIconID, let entry = session.entry(withID: entryID) {
             let model = MacIconPickerModel(purpose: .entry,
                 selection: entry.customIconUUID.map { .custom(uuid: $0) } ?? .standard(iconID: entry.iconID),
-                customIcons: session.customIcons.filter { NSImage(data: $0.data) != nil }, websiteURL: entry.url)
+                customIcons: session.customIcons.filter { NSImage(data: $0.data) != nil }, websiteURL: entry.url,
+                isWebsiteURLProtected: entry.isProtected(.url))
             let picker = MacIconPickerController(title: entry.title.isEmpty ? String(localized: "Entry Icon") : entry.title, model: model, database: session, download: { [weak self] in
                 guard let self, isCurrent(lockCycle), !session.isReadOnly else { return }
                 try await session.downloadFavicon(forEntryID: entryID)
@@ -172,13 +173,13 @@ final class MacWorkspaceSheets {
             let model = MacDatabaseSettingsModel(reference: session.databaseReference, session: session)
             let settings = MacDatabaseSettingsSheet(model: model)
             settings.presentChild = { [weak self] in self?.present($0, $1, $2) }
-            let session = session, presentation = presentation, window = window
+            let session = session, presentation = presentation
             model.windowStatus = { MacDatabaseStatus.make(session: session, presentation: presentation) }
             // The card's action belongs to the window, so the sheet steps aside first.
             model.performStatusAction = { [weak settings] action in
                 settings?.shell.end()
                 Task { @MainActor in
-                    MacDatabaseStatusActions(session: session, presentation: presentation).perform(action, from: window())
+                    MacDatabaseStatusActions(session: session, presentation: presentation).perform(action)
                 }
             }
             databaseSettings = settings

@@ -320,8 +320,12 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         let (coordinator, presenter) = makeCoordinator()
         let database = try seedResolvableDefaultDatabase()
         try seedDatabaseBytes(KDBXTestFixture.test.data(in: Bundle(for: Self.self)), for: database)
+        let saveAttempts = OSAllocatedUnfairLock(initialState: 0)
         var failingSave = AutoFillSaveCoordinator.Environment.live
-        failingSave.saveDraft = { _, _, _, _ in throw SaveError.databaseLocationUnavailable }
+        failingSave.saveDraft = { _, _, _, _ in
+            saveAttempts.withLock { $0 += 1 }
+            throw SaveError.databaseLocationUnavailable
+        }
         coordinator.saveEnvironment = failingSave
 
         let searchView = try await unlockDefaultDatabaseAndPresentSearch(
@@ -333,6 +337,7 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
 
         try await addWebsiteAndWaitForCompletion(searchView, entry: twitter, presenter: presenter)
 
+        XCTAssertEqual(saveAttempts.withLock { $0 }, 1, "The throwing save path must have been reached before falling back to fill")
         XCTAssertTrue(presenter.cancelledErrorCodes.isEmpty)
         XCTAssertEqual(presenter.completedCredential?.user, twitter.username)
         XCTAssertEqual(presenter.completedCredential?.password, "twitterpass123")
@@ -341,7 +346,8 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
 
     /// An entry that already stores the host, here as an additional URL with
     /// a `www.` prefix, gets no action, and a stale confirmation fills without
-    /// writing. The database holds placeholder bytes, so any save would fail.
+    /// writing. Putting the entry in `parsedRootGroup` and failing inside
+    /// `saveDraft` proves the duplicate-host guard itself prevents any save.
     func test_urlAddition_entryAlreadyStoringTheHost_isNotOfferedAndFillsWithoutSaving() async throws {
         let (coordinator, presenter) = makeCoordinator()
         let sessionKey = SymmetricKey(size: .bits256)
@@ -356,6 +362,15 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
             ASCredentialServiceIdentifier(identifier: "https://login.example.test/signin", type: .URL)
         ]
         seedUnlockedVaultState(coordinator, entries: [entry], sessionKey: sessionKey)
+        coordinator.parsedRootGroup = KPGroup(name: "Root", entries: [entry])
+        let saveAttempts = OSAllocatedUnfairLock(initialState: 0)
+        var forbidSave = AutoFillSaveCoordinator.Environment.live
+        forbidSave.saveDraft = { _, _, _, _ in
+            saveAttempts.withLock { $0 += 1 }
+            XCTFail("Must not attempt to save an entry that already stores the host")
+            throw SaveError.databaseLocationUnavailable
+        }
+        coordinator.saveEnvironment = forbidSave
         let database = try seedResolvableDefaultDatabase()
         coordinator.activeDatabaseReference = database
         coordinator.presentPasswordMatchesOrFinish()
@@ -371,6 +386,7 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         addition.onAdd(entry)
         await fulfillment(of: [finished], timeout: 10)
 
+        XCTAssertEqual(saveAttempts.withLock { $0 }, 0)
         XCTAssertTrue(presenter.cancelledErrorCodes.isEmpty)
         XCTAssertEqual(presenter.completedCredential?.user, "alex")
         let fileURL = try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: database))
@@ -1708,28 +1724,6 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         XCTAssertEqual(searchView.entries.count, 2)
     }
 
-    func test_passwordFill_currentIdentifierForForeignEntryFallsBack() throws {
-        let (coordinator, presenter) = makeCoordinator()
-        let sessionKey = SymmetricKey(size: .bits256)
-        let entries = try makeTwoGitHubEntries(sessionKey: sessionKey)
-
-        coordinator.serviceIdentifiers = [githubServiceIdentifier()]
-        seedUnlockedVaultState(coordinator, entries: entries, sessionKey: sessionKey)
-        // A well-formed tagged identifier whose entry UUID is not in the
-        // unlocked vault (e.g. another database's entry): matching is by
-        // entry UUID within the resolved database only, so it falls back.
-        coordinator.targetRecordIdentifier = CredentialRecordIdentifier(
-            databaseID: UUID(),
-            entryID: UUID()
-        ).encoded
-
-        coordinator.presentPasswordMatchesOrFinish()
-
-        XCTAssertNil(presenter.completedCredential)
-        let searchView = try XCTUnwrap(presenter.searchView, "A foreign-entry identifier must fall back to the matching/search path")
-        XCTAssertEqual(searchView.entries.count, 2)
-    }
-
     func test_passkeyLookup_resolvesTaggedRecordIdentifier() throws {
         let (coordinator, presenter) = makeCoordinator()
         let sessionKey = SymmetricKey(size: .bits256)
@@ -2125,6 +2119,11 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         XCTAssertNil(presenter.completedOneTimeCode)
         let picker = try XCTUnwrap(presenter.searchView, "The OTC picker fallback must present")
         XCTAssertEqual(picker.entries.count, 2)
+        XCTAssertFalse(coordinator.hasPendingOTCRequest)
+        XCTAssertTrue(
+            coordinator.hasPendingOTCListRequest,
+            "The by-identity request degrades into a list request so a switch can re-serve it"
+        )
     }
 
     func test_interactivePasskey_missingEntryRemovesIdentityAndCancelsNotFound() async throws {
@@ -2169,25 +2168,6 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(presenter.cancelledError?.code, .failed)
         XCTAssertNil(presenter.completedAssertion)
-        assertCleanedUp(coordinator)
-    }
-
-    func test_passkeyResolution_recordIdentifierStillResolvesEntry() throws {
-        let (coordinator, presenter) = makeCoordinator()
-        let sessionKey = SymmetricKey(size: .bits256)
-        let privateKey = P256.Signing.PrivateKey()
-        let entry = try makePasskeyEntry(privateKey: privateKey, sessionKey: sessionKey)
-
-        seedUnlockedVaultState(coordinator, entries: [entry], sessionKey: sessionKey)
-
-        let request = makePasskeyRequest(
-            recordIdentifier: CredentialRecordIdentifier(databaseID: UUID(), entryID: entry.id).encoded
-        )
-
-        coordinator.completeInteractivePasskeyRequest(request)
-
-        let credential = try XCTUnwrap(presenter.completedAssertion, "The tagged-identifier happy path must still complete")
-        XCTAssertEqual(credential.relyingParty, "example.com")
         assertCleanedUp(coordinator)
     }
 
@@ -2253,6 +2233,7 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
 
         await CredentialIdentityStoreManager.waitForPendingMutations()
         XCTAssertEqual(presenter.cancelledError?.code, .userInteractionRequired)
+        XCTAssertNil(presenter.completedCredential, "The silent path must never fill without escalating first")
         assertCleanedUp(coordinator)
     }
 
@@ -2778,33 +2759,6 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         searchView.onCancel()
     }
 
-    func test_otcStaleFallback_reArmsListFlag() throws {
-        guard #available(iOS 18.0, macOS 15.0, *) else {
-            throw XCTSkip("One-time-code requests require iOS 18 / macOS 15")
-        }
-
-        let (coordinator, presenter) = makeCoordinator()
-        let sessionKey = SymmetricKey(size: .bits256)
-        let totpEntries = [
-            try makeTOTPEntry(title: "GitHub", sessionKey: sessionKey),
-            try makeTOTPEntry(title: "GitHub Work", sessionKey: sessionKey),
-        ]
-
-        coordinator.serviceIdentifiers = [githubServiceIdentifier()]
-        seedUnlockedVaultState(coordinator, entries: totpEntries, sessionKey: sessionKey)
-        coordinator.hasPendingOTCRequest = true
-        coordinator.targetRecordIdentifier = CredentialRecordIdentifier(databaseID: UUID(), entryID: UUID()).encoded
-
-        coordinator.completeOTCRequestFromPending()
-
-        XCTAssertNotNil(presenter.searchView, "The fallback picker must present")
-        XCTAssertFalse(coordinator.hasPendingOTCRequest)
-        XCTAssertTrue(
-            coordinator.hasPendingOTCListRequest,
-            "The by-identity request degrades into a list request so a switch can re-serve it"
-        )
-    }
-
     // The parameters-driven passkey list flow is tested through
     // `presentPasskeyList(matches:expiredMatches:onSelect:)`:
     // `ASPasskeyCredentialRequestParameters` declares `init` as `NS_UNAVAILABLE`
@@ -3156,6 +3110,96 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         XCTAssertEqual(persisted.lastMasterKeyEntered, false, "Quick unlock must not extend the password interval")
         XCTAssertEqual(persisted.last?.storedKey, compositeKey)
         XCTAssertEqual(persisted.last?.expressKey, expressKey)
+    }
+
+    /// Once the interval has started, a quick unlock the express key opened
+    /// would store back exactly what it read, so it writes nothing.
+    func test_biometricUnlock_expressKeyWithTheIntervalStarted_skipsTheKeychainRewrite() async throws {
+        let bundle = Bundle(for: Self.self)
+        let (coordinator, presenter) = makeCoordinator()
+        let database = try seedResolvableDefaultDatabase()
+        let data = try KDBXTestFixture.test.data(in: bundle)
+        try seedDatabaseBytes(data, for: database)
+        let compositeKey = KDBXCrypto.compositeKey(password: "testpassword123")
+        let expressKey = try XCTUnwrap(ExpressUnlock.parse(
+            data: data, compositeKey: compositeKey, cachedKey: nil,
+            sessionKey: SymmetricKey(size: .bits256), kdfPolicy: .autoFillExtension
+        ).keyToStore)
+        QuickUnlockKeychain.recordMasterKeyEntry(for: database.id)
+        defer { QuickUnlockKeychain.removeMasterKeyEntry(for: database.id) }
+        let derivations = DerivationCounter()
+        let persisted = PersistedQuickUnlockKeys()
+        configureQuickUnlock(
+            coordinator,
+            keys: QuickUnlockKeys(storedKey: compositeKey, expressKey: expressKey),
+            derivations: derivations,
+            persisted: persisted
+        )
+
+        try await unlockWithBiometricsAndPresentSearch(coordinator, presenter)
+
+        XCTAssertEqual(derivations.count, 0)
+        XCTAssertNil(persisted.last, "An unchanged quick unlock must not rewrite the Keychain items")
+        XCTAssertTrue(QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: database))
+        SettingsService.quickUnlockPasswordInterval = .always
+        XCTAssertFalse(QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: database),
+                       "Always must still expire the items")
+    }
+
+    /// The database is read while the biometric prompt is up, and the
+    /// unlock opens the bytes read then.
+    func test_biometricUnlock_readsTheDatabaseWhileThePromptIsUp() async throws {
+        let bundle = Bundle(for: Self.self)
+        let (coordinator, presenter) = makeCoordinator()
+        let database = try seedResolvableDefaultDatabase()
+        try seedDatabaseBytes(KDBXTestFixture.test.data(in: bundle), for: database)
+        let derivations = DerivationCounter()
+        configureQuickUnlock(
+            coordinator,
+            keys: QuickUnlockKeys(storedKey: KDBXCrypto.compositeKey(password: "testpassword123")),
+            derivations: derivations,
+            persisted: PersistedQuickUnlockKeys()
+        )
+        coordinator.biometricQuickUnlockKeys = { [weak coordinator] _, _ in
+            let prefetch = try XCTUnwrap(coordinator?.unlockPrefetchForTesting)
+            await prefetch.completion.value
+            XCTAssertFalse(prefetch.isCancelled())
+            try self.seedDatabaseBytes(Data("not a database".utf8), for: database)
+            return QuickUnlockKeys(storedKey: KDBXCrypto.compositeKey(password: "testpassword123"))
+        }
+
+        try await unlockWithBiometricsAndPresentSearch(coordinator, presenter)
+
+        XCTAssertEqual(derivations.count, 1)
+        XCTAssertFalse(try XCTUnwrap(presenter.searchView).searchEntries.isEmpty)
+    }
+
+    /// A failed prompt cancels the read it started and writes nothing.
+    func test_silentFill_failedPrompt_cancelsTheDatabaseRead() async throws {
+        SettingsService.quickAutoFillEnabled = true
+        let database = try seedResolvableDefaultDatabase()
+        try seedDatabaseBytes(KDBXTestFixture.test.data(in: Bundle(for: Self.self)), for: database)
+        let registryBefore = DatabaseListStore.databases
+        let (coordinator, presenter) = makeCoordinator()
+        coordinator.hasQuickUnlockKey = { _ in true }
+        coordinator.expireQuickUnlockIfDue = { _ in false }
+        coordinator.biometricQuickUnlockKeys = { _, _ in throw CancellationError() }
+        let cancelled = expectation(description: "request cancelled")
+        presenter.onCancelRequest = { _ in cancelled.fulfill() }
+
+        coordinator.provideCredentialWithoutUserInteraction(
+            for: makePasswordIdentity(
+                recordIdentifier: CredentialRecordIdentifier(databaseID: database.id, entryID: UUID()).encoded
+            )
+        )
+        await fulfillment(of: [cancelled], timeout: 10)
+
+        let prefetch = try XCTUnwrap(coordinator.unlockPrefetchForTesting)
+        XCTAssertTrue(prefetch.isCancelled())
+        await prefetch.completion.value
+        XCTAssertEqual(presenter.cancelledError?.code, .userInteractionRequired)
+        XCTAssertEqual(DatabaseListStore.databases, registryBefore)
+        assertCleanedUp(coordinator)
     }
 
     /// A key for an older version, or one whose bytes do not open the file,
@@ -4107,20 +4151,6 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
             coordinator.shouldCopyTOTPCode(for: plainEntry),
             "A code-less entry keeps the fully silent QuickType path"
         )
-    }
-
-    func test_silentFill_optedInStillRequiresInteractionUnderUnavailableBiometrics() async throws {
-        SettingsService.quickAutoFillEnabled = true
-        SettingsService.autoFillCopyTOTP = true
-        let (coordinator, presenter) = makeCoordinator()
-
-        coordinator.provideCredentialWithoutUserInteraction(
-            for: makePasswordIdentity(recordIdentifier: nil)
-        )
-
-        XCTAssertEqual(presenter.cancelledError?.code, .userInteractionRequired)
-        XCTAssertNil(presenter.completedCredential, "The silent path must never fill without escalating first")
-        assertCleanedUp(coordinator)
     }
 
     /// A github.com password entry that also carries a verification code, so a

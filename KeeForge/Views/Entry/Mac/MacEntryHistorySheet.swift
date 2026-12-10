@@ -50,7 +50,7 @@ struct MacEntryHistorySheet: View {
     private var header: some View {
         HStack(spacing: 10) {
             if let current = history.current {
-                FaviconView(url: current.url, iconID: current.iconID, size: 28,
+                FaviconView(entry: current, size: 28,
                             customIconData: history.session.customIconData(for: current))
                     .accessibilityHidden(true)
             }

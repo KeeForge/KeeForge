@@ -76,6 +76,8 @@ struct SettingsView: View {
                     authenticationGracePeriod: $settings.authenticationGracePeriod,
                     quickUnlockPasswordInterval: $settings.quickUnlockPasswordInterval,
                     autoUnlockWithFaceID: $settings.autoUnlockWithFaceID,
+                    blockScreenCapture: $settings.blockScreenCapture,
+                    searchProtectedFields: $settings.searchProtectedFields,
                     biometricType: biometricType
                 )
             } label: {
@@ -114,6 +116,7 @@ struct SettingsView: View {
                 DisplaySettingsView(
                     showWebsiteIcons: $settings.showWebsiteIcons,
                     showDatabaseUsageStats: $settings.showDatabaseUsageStats,
+                    showPasswordStrengthInLists: $settings.showPasswordStrengthInLists,
                     showWhatsNewAfterUpdates: $settings.showWhatsNewAfterUpdates,
                     appearanceMode: $settings.appearanceMode,
                     appAccentColor: $settings.appAccentColor,
@@ -192,6 +195,8 @@ struct SecuritySettingsView: View {
     @Binding var authenticationGracePeriod: SettingsService.AuthenticationGracePeriod
     @Binding var quickUnlockPasswordInterval: SettingsService.QuickUnlockPasswordInterval
     @Binding var autoUnlockWithFaceID: Bool
+    @Binding var blockScreenCapture: Bool
+    @Binding var searchProtectedFields: Bool
     let biometricType: BiometricService.BiometricType
 
     var body: some View {
@@ -253,6 +258,20 @@ struct SecuritySettingsView: View {
             } footer: {
                 Text("Sets how long passwords and protected fields can be shown and copied without asking again after you unlock a database or authenticate. Never Ask has no time limit. Locking the database or leaving KeeForge ends it either way. AutoFill is not affected.")
             }
+
+            Section {
+                Toggle("Search Protected Fields", isOn: $searchProtectedFields)
+                    .accessibilityIdentifier("settings.security.search-protected-fields-toggle")
+            } footer: {
+                Text("Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them.")
+            }
+
+            Section {
+                Toggle("Hide During Screen Recording and Sharing", isOn: $blockScreenCapture)
+                    .accessibilityIdentifier("settings.block-screen-capture.toggle")
+            } footer: {
+                Text("Covers KeeForge while your screen is recorded, shared, mirrored, or shown with AirPlay. When off, anything KeeForge shows can be recorded or seen on the other screen. KeeForge stays covered in the app switcher either way.")
+            }
         }
         .navigationTitle("Security")
         .navigationBarTitleDisplayMode(.inline)
@@ -273,7 +292,6 @@ private struct AutoFillSettingsView: View {
     let clearEntries: () -> Void
     @State private var isClearEntriesConfirmationPresented = false
     @State private var selectionAlert: DocumentPickerService.SelectionAlert?
-    @Environment(\.scenePhase) private var scenePhase
 
     private var isProviderEnabled: Bool? { listViewModel.isAutoFillProviderEnabled }
 
@@ -436,9 +454,10 @@ private struct AutoFillSettingsView: View {
     }
 }
 
-private struct DisplaySettingsView: View {
+struct DisplaySettingsView: View {
     @Binding var showWebsiteIcons: Bool
     @Binding var showDatabaseUsageStats: Bool
+    @Binding var showPasswordStrengthInLists: Bool
     @Binding var showWhatsNewAfterUpdates: Bool
     @Binding var appearanceMode: SettingsService.AppearanceMode
     @Binding var appAccentColor: SettingsService.AppAccentColor?
@@ -449,10 +468,10 @@ private struct DisplaySettingsView: View {
     var body: some View {
         Form {
             themeSection
+            sortSection
             privacySection
             displaySection
             whatsNewSection
-            sortSection
 
             if showWebsiteIcons {
                 Section {
@@ -501,10 +520,6 @@ private struct DisplaySettingsView: View {
                 .accessibilityIdentifier("settings.display.usage-stats-toggle")
         } header: {
             Text("Privacy")
-        } footer: {
-            if PlatformDesign.followsIOSDesign == false {
-                Text("When off, KeeForge hides last-opened activity from the locked database list.")
-            }
         }
     }
 
@@ -529,7 +544,7 @@ private struct DisplaySettingsView: View {
     }
 
     private var sortSection: some View {
-        Section("Entry List") {
+        Section {
             Picker("Default Sort Order", selection: $sortOrder) {
                 ForEach(DatabaseViewModel.SortOrder.allCases, id: \.self) { order in
                     Text(order.title).tag(order)
@@ -540,6 +555,14 @@ private struct DisplaySettingsView: View {
                 Text("Ascending").tag(true)
                 Text("Descending").tag(false)
             }
+            .disabled(!sortOrder.usesDirection)
+
+            Toggle("Show Password Strength", isOn: $showPasswordStrengthInLists)
+                .accessibilityIdentifier("settings.display.password-strength-toggle")
+        } header: {
+            Text("Entry List")
+        } footer: {
+            Text("Rows show each password's rating without asking you to authenticate, so anyone who can see your screen can see it.")
         }
     }
 }

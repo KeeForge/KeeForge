@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import KDBXKit
+import os
 
 enum SaveEffectScope: Sendable, Equatable { case databaseFile, sharedCopy, recoveryRecord }
 
@@ -28,6 +29,20 @@ enum SaveResult: Sendable, Equatable {
 struct LocalSaveBeforeReplacementFailure: Error, LocalizedError {
     let underlying: any Error
     var errorDescription: String? { underlying.localizedDescription }
+}
+
+/// Refused only by upload attempts the app is not known to be still sending; the shared copy and journal are unchanged.
+struct CloudUploadInProgress: Error, LocalizedError, Sendable {
+    var errorDescription: String? {
+        String(localized: "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge.")
+    }
+}
+
+/// An earlier upload ended without proof of its outcome; only the app's Merge or Discard resolves it.
+struct CloudUploadUnresolved: Error, LocalizedError, Sendable {
+    var errorDescription: String? {
+        String(localized: "KeeForge couldn’t confirm that an earlier change to this database was uploaded. Open KeeForge to merge or discard it, then try again.")
+    }
 }
 
 struct SaveDurabilityWarning: Error, LocalizedError, Sendable {
@@ -226,40 +241,54 @@ enum LocalDatabaseSaver {
         var localPublicationFailure: @Sendable (String, Error) -> Void = { _, _ in }
         var pendingLocalStorageIO = PendingLocalSaveStore.StorageIO()
         var hasPendingLocalSaves: @Sendable (DatabaseReference) -> Bool
+        /// The inner-header fields recorded for one exact file version
+        /// (`SessionHeaderStore`); nil makes the save parse the file in full.
+        var sessionHeaderFields: @Sendable (_ databaseID: UUID, _ fileSHA512: Data) -> InnerHeaderFields? = {
+            SessionHeaderStore.fields(databaseID: $0, fileSHA512: $1)
+        }
+        /// Records the version a save wrote, only while the session that
+        /// recorded its unlock still holds an entry (see `SessionHeaderStore.advance`).
+        var recordSessionHeader: @Sendable (_ fields: InnerHeaderFields, _ fileSHA512: Data, _ databaseID: UUID) -> Void = {
+            SessionHeaderStore.advance($0, fileSHA512: $1, databaseID: $2)
+        }
+
+        var makeSavedDigests: @Sendable () -> SavedDigests = { SavedDigests() }
 
         static let live = Environment(
             beginBackgroundTask: { name in
-                AppBackgroundTaskManager.begin(named: name)
+                AppBackgroundTaskManager.shared.begin(named: name)
             },
             endBackgroundTask: { handle in
-                AppBackgroundTaskManager.end(handle)
+                AppBackgroundTaskManager.shared.end(handle)
             },
             resolveLocation: { reference in
                 LocalDatabaseSaver.resolveLocation(for: reference, renewBookmark: false)
             },
             readData: { url in
-                try CoordinatedFileReader.readData(from: url)
+                try PerformanceSignpost.measure(.saveFileRead) { try CoordinatedFileReader.readData(from: url) }
             },
             extractHeader: { data, compositeKey, kdfPolicy in
-                try KDBXParser.parse(
+                try PerformanceSignpost.measure(.saveHeaderRead) { try KDBXParser.parse(
                     data: data,
                     compositeKey: compositeKey,
                     sessionKey: SymmetricKey(size: .bits256),
                     kdfPolicy: kdfPolicy
-                ).header
+                ).header }
             },
             encryptDraft: { draft, compositeKey, header, kdfPolicy in
-                try ExpressUnlock.write(draft: draft, compositeKey: compositeKey, header: header, kdfPolicy: kdfPolicy)
+                try PerformanceSignpost.measure(.saveEncrypt) {
+                    try ExpressUnlock.write(draft: draft, compositeKey: compositeKey, header: header, kdfPolicy: kdfPolicy)
+                }
             },
             backupDirectoryURL: { reference in
                 DatabaseListStore.databaseBackupDirectoryURL(for: reference)
             },
             createDirectory: { url in
-                guard let anchor = AppGroupContainer.resolvedURL else { throw SaveError.databaseLocationUnavailable }
+                let anchor = AppGroupContainer.url
                 try createDurableDirectory(at: url, anchor: anchor)
             },
             writeBackup: { data, url in
-                guard let anchor = AppGroupContainer.resolvedURL else { throw SaveError.databaseLocationUnavailable }
+                let anchor = AppGroupContainer.url
                 try writeAtomicallyAndDurably(data, to: url, directoryAnchor: anchor)
             },
             pruneBackups: { reference, count in
@@ -267,9 +296,13 @@ enum LocalDatabaseSaver {
             },
             now: { .now },
             replaceFileAtomically: { data, url, expectedSHA512, authorization in
-                try LocalDatabaseSaver.replaceFileAtomically(data, at: url, expectedSHA512: expectedSHA512, authorization: authorization)
+                try PerformanceSignpost.measure(.saveFileReplace) {
+                    try LocalDatabaseSaver.replaceFileAtomically(data, at: url, expectedSHA512: expectedSHA512, authorization: authorization)
+                }
             },
             cacheDatabaseCopy: { data, reference in
+                let signpost = PerformanceSignpost.begin(.saveCache)
+                defer { signpost.end() }
                 if reference.isCloudBacked { try DatabaseListStore.cacheDatabaseCopy(data, for: reference) }
                 else { try cacheLocalSnapshot(data, for: reference) }
             },
@@ -288,6 +321,8 @@ enum LocalDatabaseSaver {
                     ? LocalDatabaseSaver.sharedCopyLocation(for: reference)
                     : LocalDatabaseSaver.resolveLocation(for: reference, renewBookmark: false)
             }
+            environment.sessionHeaderFields = { _, _ in nil }
+            environment.recordSessionHeader = { _, _, _ in }
             return environment
         }
     }
@@ -356,7 +391,7 @@ enum LocalDatabaseSaver {
             isMasterKeyChange: newCompositeKey != nil && !reference.isCloudBacked,
             association: PendingLocalSaveStore.keyFileAssociation, storageIO: environment.pendingLocalStorageIO)
         return try await Task.detached(priority: .utility) {
-            do { return try saveOffMain(
+            do { return try $savedDigests.withValue(environment.makeSavedDigests()) { try saveOffMain(
                 draft: draft,
                 reference: reference,
                 compositeKey: compositeKey,
@@ -369,7 +404,7 @@ enum LocalDatabaseSaver {
                 encryptionSettings: encryptionSettings,
                 environment: environment,
                 authorization: authorization
-            ) } catch let failure as LocalSaveBeforeReplacementFailure {
+            ) } } catch let failure as LocalSaveBeforeReplacementFailure {
                 environment.localPublicationFailure("save-before-replacement", failure.underlying)
                 throw failure
             }
@@ -404,8 +439,14 @@ enum LocalDatabaseSaver {
             isMasterKeyChange: authorization.isMasterKeyChange, preparesSource: location.awaitsWriteBack)
 
         if reference.isCloudBacked {
-            let markers = try PendingUploadQueue.readJournal(for: reference.id)
-            guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: false) else { throw SaveError.saveContextUnavailable }
+            let (journal, live) = try PendingUploadQueue.readWithLiveAttempts({
+                try PendingUploadQueue.readJournal(for: reference.id)
+            }, liveAttempts: leasedAttempts)
+            let markers = journal.map(\.marker)
+            guard CloudJournalDecision.permitsMutation(markers, changingKey: false, chainingOnto: live) else {
+                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers, chainingOnto: live) { throw CloudUploadInProgress() }
+                throw CloudJournalDecision.mutationAwaitsResolution(markers) ? CloudUploadUnresolved() : SaveError.saveContextUnavailable
+            }
         }
 
         let hasSecurityScope = location.usesSecurityScope
@@ -434,7 +475,7 @@ enum LocalDatabaseSaver {
         #else
         let currentData = try environment.readData(location.url)
         #endif
-        let currentSHA512 = FileDigest.sha512(currentData)
+        let currentSHA512 = rememberSHA512(of: currentData)
         guard baseline.covers(currentSHA512) else {
             return .conflict(remoteSHA512: currentSHA512, remoteData: currentData)
         }
@@ -445,7 +486,13 @@ enum LocalDatabaseSaver {
                 target: PendingLocalSaveStore.targetIdentity(at: location.url), sha512: currentSHA512,
                 sharedCopy: location.awaitsWriteBack)
         }
-        var header = try environment.extractHeader(currentData, compositeKey, kdfPolicy)
+        // Only an ordinary save of the session's own version reuses its header;
+        // merges, recovery and shared-copy saves parse the file in full.
+        let reusesSessionHeader = baseline.reconciledRemoteSHA512 == nil && authorization.token == nil && !location.awaitsWriteBack
+        var header = try saveHeader(for: draft, currentData: currentData,
+            sessionFields: reusesSessionHeader ? environment.sessionHeaderFields(reference.id, currentSHA512) : nil) {
+            try environment.extractHeader(currentData, compositeKey, kdfPolicy)
+        }
         guard header.formatVersion.requiresReadOnlyMode == false else {
             throw SaveError.databaseIsReadOnly
         }
@@ -470,6 +517,7 @@ enum LocalDatabaseSaver {
             let writeKey = newCompositeKey ?? compositeKey
             let written = try environment.encryptDraft(draft, writeKey, header, kdfPolicy)
             let newData = written.data
+            let newSHA512 = rememberSHA512(of: newData)
             if newCompositeKey != nil || encryptionSettings != nil {
                 do {
                     _ = try environment.extractHeader(newData, writeKey, kdfPolicy)
@@ -502,8 +550,15 @@ enum LocalDatabaseSaver {
                     replaceOutcome = try PendingUploadQueue.withCommitLock(for: reference.id) {
                         guard let latest = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
                               PendingUploadQueue.LocalCommitBaseline(reference: reference).hasCompatibleEpoch(latest) else { throw SaveError.saveContextUnavailable }
-                        var intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
-                            intendedData: newData, cacheURL: location.url)
+                        var intent: PendingUploadQueue.StoredMarker
+                        do {
+                            intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
+                                intendedData: newData, cacheURL: location.url, liveAttempts: leasedAttempts)
+                        } catch is PendingUploadQueue.AwaitsUploadAttempts {
+                            throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
+                        } catch is PendingUploadQueue.AwaitsResolution {
+                            throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadUnresolved())
+                        }
                         let outcome: ReplaceOutcome
                         do { outcome = try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization) }
                         catch let failure as LocalSaveBeforeReplacementFailure {
@@ -515,7 +570,7 @@ enum LocalDatabaseSaver {
                             _ = try PendingUploadQueue.dropIfUnchanged(intent)
                         case .indeterminate: break
                         case .replaced, .replacedWithoutConfirmedDurability, .replacedWithUnconfirmedBookkeeping:
-                            intent.marker.openTimeSHA512 = FileDigest.sha512(newData)
+                            intent.marker.openTimeSHA512 = newSHA512
                             guard let finalized = try? PendingUploadQueue.finalize(intent),
                                   case .published? = try? PendingUploadQueue.recoverLocalCommit(finalized) else {
                                 return .replacedWithUnconfirmedBookkeeping()
@@ -585,7 +640,7 @@ enum LocalDatabaseSaver {
                 NSFileCoordinator().coordinate(readingItemAt: location.url,
                     options: [], error: &observationError) { target in
                     _ = PendingLocalSaveStore.recordKnownOrdinaryCommit(localCommit, observeTarget: {
-                        (try PendingLocalSaveStore.targetIdentity(at: target), FileDigest.sha512(try Data(contentsOf: target)))
+                        (try PendingLocalSaveStore.targetIdentity(at: target), observedSHA512(try Data(contentsOf: target)))
                     }, io: environment.pendingLocalStorageIO)
                 }
             }
@@ -618,23 +673,24 @@ enum LocalDatabaseSaver {
                             // none, AutoFill reads the file or fails until a copy is written.
                             environment.localPublicationFailure("save-cache", error)
                             if reference.isCloudBacked { try? FileManager.default.removeItem(at: cacheURL) }
-                            else { invalidateOlderLocalCache(for: reference, installedSHA512: FileDigest.sha512(newData),
+                            else { invalidateOlderLocalCache(for: reference, installedSHA512: newSHA512,
                                 onFailure: environment.localPublicationFailure) }
                         }
                     }
                 }
             }
             try? environment.pruneBackups(reference, 5)
+            environment.recordSessionHeader(InnerHeaderFields(writtenOver: header), newSHA512, reference.id)
 
             if unconfirmed || sourceAcceptanceUnconfirmed {
                 return .committedWithoutConfirmedDurability(
-                    newSHA512: FileDigest.sha512(newData),
+                    newSHA512: newSHA512,
                     expressKey: reference.hardwareKey == nil ? written.expressKey : nil,
                     localCommit: localCommit, scope: warningScope
                 )
             }
             return .saved(
-                newSHA512: FileDigest.sha512(newData),
+                newSHA512: newSHA512,
                 expressKey: reference.hardwareKey == nil ? written.expressKey : nil, localCommit: localCommit
             )
         } catch {
@@ -651,7 +707,7 @@ enum LocalDatabaseSaver {
         NSFileCoordinator().coordinate(readingItemAt: location.url, options: [], error: &error) { target in
             result = Result {
                 let bytes = try Data(contentsOf: target)
-                guard FileDigest.sha512(bytes) == baseline else { throw CoordinatedConflict(currentData: bytes) }
+                guard observedSHA512(bytes) == baseline else { throw CoordinatedConflict(currentData: bytes) }
                 return try PendingLocalSaveStore.admit([], for: reference.id,
                     target: PendingLocalSaveStore.targetIdentity(at: target), baseline: baseline,
                     masterKeyChangedAt: reference.lastMasterKeyChangeAt, purpose: .ordinarySave, io: io)
@@ -685,7 +741,7 @@ enum LocalDatabaseSaver {
 
     private static func committedCacheTarget(for reference: DatabaseReference, sha512: Data) -> PendingLocalSaveStore.TargetIdentity? {
         guard let commit = PendingLocalSaveStore.cacheCommit, commit.databaseID == reference.id,
-              commit.sha512 == sha512, let bytes = commit.encryptedSnapshot, FileDigest.sha512(bytes) == sha512,
+              commit.sha512 == sha512, let bytes = commit.encryptedSnapshot, observedSHA512(bytes) == sha512,
               let admission = commit.admission, admission.observedMasterKeyChangeAt == reference.lastMasterKeyChangeAt,
               let installed = commit.installedTarget, installed.canonicalPath == admission.target.canonicalPath,
               installed.parent == admission.target.parent else { return nil }
@@ -696,18 +752,19 @@ enum LocalDatabaseSaver {
         case lease, location, reference, owner, target, write, coordination
     }
 
+    @discardableResult
     static func cacheLocalSnapshot(
         _ data: Data, for reference: DatabaseReference, lease capturedLease: PendingLocalSaveStore.CacheReadLease? = nil,
-        allowNewReference: Bool = false, legacyMigrationSource: URL? = nil,
+        allowNewReference: Bool = false, legacyMigrationSource: URL? = nil, sha512: Data? = nil,
         onFailure: (CachePublicationStage, Error) -> Void = { _, _ in },
         scopeIO: SecurityScopeIO = .init()
-    ) throws {
+    ) throws -> CachePublicationOutcome {
         var stage = CachePublicationStage.lease
         do {
             var lease = try capturedLease ?? PendingLocalSaveStore.captureCacheReadLease(for: reference)
             guard lease.reference.matches(reference) else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
             stage = .location
-            let sha = FileDigest.sha512(data)
+            let sha = sha512 ?? observedSHA512(data)
             let committedTarget = committedCacheTarget(for: reference, sha512: sha)
             let resolved: ResolvedLocation?
             if let scoped = scopedOriginalLocation {
@@ -717,21 +774,22 @@ enum LocalDatabaseSaver {
                       canonicalPath(of: legacy) == canonicalPath(of: legacyMigrationSource) else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
                 resolved = ResolvedLocation(url: legacyMigrationSource, usesSecurityScope: false)
             } else { resolved = resolveLocation(for: reference, renewBookmark: false) }
-            guard let location = resolved, let anchor = AppGroupContainer.resolvedURL else { throw SaveError.databaseLocationUnavailable }
+            let anchor = AppGroupContainer.url
+            guard let location = resolved else { throw SaveError.databaseLocationUnavailable }
             if lease.bookmarkRenewal == nil { lease.bookmarkRenewal = location.bookmarkRenewal }
             let cache = DatabaseListStore.cacheLocation(for: reference)
             let primary = canonicalPath(of: cache) == canonicalPath(of: location.url)
-            if primary && !allowNewReference { return }
+            if primary && !allowNewReference { return .primary }
             let access = location.usesSecurityScope && scopeIO.begin(location.url)
             defer { if access { scopeIO.end(location.url) } }
             stage = .reference
-            try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: allowNewReference, lease: lease) {
+            return try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: allowNewReference, lease: lease) {
                 var error: NSError?
-                var result: Result<Void, Error>?
+                var result: Result<CachePublicationOutcome, Error>?
                 func publish(original: URL?, destination: URL) {
                     result = Result {
                         stage = .owner
-                        try PendingLocalSaveStore.withCachePublicationAuthorization(for: reference.id, sha512: sha, lease: lease) {
+                        return try PendingLocalSaveStore.withCachePublicationAuthorization(for: reference.id, sha512: sha, lease: lease) {
                             stage = .target
                             if let original {
                                 if let committedTarget {
@@ -740,12 +798,14 @@ enum LocalDatabaseSaver {
                                 if let renewal = lease.bookmarkRenewal {
                                     guard try PendingLocalSaveStore.targetIdentity(at: original) == renewal.target else { throw PendingLocalSaveStore.OwnershipError.targetChanged }
                                 }
-                                guard FileDigest.sha512(try Data(contentsOf: original)) == sha else { throw PendingLocalSaveStore.OwnershipError.targetChanged }
+                                guard try Data(contentsOf: original) == data else { throw PendingLocalSaveStore.OwnershipError.targetChanged }
+                                if cacheHolds(data, at: destination) { return .alreadyCurrent }
                             } else {
                                 guard !FileManager.default.fileExists(atPath: destination.path) else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
                             }
                             stage = .write
                             try writeAtomicallyAndDurably(data, to: destination, directoryAnchor: anchor)
+                            return .written
                         }
                     }
                 }
@@ -758,12 +818,30 @@ enum LocalDatabaseSaver {
                 }
                 if let error { stage = .coordination; throw error }
                 guard let result else { throw SaveError.databaseLocationUnavailable }
-                try result.get()
+                return try result.get()
             }
         } catch {
             onFailure(stage, error)
             throw error
         }
+    }
+
+    enum CachePublicationOutcome: Sendable, Equatable {
+        /// The reference has no separate cache: its file is the database.
+        case primary
+        /// The cache already held exactly these bytes, so nothing was written.
+        case alreadyCurrent
+        case written
+    }
+
+    /// Whether the cache file is a regular file holding exactly `data`. The
+    /// size check spares reading a cache that cannot match.
+    private static func cacheHolds(_ data: Data, at url: URL) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.size] as? NSNumber)?.intValue == data.count,
+              let cached = try? Data(contentsOf: url) else { return false }
+        return cached == data
     }
 
     private static func invalidateOlderLocalCache(
@@ -798,11 +876,11 @@ enum LocalDatabaseSaver {
                             if let renewal = lease.bookmarkRenewal {
                                 guard try PendingLocalSaveStore.targetIdentity(at: original) == renewal.target else { throw PendingLocalSaveStore.OwnershipError.targetChanged }
                             }
-                            guard FileDigest.sha512(try Data(contentsOf: original)) == installedSHA512 else {
+                            guard observedSHA512(try Data(contentsOf: original)) == installedSHA512 else {
                                 throw PendingLocalSaveStore.OwnershipError.targetChanged
                             }
                             let data = try Data(contentsOf: destination)
-                            guard FileDigest.sha512(data) != installedSHA512 else { return }
+                            guard observedSHA512(data) != installedSHA512 else { return }
                             stage = "invalidate-delete"
                             try FileManager.default.removeItem(at: destination)
                             try synchronizeDirectory(destination.deletingLastPathComponent())
@@ -905,13 +983,13 @@ enum LocalDatabaseSaver {
                 phase = "complete-original-observation"
                 let completion = try observeOriginal(at: location.url) { url in
                     PendingLocalSaveStore.complete(receipt, observeTarget: {
-                        (try PendingLocalSaveStore.targetIdentity(at: url), FileDigest.sha512(try Data(contentsOf: url)))
+                        (try PendingLocalSaveStore.targetIdentity(at: url), observedSHA512(try Data(contentsOf: url)))
                     }, io: io, onFailure: { failure = ($0, $1) })
                 }
                 guard completion == .resolved else { return completion }
                 return $scopedOriginalLocation.withValue(location) {
                     if receipt.purpose == .merge, let bytes = receipt.encryptedSnapshot,
-                       FileDigest.sha512(bytes) == receipt.sha512 {
+                       observedSHA512(bytes) == receipt.sha512 {
                         PendingLocalSaveStore.$cacheCommit.withValue(receipt) {
                             do { try cacheLocalSnapshot(bytes, for: reference, scopeIO: scopeIO) }
                             catch { invalidateOlderLocalCache(for: reference, installedSHA512: receipt.sha512, scopeIO: scopeIO) }
@@ -1110,7 +1188,7 @@ enum LocalDatabaseSaver {
 
     struct ReplacementIO: Sendable {
         var stage: @Sendable (Data, URL) throws -> Void = { try writeAtomicallyAndDurably($0, to: $1) }
-        var synchronize: @Sendable (URL) throws -> Void = synchronizeDirectory
+        var synchronize: @Sendable (URL) throws -> Void = synchronizeUserFileDirectory
         // Models a file-provider error reported after its coordinated accessor returns.
         var coordinationCompletion: @Sendable () throws -> Void = {}
         var observedFailure: @Sendable (String, Error) -> Void = { _, _ in }
@@ -1132,7 +1210,7 @@ enum LocalDatabaseSaver {
         authorization: ReplacementAuthorization? = nil, io: ReplacementIO = .init()
     ) throws -> ReplaceOutcome {
         let manager = FileManager.default
-        let intended = FileDigest.sha512(data)
+        let intended = observedSHA512(data)
         var coordinatorError: NSError?
         var result: Result<ReplaceOutcome, Error>?
         var enteredReplacement = false
@@ -1146,7 +1224,7 @@ enum LocalDatabaseSaver {
                 do {
                     if let expectedSHA512 {
                         let current = try Data(contentsOf: readingURL ?? writingURL)
-                        guard FileDigest.sha512(current) == expectedSHA512 else { return .changed(currentData: current) }
+                        guard observedSHA512(current) == expectedSHA512 else { return .changed(currentData: current) }
                     }
                     phase = "staging"
                     return try withStagedReplacement(data, at: writingURL, io: io) { staged in
@@ -1161,7 +1239,7 @@ enum LocalDatabaseSaver {
                                 replacementThrew = true
                                 failureObservation = (phase, error)
                             }
-                            guard let installed = try? Data(contentsOf: writingURL), FileDigest.sha512(installed) == intended,
+                            guard let installed = try? Data(contentsOf: writingURL), observedSHA512(installed) == intended,
                                   let identity = try? PendingLocalSaveStore.targetIdentity(at: writingURL) else { return .indeterminate }
                             var installedReceipt = receipt
                             if installedReceipt == nil, let authorization {
@@ -1187,10 +1265,11 @@ enum LocalDatabaseSaver {
                                     association: authorization.association, prepared: authorization.prepared,
                                     intendedSHA512: intended, observeTarget: {
                                         let bytes = try Data(contentsOf: readingURL ?? writingURL)
-                                        if let expectedSHA512, FileDigest.sha512(bytes) != expectedSHA512 {
+                                        let sha = observedSHA512(bytes)
+                                        if let expectedSHA512, sha != expectedSHA512 {
                                             throw CoordinatedConflict(currentData: bytes)
                                         }
-                                        return (try PendingLocalSaveStore.targetIdentity(at: writingURL), FileDigest.sha512(bytes))
+                                        return (try PendingLocalSaveStore.targetIdentity(at: writingURL), sha)
                                     }, targetIsSharedCopy: authorization.targetIsSharedCopy,
                                     cacheLease: authorization.cacheLease, io: authorization.storageIO, perform
                                 )
@@ -1245,7 +1324,7 @@ enum LocalDatabaseSaver {
                 var resolution = PendingLocalSaveStore.ResolutionOutcome.retainedForRecovery
                 NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &confirmationError) { target in
                     resolution = PendingLocalSaveStore.finishTargetWrite(targetWrite, commit: observedEffect, observeTarget: {
-                        (try PendingLocalSaveStore.targetIdentity(at: target), FileDigest.sha512(try Data(contentsOf: target)))
+                        (try PendingLocalSaveStore.targetIdentity(at: target), observedSHA512(try Data(contentsOf: target)))
                     }, io: authorization?.storageIO ?? .init())
                 }
                 if resolution == .resolved, confirmationError == nil, observedEffect.isConfirmed,
@@ -1307,44 +1386,142 @@ enum LocalDatabaseSaver {
 
     private struct CoordinatedConflict: Error { let currentData: Data }
 
+    /// Digests one save already computed. Every observation still reads the
+    /// file; bytes identical to a remembered buffer take its digest instead of
+    /// being hashed again, so a save hashes the replaced and the new bytes once each.
+    final class SavedDigests: Sendable {
+        private struct State {
+            var entries: [(data: Data, sha512: Data)] = []
+            var computedCount = 0
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
+
+        /// How many digests this save actually computed.
+        var computedCount: Int { state.withLock(\.computedCount) }
+
+        func remember(_ data: Data) -> Data {
+            let sha512 = FileDigest.sha512(data)
+            state.withLock {
+                $0.entries.append((data, sha512))
+                $0.computedCount += 1
+            }
+            return sha512
+        }
+
+        func sha512(_ data: Data) -> Data {
+            if let known = state.withLock({ $0.entries.first { $0.data == data }?.sha512 }) { return known }
+            state.withLock { $0.computedCount += 1 }
+            return FileDigest.sha512(data)
+        }
+    }
+
+    @TaskLocal static var savedDigests: SavedDigests?
+
+    /// This saver sees the app's uploads only through the leases the app holds while sending them.
+    private static func leasedAttempts(_ candidates: Set<UUID>) -> Set<UUID> {
+        PendingUploadQueue.leasedAttempts(candidates)
+    }
+
+    static func rememberSHA512(of data: Data) -> Data {
+        savedDigests?.remember(data) ?? FileDigest.sha512(data)
+    }
+
+    /// The SHA-512 of `data`, from the current save's remembered digests when the bytes are identical.
+    static func observedSHA512(_ data: Data) -> Data {
+        savedDigests?.sha512(data) ?? FileDigest.sha512(data)
+    }
+
 }
 
-private enum AppBackgroundTaskManager {
-    @MainActor
-    static func begin(named name: String) -> LocalDatabaseSaver.BackgroundTaskHandle {
-        guard Bundle.main.bundleURL.pathExtension != "appex",
-              let application = sharedApplication() else {
+/// Keeps saves, uploads and database creation running for a while after the app leaves the foreground.
+/// iOS terminates an app whose task outlives its time, so expiry ends the task the way `end` does and the caller's
+/// later `end` does nothing. The work is not cancelled: it is suspended with the app and carries on when it resumes.
+@MainActor
+final class AppBackgroundTaskManager {
+    struct System: Sendable {
+        /// Starts a task, or returns nil where none can run; `expire` runs on the main thread shortly before its time ends.
+        var begin: @MainActor @Sendable (_ name: String, _ expire: @escaping @MainActor @Sendable () -> Void) -> UInt?
+        var end: @MainActor @Sendable (UInt) -> Void
+    }
+
+    @MainActor private final class StartedTask {
+        var identifier: UInt?
+        var expired = false
+    }
+
+    static let shared = AppBackgroundTaskManager(system: .uiApplication)
+
+    private let system: System
+    private var running: Set<UInt> = []
+
+    init(system: System) {
+        self.system = system
+    }
+
+    func begin(named name: String) -> LocalDatabaseSaver.BackgroundTaskHandle {
+        let started = StartedTask()
+        guard let identifier = system.begin(name, { [weak self] in
+            guard let identifier = started.identifier else {
+                started.expired = true
+                return
+            }
+            self?.end(.init(identifier: identifier))
+        }) else {
             return .invalid
         }
-
-        let selector = NSSelectorFromString("beginBackgroundTaskWithName:expirationHandler:")
-        guard application.responds(to: selector) else {
+        started.identifier = identifier
+        running.insert(identifier)
+        guard !started.expired else {
+            end(.init(identifier: identifier))
             return .invalid
         }
-
-        typealias BeginMethod = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> UInt
-        let method = unsafeBitCast(application.method(for: selector), to: BeginMethod.self)
-        let expirationHandler: @convention(block) () -> Void = {}
-        let identifier = method(application, selector, name as NSString, expirationHandler as AnyObject)
         return .init(identifier: identifier)
     }
 
-    @MainActor
-    static func end(_ handle: LocalDatabaseSaver.BackgroundTaskHandle) {
-        guard handle != .invalid,
-              let application = sharedApplication() else {
-            return
-        }
-
-        let selector = NSSelectorFromString("endBackgroundTask:")
-        guard application.responds(to: selector) else {
-            return
-        }
-
-        typealias EndMethod = @convention(c) (AnyObject, Selector, UInt) -> Void
-        let method = unsafeBitCast(application.method(for: selector), to: EndMethod.self)
-        method(application, selector, handle.identifier)
+    func end(_ handle: LocalDatabaseSaver.BackgroundTaskHandle) {
+        guard running.remove(handle.identifier) != nil else { return }
+        system.end(handle.identifier)
     }
+}
+
+extension AppBackgroundTaskManager.System {
+    /// `UIApplication`, reached by selector so this file also compiles for the extensions, which start no task.
+    static let uiApplication = Self(
+        begin: { name, expire in
+            guard Bundle.main.bundleURL.pathExtension != "appex",
+                  let application = sharedApplication() else {
+                return nil
+            }
+
+            let selector = NSSelectorFromString("beginBackgroundTaskWithName:expirationHandler:")
+            guard application.responds(to: selector) else {
+                return nil
+            }
+
+            typealias BeginMethod = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> UInt
+            let method = unsafeBitCast(application.method(for: selector), to: BeginMethod.self)
+            let expirationHandler: @convention(block) () -> Void = {
+                MainActor.assumeIsolated { expire() }
+            }
+            let identifier = method(application, selector, name as NSString, expirationHandler as AnyObject)
+            // 0 is UIBackgroundTaskIdentifier.invalid.
+            return identifier == 0 ? nil : identifier
+        },
+        end: { identifier in
+            guard let application = sharedApplication() else {
+                return
+            }
+
+            let selector = NSSelectorFromString("endBackgroundTask:")
+            guard application.responds(to: selector) else {
+                return
+            }
+
+            typealias EndMethod = @convention(c) (AnyObject, Selector, UInt) -> Void
+            let method = unsafeBitCast(application.method(for: selector), to: EndMethod.self)
+            method(application, selector, identifier)
+        }
+    )
 
     @MainActor
     private static func sharedApplication() -> NSObject? {
@@ -1359,5 +1536,102 @@ private enum AppBackgroundTaskManager {
         }
 
         return application
+    }
+}
+
+// MARK: - Save header
+
+extension LocalDatabaseSaver {
+    /// What a save carries over from the inner header of the file it
+    /// replaces, besides the binary pool, which comes from the draft. The
+    /// inner stream key is regenerated on every save, so it is not kept.
+    struct InnerHeaderFields: Sendable, Equatable {
+        var streamID: UInt32
+        var unknownFields: [KDBXContainer.UnknownHeaderField]
+
+        init(streamID: UInt32, unknownFields: [KDBXContainer.UnknownHeaderField]) {
+            self.streamID = streamID
+            self.unknownFields = unknownFields
+        }
+
+        /// The fields as read from `header`.
+        init(readFrom header: KDBXContainer.Header) {
+            self.init(streamID: header.innerStreamID, unknownFields: header.unknownInnerHeaderFields)
+        }
+
+        /// The fields of the file a save over `header` writes: the writer
+        /// always writes a ChaCha20 inner stream and keeps unknown fields.
+        init(writtenOver header: KDBXContainer.Header) {
+            self.init(streamID: KDBXInnerStream.Algorithm.chaCha20.rawValue,
+                unknownFields: header.unknownInnerHeaderFields)
+        }
+    }
+
+    /// The inner-header fields of the one file version per database that this
+    /// process last opened or saved, keyed by that version's SHA-512, so an
+    /// ordinary save of exactly that version takes its header without running
+    /// the KDF and parsing the whole file again. Memory only; an unlock
+    /// records its database's entry, a lock forgets it, and a save only
+    /// advances an entry that still exists, so a save that finishes after the
+    /// lock leaves nothing behind. The AutoFill extension neither records nor
+    /// reads it.
+    enum SessionHeaderStore {
+        private struct Entry: Sendable {
+            let fileSHA512: Data
+            let fields: InnerHeaderFields
+        }
+
+        private static let entries = OSAllocatedUnfairLock<[UUID: Entry]>(initialState: [:])
+
+        static func record(_ fields: InnerHeaderFields, fileSHA512: Data, databaseID: UUID) {
+            entries.withLock { $0[databaseID] = Entry(fileSHA512: fileSHA512, fields: fields) }
+        }
+
+        /// Replaces the entry only if the database has one: an unlocked session
+        /// recorded it and no lock has forgotten it since. Checked under the
+        /// same lock as `forget`, so a save racing a lock cannot re-create it.
+        static func advance(_ fields: InnerHeaderFields, fileSHA512: Data, databaseID: UUID) {
+            entries.withLock { entries in
+                guard entries[databaseID] != nil else { return }
+                entries[databaseID] = Entry(fileSHA512: fileSHA512, fields: fields)
+            }
+        }
+
+        /// nil unless the recorded version is exactly `fileSHA512`.
+        static func fields(databaseID: UUID, fileSHA512: Data) -> InnerHeaderFields? {
+            entries.withLock { entries in
+                guard let entry = entries[databaseID], entry.fileSHA512 == fileSHA512 else { return nil }
+                return entry.fields
+            }
+        }
+
+        static func forget(databaseID: UUID) {
+            _ = entries.withLock { $0.removeValue(forKey: databaseID) }
+        }
+    }
+
+    /// The header to save `draft` over `currentData`, whose SHA-512 the save
+    /// baseline has already matched. When `sessionFields` holds that exact
+    /// version and the draft carries its own binary pool, the plaintext outer
+    /// header is read without the key and the inner fields come from the
+    /// session: the bytes are the ones the session opened (or wrote) with this
+    /// key, so the full parse would return the same header. Anything else
+    /// (no recorded version, a draft without a pool, KDBX 3.1, an unreadable
+    /// header) falls back to `extractHeader`, the full parse.
+    static func saveHeader(
+        for draft: DatabaseDraft,
+        currentData: Data,
+        sessionFields: InnerHeaderFields?,
+        extractHeader: () throws -> KDBXContainer.Header
+    ) throws -> KDBXContainer.Header {
+        if let sessionFields, let pool = draft.binaryPoolFields,
+           var header = try? KDBXContainer.readHeader(from: currentData),
+           case .kdbx4 = header.formatVersion {
+            header.innerStreamID = sessionFields.streamID
+            header.unknownInnerHeaderFields = sessionFields.unknownFields
+            header.innerHeaderBinaryFields = pool
+            return header
+        }
+        return try extractHeader()
     }
 }

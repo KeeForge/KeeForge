@@ -20,6 +20,42 @@ struct CloudRowState: Equatable, Sendable {
     var accountLabel: String
 }
 
+/// A cloud row in Import Existing Database. The row is the sheet item, so the Nextcloud
+/// flag travels with the presentation instead of in separate view state.
+enum CloudImportSource: Hashable, Identifiable, Sendable {
+    case provider(CloudProviderKind)
+    /// The WebDAV provider, with the connect form set up for a Nextcloud server.
+    case nextcloud
+
+    var id: String {
+        switch self {
+        case .provider(let kind): kind.rawValue
+        case .nextcloud: "nextcloud"
+        }
+    }
+
+    var providerKind: CloudProviderKind {
+        switch self {
+        case .provider(let kind): kind
+        case .nextcloud: .webDAV
+        }
+    }
+
+    var isNextcloud: Bool { self == .nextcloud }
+
+    var displayName: String {
+        switch self {
+        case .provider(let kind): kind.displayName
+        case .nextcloud: "Nextcloud"
+        }
+    }
+
+    /// Nextcloud is listed just before generic WebDAV, and only where WebDAV is offered.
+    static func sources(for providers: [CloudProviderKind]) -> [CloudImportSource] {
+        providers.flatMap { $0 == .webDAV ? [.nextcloud, .provider($0)] : [.provider($0)] }
+    }
+}
+
 struct PendingUploadAlert: Identifiable, Equatable, Sendable {
     enum Kind: Sendable, Equatable {
         case writeScopeRequired
@@ -137,7 +173,8 @@ final class DatabaseListViewModel {
     @discardableResult
     func removeDatabase(_ reference: DatabaseReference, keepingUnconfirmedCloudUploads: Bool = false) async -> DatabaseListStore.RemovalOutcome {
         let removed = await Task.detached {
-            DatabaseListStore.remove(observed: reference, keepingUnconfirmedCloudUploads: keepingUnconfirmedCloudUploads)
+            DatabaseListStore.remove(observed: reference, keepingUnconfirmedCloudUploads: keepingUnconfirmedCloudUploads,
+                liveCloudAttempts: { CloudDatabaseSaver.LiveUploads.shared.attempts(database: reference.id) })
         }.value
         reload()
         return removed
@@ -202,8 +239,14 @@ final class DatabaseListViewModel {
         }
     }
 
-    func setKeyFile(url: URL?, for reference: DatabaseReference) async throws {
-        let observed = databases.first { $0.id == reference.id } ?? reference
+    /// `onlyIfUnchanged` publishes only while the stored reference still has `reference`'s key file, master-key
+    /// change and target, instead of applying the choice to the list's latest copy, and is refused rather than
+    /// cancelling a choice for the same database that is still running.
+    func setKeyFile(url: URL?, for reference: DatabaseReference, onlyIfUnchanged: Bool = false) async throws {
+        if onlyIfUnchanged, keyFileRequests[reference.id] != nil {
+            throw DatabaseListStore.KeyFilePreferenceError(outcome: .rejected)
+        }
+        let observed = onlyIfUnchanged ? reference : databases.first(where: { $0.id == reference.id }) ?? reference
         let request = KeyFilePreferenceRequest()
         keyFileRequests[reference.id]?.cancel()
         keyFileRequests[reference.id] = request
@@ -444,7 +487,7 @@ final class DatabaseListViewModel {
                 databaseId: conflictedId,
                 kind: .conflict,
                 title: String(localized: "Pending Upload Conflict"),
-                message: String(localized: "A change saved through AutoFill couldn’t be uploaded because the copy of this database in the cloud changed since. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device.")
+                message: String(localized: "A pending change couldn’t be uploaded, either because the copy of this database in the cloud changed or because KeeForge couldn’t confirm that the upload reached it. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device.")
             )
         }
 

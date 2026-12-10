@@ -26,7 +26,7 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let quickLaunch = reference()
         let explicit = reference()
         XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: release, autoOpenReference: quickLaunch
+            hasActiveSession: false, release: release, autoOpenReference: quickLaunch
         ))
         XCTAssertTrue(routing.didResolveInitialRoute)
         XCTAssertEqual(routing.whatsNewRelease?.id, release.id)
@@ -37,15 +37,13 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         XCTAssertNil(routing.finishLaunchPresentation())
     }
 
-    func testInitialRouteRunsOnceAndTransitionNoticeSuppressesLaunchPresentations() {
+    func testInitialRouteRunsOnce() {
         let routing = AppRoutingCoordinator()
-        XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: true, release: release, autoOpenReference: reference()
+        XCTAssertNotNil(routing.resolveInitialRoute(
+            hasActiveSession: false, release: nil, autoOpenReference: reference()
         ))
-        XCTAssertNil(routing.whatsNewRelease)
-        XCTAssertNil(routing.finishLaunchPresentation())
         XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: nil, autoOpenReference: reference()
+            hasActiveSession: false, release: nil, autoOpenReference: reference()
         ))
     }
 
@@ -53,12 +51,12 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let routing = AppRoutingCoordinator()
         let database = reference()
         XCTAssertNil(routing.resolveInitialRoute(
-            hasActiveSession: true, showsTransitionNotice: false, release: release, autoOpenReference: database
+            hasActiveSession: true, release: release, autoOpenReference: database
         ))
         XCTAssertNil(routing.whatsNewRelease)
         let freshRouting = AppRoutingCoordinator()
         XCTAssertEqual(freshRouting.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: nil, autoOpenReference: database
+            hasActiveSession: false, release: nil, autoOpenReference: database
         )?.id, database.id)
     }
 
@@ -154,23 +152,30 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         }
     }
 
-    func testKeepEditingCancelsDatabaseTransitionAndLaterLockCannotReviveIt() async throws {
-        let database = try await makeDatabase()
-        defer { database.lock() }
-        let editorID = UUID()
-        database.setEditorHasUnsavedChanges(true, editorID: editorID)
-        let routing = AppRoutingCoordinator()
-        routing.requestDatabaseTransition(to: .open(reference()), from: database)
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
+    func testKeepEditingCancelsDatabaseTransitionAcrossCompletionOrders() async throws {
+        for lockBeforeFirstCheck in [false, true] {
+            let database = try await makeDatabase()
+            defer { database.lock() }
+            database.setEditorHasUnsavedChanges(true, editorID: UUID())
+            let routing = AppRoutingCoordinator()
+            routing.requestDatabaseTransition(to: .open(reference()), from: database)
+            XCTAssertNil(routing.completeDatabaseTransition(from: database))
 
-        await database.continueEditingAfterLockRequest()
+            await database.continueEditingAfterLockRequest()
+            XCTAssertEqual(database.state, .unlocked)
+            XCTAssertTrue(database.hasUnsavedEditor)
 
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
-        XCTAssertNil(routing.databaseTransition)
-        XCTAssertEqual(database.state, .unlocked)
-        XCTAssertTrue(database.hasUnsavedEditor)
-        database.lock()
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
+            if lockBeforeFirstCheck {
+                database.lock()
+            } else {
+                XCTAssertNil(routing.completeDatabaseTransition(from: database))
+                XCTAssertNil(routing.databaseTransition)
+                database.lock()
+            }
+
+            XCTAssertNil(routing.completeDatabaseTransition(from: database))
+            XCTAssertNil(routing.databaseTransition)
+        }
     }
 
     func testFailedSaveKeepsDatabaseTransitionPendingUntilTheDraftRetryLocks() async throws {
@@ -208,20 +213,6 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         XCTAssertTrue(probe.sawSavingWithoutLockRequest)
     }
 
-    func testKeepEditingThenAnIndependentLockCannotCompleteTheCancelledDestination() async throws {
-        let database = try await makeDatabase()
-        defer { database.lock() }
-        database.setEditorHasUnsavedChanges(true, editorID: UUID())
-        let routing = AppRoutingCoordinator()
-        routing.requestDatabaseTransition(to: .open(reference()), from: database)
-
-        await database.continueEditingAfterLockRequest()
-        database.lock()
-
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
-        XCTAssertNil(routing.databaseTransition)
-    }
-
     func testDatabaseTransitionFromAReplacedSessionCannotAffectTheNewSession() async throws {
         let database = try await makeDatabase()
         defer { database.lock() }
@@ -229,7 +220,13 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let routing = AppRoutingCoordinator()
         routing.requestDatabaseTransition(to: .close, from: database)
 
-        let replacement = DatabaseViewModel(databaseReference: reference())
+        let replacement = DatabaseViewModel(databaseReference: database.databaseReference)
+        XCTAssertEqual(replacement.databaseReference.id, database.databaseReference.id)
+        XCTAssertFalse(replacement === database)
+        replacement.lock()
+        XCTAssertNotEqual(replacement.lockCycleID, database.lockCycleID)
+        XCTAssertEqual(replacement.state, .locked)
+
         XCTAssertNil(routing.completeDatabaseTransition(from: replacement))
         XCTAssertNil(routing.databaseTransition)
         database.lock()
@@ -254,7 +251,7 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let owner = NSObject()
         let routing = AppRoutingCoordinator()
         _ = routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: release, autoOpenReference: nil
+            hasActiveSession: false, release: release, autoOpenReference: nil
         )
         routing.enrollment.receiveEnrollment(try makeURI(), destination: nil)
         let enrollment = try XCTUnwrap(routing.enrollment.pendingEnrollment)
@@ -276,7 +273,7 @@ final class AppRoutingCoordinatorTests: XCTestCase {
     func testWhatsNewDismissalRequestsUnlockOnlyAfterDeferredPresentation() throws {
         let routing = AppRoutingCoordinator()
         _ = routing.resolveInitialRoute(
-            hasActiveSession: false, showsTransitionNotice: false, release: release, autoOpenReference: nil
+            hasActiveSession: false, release: release, autoOpenReference: nil
         )
         routing.enrollment.receiveEnrollment(try makeURI(), destination: nil)
         _ = routing.finishLaunchPresentation()

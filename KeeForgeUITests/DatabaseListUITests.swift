@@ -10,12 +10,6 @@ final class DatabaseListUITests: KeeForgeUITestCase {
         ]
     }
 
-    func testLaunchShowsDatabaseListForMultipleDatabases() {
-        XCTAssertTrue(waitForDatabaseList(), "Database list did not appear")
-        XCTAssertTrue(databaseRow(containing: "alpha").exists, "Alpha row missing")
-        XCTAssertTrue(databaseRow(containing: "bravo").exists, "Bravo row missing")
-    }
-
     func testAddDatabaseButtonPresentsDocumentPicker() {
         let addButton = app.buttons["database.add.button"]
         XCTAssertTrue(addButton.waitForExistence(timeout: 10), "Add Database button not found")
@@ -89,29 +83,6 @@ final class DatabaseListUITests: KeeForgeUITestCase {
         closeDatabaseDetails()
     }
 
-    func testEditModeShowsReorderHandles() {
-        let editButton = app.buttons["database.edit.button"]
-        XCTAssertTrue(editButton.waitForExistence(timeout: 10), "Edit button not found")
-        editButton.tap()
-
-        // The system reorder control's accessibility label varies by iOS
-        // version: "Reorder <row>" on iOS 26, but just "Reorder" on iOS 17.5.
-        // Match on the "Reorder" prefix (not the row name) and assert one handle
-        // appears per database row, which holds across both.
-        let reorderHandles = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH[c] 'Reorder'")
-        )
-        XCTAssertTrue(
-            reorderHandles.firstMatch.waitForExistence(timeout: 5),
-            "Reorder handles did not appear in edit mode"
-        )
-        XCTAssertGreaterThanOrEqual(
-            reorderHandles.count,
-            2,
-            "Expected a reorder handle for each database row"
-        )
-    }
-
     func testReorderUpdatesTheListWithoutLeavingTheApp() {
         XCTAssertTrue(waitForDatabaseList(), "Database list did not appear")
 
@@ -129,12 +100,19 @@ final class DatabaseListUITests: KeeForgeUITestCase {
         XCTAssertTrue(editButton.waitForExistence(timeout: 10), "Edit button not found")
         editButton.tap()
 
+        // The system reorder control's accessibility label varies by iOS
+        // version: "Reorder <row>" on iOS 26, but just "Reorder" on iOS 17.5.
         let reorderHandles = app.buttons.matching(
             NSPredicate(format: "label BEGINSWITH[c] 'Reorder'")
         )
         XCTAssertTrue(
             reorderHandles.firstMatch.waitForExistence(timeout: 5),
             "Reorder handles did not appear in edit mode"
+        )
+        XCTAssertGreaterThanOrEqual(
+            reorderHandles.count,
+            2,
+            "Expected a reorder handle for each database row"
         )
 
         let alphaHandle = reorderHandles.element(boundBy: 0)

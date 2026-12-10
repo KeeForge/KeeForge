@@ -24,13 +24,18 @@ final class NestingLimitTests: XCTestCase {
     }
 
     func testTheDeepestWritableDatabaseOpensAndSaves() throws {
-        let vault = try sealedVault(groupNesting: KDBXDocument.maxElementDepth - 4)
+        let expectedDepth = KDBXDocument.maxElementDepth - 4
+        let vault = try sealedVault(groupNesting: expectedDepth)
         let key = compositeKey
 
         let result = onSmallStack {
             Result {
                 let sessionKey = SymmetricKey(size: .bits256)
                 let opened = try KDBXParser.parse(data: vault, compositeKey: key, sessionKey: sessionKey, kdfPolicy: .mainApp)
+                let openedChain = Self.groupChainDepthAndLeafName(from: opened.rootGroup)
+                XCTAssertEqual(openedChain.depth, expectedDepth)
+                XCTAssertEqual(openedChain.leafName, "1")
+
                 let saved = try KDBXWriter.write(
                     rootGroup: opened.rootGroup,
                     meta: opened.meta,
@@ -39,11 +44,26 @@ final class NestingLimitTests: XCTestCase {
                     sessionKey: sessionKey,
                     kdfPolicy: .mainApp
                 )
-                _ = try KDBXParser.parse(data: saved, compositeKey: key, sessionKey: sessionKey, kdfPolicy: .mainApp)
+                let reopened = try KDBXParser.parse(data: saved, compositeKey: key, sessionKey: sessionKey, kdfPolicy: .mainApp)
+                let reopenedChain = Self.groupChainDepthAndLeafName(from: reopened.rootGroup)
+                XCTAssertEqual(reopenedChain.depth, expectedDepth)
+                XCTAssertEqual(reopenedChain.leafName, "1")
             }
         }
 
         if case .failure(let error) = result { XCTFail("\(error)") }
+    }
+
+    private static func groupChainDepthAndLeafName(from root: KPGroup) -> (depth: Int, leafName: String?) {
+        var depth = 0
+        var leafName: String?
+        var current = root.groups.first
+        while let group = current {
+            depth += 1
+            leafName = group.name
+            current = group.groups.first
+        }
+        return (depth, leafName)
     }
 
     func testSaveFailureNamesTheGroupOrEntryNestedTooDeeply() {

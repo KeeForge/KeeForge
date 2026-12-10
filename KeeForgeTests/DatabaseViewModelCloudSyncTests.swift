@@ -222,6 +222,96 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         }
     }
 
+    func testMergeResolvesAnUploadThatEndedUncertainAndTheSaveChainedBehindIt() async throws {
+        let gate = SaveGate()
+        let failedUploads = CloudJournalEffectCounter()
+        let setup = try await pendingMergeSetup(conflicted: false, configureSaver: { environment in
+            let upload = environment.upload
+            environment.upload = { reference, bytes, rev, progress in
+                guard failedUploads.value > 0 else {
+                    failedUploads.record()
+                    await gate.signalStarted()
+                    await gate.waitUntilOpen()
+                    throw CloudProviderError.networkUnavailable
+                }
+                return try await upload(reference, bytes, rev, progress)
+            }
+        })
+        defer { setup.vm.lock() }
+        var phase = "deliver-parent"
+        do {
+            let parent = try XCTUnwrap(try PendingUploadQueue.readJournal(for: setup.reference.id).first)
+            let reference = setup.vm.databaseReference
+            let delivery = Task { try await CloudDatabaseSaver.deliver(parent, reference: reference, environment: setup.saver) }
+            await gate.waitUntilStarted()
+            phase = "chained-save"
+            try setup.vm.applyEntryEdit(.createEntry(parentGroupID: XCTUnwrap(setup.vm.visibleRootGroupID),
+                draft: EntryDraftPayload(title: "Chained Entry", password: "C")))
+            try await setup.vm.save()
+            XCTAssertEqual(try PendingUploadQueue.readJournal(for: setup.reference.id).count, 2)
+            await gate.open()
+            do { _ = try await delivery.value; XCTFail("The lost response must surface") } catch {}
+
+            phase = "unresolved"
+            let journal = try PendingUploadQueue.readJournal(for: setup.reference.id)
+            XCTAssertEqual(journal.map { CloudJournalDecision.state(of: $0.marker) }, [.unresolved, .ready])
+            XCTAssertTrue(journal.allSatisfy(\.marker.isConflicted))
+            for stored in journal {
+                if case .saved? = try await CloudDatabaseSaver.deliver(stored, reference: setup.vm.databaseReference, environment: setup.saver) {
+                    return XCTFail("Nothing uncertain is sent again")
+                }
+            }
+            XCTAssertEqual(setup.remote.currentBytes, setup.base)
+            setup.vm.refreshPendingUploadState()
+            XCTAssertTrue(setup.vm.hasPendingUploadConflict, "The session offers Merge")
+
+            phase = "merge"
+            _ = try setup.remote.store(mergeVariant(title: "Remote B"), expectedRev: nil)
+            try await setup.vm.mergePendingUploads()
+            let merged = try mergedJournal(setup, titles: ["AutoFill Entry", "Chained Entry", "Remote B"])
+            phase = "deliver-merged"
+            guard case .saved? = try await CloudDatabaseSaver.deliver(merged, reference: setup.vm.databaseReference, environment: setup.saver) else {
+                return XCTFail("The merge delivers as a new conditional upload")
+            }
+            XCTAssertTrue(try PendingUploadQueue.readJournal(for: setup.reference.id).isEmpty)
+            XCTAssertTrue(try Self.entryTitles(in: setup.remote.currentBytes, password: fixturePassword)
+                .isSuperset(of: ["AutoFill Entry", "Chained Entry", "Remote B"]))
+        } catch {
+            XCTFail(setup.diagnostics.failure(error, at: phase))
+            throw error
+        }
+    }
+
+    func testMergeOfAV1_23ProvisionalMarkerMergesTheAutoFillSaveInTheCache() async throws {
+        // 1.23 AutoFill replaced the cache, then was killed before recording the payload's hash.
+        let setup = try await pendingMergeSetup(legacy: true)
+        defer { setup.vm.lock() }
+        let legacy = setup.source.stored
+        let json = """
+        {
+          "baseRev" : "rev-A",
+          "createdAt" : \(Date.now.timeIntervalSinceReferenceDate),
+          "databaseId" : "\(setup.reference.id.uuidString)",
+          "encryptedBytesCacheURL" : "\(legacy.marker.encryptedBytesCacheURL)",
+          "expectedRev" : "rev-A",
+          "generation" : 1,
+          "isConflicted" : true,
+          "isPayloadFinalized" : false,
+          "openTimeSHA512" : "\(FileDigest.sha512(setup.base).base64EncodedString())"
+        }
+        """
+        try Data(json.utf8).write(to: legacy.fileURL)
+        XCTAssertEqual(try Data(contentsOf: setup.source.cacheURL), setup.source.payload)
+        _ = try setup.remote.store(mergeVariant(title: "Remote B"), expectedRev: nil)
+        try await setup.vm.mergePendingUploads()
+        XCTAssertNil(setup.vm.pendingUploadMergeFailure)
+        let merged = try mergedJournal(setup, titles: ["AutoFill Entry", "Remote B"])
+        guard case .saved? = try await CloudDatabaseSaver.deliver(merged, reference: setup.vm.databaseReference, environment: setup.saver) else {
+            return XCTFail("The merge of the identified legacy save must deliver")
+        }
+        XCTAssertTrue(try Self.entryTitles(in: setup.remote.currentBytes, password: fixturePassword).isSuperset(of: ["AutoFill Entry", "Remote B"]))
+    }
+
     func testPublishedLegacyPendingMergeCreatesNewBoundOwner() async throws {
         let setup = try await pendingMergeSetup(legacy: true)
         defer { setup.vm.lock() }
@@ -424,7 +514,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
     func testMergePendingUploadsRefusesARemoteRefIntoAFileTheUnsavedEditAdded() async throws {
         let setup = try await pendingMergeSetup(payload: mergeVariant(title: "Dangling Attachment Source", attachment: true), sourceAfterUnlock: true)
         defer { setup.vm.lock() }
-        XCTAssertEqual(setup.vm.binaryPool?.count, 0)
+        XCTAssertEqual(setup.vm.binaryPool?.rawFields.count, 0)
         let entry = try XCTUnwrap(setup.vm.currentRootGroup?.allEntries.first)
         try setup.vm.applyEntryEdit(.updateEntry(entryID: entry.id,
             draft: EntryDraftPayload(title: entry.title, password: "local",
@@ -1260,7 +1350,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
                         newCompositeKey: newKey, environment: saver)
                 }
                 guard case .saved = result else { throw SaveError.saveContextUnavailable }
-                let committed = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+                var committed = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
                 XCTAssertEqual(committed.cloudSyncMetadata?.keyEpoch, change.epoch)
                 XCTAssertEqual(committed.keyFileBookmarkData, bookmark)
                 XCTAssertNotNil(committed.lastMasterKeyChangeAt)
@@ -1282,7 +1372,13 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
                 openingJoined = true
                 await opening.value
                 if removeAfterRekey { XCTAssertNil(DatabaseListStore.databases.first { $0.id == reference.id }) }
-                else { XCTAssertEqual(DatabaseListStore.databases.first { $0.id == reference.id }, committed) }
+                else {
+                    // The old session still opened the database, so only its open time may change.
+                    let opened = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+                    XCTAssertNotNil(opened.lastOpenedAt)
+                    committed.lastOpenedAt = opened.lastOpenedAt
+                    XCTAssertEqual(opened, committed)
+                }
                 XCTAssertEqual(effects.value, 0)
                 XCTAssertEqual(vm.databaseReference.cloudSyncMetadata?.keyEpoch, capturedReference.cloudSyncMetadata?.keyEpoch)
                 XCTAssertEqual(vm.databaseReference.keyFileBookmarkData, capturedReference.keyFileBookmarkData)
@@ -1807,6 +1903,16 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertTrue(vm.canSyncCloudNow)
     }
 
+    func testTheRootRowShortensOnlyTheSkippedCheckNotice() async throws {
+        let vm = makeViewModel(reference: try makeStoredManualReference(provider: .webDAV), openedData: try fixtureData())
+        await vm.unlock(password: fixturePassword)
+
+        XCTAssertTrue(vm.isCloudRefreshPending)
+        XCTAssertEqual(CloudSyncControls.title(for: vm, compact: true), String(localized: "Not synced since opening"))
+        XCTAssertEqual(CloudSyncControls.title(for: vm), String(localized: "Opened without checking \("WebDAV") for changes."),
+            "The status popover and VoiceOver keep the full notice")
+    }
+
     func testSyncNowWithUnchangedCopyReportsUpToDateAndKeepsTheOpenTree() async throws {
         let openedData = try fixtureData()
         let reference = try makeStoredManualReference()
@@ -2096,8 +2202,8 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         await gate.open()
         await syncTask.value
         XCTAssertEqual(refreshRecorder.references.count, 2)
-        XCTAssertEqual(vm.cloudSyncOutcome, .updateWaitsForSave)
-        XCTAssertNotNil(vm.saveConflict)
+        XCTAssertEqual(vm.cloudSyncOutcome, .uploadsPending, "Remote bytes still at the save's base are no conflict")
+        XCTAssertNil(vm.saveConflict)
         XCTAssertTrue(entryTitles(in: vm).contains("Saved Mid-Sync"))
         XCTAssertEqual(try Data(contentsOf: cacheURL), saved)
         XCTAssertEqual(vm.openTimeSHA512, FileDigest.sha512(saved))
@@ -2174,6 +2280,118 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertTrue(remoteTitles.isSuperset(of: ["Saved Mid-Sync", "Remote Mid-Sync", "Saved After Sync"]))
     }
 
+    func testSaveDuringTheDatabasesOwnUploadIsCommittedRightAwayBehindIt() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Edited While Uploading", password: "p")))
+        try await vm.save()
+
+        XCTAssertNil(vm.saveError)
+        XCTAssertFalse(vm.isDirty, "The edit is committed on the device while the previous change is still being sent")
+        let saved = try Data(contentsOf: upload.cacheURL)
+        XCTAssertEqual(vm.openTimeSHA512, FileDigest.sha512(saved))
+        XCTAssertTrue(try Self.entryTitles(in: saved, password: fixturePassword).isSuperset(of: ["Uploading", "Edited While Uploading"]))
+        let whileSending = try PendingUploadQueue.readJournal(for: upload.reference.id)
+        XCTAssertEqual(whileSending.count, 2)
+        XCTAssertEqual(whileSending.first?.id, upload.sending.id)
+        let child = try XCTUnwrap(whileSending.last)
+        XCTAssertEqual(child.marker.predecessorOperationID, upload.sending.id)
+
+        await upload.gate.open()
+        guard case .saved? = try await upload.delivery.value else { return XCTFail("Expected the held upload to be delivered") }
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: upload.reference.id).map(\.id), [child.id], "The edit is uploaded next")
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(child), saved)
+        XCTAssertEqual(try Data(contentsOf: upload.cacheURL), saved)
+        let remoteTitles = try Self.entryTitles(in: upload.remote.currentBytes, password: fixturePassword)
+        XCTAssertTrue(remoteTitles.contains("Uploading"))
+        XCTAssertFalse(remoteTitles.contains("Edited While Uploading"))
+    }
+
+    func testSaveAndLockDuringTheDatabasesOwnUploadLocksWithoutWaitingForIt() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Edited While Uploading", password: "p")))
+        vm.lockRequest(manuallyTriggered: true)
+        XCTAssertEqual(vm.pendingLockRequest?.reason, .draft)
+
+        // The upload stays held until the end, so the lock cannot have waited for it.
+        await vm.saveAndLockAfterLockRequest()
+        try await waitUntil { vm.state == .locked }
+
+        XCTAssertNil(vm.pendingLockRequest)
+        XCTAssertTrue(try Self.entryTitles(in: Data(contentsOf: upload.cacheURL), password: fixturePassword)
+            .contains("Edited While Uploading"))
+        await upload.gate.open()
+        _ = try await upload.delivery.value
+    }
+
+    func testImportDuringTheDatabasesOwnUploadIsSavedRightAway() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+
+        let outcome = try await vm.importEntries([EntryDraftPayload(title: "Imported While Uploading", password: "p")], into: parent)
+
+        XCTAssertEqual(outcome, .saved)
+        XCTAssertFalse(vm.isDirty)
+        XCTAssertTrue(try Self.entryTitles(in: Data(contentsOf: upload.cacheURL), password: fixturePassword)
+            .contains("Imported While Uploading"))
+        await upload.gate.open()
+        _ = try await upload.delivery.value
+    }
+
+    #if os(macOS)
+    func testClosingAWindowDuringTheDatabasesOwnUploadSavesAndClosesWithoutWaitingForIt() async throws {
+        let upload = try await startHeldUpload()
+        let vm = upload.vm
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Edited While Uploading", password: "p")))
+        var granted = false
+        vm.onWindowCloseGranted = { granted = true }
+
+        XCTAssertEqual(vm.requestWindowClose(), .promptForUnsavedDraft)
+        await vm.saveAndCloseWindow()
+        try await waitUntil { vm.state == .locked }
+
+        XCTAssertTrue(granted)
+        XCTAssertTrue(try Self.entryTitles(in: Data(contentsOf: upload.cacheURL), password: fixturePassword)
+            .contains("Edited While Uploading"))
+        await upload.gate.open()
+        _ = try await upload.delivery.value
+    }
+    #endif
+
+    func testEditSavedBehindAnUploadThatEndsUncertainStaysOnTheDeviceAndTheNextSaveAsksForRecovery() async throws {
+        let upload = try await startHeldUpload(endsUncertain: true)
+        let vm = upload.vm
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Edited While Uploading", password: "p")))
+        try await vm.save()
+        XCTAssertFalse(vm.isDirty)
+        let saved = try Data(contentsOf: upload.cacheURL)
+
+        await upload.gate.open()
+        do { _ = try await upload.delivery.value; XCTFail("Expected the lost response to surface") } catch {}
+
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "After The Lost Response", password: "p")))
+        do {
+            try await vm.save()
+            XCTFail("An upload that ended uncertain blocks the next save")
+        } catch {
+            XCTAssertTrue(error is CloudSaveRecoveryWarning, "Got \(error)")
+        }
+        XCTAssertTrue(vm.isDirty, "The draft stays in the session")
+        XCTAssertEqual(try Data(contentsOf: upload.cacheURL), saved)
+        let journal = try PendingUploadQueue.readJournal(for: upload.reference.id)
+        XCTAssertEqual(journal.count, 2)
+        XCTAssertEqual(journal.first?.id, upload.sending.id)
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(try XCTUnwrap(journal.last)), saved)
+        XCTAssertFalse(try Self.entryTitles(in: upload.remote.currentBytes, password: fixturePassword).contains("Uploading"))
+    }
+
     /// The response can also arrive while a save is still uploading. Nothing
     /// shows the save yet, so Sync Now must wait it out and ask again rather
     /// than merge the older revision ahead of the save's own, which would
@@ -2215,8 +2433,8 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertEqual(marker.marker.predecessorOperationID, first.id)
         XCTAssertEqual(marker.marker.expectedRev, reference.expectedCloudRevision)
         XCTAssertEqual(refreshRecorder.references.count, 2)
-        XCTAssertEqual(vm.cloudSyncOutcome, .updateWaitsForSave)
-        XCTAssertNotNil(vm.saveConflict)
+        XCTAssertEqual(vm.cloudSyncOutcome, .uploadsPending, "Remote bytes still at the saves' base are no conflict")
+        XCTAssertNil(vm.saveConflict)
         XCTAssertEqual(vm.openTimeSHA512, FileDigest.sha512(saved))
         XCTAssertTrue(entryTitles(in: vm).isSuperset(of: ["Saved Mid-Sync", "Late Edit"]))
         XCTAssertTrue(try Self.entryTitles(in: saved, password: fixturePassword).isSuperset(of: ["Saved Mid-Sync", "Late Edit"]))
@@ -2597,6 +2815,207 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertFalse(vm.hasPendingCloudUploads)
     }
 
+    func testAutoFillEntryReachesTheOpenSessionOnceItsUploadDrains() async throws {
+        let openedData = try fixtureData()
+        let reference = try makeStoredManualReference()
+        try DatabaseListStore.cacheDatabaseCopy(openedData, for: reference)
+        let remote = InMemoryRemoteProvider(bytes: openedData, rev: "rev-A")
+        let vm = makeViewModelOnTheRealCache(reference: reference, remote: remote)
+        defer { vm.lock() }
+        await vm.unlock(password: fixturePassword)
+        XCTAssertEqual(vm.state, .unlocked)
+
+        var phase = "autofill-save"
+        do {
+        try await saveThroughAutoFill(title: "Created in AutoFill", reference: reference)
+        phase = "first-delivery"
+        try await deliverPendingUploads(for: reference, to: remote)
+        XCTAssertTrue(try Self.entryTitles(in: remote.currentBytes, password: fixturePassword).contains("Created in AutoFill"))
+        XCTAssertFalse(entryTitles(in: vm).contains("Created in AutoFill"))
+
+        let adopted = await vm.adoptChangedCloudCacheIfPossible()
+
+        XCTAssertTrue(adopted)
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertTrue(entryTitles(in: vm).contains("Created in AutoFill"))
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        XCTAssertEqual(vm.openTimeSHA512, FileDigest.sha512(try Data(contentsOf: cacheURL)))
+        let unchanged = await vm.adoptChangedCloudCacheIfPossible()
+        XCTAssertFalse(unchanged, "An unchanged cache must not be parsed again")
+
+        // The next app save builds on the AutoFill change instead of conflicting with it.
+        phase = "app-edit"
+        try vm.applyEntryEdit(.createEntry(parentGroupID: XCTUnwrap(vm.visibleRootGroupID),
+            draft: EntryDraftPayload(title: "Saved in App", password: "p")))
+        phase = "app-save"
+        try await vm.save()
+        XCTAssertNil(vm.saveConflict)
+        phase = "second-delivery"
+        try await deliverPendingUploads(for: reference, to: remote)
+        phase = "remote-titles"
+        XCTAssertTrue(try Self.entryTitles(in: remote.currentBytes, password: fixturePassword)
+            .isSuperset(of: ["Created in AutoFill", "Saved in App"]))
+        } catch {
+            XCTFail("\(phase): \(error)")
+            throw error
+        }
+    }
+
+    func testSessionStoreAdoptsTheAutoFillEntryWhenTheDrainReportsTheDatabase() async throws {
+        let openedData = try fixtureData()
+        let reference = try makeStoredManualReference()
+        try DatabaseListStore.cacheDatabaseCopy(openedData, for: reference)
+        let remote = InMemoryRemoteProvider(bytes: openedData, rev: "rev-A")
+        let vm = makeViewModelOnTheRealCache(reference: reference, remote: remote)
+        defer { vm.lock() }
+        let store = DatabaseSessionStore()
+        store.adopt(vm)
+        await vm.unlock(password: fixturePassword)
+        try await saveThroughAutoFill(title: "Created in AutoFill", reference: reference)
+
+        store.refreshPendingUploads(for: [reference.id])
+
+        for _ in 0..<300 where !entryTitles(in: vm).contains("Created in AutoFill") {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(entryTitles(in: vm).contains("Created in AutoFill"))
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertTrue(vm.hasPendingCloudUploads, "The change is open here but still queued for upload")
+    }
+
+    func testSyncNowWithAQueuedAutoFillChangeReportsItWaitingInsteadOfAConflict() async throws {
+        let openedData = try fixtureData()
+        let reference = try makeStoredManualReference()
+        try DatabaseListStore.cacheDatabaseCopy(openedData, for: reference)
+        let remote = InMemoryRemoteProvider(bytes: openedData, rev: "rev-A")
+        let vm = makeViewModelOnTheRealCache(reference: reference, remote: remote)
+        defer { vm.lock() }
+        await vm.unlock(password: fixturePassword)
+        try await saveThroughAutoFill(title: "Created in AutoFill", reference: reference)
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let autoFillBytes = try Data(contentsOf: cacheURL)
+
+        await vm.syncCloudNow()
+
+        XCTAssertNil(vm.saveConflict, "A queued upload on an unchanged cloud copy is not a conflict")
+        XCTAssertEqual(vm.cloudSyncOutcome, .uploadsPending)
+        XCTAssertTrue(entryTitles(in: vm).contains("Created in AutoFill"))
+        XCTAssertEqual(try Data(contentsOf: cacheURL), autoFillBytes)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 1)
+        XCTAssertEqual(remote.currentBytes, openedData)
+        XCTAssertTrue(CloudSyncControls.showsWarning(for: vm))
+        XCTAssertFalse(CloudSyncControls.showsPendingUploadDetail(for: vm), "The result already says it is waiting")
+        try await deliverPendingUploads(for: reference, to: remote)
+        XCTAssertEqual(remote.currentBytes, autoFillBytes)
+    }
+
+    func testSyncNowHandsAQueuedAutoFillChangeToTheDrainerAndOpensIt() async throws {
+        let openedData = try fixtureData()
+        let reference = try makeStoredManualReference()
+        try DatabaseListStore.cacheDatabaseCopy(openedData, for: reference)
+        let remote = InMemoryRemoteProvider(bytes: openedData, rev: "rev-A")
+        let vm = makeViewModelOnTheRealCache(reference: reference, remote: remote)
+        defer { vm.lock() }
+        vm.pendingUploadDrain = { [unowned self] reference in
+            try? await self.deliverPendingUploads(for: reference, to: remote)
+        }
+        await vm.unlock(password: fixturePassword)
+        try await saveThroughAutoFill(title: "Created in AutoFill", reference: reference)
+
+        await vm.syncCloudNow()
+
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertEqual(vm.cloudSyncOutcome, .updated)
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
+        XCTAssertTrue(try Self.entryTitles(in: remote.currentBytes, password: fixturePassword).contains("Created in AutoFill"))
+        XCTAssertTrue(entryTitles(in: vm).contains("Created in AutoFill"))
+        XCTAssertFalse(vm.hasPendingCloudUploads)
+    }
+
+    func testChangedCacheNeverReplacesUnsavedWork() async throws {
+        let openedData = try fixtureData()
+        let reference = try makeStoredManualReference()
+        try DatabaseListStore.cacheDatabaseCopy(openedData, for: reference)
+        let remote = InMemoryRemoteProvider(bytes: openedData, rev: "rev-A")
+        let vm = makeViewModelOnTheRealCache(reference: reference, remote: remote)
+        defer { vm.lock() }
+        await vm.unlock(password: fixturePassword)
+        try await saveThroughAutoFill(title: "Created in AutoFill", reference: reference)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: XCTUnwrap(vm.visibleRootGroupID),
+            draft: EntryDraftPayload(title: "Unsaved", password: "p")))
+
+        let adopted = await vm.adoptChangedCloudCacheIfPossible()
+
+        XCTAssertFalse(adopted)
+        XCTAssertTrue(vm.isDirty)
+        XCTAssertTrue(vm.currentRootGroup?.allEntries.contains { $0.title == "Unsaved" } == true)
+        XCTAssertFalse(vm.currentRootGroup?.allEntries.contains { $0.title == "Created in AutoFill" } == true)
+    }
+
+    /// Saves a new entry the way the AutoFill extension does: into the shared
+    /// cached copy, queueing its upload.
+    private func saveThroughAutoFill(title: String, reference: DatabaseReference) async throws {
+        let stored = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        let cacheData = try Data(contentsOf: DatabaseListStore.cacheLocation(for: stored))
+        let key = try KDBXTestFixture.test.compositeKey(in: Bundle(for: Self.self))
+        let sessionKey = SymmetricKey(size: .bits256)
+        let parsed = try KDBXParser.parseWithMetaAndHeader(data: cacheData, compositeKey: key, sessionKey: sessionKey)
+        var environment = AutoFillSaveCoordinator.Environment.live
+        environment.populateCredentialStore = { _, _ in }
+        let result = try await AutoFillSaveCoordinator.saveNewEntry(
+            draftPayload: EntryDraftPayload(title: title, username: "autofill", password: "secret", url: "https://example.com"),
+            reference: stored, rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey,
+            compositeKey: key, openTimeSHA512: FileDigest.sha512(cacheData), environment: environment)
+        guard case .saved = result else {
+            XCTFail("The AutoFill save must land in the cache with a queued upload: \(result)")
+            throw SaveError.saveContextUnavailable
+        }
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 1)
+    }
+
+    private func deliverPendingUploads(for reference: DatabaseReference, to remote: InMemoryRemoteProvider) async throws {
+        var delivery = CloudDatabaseSaver.Environment.live
+        delivery.beginBackgroundTask = { _ in .invalid }
+        delivery.endBackgroundTask = { _ in }
+        delivery.getMetadata = { _ in remote.currentMetadata }
+        delivery.downloadRemoteData = { _ in remote.currentBytes }
+        delivery.upload = { _, data, rev, _ in try remote.store(data, expectedRev: rev) }
+        for marker in try PendingUploadQueue.readJournal(for: reference.id) {
+            let stored = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+            guard case .saved? = try await CloudDatabaseSaver.deliver(marker, reference: stored, environment: delivery) else {
+                XCTFail("The queued upload must deliver")
+                throw SaveError.saveContextUnavailable
+            }
+        }
+    }
+
+    func testNothingNewerWhileChangesWaitIsNotCalledUpToDate() async throws {
+        let openedData = try fixtureData()
+        let pending = PendingFlag(true)
+        let vm = makeViewModel(
+            reference: try makeStoredManualReference(),
+            openedData: openedData,
+            cloudRefreshOperation: { reference, _ in
+                Self.resolution(reference, data: openedData, status: .current)
+            },
+            pendingUploadMarkerCheck: { _ in pending.value }
+        )
+        await vm.unlock(password: fixturePassword)
+
+        await vm.syncCloudNow()
+
+        XCTAssertEqual(vm.cloudSyncOutcome, .upToDate)
+        let headline = String(localized: "No newer copy on \(CloudProviderKind.dropbox.displayName).")
+        XCTAssertEqual(vm.cloudSyncOutcomeMessage, headline)
+        XCTAssertEqual(CloudSyncControls.title(for: vm), headline)
+        XCTAssertTrue(CloudSyncControls.showsPendingUploadDetail(for: vm))
+
+        pending.value = false
+        await vm.syncCloudNow()
+        XCTAssertEqual(vm.cloudSyncOutcomeMessage, DatabaseViewModel.CloudSyncOutcome.upToDate.message)
+        XCTAssertFalse(CloudSyncControls.showsWarning(for: vm))
+    }
+
     func testSettingThePolicyFromTheSessionPersistsIt() async throws {
         let reference = try makeStoredManualReference()
         let vm = makeViewModel(reference: reference, openedData: try fixtureData())
@@ -2627,6 +3046,8 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertEqual(vm.cloudSyncBannerText, CloudSyncResolution.offlineCachedBannerMessage)
         XCTAssertTrue(CloudSyncControls.showsWarning(for: vm))
         XCTAssertEqual(CloudSyncControls.title(for: vm), CloudSyncResolution.offlineCachedBannerMessage)
+        XCTAssertEqual(CloudSyncControls.title(for: vm, compact: true), CloudSyncResolution.offlineCachedBannerMessage,
+            "A failed check keeps its full wording in the root row")
     }
 
     func testSyncShortcutSurvivesChangingPolicyAfterACheckedOpen() async throws {
@@ -2773,6 +3194,59 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private struct HeldUpload {
+        let vm: DatabaseViewModel
+        let reference: DatabaseReference
+        let cacheURL: URL
+        let remote: InMemoryRemoteProvider
+        let sending: PendingUploadQueue.StoredMarker
+        let gate: SaveGate
+        let delivery: Task<CloudDatabaseSaver.PendingUploadPushResult?, Error>
+    }
+
+    /// A session on the real cache whose saved "Uploading" entry is being delivered by
+    /// the production journal delivery, held inside the provider upload; `endsUncertain` loses its response.
+    private func startHeldUpload(endsUncertain: Bool = false) async throws -> HeldUpload {
+        let openedData = try fixtureData()
+        let reference = try makeStoredManualReference()
+        try DatabaseListStore.cacheDatabaseCopy(openedData, for: reference)
+        let remote = InMemoryRemoteProvider(bytes: openedData, rev: "rev-A")
+        let vm = makeViewModelOnTheRealCache(reference: reference, remote: remote)
+        await vm.unlock(password: fixturePassword)
+        XCTAssertEqual(vm.state, .unlocked)
+        let parent = try XCTUnwrap(vm.visibleRootGroup?.id)
+        try vm.applyEntryEdit(.createEntry(parentGroupID: parent, draft: EntryDraftPayload(title: "Uploading", password: "p")))
+        try await vm.save()
+        XCTAssertFalse(vm.isDirty)
+        let sending = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
+
+        let gate = SaveGate()
+        var environment = CloudDatabaseSaver.Environment.live
+        environment.beginBackgroundTask = { _ in .invalid }
+        environment.endBackgroundTask = { _ in }
+        environment.getMetadata = { _ in remote.currentMetadata }
+        environment.downloadRemoteData = { _ in remote.currentBytes }
+        environment.upload = { _, data, expectedRev, _ in
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+            if endsUncertain { throw CloudProviderError.networkUnavailable }
+            return try remote.store(data, expectedRev: expectedRev)
+        }
+        let deliveryEnvironment = environment
+        let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        let delivery = Task { try await CloudDatabaseSaver.deliver(sending, reference: current, environment: deliveryEnvironment) }
+        await gate.waitUntilStarted()
+        return HeldUpload(vm: vm, reference: reference, cacheURL: DatabaseListStore.cacheLocation(for: reference),
+                          remote: remote, sending: sending, gate: gate, delivery: delivery)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where condition() == false {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(condition(), "Timed out waiting for the condition")
+    }
 
     private func makeViewModel(
         reference: DatabaseReference,

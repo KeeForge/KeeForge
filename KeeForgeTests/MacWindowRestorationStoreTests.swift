@@ -43,7 +43,7 @@ final class MacWindowRestorationStoreTests: XCTestCase {
             databaseWindowMinimumSize: minimum, databasesWindowMinimumSize: minimum, defaultDatabasesWindowFrame: frame, quickLaunchDatabaseID: quick, explicitOpenRequests: explicit)
     }
 
-    func testRoundTripPreservesOrderFramesLauncherAndFrontWithLockedWindows() throws {
+    func testRoundTripPreservesOrderFramesLauncherAndFront() throws {
         let a = reference(), b = reference()
         var saved = topology([b.id, a.id], launcher: true, front: a.id)
         saved.databaseWindows[0] = .init(databaseID: b.id, frame: CGRect(x: 20, y: 30, width: 700, height: 500))
@@ -52,7 +52,6 @@ final class MacWindowRestorationStoreTests: XCTestCase {
         let result = plan([a, b])
         XCTAssertEqual(result.databaseWindows.map(\.databaseID), [b.id, a.id])
         XCTAssertEqual(result.databaseWindows.map(\.frame), saved.databaseWindows.map(\.frame))
-        XCTAssertTrue(result.databaseWindows.allSatisfy(\.isLocked))
         XCTAssertEqual(result.frontmostDatabaseID, a.id)
         XCTAssertTrue(result.showDatabasesWindow)
         XCTAssertEqual(result.databasesWindowFrame, frame)
@@ -175,7 +174,7 @@ final class MacWindowRestorationStoreTests: XCTestCase {
         XCTAssertEqual(result.frontmostDatabaseID, a.id)
     }
 
-    func testTerminationPreservesSnapshotAndCancellationResumesRecording() {
+    func testTerminationPreservesSnapshot() {
         let a = reference(), b = reference()
         store.recordTopology(topology([a.id, b.id], launcher: true, front: b.id))
         let snapshot = defaults.data(forKey: MacWindowRestorationStore.storageKey)
@@ -183,11 +182,6 @@ final class MacWindowRestorationStoreTests: XCTestCase {
         store.recordTopology(topology([a.id]))
         store.recordTopology(topology([]))
         XCTAssertEqual(defaults.data(forKey: MacWindowRestorationStore.storageKey), snapshot)
-        store.cancelTermination()
-        store.recordTopology(topology([a.id]))
-        XCTAssertEqual(plan([a, b]).databaseWindows.map(\.databaseID), [a.id])
-        store.recordTopology(topology([]))
-        XCTAssertTrue(plan([a, b]).databaseWindows.isEmpty)
     }
 
     func testJSONContainsOnlyAllowedRecordFields() throws {

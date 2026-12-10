@@ -26,7 +26,7 @@ final class MacPasswordImportSheet: NSObject {
             destinationGroupID: destination ?? session.workspaceRootGroupID ?? UUID(),
             duplicateCandidates: { [weak session] in session?.importDuplicateCandidates ?? [] },
             importOperation: { [weak session] drafts, group in
-                guard let session, MacWorkspaceCommands(session: session, presentation: presentation).canImportPasswords else {
+                guard let session, MacWorkspaceCommands(session: session, presentation: presentation).canRunPasswordImport else {
                     throw DatabaseViewModel.PasswordImportFailure.sessionUnavailable
                 }
                 return try await session.importEntries(drafts, into: group)
@@ -62,7 +62,7 @@ final class MacPasswordImportSheet: NSObject {
     private var isCurrent: Bool { !ended && session.state == .unlocked && session.lockCycleID == cycle }
 
     private var canImportIntoSession: Bool {
-        isCurrent && MacWorkspaceCommands(session: session, presentation: presentation).canImportPasswords
+        isCurrent && MacWorkspaceCommands(session: session, presentation: presentation).canRunPasswordImport
     }
 
     private func update() {
@@ -209,7 +209,7 @@ private struct MacPasswordImportForm: View {
             }
         }
         .disabled(model.isLoading || model.isImporting ||
-                  (model.summary == nil && !MacWorkspaceCommands(session: session, presentation: presentation).canImportPasswords))
+                  (model.summary == nil && !MacWorkspaceCommands(session: session, presentation: presentation).canRunPasswordImport))
     }
 
     private func caption(_ text: LocalizedStringKey) -> some View { Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }

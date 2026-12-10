@@ -51,7 +51,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
                 XCTFail("Lost acknowledgement cannot settle or be retried internally")
             } catch { XCTAssertNil(error as? CloudUploadFailure, "Post-dispatch uncertainty is not rejection proof") }
             let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
             XCTAssertNotNil(retained.marker.uploadAttemptID)
             XCTAssertFalse(retained.marker.attemptIsFenced == true)
             let before = probe.puts
@@ -59,7 +59,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTAssertEqual(before.first?.value(forHTTPHeaderField: "If-Match"),
                 scenario.0 <= OneDriveCloudProvider.simpleUploadByteLimit && scenario.1 ? "base-rev" : nil)
             for _ in 0..<2 {
-                guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+                guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
                     return XCTFail("An unresolved attempt must remain retained")
                 }
             }
@@ -92,11 +92,11 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTFail("Expected current-request rejection")
         } catch let failure as CloudUploadFailure { XCTAssertEqual(failure.outcome, .uncertain) }
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
         XCTAssertFalse(retained.marker.attemptIsFenced == true)
         XCTAssertEqual(probe.puts.count, 1)
         XCTAssertEqual(probe.acceptedBytes, context.payload)
-        guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+        guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
             return XCTFail("An unobserved commit cannot be retried")
         }
         XCTAssertEqual(probe.puts.count, 1)
@@ -153,6 +153,33 @@ final class OneDriveCloudProviderTests: XCTestCase {
         XCTAssertEqual(probe.puts.count, 2)
         XCTAssertEqual(probe.sessionStatusReads, 1)
         XCTAssertEqual(probe.conflictBehavior, "fail")
+    }
+
+    func testCreateNameConflictAtSessionSetupIsProvenWithoutContent() async throws {
+        let probe = OneDriveHTTPProbe(firstFailure: nil, sessionConflict: true)
+        defer { probe.close() }
+        do {
+            _ = try await probe.provider().createFile(accountId: "probe", path: "/probe.kdbx", data: Data([1, 2, 3]), progress: { _ in })
+            XCTFail("Expected a name conflict")
+        } catch let failure as CloudUploadFailure {
+            XCTAssertEqual(failure.outcome, .rejected)
+            XCTAssertEqual(failure.underlying, .conflict(remoteRev: nil))
+        }
+        XCTAssertEqual(probe.conflictBehavior, "fail")
+        XCTAssertTrue(probe.puts.isEmpty)
+    }
+
+    func testCreateConflictAfterContentStaysUnproven() async throws {
+        let probe = OneDriveHTTPProbe(firstFailure: 412)
+        defer { probe.close() }
+        do {
+            _ = try await probe.provider().createFile(accountId: "probe", path: "/probe.kdbx", data: Data([1, 2, 3]), progress: { _ in })
+            XCTFail("Expected a conflict")
+        } catch {
+            XCTAssertNil(error as? CloudUploadFailure, "A conflict after content was sent may be our own commit")
+            guard case .conflict? = error as? CloudProviderError else { return XCTFail("Expected .conflict, got \(error)") }
+        }
+        XCTAssertEqual(probe.puts.count, 1)
     }
 
     func testReplacementChunkSuccessCrossesBoundaryWithoutRetries() async throws {
@@ -347,177 +374,41 @@ final class OneDriveCloudProviderTests: XCTestCase {
 
     // MARK: - Simple-upload threshold
 
-    func testSimpleUploadUsedJustBelowLimit() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldUseSimpleUpload(
-                byteCount: OneDriveCloudProvider.simpleUploadByteLimit - 1
-            )
-        )
+    func testSimpleUploadThresholdIsFourMebibytesInclusive() {
+        let limit = OneDriveCloudProvider.simpleUploadByteLimit
+        XCTAssertEqual(limit, 4 * 1_024 * 1_024)
+        XCTAssertTrue(OneDriveCloudProvider.shouldUseSimpleUpload(byteCount: limit - 1))
+        XCTAssertTrue(OneDriveCloudProvider.shouldUseSimpleUpload(byteCount: limit))
+        XCTAssertFalse(OneDriveCloudProvider.shouldUseSimpleUpload(byteCount: limit + 1))
     }
 
-    func testSimpleUploadUsedExactlyAtLimit() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldUseSimpleUpload(
-                byteCount: OneDriveCloudProvider.simpleUploadByteLimit
-            )
-        )
-    }
+    // MARK: - Upload-session and general request retry policy
 
-    func testSimpleUploadNotUsedJustAboveLimit() {
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldUseSimpleUpload(
-                byteCount: OneDriveCloudProvider.simpleUploadByteLimit + 1
-            )
-        )
-    }
-
-    func testSimpleUploadLimitIsFourMebibytes() {
-        XCTAssertEqual(OneDriveCloudProvider.simpleUploadByteLimit, 4 * 1_024 * 1_024)
-    }
-
-    // MARK: - Upload-session retry policy
-
-    func testRetriesSpuriousInvalidRequest() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: 1
-            )
-        )
+    func testUploadSessionCreationRetriesSpuriousInvalidRequestOnly() {
+        XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidRequest", attempt: 1))
         // Graph is inconsistent about casing on this code.
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidrequest",
-                attempt: 1
-            )
-        )
+        XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidrequest", attempt: 1))
+        XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidRequest", attempt: 2))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "invalidRequest", attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 503, errorCode: nil, attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts + 1))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: "quotaLimitReached", attempt: 1))
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: 400, errorCode: nil, attempt: 1))
     }
 
-    func testDoesNotRetryOtherBadRequests() {
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "quotaLimitReached",
-                attempt: 1
-            )
-        )
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: nil,
-                attempt: 1
-            )
-        )
-    }
-
-    func testRetriesThrottlingAndServerErrors() {
+    func testGeneralAndSessionRetryPolicyCoversTransientAndDeterministicStatuses() {
         for statusCode in [429, 500, 502, 503, 504, 599] {
-            XCTAssertTrue(
-                OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                    statusCode: statusCode,
-                    errorCode: nil,
-                    attempt: 1
-                ),
-                "HTTP \(statusCode) should be retried"
-            )
+            XCTAssertTrue(OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1), "HTTP \(statusCode) should be retried")
+            XCTAssertTrue(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: statusCode, errorCode: nil, attempt: 1), "HTTP \(statusCode) session creation should be retried")
         }
-    }
-
-    func testNeverRetriesDeterministicFailures() {
-        for statusCode in [401, 403, 404, 409, 412] {
-            XCTAssertFalse(
-                OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                    statusCode: statusCode,
-                    errorCode: "invalidRequest",
-                    attempt: 1
-                ),
-                "HTTP \(statusCode) must surface immediately"
-            )
-        }
-    }
-
-    func testAttemptCapStopsAtThreeTotalAttempts() {
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: 1
-            )
-        )
-        XCTAssertTrue(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: 2
-            )
-        )
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 400,
-                errorCode: "invalidRequest",
-                attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts
-            )
-        )
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                statusCode: 503,
-                errorCode: nil,
-                attempt: OneDriveCloudProvider.uploadSessionCreationMaxAttempts + 1
-            )
-        )
-    }
-
-    // MARK: - General request retry policy
-
-    // Every operation, not just `createUploadSession`, now retries the
-    // transient set. A single 503 used to fail a whole save.
-
-    func testGeneralRequestsRetryThrottlingAndServerErrors() {
-        for statusCode in [429, 500, 502, 503, 504] {
-            XCTAssertTrue(
-                OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1),
-                "HTTP \(statusCode) should be retried"
-            )
-        }
-    }
-
-    func testGeneralRequestsNeverRetryDeterministicFailures() {
-        // Includes 412: retrying a precondition failure would paper over a
-        // genuine remote change instead of surfacing the conflict.
+        // Includes 412: retrying a precondition failure would paper over a genuine remote change.
         for statusCode in [400, 401, 403, 404, 409, 412, 416] {
-            XCTAssertFalse(
-                OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1),
-                "HTTP \(statusCode) must surface immediately"
-            )
+            XCTAssertFalse(OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1), "HTTP \(statusCode) must surface immediately")
+            if statusCode != 400 {
+                XCTAssertFalse(OneDriveCloudProvider.shouldRetryUploadSessionCreation(statusCode: statusCode, errorCode: "invalidRequest", attempt: 1), "HTTP \(statusCode) session creation must surface immediately")
+            }
         }
-    }
-
-    func testGeneralRequestsStopAtThreeTotalAttempts() {
-        XCTAssertTrue(OneDriveCloudProvider.shouldRetryRequest(statusCode: 503, attempt: 1))
         XCTAssertTrue(OneDriveCloudProvider.shouldRetryRequest(statusCode: 503, attempt: 2))
-        XCTAssertFalse(
-            OneDriveCloudProvider.shouldRetryRequest(
-                statusCode: 503,
-                attempt: OneDriveCloudProvider.requestMaxAttempts
-            )
-        )
-    }
-
-    func testSessionCreationRetryReusesTheGeneralPolicyOutsideBadRequests() {
-        // The spurious-400 rule is the only difference between the two.
-        for statusCode in [401, 403, 404, 409, 412, 429, 500, 503] {
-            XCTAssertEqual(
-                OneDriveCloudProvider.shouldRetryUploadSessionCreation(
-                    statusCode: statusCode,
-                    errorCode: "invalidRequest",
-                    attempt: 1
-                ),
-                OneDriveCloudProvider.shouldRetryRequest(statusCode: statusCode, attempt: 1),
-                "HTTP \(statusCode) should follow the shared policy"
-            )
-        }
+        XCTAssertFalse(OneDriveCloudProvider.shouldRetryRequest(statusCode: 503, attempt: OneDriveCloudProvider.requestMaxAttempts))
     }
 
     // MARK: - Chunk retry policy
@@ -842,6 +733,7 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
     private let firstFailure: Int?
     private let dropsResponse: Bool
     private let commitBeforeFailure: Bool
+    private let sessionConflict: Bool
     private var failed = false
     private var requests: [URLRequest] = []
     private var accepted = Data()
@@ -853,10 +745,11 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
     var sessionStatusReads: Int { lock.withLock { statusReads } }
     var conflictBehavior: String? { lock.withLock { behavior } }
 
-    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false) {
+    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false, sessionConflict: Bool = false) {
         self.firstFailure = firstFailure
         self.dropsResponse = dropsResponse
         self.commitBeforeFailure = commitBeforeFailure
+        self.sessionConflict = sessionConflict
         OneDriveProbeURLProtocol.install(self)
     }
 
@@ -891,6 +784,7 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
             if request.httpMethod == "POST" {
                 let json = try JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: Any]
                 behavior = (json?["item"] as? [String: Any])?["@microsoft.graph.conflictBehavior"] as? String
+                if sessionConflict { return (409, Data(#"{"error":{"code":"nameAlreadyExists"}}"#.utf8)) }
                 return (200, Data("{\"uploadUrl\":\"https://\(host)/session\"}".utf8))
             }
             if request.httpMethod == "PUT" {

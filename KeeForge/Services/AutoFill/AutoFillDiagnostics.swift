@@ -36,22 +36,6 @@ enum AutoFillDiagnostics {
         queue.async { append(line) }
     }
 
-    /// Folds a log an earlier build wrote at the container root (which
-    /// devicectl cannot read) into the `Library` location. App launch calls
-    /// this so breadcrumbs recorded before the move stay retrievable.
-    static func migrateLegacyLogLocation() {
-        queue.async {
-            let fileManager = FileManager.default
-            let legacy = AppGroupContainer.url.appendingPathComponent("autofill-diagnostics.log")
-            guard fileManager.fileExists(atPath: legacy.path) else { return }
-            let url = fileURL
-            var combined = (try? Data(contentsOf: legacy)) ?? Data()
-            combined.append((try? Data(contentsOf: url)) ?? Data())
-            try? combined.write(to: url, options: .atomic)
-            try? fileManager.removeItem(at: legacy)
-        }
-    }
-
     private static func append(_ line: String) {
         let url = fileURL
         guard let data = line.data(using: .utf8) else { return }
@@ -69,6 +53,5 @@ enum AutoFillDiagnostics {
     }
     #else
     static func log(_ event: @autoclosure () -> String) {}
-    static func migrateLegacyLogLocation() {}
     #endif
 }

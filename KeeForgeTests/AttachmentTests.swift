@@ -13,8 +13,8 @@ final class AttachmentTests: XCTestCase {
         let unprotectedRaw = Data([0x00]) + Data("plain-bytes".utf8)
         let pool = BinaryPool(rawFields: [protectedRaw, unprotectedRaw])
 
-        XCTAssertEqual(pool.count, 2)
-        XCTAssertFalse(pool.isEmpty)
+        XCTAssertEqual(pool.rawFields.count, 2)
+        XCTAssertFalse(pool.rawFields.isEmpty)
 
         let protectedItem = try XCTUnwrap(pool[0])
         XCTAssertTrue(protectedItem.isProtected)
@@ -135,7 +135,7 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(reparsedHistoryEntry.attachments.map(\.ref), [1])
 
         let pool = BinaryPool(rawFields: reparsed.header.innerHeaderBinaryFields)
-        XCTAssertEqual(pool.count, 2)
+        XCTAssertEqual(pool.rawFields.count, 2)
 
         let protectedItem = try XCTUnwrap(pool[0])
         XCTAssertTrue(protectedItem.isProtected)
@@ -182,7 +182,7 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(savedEntry.attachments, reparsedEntry.attachments)
 
         let poolAfterSave = BinaryPool(rawFields: reparsedAfterSave.header.innerHeaderBinaryFields)
-        XCTAssertEqual(poolAfterSave.count, 2)
+        XCTAssertEqual(poolAfterSave.rawFields.count, 2)
         XCTAssertEqual(poolAfterSave[0]?.data, Data("protected-attachment-bytes".utf8))
         XCTAssertEqual(poolAfterSave[1]?.data, Data("plain-attachment-bytes".utf8))
     }
@@ -230,10 +230,15 @@ final class AttachmentTests: XCTestCase {
             draft: payload(for: entry, attachments: [.new(name: "first.bin", data: Data("first".utf8))])
         ))
         let updated = try XCTUnwrap(draft.rootGroup.allEntries.first { $0.id == entry.id })
+        XCTAssertEqual(updated.attachments.map(\.name), ["first.bin"])
+        let draftPool = BinaryPool(rawFields: try XCTUnwrap(draft.binaryPoolFields))
+        XCTAssertEqual(draftPool[updated.attachments[0].ref]?.data, Data("first".utf8))
 
         let reparsed = try fixture.writeAndReparse(draft)
         let saved = try XCTUnwrap(reparsed.rootGroup.allEntries.first { $0.id == entry.id })
         XCTAssertEqual(saved.attachments, updated.attachments)
+        let savedPool = BinaryPool(rawFields: reparsed.header.innerHeaderBinaryFields)
+        XCTAssertEqual(savedPool[saved.attachments[0].ref]?.data, Data("first".utf8))
         XCTAssertEqual(saved.unknownXML, updated.unknownXML)
         XCTAssertEqual(saved.customFields, updated.customFields)
     }
@@ -338,6 +343,8 @@ final class AttachmentTests: XCTestCase {
         }
 
         let removed = try poolless.apply(.updateEntry(entryID: entry.id, draft: payload(for: entry, attachments: [])))
+        let updated = try XCTUnwrap(removed.rootGroup.allEntries.first { $0.id == entry.id })
+        XCTAssertTrue(updated.attachments.isEmpty)
         XCTAssertNil(removed.binaryPoolFields)
     }
 
@@ -605,6 +612,5 @@ final class AttachmentTests: XCTestCase {
         )
 
         XCTAssertTrue(reparsed.header.innerHeaderBinaryFields.isEmpty)
-        XCTAssertTrue(BinaryPool(rawFields: reparsed.header.innerHeaderBinaryFields).isEmpty)
     }
 }

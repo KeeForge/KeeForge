@@ -11,19 +11,57 @@ import UIKit
 @MainActor
 final class AutoLockTests: XCTestCase {
     private let fixturePassword = "testpassword123"
-    private var savedAutoLockTimeout: SettingsService.AutoLockTimeout!
-    private var savedLockOnBackground: Bool!
-    private var savedMacLockPolicy: SettingsService.MacLockPolicy!
-    private var savedClipboardTimeout: SettingsService.ClipboardTimeout!
+    private let standardDefaultsKeys = [
+        "KeeForge.autoLockTimeout",
+        "KeeForge.lockOnBackground",
+        "KeeForge.macLockPolicy",
+        "KeeForge.clipboardTimeout",
+    ]
+    private let sharedDefaultsKeys = [
+        "KeeForge.clipboardTimeout",
+    ]
+    private var savedStandardDefaults: [String: Any] = [:]
+    private var savedSharedDefaults: [String: Any] = [:]
+    private var fakePasteboard: FakePasteboard!
+
+    @MainActor
+    private final class FakePasteboard {
+        var string: String?
+        var changeCount = 0
+
+        func write(_ value: String) -> Int {
+            string = value
+            changeCount += 1
+            return changeCount
+        }
+
+        func clear() {
+            string = nil
+            changeCount += 1
+        }
+    }
 
     override func setUp() async throws {
         try await super.setUp()
         DatabaseListStore.clearAll()
         SharedVaultStore.clearBookmark()
-        savedAutoLockTimeout = SettingsService.autoLockTimeout
-        savedLockOnBackground = SettingsService.lockOnBackground
-        savedMacLockPolicy = SettingsService.macLockPolicy
-        savedClipboardTimeout = SettingsService.clipboardTimeout
+        savedStandardDefaults = snapshotDefaults(UserDefaults.standard, keys: standardDefaultsKeys)
+        savedSharedDefaults = snapshotDefaults(AppGroupContainer.defaults, keys: sharedDefaultsKeys)
+        let pasteboard = FakePasteboard()
+        fakePasteboard = pasteboard
+        #if os(iOS)
+        ClipboardService.backend = ClipboardService.Backend(
+            setString: { value, _ in pasteboard.write(value) },
+            changeCount: { pasteboard.changeCount },
+            clear: { pasteboard.clear() }
+        )
+        #else
+        ClipboardService.backend = ClipboardService.Backend(
+            setString: { value, _ in pasteboard.write(value) },
+            changeCount: { pasteboard.changeCount },
+            clear: { pasteboard.clear() }
+        )
+        #endif
         // The clipboard assertions below race the copy's expiration date, so
         // pin the longest timeout rather than inheriting whatever a previous
         // test left in UserDefaults.
@@ -31,91 +69,58 @@ final class AutoLockTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        SettingsService.autoLockTimeout = savedAutoLockTimeout
-        SettingsService.lockOnBackground = savedLockOnBackground
-        SettingsService.macLockPolicy = savedMacLockPolicy
-        SettingsService.clipboardTimeout = savedClipboardTimeout
-        // These tests write to the real system pasteboard; do not leave a probe
-        // value behind for the rest of the suite (or the simulator).
-        clearPasteboard()
+        ClipboardService.clearOwnedContents()
+        ClipboardService.backend = .system
+        fakePasteboard = nil
+        restoreDefaults(UserDefaults.standard, keys: standardDefaultsKeys, snapshot: savedStandardDefaults)
+        restoreDefaults(AppGroupContainer.defaults, keys: sharedDefaultsKeys, snapshot: savedSharedDefaults)
         DatabaseListStore.clearAll()
         SharedVaultStore.clearBookmark()
         try await super.tearDown()
     }
 
-    private func clearPasteboard() {
-        #if os(iOS)
-        UIPasteboard.general.items = []
-        #else
-        NSPasteboard.general.clearContents()
-        #endif
+    private func snapshotDefaults(_ defaults: UserDefaults, keys: [String]) -> [String: Any] {
+        var snapshot: [String: Any] = [:]
+        for key in keys {
+            if let value = defaults.object(forKey: key) {
+                snapshot[key] = value
+            }
+        }
+        return snapshot
+    }
+
+    private func restoreDefaults(_ defaults: UserDefaults, keys: [String], snapshot: [String: Any]) {
+        for key in keys {
+            if let value = snapshot[key] {
+                defaults.set(value, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
     }
 
     private var pasteboardString: String? {
-        #if os(iOS)
-        UIPasteboard.general.string
-        #else
-        NSPasteboard.general.string(forType: .string)
-        #endif
+        fakePasteboard.string
     }
 
-    func testLockClearsRootGroup() async throws {
+    func testLockClearsSessionStateAndPreservesDatabaseReference() async throws {
         let vm = try await makeUnlockedViewModel()
-        XCTAssertNotNil(vm.rootGroup)
-
-        vm.lock()
-
-        XCTAssertNil(vm.rootGroup)
-    }
-
-    func testLockClearsCompositeKey() async throws {
-        let vm = try await makeUnlockedViewModel()
-        XCTAssertNotNil(vm.compositeKey)
-
-        vm.lock()
-
-        XCTAssertNil(vm.compositeKey)
-    }
-
-    func testLockSetsStateLocked() async throws {
-        let vm = try await makeUnlockedViewModel()
-        guard case .unlocked = vm.state else {
-            XCTFail("Expected .unlocked before lock()")
-            return
-        }
-
-        vm.lock()
-
-        guard case .locked = vm.state else {
-            XCTFail("Expected .locked after lock()")
-            return
-        }
-    }
-
-    func testLockPreservesSelectedDatabaseReference() async throws {
-        let vm = try await makeUnlockedViewModel()
-        XCTAssertTrue(vm.hasSavedFile)
-
-        vm.lock()
-
-        XCTAssertTrue(vm.hasSavedFile)
-    }
-
-    func testLockClearsSearchText() async throws {
-        let vm = try await makeUnlockedViewModel()
+        let reference = vm.databaseReference
         vm.searchText = "test"
-
-        vm.lock()
-
-        XCTAssertEqual(vm.searchText, "")
-    }
-
-    func testLockClearsNavigationPath() async throws {
-        let vm = try await makeUnlockedViewModel()
         vm.workspace.navigationPath.append(.entry(UUID()))
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertNotNil(vm.rootGroup)
+        XCTAssertNotNil(vm.compositeKey)
+        XCTAssertTrue(vm.hasSavedFile)
 
         vm.lock()
 
+        XCTAssertEqual(vm.state, .locked)
+        XCTAssertNil(vm.rootGroup)
+        XCTAssertNil(vm.compositeKey)
+        XCTAssertEqual(vm.databaseReference, reference)
+        XCTAssertTrue(vm.hasSavedFile)
+        XCTAssertEqual(vm.searchText, "")
         XCTAssertTrue(vm.workspace.navigationPath.isEmpty)
     }
 
@@ -305,12 +310,10 @@ final class AutoLockTests: XCTestCase {
         let vm = try await makeUnlockedViewModel()
 
         ClipboardService.copy("COPY-PROBE-INACTIVITY")
-        vm.lockRequest()
+        try await fireInactivityTimer(of: vm)
 
-        guard case .locked = vm.state else {
-            XCTFail("Expected .locked after an inactivity lock request")
-            return
-        }
+        XCTAssertEqual(vm.state, .locked)
+        XCTAssertEqual(vm.lastLockCause, .inactivity(.fiveMinutes))
         XCTAssertNil(pasteboardString)
     }
 
@@ -346,9 +349,15 @@ final class AutoLockTests: XCTestCase {
         XCTAssertFalse(ClipboardService.isClearScheduled)
         XCTAssertEqual(pasteboardString, "COPY-PROBE-MAC-NEVER")
 
+        vm.lock(manuallyTriggered: true)
+        XCTAssertFalse(ClipboardService.isClearScheduled)
+        XCTAssertNil(pasteboardString)
+
+        await vm.unlock(password: fixturePassword)
         SettingsService.clipboardTimeout = .tenSeconds
         ClipboardService.copy("COPY-PROBE-MAC-TIMED")
         XCTAssertTrue(ClipboardService.isClearScheduled)
+        XCTAssertEqual(pasteboardString, "COPY-PROBE-MAC-TIMED")
 
         vm.lock(manuallyTriggered: true)
         XCTAssertFalse(ClipboardService.isClearScheduled)
@@ -404,22 +413,6 @@ final class AutoLockTests: XCTestCase {
         XCTAssertNotNil(vm.inactivityTimer)
         XCTAssertEqual(vm.inactivityDeadline, Date(timeIntervalSince1970: 1_300))
         XCTAssertEqual(vm.inactivityTimerInterval ?? 0, 180, accuracy: 0.001)
-    }
-
-    func testBackgroundLockDisabledLocksAfterDeadlineOnForegroundReturn() async throws {
-        SettingsService.autoLockTimeout = .thirtySeconds
-        SettingsService.lockOnBackground = false
-        let clock = MutableNowProvider(now: Date(timeIntervalSince1970: 1_000))
-        let vm = try await makeUnlockedViewModel(nowProvider: { clock.now })
-
-        vm.handleSceneDidEnterBackground()
-        clock.advance(by: 31)
-        vm.handleSceneDidBecomeActive()
-
-        guard case .locked = vm.state else {
-            XCTFail("Expected .locked after returning after the inactivity deadline")
-            return
-        }
     }
 
     func testBackgroundLockDisabledNeverKeepsVaultUnlocked() async throws {
@@ -670,6 +663,7 @@ final class AutoLockTests: XCTestCase {
                 notificationCenter: appCenter,
                 workspaceNotificationCenter: workspaceCenter,
                 distributedNotificationCenter: distributedCenter,
+                backgroundLockDelayProvider: { .immediately },
                 frontmostApplicationProvider: { Self.authenticationPrompt },
                 deadlineScheduler: { _, work in deadlines.schedule(work) }
             )

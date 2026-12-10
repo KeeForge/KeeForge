@@ -138,6 +138,11 @@ jobs:
           xcrun simctl boot "$UDID" || true
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
+      # GCC_OPTIMIZATION_LEVEL=s optimizes only C (Argon2, Twofish), as in
+      # tests.yml's unit-tests. Debug's -O0 runs the fixtures' real KDF about
+      # 4-6x slower; at -O0 the unit lane spent 122 of its 148 minutes in
+      # tests (run 48396572628) against 27 for the same tests in unit-tests.
+      # Swift stays -Onone, so testability is unchanged.
       - name: Build for testing
         run: |
           mkdir -p build
@@ -147,6 +152,7 @@ jobs:
             -scheme "$SCHEME" \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -skipPackagePluginValidation \
+            GCC_OPTIMIZATION_LEVEL=s \
             >"$log" 2>&1; then
             tail -n 200 "$log"
             exit 1

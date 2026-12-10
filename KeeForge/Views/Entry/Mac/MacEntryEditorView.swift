@@ -112,11 +112,21 @@ struct MacEntryEditorView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("entry-edit.unavailable")
             }
-            MacDetailCard {
-                usernameRow
-                passwordRow
-                websiteRows
-                verificationCodeRows
+            if form.offersTemplates || form.showsLoginFields {
+                MacDetailCard {
+                    if form.offersTemplates {
+                        templateRow
+                    }
+                    if form.showsLoginFields {
+                        usernameRow
+                        passwordRow
+                        websiteRows
+                        verificationCodeRows
+                    }
+                }
+            }
+            if leadsWithTemplateFields {
+                customFieldsCard
             }
             MacDetailCard {
                 notesRow
@@ -124,14 +134,8 @@ struct MacEntryEditorView: View {
                 groupRow
                 expiryRow
             }
-            if form.customFields.isEmpty == false {
-                MacDetailCard {
-                    ForEach(Array(form.customFields.enumerated()), id: \.element.id) { index, field in
-                        customFieldRow(field, index: index)
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text("Custom Fields"))
+            if leadsWithTemplateFields == false {
+                customFieldsCard
             }
             if form.attachments.isEmpty == false {
                 MacDetailCard {
@@ -201,7 +205,7 @@ struct MacEntryEditorView: View {
     @ViewBuilder
     private var headerIcon: some View {
         if case .edit(let entryID) = form.mode, let entry = viewModel.entry(withID: entryID) {
-            FaviconView(url: entry.url, iconID: entry.iconID, size: MacDetailMetrics.headerIconSize,
+            FaviconView(entry: entry, size: MacDetailMetrics.headerIconSize,
                         customIconData: viewModel.customIconData(for: entry))
                 .accessibilityHidden(true)
         } else {
@@ -227,14 +231,22 @@ struct MacEntryEditorView: View {
     // MARK: - Main card
 
     private var usernameRow: some View {
-        MacDetailRow(label: String(localized: "Username"), isFirst: true) {
-            TextField("Username", text: $form.username)
-                .textFieldStyle(.roundedBorder)
-                .labelsHidden()
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("entry-edit.username-field")
+        MacDetailRow(label: String(localized: "Username"), isFirst: form.offersTemplates == false) {
+            if form.isProtected(.username) {
+                MacEditorSecretField(
+                    title: String(localized: "Username"), text: $form.username,
+                    isVisible: session.masks(.username) == false, identifier: "entry-edit.username-field"
+                )
+            } else {
+                TextField("Username", text: $form.username)
+                    .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("entry-edit.username-field")
+            }
         } trailing: {
-            EmptyView()
+            standardFieldRevealButton(.username, title: String(localized: "Username"),
+                                      identifier: "entry-edit.username-visibility-button")
         }
     }
 
@@ -271,15 +283,23 @@ struct MacEntryEditorView: View {
     private var websiteRows: some View {
         MacDetailRow(label: String(localized: "Website"), alignsTop: true) {
             VStack(alignment: .leading, spacing: 6) {
-                TextField("Website", text: $form.url)
-                    .textFieldStyle(.roundedBorder)
-                    .labelsHidden()
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("entry-edit.url-field")
+                if form.isProtected(.url) {
+                    MacEditorSecretField(
+                        title: String(localized: "Website"), text: $form.url,
+                        isVisible: session.masks(.url) == false, identifier: "entry-edit.url-field"
+                    )
+                } else {
+                    TextField("Website", text: $form.url)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("entry-edit.url-field")
+                }
                 if form.additionalURLs.isEmpty { addURLLink }
             }
         } trailing: {
-            EmptyView()
+            standardFieldRevealButton(.url, title: String(localized: "Website"),
+                                      identifier: "entry-edit.url-visibility-button")
         }
         ForEach(Array(form.additionalURLs.enumerated()), id: \.element.id) { index, additionalURL in
             additionalURLRow(additionalURL, index: index, isLast: index == form.additionalURLs.count - 1)
@@ -429,18 +449,46 @@ struct MacEntryEditorView: View {
 
     private var notesRow: some View {
         MacDetailRow(label: String(localized: "Notes"), isFirst: true, minHeight: 80, alignsTop: true) {
-            TextEditor(text: $form.notes)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(4)
-                .frame(minHeight: 62)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
-                .accessibilityLabel(Text("Notes"))
-                .accessibilityIdentifier("entry-edit.notes-field")
+            if session.masks(.notes) {
+                // A masked multi-line field cannot be edited in place, so the value stays out until revealed.
+                Text(verbatim: PasswordVisualStyle.concealedText)
+                    .font(.body.monospaced())
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(Text("Notes"))
+                    .accessibilityIdentifier("entry-edit.notes-field")
+            } else {
+                notesEditor
+            }
         } trailing: {
-            EmptyView()
+            standardFieldRevealButton(.notes, title: String(localized: "Notes"),
+                                      identifier: "entry-edit.notes-visibility-button")
         }
+    }
+
+    /// The eye of a protected standard field; nothing for an unprotected one.
+    @ViewBuilder
+    private func standardFieldRevealButton(_ field: ProtectedStandardField, title: String, identifier: String) -> some View {
+        if form.isProtected(field) {
+            let isVisible = session.masks(field) == false
+            MacDetailIconButton(systemImage: isVisible ? "eye.slash" : "eye", label: revealLabel(title, isVisible: isVisible)) {
+                session.toggleStandardFieldVisibility(field)
+            }
+            .disabled(session.isAuthenticating)
+            .accessibilityIdentifier(identifier)
+        }
+    }
+
+    private var notesEditor: some View {
+        TextEditor(text: $form.notes)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .frame(minHeight: 62)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
+            .accessibilityLabel(Text("Notes"))
+            .accessibilityIdentifier("entry-edit.notes-field")
     }
 
     private var tagsRow: some View {
@@ -498,6 +546,42 @@ struct MacEntryEditorView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("entry-edit.tag-suggestions")
+        }
+    }
+
+    /// A template's own fields are what the entry is for, so they come right after the first card.
+    private var leadsWithTemplateFields: Bool {
+        form.template.fields.isEmpty == false
+    }
+
+    @ViewBuilder
+    private var customFieldsCard: some View {
+        if form.customFields.isEmpty == false {
+            MacDetailCard {
+                ForEach(Array(form.customFields.enumerated()), id: \.element.id) { index, field in
+                    customFieldRow(field, index: index)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text("Custom Fields"))
+        }
+    }
+
+    private var templateRow: some View {
+        MacDetailRow(label: String(localized: "Type"), isFirst: true) {
+            Picker("Type", selection: Binding(
+                get: { form.template },
+                set: { form.applyTemplate($0) }
+            )) {
+                ForEach(EntryTemplate.allCases) { template in
+                    Text(template.displayName).tag(template)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("entry-edit.template")
+        } trailing: {
+            EmptyView()
         }
     }
 
