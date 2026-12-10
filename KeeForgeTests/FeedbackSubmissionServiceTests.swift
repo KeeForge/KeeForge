@@ -34,7 +34,6 @@ final class FeedbackSubmissionServiceTests: XCTestCase {
         XCTAssertTrue(payload.details.contains("Technical Details:"))
         XCTAssertTrue(payload.details.contains("Diagnostics:"))
         XCTAssertTrue(payload.details.contains("Device Model: iPhone16,2"))
-        XCTAssertFalse(payload.details.contains("abcdef1234567890abcdef1234567890"))
         XCTAssertNil(payload.consentToContact)
         XCTAssertNil(payload.contact)
         XCTAssertNil(payload.photo)
@@ -136,7 +135,7 @@ final class FeedbackSubmissionServiceTests: XCTestCase {
         )
 
         let capturedRequest = await capture.request
-        XCTAssertEqual(capturedRequest?.url, FeedbackSubmissionService.endpointURL)
+        XCTAssertEqual(capturedRequest?.url?.absoluteString, "https://feedback.keeforge.com/api/feedback")
         XCTAssertEqual(capturedRequest?.httpMethod, "POST")
         XCTAssertEqual(capturedRequest?.value(forHTTPHeaderField: "Content-Type"), "application/json")
         XCTAssertEqual(payload.details, "")

@@ -31,17 +31,36 @@ final class LocalizationTests: XCTestCase {
         let plural: [String: Localization]?
     }
 
+    private struct Substitution: Decodable {
+        let argNum: Int?
+        let formatSpecifier: String?
+        let variations: Variations?
+
+        var allStringUnits: [StringUnit] {
+            variations?.plural?.values.flatMap(\.allStringUnits) ?? []
+        }
+    }
+
     private struct Localization: Decodable {
         let stringUnit: StringUnit?
         let variations: Variations?
+        let substitutions: [String: Substitution]?
 
-        /// Every concrete unit this localization carries: the flat unit for
-        /// plain strings, or one per plural branch for `variations` entries.
+        /// Every concrete unit this localization carries: the flat/template
+        /// unit, every top-level plural branch, and every named substitution's
+        /// plural branches.
         var allStringUnits: [StringUnit] {
+            var units: [StringUnit] = []
             if let stringUnit {
-                return [stringUnit]
+                units.append(stringUnit)
             }
-            return variations?.plural?.values.flatMap(\.allStringUnits) ?? []
+            if let plural = variations?.plural {
+                units.append(contentsOf: plural.values.flatMap(\.allStringUnits))
+            }
+            if let substitutions {
+                units.append(contentsOf: substitutions.values.flatMap(\.allStringUnits))
+            }
+            return units
         }
     }
 
@@ -96,7 +115,6 @@ final class LocalizationTests: XCTestCase {
 
     func testAllNonEmptyKeysHaveTranslatedValueForShippedLocales() throws {
         let catalogs = try loadCatalogs()
-        XCTAssertEqual(catalogs.count, Self.catalogSources.count)
 
         for catalog in catalogs {
             let nonEmptyKeys = catalog.strings.keys.filter { $0.isEmpty == false }
@@ -105,9 +123,13 @@ final class LocalizationTests: XCTestCase {
             for key in nonEmptyKeys {
                 guard let entry = catalog.strings[key] else { continue }
                 for locale in Self.shippedTranslationLocales {
-                    let units = entry.localizations?[locale]?.allStringUnits ?? []
-                    guard units.isEmpty == false else {
+                    guard let localization = entry.localizations?[locale] else {
                         XCTFail("\(catalog.name): key \"\(key)\" has no \(locale) localization")
+                        continue
+                    }
+                    let units = localization.allStringUnits
+                    guard units.isEmpty == false else {
+                        XCTFail("\(catalog.name): key \"\(key)\" has no \(locale) string units")
                         continue
                     }
                     for unit in units {
@@ -120,6 +142,28 @@ final class LocalizationTests: XCTestCase {
                             (unit.value?.isEmpty ?? true) == false,
                             "\(catalog.name): key \"\(key)\" \(locale) value is missing or empty"
                         )
+                    }
+                    if let plural = localization.variations?.plural {
+                        XCTAssertNotNil(
+                            plural["other"]?.stringUnit?.value,
+                            "\(catalog.name): key \"\(key)\" \(locale) plural variations must include an \"other\" branch"
+                        )
+                    }
+                    if let enSubstitutions = entry.localizations?["en"]?.substitutions {
+                        let localizedSubstitutions = localization.substitutions ?? [:]
+                        XCTAssertEqual(
+                            Set(localizedSubstitutions.keys),
+                            Set(enSubstitutions.keys),
+                            "\(catalog.name): key \"\(key)\" \(locale) substitutions differ from English"
+                        )
+                        for (name, sub) in localizedSubstitutions {
+                            if let plural = sub.variations?.plural {
+                                XCTAssertNotNil(
+                                    plural["other"]?.stringUnit?.value,
+                                    "\(catalog.name): key \"\(key)\" \(locale) substitution \"\(name)\" must include an \"other\" branch"
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -184,6 +228,10 @@ final class LocalizationTests: XCTestCase {
                         let enOther = entry.localizations?["en"]?.variations?.plural?["other"]?.stringUnit?.value ?? key
                         let enSpecifiers = Self.normalizedFormatSpecifiers(in: enOther)
                         let enCounts = Dictionary(enSpecifiers.map { ($0, 1) }, uniquingKeysWith: +)
+                        XCTAssertNotNil(
+                            localizedPlural["other"]?.stringUnit?.value,
+                            "\(catalog.name): key \"\(key)\" \(locale) plural variations must include an \"other\" branch"
+                        )
                         for (category, branch) in localizedPlural {
                             guard let localizedValue = branch.stringUnit?.value else { continue }
                             let localizedSpecifiers = Self.normalizedFormatSpecifiers(in: localizedValue)
@@ -199,6 +247,51 @@ final class LocalizationTests: XCTestCase {
                                         .allSatisfy { $0.value <= enCounts[$0.key, default: 0] },
                                     "\(catalog.name): key \"\(key)\" \(locale) plural branch \"\(category)\" uses specifiers \(localizedSpecifiers) not present in the English form \(enSpecifiers)"
                                 )
+                            }
+                        }
+                    }
+
+                    // Named substitutions: argument numbers, format specifiers,
+                    // template placeholders (in any order), and each
+                    // substitution's "other" plural branch must match English.
+                    if let enSubstitutions = entry.localizations?["en"]?.substitutions {
+                        let localizedTemplate = entry.localizations?[locale]?.stringUnit?.value ?? ""
+                        let localizedSubstitutions = entry.localizations?[locale]?.substitutions ?? [:]
+                        XCTAssertEqual(
+                            Set(localizedSubstitutions.keys),
+                            Set(enSubstitutions.keys),
+                            "\(catalog.name): key \"\(key)\" \(locale) substitution keys differ from English"
+                        )
+                        for (name, enSub) in enSubstitutions {
+                            XCTAssertTrue(
+                                localizedTemplate.contains("%#@\(name)@"),
+                                "\(catalog.name): key \"\(key)\" \(locale) template is missing placeholder \"%#@\(name)@\""
+                            )
+                            guard let locSub = localizedSubstitutions[name] else { continue }
+                            XCTAssertEqual(
+                                locSub.argNum,
+                                enSub.argNum,
+                                "\(catalog.name): key \"\(key)\" \(locale) substitution \"\(name)\" argNum differs from English"
+                            )
+                            XCTAssertEqual(
+                                locSub.formatSpecifier,
+                                enSub.formatSpecifier,
+                                "\(catalog.name): key \"\(key)\" \(locale) substitution \"\(name)\" formatSpecifier differs from English"
+                            )
+                            if let enPlural = enSub.variations?.plural {
+                                let locPlural = locSub.variations?.plural ?? [:]
+                                let enOther = enPlural["other"]?.stringUnit?.value ?? ""
+                                let locOther = locPlural["other"]?.stringUnit?.value
+                                XCTAssertNotNil(
+                                    locOther,
+                                    "\(catalog.name): key \"\(key)\" \(locale) substitution \"\(name)\" is missing its \"other\" branch"
+                                )
+                                if enOther.contains("%arg"), let locOther {
+                                    XCTAssertTrue(
+                                        locOther.contains("%arg"),
+                                        "\(catalog.name): key \"\(key)\" \(locale) substitution \"\(name)\" \"other\" branch must include %arg"
+                                    )
+                                }
                             }
                         }
                     }

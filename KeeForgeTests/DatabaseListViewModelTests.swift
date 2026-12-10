@@ -35,7 +35,10 @@ final class DatabaseListViewModelTests: XCTestCase {
         XCTAssertEqual(outcome, .saved)
     }
     private let autoFillSuiteName = "DatabaseListViewModelTests.AutoFill"
-    private let macAppSuggestionSuiteName = "DatabaseListViewModelTests.MacAppSuggestion"
+    private var macAppSuggestionSuiteName: String!
+    private var macAppSuggestionDefaults: UserDefaults!
+    private var originalMacAppSuggestionDefaults: UserDefaults!
+    private var originalIsiOSAppOnMac: (@Sendable () -> Bool)!
 
     override func setUp() async throws {
         try await super.setUp()
@@ -46,8 +49,11 @@ final class DatabaseListViewModelTests: XCTestCase {
         SettingsService.showDatabaseUsageStats = true
         AutoFillStatusService.defaults = UserDefaults(suiteName: autoFillSuiteName)!
         AutoFillStatusService.resetForTesting()
-        MacAppSuggestionService.defaults = UserDefaults(suiteName: macAppSuggestionSuiteName)!
-        MacAppSuggestionService.resetForTesting()
+        macAppSuggestionSuiteName = "DatabaseListViewModelTests.MacAppSuggestion.\(UUID().uuidString)"
+        macAppSuggestionDefaults = UserDefaults(suiteName: macAppSuggestionSuiteName)!
+        originalMacAppSuggestionDefaults = MacAppSuggestionService.defaults
+        originalIsiOSAppOnMac = MacAppSuggestionService.isiOSAppOnMac
+        MacAppSuggestionService.defaults = macAppSuggestionDefaults
         await resetCredentialIdentityStoreState()
     }
 
@@ -60,8 +66,8 @@ final class DatabaseListViewModelTests: XCTestCase {
         AutoFillStatusService.resetForTesting()
         AutoFillStatusService.defaults = .standard
         UserDefaults.standard.removePersistentDomain(forName: autoFillSuiteName)
-        MacAppSuggestionService.resetForTesting()
-        MacAppSuggestionService.defaults = .standard
+        MacAppSuggestionService.isiOSAppOnMac = originalIsiOSAppOnMac
+        MacAppSuggestionService.defaults = originalMacAppSuggestionDefaults
         UserDefaults.standard.removePersistentDomain(forName: macAppSuggestionSuiteName)
         await resetCredentialIdentityStoreState()
         try await super.tearDown()
@@ -1230,6 +1236,7 @@ final class DatabaseListViewModelTests: XCTestCase {
 
         XCTAssertFalse(viewModel.shouldShowMacAppSuggestion)
         XCTAssertTrue(MacAppSuggestionService.isDismissed)
+        XCTAssertTrue(macAppSuggestionDefaults.bool(forKey: "KeeForge.macAppSuggestion.dismissed"))
         XCTAssertFalse(DatabaseListViewModel().shouldShowMacAppSuggestion)
     }
 

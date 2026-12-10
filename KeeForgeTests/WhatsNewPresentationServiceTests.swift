@@ -250,8 +250,7 @@ final class WhatsNewPresentationServiceTests: XCTestCase {
             WhatsNewCatalog.release(version: "1.11.0", platform: .iOS)
         )
 
-        XCTAssertFalse(release.features.contains { $0.id == "french-localization" })
-        XCTAssertFalse(release.features.contains { $0.id == "spanish-localization" })
+        XCTAssertFalse(release.features.contains { $0.id == "french-spanish-localization" })
     }
 
     func testUITestingCanSuppressOrForcePresentation() {
