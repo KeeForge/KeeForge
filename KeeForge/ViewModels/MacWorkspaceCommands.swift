@@ -36,8 +36,11 @@ struct MacWorkspaceCommands {
     }
 
     /// Import outranks every other window sheet, so it waits until none is up rather than ending one.
-    var canImportPasswords: Bool {
-        guard let session = unfrozen, !presentation.hasWorkspaceSheet else { return false }
+    var canImportPasswords: Bool { !presentation.passwordImport && canRunPasswordImport }
+
+    /// The open Import sheet's own check: what File ▸ Import Passwords… needs, apart from its own request.
+    var canRunPasswordImport: Bool {
+        guard let session = unfrozen, !presentation.hasSheetOtherThanImport else { return false }
         return !session.isReadOnly && !session.isSaving
     }
 
