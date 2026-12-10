@@ -146,7 +146,6 @@ final class CredentialMatcherTests: XCTestCase {
         XCTAssertEqual(matches.possible.map(\.id), [live.id])
     }
 
-    #if os(macOS)
     func testExpandedSearchOffersHostlessEntriesWithoutRepeatingPossibleMatches() {
         let sibling = makeEntry(title: "Sibling", url: "https://other.cvmd.com.ar")
         let hostless = makeEntry(title: "No URL", url: "")
@@ -177,6 +176,7 @@ final class CredentialMatcherTests: XCTestCase {
         XCTAssertEqual(searched.entries.map(\.id), [entry.id])
     }
 
+    #if os(macOS)
     func testAddWebsiteMenuItemNamesTheHostOnlyForEntriesWithoutIt() {
         let addition = AutoFillURLAddition(host: "login.example.com", url: "https://login.example.com") { _ in }
         let bank = makeEntry(title: "Bank", url: "https://bank.test")

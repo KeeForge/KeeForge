@@ -28,6 +28,7 @@ final class FakeCredentialIdentityStore: CredentialIdentityStoreProviding, @unch
     private var _onMutation: (@Sendable () -> Void)?
     private var _onEnumerate: (@Sendable () -> Void)?
     private var _enumerationError: CredentialIdentityStoreReadError?
+    private var _writeError: (any Error)?
     private var _stalledCapabilitiesReads = 0
     private var _activeMutations = 0
     private var _maxConcurrentMutations = 0
@@ -75,6 +76,13 @@ final class FakeCredentialIdentityStore: CredentialIdentityStoreProviding, @unch
     var onMutation: (@Sendable () -> Void)? {
         get { lock.withLock { _onMutation } }
         set { lock.withLock { _onMutation = newValue } }
+    }
+
+    /// When set, `replaceCredentialIdentities` and `saveCredentialIdentities`
+    /// record the call and throw this error instead of mutating `stored`.
+    var writeError: (any Error)? {
+        get { lock.withLock { _writeError } }
+        set { lock.withLock { _writeError = newValue } }
     }
 
     /// Invoked inside `credentialIdentities()` after the enumeration
@@ -130,19 +138,22 @@ final class FakeCredentialIdentityStore: CredentialIdentityStoreProviding, @unch
     func replaceCredentialIdentities(_ identities: [any ASCredentialIdentity]) async throws {
         await beginMutation()
         defer { endMutation() }
-        let hook = lock.withLock {
+        let (hook, error): ((@Sendable () -> Void)?, (any Error)?) = lock.withLock {
             _calls.append("replaceCredentialIdentities")
+            if let error = _writeError { return (_onMutation, error) }
             _stored = identities
-            return _onMutation
+            return (_onMutation, nil)
         }
         hook?()
+        if let error { throw error }
     }
 
     func saveCredentialIdentities(_ identities: [any ASCredentialIdentity]) async throws {
         await beginMutation()
         defer { endMutation() }
-        let hook = lock.withLock {
+        let (hook, error): ((@Sendable () -> Void)?, (any Error)?) = lock.withLock {
             _calls.append("saveCredentialIdentities")
+            if let error = _writeError { return (_onMutation, error) }
             // Append-or-overwrite: an incoming identity replaces a stored one
             // with the same identity key (type + record identifier + service
             // scope), mirroring the system store's save semantics closely
@@ -150,9 +161,10 @@ final class FakeCredentialIdentityStore: CredentialIdentityStoreProviding, @unch
             let incomingKeys = Set(identities.map(Self.identityKey))
             _stored.removeAll { incomingKeys.contains(Self.identityKey($0)) }
             _stored.append(contentsOf: identities)
-            return _onMutation
+            return (_onMutation, nil)
         }
         hook?()
+        if let error { throw error }
     }
 
     func removeCredentialIdentities(_ identities: [any ASCredentialIdentity]) async throws {

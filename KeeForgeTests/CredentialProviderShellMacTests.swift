@@ -60,8 +60,7 @@ final class CredentialProviderShellMacTests: XCTestCase {
         let (shell, spy) = makeShell()
         seedUnlockedVaultState(shell.coordinator)
 
-        // Simulates `viewDidDisappear` firing with no completion yet.
-        shell.cancelActiveRequestIfNeeded()
+        shell.viewDidDisappear()
 
         XCTAssertEqual(spy.cancelledError?.code, .userCanceled)
         assertCleanedUp(shell.coordinator)
@@ -93,7 +92,7 @@ final class CredentialProviderShellMacTests: XCTestCase {
         XCTAssertNotNil(spy.completedCredential, "a request naming its credential completes directly")
 
         // Window closes after the credential was already handed back.
-        shell.cancelActiveRequestIfNeeded()
+        shell.viewDidDisappear()
 
         XCTAssertNil(spy.cancelledError, "must not cancel a request that already completed")
     }

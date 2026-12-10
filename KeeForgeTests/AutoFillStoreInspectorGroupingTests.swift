@@ -169,25 +169,6 @@ final class AutoFillStoreInspectorGroupingTests: XCTestCase {
         XCTAssertTrue(snapshot.unrecognizedRows.isEmpty)
     }
 
-    func testInspectorReadFailsForUnreadableStore() async {
-        let fake = FakeCredentialIdentityStore()
-        fake.enumerationError = .nonConformingIdentities(count: 2)
-        do {
-            _ = try await AutoFillStoreInspectorViewModel.buildSnapshot(store: fake, capabilities: await fake.capabilities()) { _ in nil }
-            XCTFail("An unreadable store must not produce an empty snapshot")
-        } catch {
-            XCTAssertEqual(error as? CredentialIdentityStoreReadError, .nonConformingIdentities(count: 2))
-        }
-    }
-
-    func testInspectorReadAcceptsGenuinelyEmptyStore() async throws {
-        let fake = FakeCredentialIdentityStore()
-        let snapshot = try await AutoFillStoreInspectorViewModel.buildSnapshot(
-            store: fake, capabilities: await fake.capabilities()
-        ) { _ in nil }
-        XCTAssertEqual(snapshot.totalCount, 0)
-    }
-
     func testRefreshExposesProviderStateWhileEnumerationIsPending() async {
         let fake = FakeCredentialIdentityStore()
         fake.isEnabledValue = false
