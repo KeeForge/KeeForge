@@ -14,8 +14,9 @@ import XCTest
 final class InheritedTagsUITests: UnlockedDatabaseUITestCase {
     override var databaseFixtureName: String { "kitchen-sink" }
 
-    /// An entry with no tags of its own still explains its tag-browser hits.
-    func testEntryWithNoOwnTagsShowsItsGroupsTagsAsInheritedChips() {
+    /// An entry with no tags of its own shows its group's tags as inherited
+    /// chips (never own-tag chips), and tapping one opens that tag's entries.
+    func testEntryWithNoOwnTagsShowsAndOpensInheritedTagChips() {
         unlockSuccessfully()
         openFixtureEntry(groupName: "Projects", entryName: "Alpha Login")
 
@@ -31,20 +32,10 @@ final class InheritedTagsUITests: UnlockedDatabaseUITestCase {
                 "'\(tag)' comes from the group, so it must not draw an own-tag chip the Edit button implies is editable"
             )
         }
-    }
 
-    /// An inherited chip is the same shortcut its own-tag siblings are.
-    func testTappingAnInheritedTagChipOpensThatTagsEntries() {
-        unlockSuccessfully()
-        openFixtureEntry(groupName: "Projects", entryName: "Alpha Login")
-
-        let chip = inheritedTagChip("team")
-        XCTAssertTrue(
-            chip.waitForExistence(timeout: KeeForgeUITestCase.ciElementTimeout),
-            "Entry detail did not show the inherited 'team' chip"
-        )
-        XCTAssertTrue(revealElement(chip, in: scrollableContainer()), "Inherited tag chip was not reachable")
-        tapElement(chip)
+        let teamChip = inheritedTagChip("team")
+        XCTAssertTrue(revealElement(teamChip, in: scrollableContainer()), "Inherited tag chip was not reachable")
+        tapElement(teamChip)
 
         // `Beta Login` sits one group deeper and inherits `team` too, so
         // reaching it proves the tag's own list opened rather than the screen

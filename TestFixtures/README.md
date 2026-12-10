@@ -47,7 +47,7 @@ One `Union` group with three entries, publishing exactly 3 password and 1 one-ti
 | `Union Shop` | `union-shop-fixture.io` | |
 
 - Every service domain and username is disjoint from `test.kdbx`.
-- Bundled only into `KeeForgeUITests`, where the TOTP classes use it (`TOTPSmokeUITests`, `TOTPEnrollmentUITests`, `TOTPEnrollmentDeepLinkUITests`).
+- Bundled only into `KeeForgeUITests`, where the TOTP classes use it (`TOTPEnrollmentUITests`, `TOTPEnrollmentDeepLinkUITests`).
 - Built with `pykeepass` (`create_database`). There is no generator: regenerate by recreating the three entries with the same password.
 
 ### `autofill-store-alpha.kdbx` and `autofill-store-bravo.kdbx`

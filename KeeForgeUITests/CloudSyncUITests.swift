@@ -124,6 +124,11 @@ final class CloudUnlockSmokeUITests: CloudSyncBaseUITests {
 
         openDatabaseDetailsFromVault()
         openDatabaseDetailsPage(.cloudSync)
+        let syncNowButton = app.descendants(matching: .any).matching(identifier: "database-details.sync-now").firstMatch
+        XCTAssertTrue(
+            revealElement(syncNowButton, in: scrollableContainer()),
+            "The Cloud Sync page was missing 'database-details.sync-now'"
+        )
         let policy = app.switches["database-details.sync-on-open-toggle"]
         XCTAssertTrue(revealElement(policy, in: scrollableContainer()))
         XCTAssertEqual(policy.value as? String, "1")
@@ -178,29 +183,6 @@ final class CloudUnlockSmokeUITests: CloudSyncBaseUITests {
     private func waitUntilSyncSettles(_ progress: XCUIElement) -> Bool {
         let settled = NSPredicate { _, _ in progress.exists == false }
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 15) == .completed
-    }
-
-    func testSeededCloudDatabaseUnlocksViaMockProvider() {
-        unlockSuccessfully()
-
-        XCTAssertTrue(app.buttons["lock.button"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["vault.more"].exists)
-    }
-
-    func testCloudDatabaseDetailsOffersTheCloudSyncPage() {
-        unlockSuccessfully()
-
-        openDatabaseDetailsFromVault()
-
-        openDatabaseDetailsPage(.cloudSync)
-        for identifier in ["database-details.sync-on-open-toggle", "database-details.sync-now"] {
-            let element = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
-            XCTAssertTrue(
-                revealElement(element, in: scrollableContainer()),
-                "The Cloud Sync page was missing '\(identifier)'"
-            )
-        }
-        closeDatabaseDetails()
     }
 }
 

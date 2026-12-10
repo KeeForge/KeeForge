@@ -212,8 +212,6 @@ enum DatabaseListStore {
     /// Where a UI-test fixture database lands and how it is registered.
     /// Absent = the historical behavior: a per-launch tmp directory, registered.
     private enum UITestDatabaseDisposition: String, Decodable {
-        /// Top-level Documents file, registered (`isDocumentsResident == true`).
-        case documents
         /// Top-level Documents file, NOT registered — `DocumentsVaultScanner`
         /// must discover it through the normal launch scan.
         case documentsUnregistered = "documents-unregistered"
@@ -2490,11 +2488,6 @@ enum DatabaseListStore {
         switch payload.disposition {
         case nil:
             guard let url = writeUITestDatabase(data: data, requestedFilename: payload.filename) else {
-                return nil
-            }
-            return try? makeReference(from: url)
-        case .documents:
-            guard let url = writeUITestDocumentsDatabase(data: data, requestedFilename: payload.filename) else {
                 return nil
             }
             return try? makeReference(from: url)

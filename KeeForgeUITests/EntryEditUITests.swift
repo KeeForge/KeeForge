@@ -11,7 +11,6 @@ class EntryEditUITestCase: KeeForgeUITestCase {
 
     let createdEntryTitle = "AAA UI Created Entry"
     let generatedPasswordEntryTitle = "AAB Generated Password Entry"
-    let editedDiscordTitle = "Discord UI Edited"
     let firstConflictDiscordTitle = "Discord Conflict Pass 1"
     let secondConflictDiscordTitle = "Discord Conflict Pass 2"
 
@@ -780,8 +779,11 @@ final class EntryDeleteSmokeUITests: EntryEditUITestCase {
         unlockSuccessfully()
         openGroup(named: socialGroupName)
         revealContextMenuButton(rowNamed: discordEntryTitle, identifier: "entry-row.delete-context", preferredIdentifier: "entry.navlink").tap()
-        app.alerts.buttons["Delete"].tap()
+        let alertDeleteButton = app.alerts.buttons["Delete"]
+        XCTAssertTrue(alertDeleteButton.waitForExistence(timeout: 5))
+        alertDeleteButton.tap()
         waitForAutosaveAttempt()
+        XCTAssertFalse(entry(named: discordEntryTitle).exists)
         tapBackButton()
         selectDatabaseView(.recycleBin)
         XCTAssertTrue(revealElement(entry(named: discordEntryTitle)))
@@ -819,8 +821,11 @@ final class EntryDeleteSmokeUITests: EntryEditUITestCase {
     func testRestoreGroupReturnsItsSubtreeToOriginalParent() {
         unlockSuccessfully()
         revealContextMenuButton(rowNamed: workGroupName, identifier: "group-row.delete-context", preferredIdentifier: "group.navlink").tap()
-        app.alerts.buttons["Delete"].tap()
+        let alert = app.alerts["Delete Group?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Delete"].tap()
         waitForAutosaveAttempt()
+        XCTAssertFalse(group(named: workGroupName).exists)
         selectDatabaseView(.recycleBin)
         openGroup(named: workGroupName)
         revealContextMenuButton(rowNamed: "Internal", identifier: "group-row.restore-context", preferredIdentifier: "group.navlink").tap()
@@ -842,56 +847,6 @@ final class EntryDeleteSmokeUITests: EntryEditUITestCase {
         XCTAssertTrue(revealElement(group(named: "Internal")))
         openGroup(named: workGroupName)
         XCTAssertTrue(revealElement(entry(named: "Email")))
-    }
-
-    func testDeleteSocialTwitterSoftDeleteMovesToRecycleBin() {
-        unlockSuccessfully()
-
-        openGroup(named: socialGroupName)
-        let twitterEntry = entry(named: twitterEntryTitle)
-        XCTAssertTrue(revealElement(twitterEntry), "Twitter entry was not visible in Social")
-        twitterEntry.swipeLeft()
-
-        let deleteButton = app.buttons["entry-row.delete-swipe"]
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
-        deleteButton.tap()
-        app.alerts.buttons["Delete"].tap()
-        waitForAutosaveAttempt()
-
-        XCTAssertFalse(entry(named: twitterEntryTitle).exists)
-
-        tapBackButton()
-        selectDatabaseView(.recycleBin)
-        XCTAssertTrue(
-            revealElement(entry(named: twitterEntryTitle)),
-            "Twitter entry was not moved into the recycle bin"
-        )
-    }
-
-    func testContextMenuDeleteSocialDiscordSoftDeleteMovesToRecycleBin() {
-        unlockSuccessfully()
-
-        openGroup(named: socialGroupName)
-        let deleteButton = revealContextMenuButton(
-            rowNamed: discordEntryTitle,
-            identifier: "entry-row.delete-context",
-            preferredIdentifier: "entry.navlink"
-        )
-        deleteButton.tap()
-
-        let alertDeleteButton = app.alerts.buttons["Delete"]
-        XCTAssertTrue(alertDeleteButton.waitForExistence(timeout: 5))
-        alertDeleteButton.tap()
-        waitForAutosaveAttempt()
-
-        XCTAssertFalse(entry(named: discordEntryTitle).exists)
-
-        tapBackButton()
-        selectDatabaseView(.recycleBin)
-        XCTAssertTrue(
-            revealElement(entry(named: discordEntryTitle)),
-            "Discord entry was not moved into the recycle bin"
-        )
     }
 
     func testDeleteWorkGroupSoftDeleteMovesToRecycleBin() {
@@ -931,34 +886,15 @@ final class EntryDeleteSmokeUITests: EntryEditUITestCase {
         )
     }
 
-    func testContextMenuDeleteEmptyGroupSoftDeleteMovesToRecycleBin() {
-        unlockSuccessfully()
-
-        let deleteButton = revealContextMenuButton(
-            rowNamed: "Empty",
-            identifier: "group-row.delete-context",
-            preferredIdentifier: "group.navlink"
-        )
-        deleteButton.tap()
-
-        let alert = app.alerts["Delete Group?"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["Delete"].tap()
-        waitForAutosaveAttempt()
-
-        XCTAssertFalse(group(named: "Empty").exists)
-
-        selectDatabaseView(.recycleBin)
-        XCTAssertTrue(
-            revealElement(group(named: "Empty")),
-            "Empty group was not moved into the recycle bin"
-        )
-    }
-
     func testDeleteGroupInsideRecycleBinDeletesPermanently() {
         unlockSuccessfully()
 
         createRecycleBinByDeletingEmptyGroup()
+
+        // The bin is a view of its own, so the group list has no bin row that
+        // could offer to delete, edit, or move it.
+        XCTAssertTrue(revealElement(group(named: workGroupName)), "Root group list was not visible")
+        XCTAssertFalse(group(named: recycleBinGroupName).exists, "The recycle bin was listed as a group")
 
         selectDatabaseView(.recycleBin)
         let recycledEmptyGroup = group(named: "Empty")
@@ -973,17 +909,6 @@ final class EntryDeleteSmokeUITests: EntryEditUITestCase {
         waitForAutosaveAttempt()
 
         XCTAssertFalse(group(named: "Empty").exists)
-    }
-
-    /// The bin is a view of its own, so the group list has no bin row that
-    /// could offer to delete, edit, or move it.
-    func testRecycleBinIsNotListedAsAGroup() {
-        unlockSuccessfully()
-
-        createRecycleBinByDeletingEmptyGroup()
-
-        XCTAssertTrue(revealElement(group(named: workGroupName)), "Root group list was not visible")
-        XCTAssertFalse(group(named: recycleBinGroupName).exists, "The recycle bin was listed as a group")
     }
 
     func testEditorDeletePermanentlyDismissesEditorAndReturnsToGroupList() {
@@ -1065,6 +990,7 @@ final class EntryDeleteSmokeUITests: EntryEditUITestCase {
         rowDeleteButton.tap()
         app.alerts.buttons["Delete"].tap()
         waitForAutosaveAttempt()
+        XCTAssertFalse(entry(named: twitterEntryTitle).exists)
 
         tapBackButton()
         selectDatabaseView(.recycleBin)

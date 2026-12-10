@@ -233,6 +233,14 @@ final class TOTPEnrollmentUITests: TOTPEnrollmentUITestCase {
         unlockSuccessfully()
         openFixtureEntry(groupName: "Union", entryName: "Union News")
         assertDetailRendersCode(digits: 6)
+
+        let copyButton = app.buttons["entry.copy.totp"]
+        XCTAssertTrue(
+            revealElement(copyButton, in: scrollableContainer()),
+            "TOTP copy control was not visible"
+        )
+        XCTAssertTrue(copyButton.isHittable, "TOTP copy control should be hittable")
+
         openEditor()
 
         let removeButton = app.buttons["entry-edit.totp.remove"]
