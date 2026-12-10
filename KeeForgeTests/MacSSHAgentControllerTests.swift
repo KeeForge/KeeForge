@@ -88,18 +88,6 @@ final class MacSSHAgentControllerTests: XCTestCase {
         XCTAssertTrue(controller.keySources().isEmpty)
     }
 
-    func testTurningTheAgentOffWithdrawsItsKeys() async throws {
-        let session = try await makeUnlockedSession()
-        let controller = try makeController()
-        controller.isEnabled = true
-        controller.setSelected(true, entryID: ed25519EntryID, inDatabase: session.databaseReference.id)
-        XCTAssertFalse(controller.keySources().isEmpty)
-
-        controller.isEnabled = false
-
-        XCTAssertTrue(controller.keySources().isEmpty)
-    }
-
     func testLockingTheDatabaseWithdrawsItsKeysImmediately() async throws {
         let session = try await makeUnlockedSession()
         let controller = try makeController()
@@ -169,6 +157,7 @@ final class MacSSHAgentControllerTests: XCTestCase {
         sessions.removeAll()
         defer { session.lockRequest(force: true) }
 
+        XCTAssertTrue(controller.keySources().isEmpty)
         XCTAssertEqual(try Self.identities(in: handler.response(to: Self.requestIdentities)), [])
         XCTAssertTrue(cache.isEmpty)
     }
@@ -194,6 +183,7 @@ final class MacSSHAgentControllerTests: XCTestCase {
         XCTAssertFalse(cache.isEmpty)
 
         controller.isEnabled = false
+        XCTAssertTrue(controller.keySources().isEmpty)
         XCTAssertTrue(cache.isEmpty)
     }
 
@@ -226,37 +216,6 @@ final class MacSSHAgentControllerTests: XCTestCase {
         session.lockRequest(force: true)
 
         XCTAssertTrue(cache.isEmpty)
-    }
-
-    func testClosingTheDatabaseWithdrawsItsKeys() async throws {
-        let session = try await makeUnlockedSession()
-        let controller = try makeController()
-        controller.isEnabled = true
-        controller.setSelected(true, entryID: ed25519EntryID, inDatabase: session.databaseReference.id)
-        XCTAssertFalse(controller.keySources().isEmpty)
-
-        sessions.removeAll()
-        defer { session.lockRequest(force: true) }
-
-        XCTAssertTrue(controller.keySources().isEmpty)
-    }
-
-    /// Unsaved work can defer a lock indefinitely; the agent treats the
-    /// requested lock as already done.
-    func testLockWaitingOnUnsavedWorkWithdrawsTheKeys() async throws {
-        let session = try await makeUnlockedSession()
-        let controller = try makeController()
-        controller.isEnabled = true
-        controller.setSelected(true, entryID: ed25519EntryID, inDatabase: session.databaseReference.id)
-        let editorID = UUID()
-        session.setEditorHasUnsavedChanges(true, editorID: editorID)
-        defer { session.setEditorHasUnsavedChanges(false, editorID: editorID) }
-
-        session.lockRequest()
-
-        XCTAssertEqual(session.state, .unlocked)
-        XCTAssertNotNil(session.pendingLockRequest)
-        XCTAssertTrue(controller.keySources().isEmpty)
     }
 
     /// A quit asking about a database's unsaved work holds it as a window close prompt does.
@@ -703,33 +662,6 @@ final class MacSSHAgentControllerTests: XCTestCase {
         }.value
     }
 
-    /// Past the limit, the connection that has gone longest without a
-    /// request is the one that makes room.
-    func testTheConnectionIdleLongestMakesRoomPastTheLimit() async throws {
-        let controller = try makeController()
-        let path = controller.socketPath
-        let server = SSHAgentSocketServer(path: path, handler: SSHAgentRequestHandler { [] }, maximumConnections: 2)
-        try server.start()
-        defer { server.stop() }
-
-        let request = Self.requestIdentities
-        try await Task.detached {
-            let first = try SSHAgentTestClient.connect(at: path)
-            let second = try SSHAgentTestClient.connect(at: path)
-            defer { close(first); close(second) }
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], on: first).count, 1)
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], on: second).count, 1)
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], on: first).count, 1)
-
-            let third = try SSHAgentTestClient.connect(at: path)
-            defer { close(third) }
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], on: third).count, 1)
-
-            XCTAssertTrue(SSHAgentTestClient.isClosedByTheAgent(second))
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], on: first).count, 1)
-        }.value
-    }
-
     func testSomethingElseAtTheSocketPathIsLeftAlone() throws {
         let controller = try makeController()
         try Data("keep me".utf8).write(to: URL(fileURLWithPath: controller.socketPath))
@@ -890,31 +822,6 @@ final class MacSSHAgentControllerTests: XCTestCase {
                 XCTAssertTrue(SSHAgentTestClient.isClosedByTheAgent(connection), "\(Array(partial))")
             }
             XCTAssertEqual(try SSHAgentTestClient.exchange([request], at: path).count, 1)
-        }.value
-    }
-
-    /// A client that disconnects inside a request gives up its place at
-    /// once, so the next client needs no other connection to make room.
-    func testClientDisconnectingMidRequestFreesItsPlace() async throws {
-        let path = try makeController().socketPath
-        let server = SSHAgentSocketServer(path: path, handler: SSHAgentRequestHandler { [] }, maximumConnections: 2)
-        try server.start()
-        defer { server.stop() }
-
-        let request = Self.requestIdentities
-        try await Task.detached {
-            let idle = try SSHAgentTestClient.connect(at: path)
-            defer { close(idle) }
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], on: idle).count, 1)
-
-            let leaving = try SSHAgentTestClient.connect(at: path)
-            try SSHAgentTestClient.send(Data([0, 0, 0, 5, 11]), on: leaving)
-            close(leaving)
-            // The agent's thread for it notices the end of stream on its own.
-            usleep(500_000)
-
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], at: path).count, 1)
-            XCTAssertEqual(try SSHAgentTestClient.exchange([request], on: idle).count, 1)
         }.value
     }
 

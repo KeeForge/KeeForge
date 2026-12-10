@@ -108,6 +108,10 @@ final class BrowserBridgeProtocolTests: XCTestCase {
                 // An older app's hello has no feature list; the extension then offers neither generating nor saving.
                 if field == "features" {
                     XCTAssertEqual(try BrowserBridgeJSON.decode(BrowserBridgeEnvelope.self, from: JSONSerialization.data(withJSONObject: missing)), .serverHello(eph: pub, app: "1", features: []))
+                    for invalid in ["save", [1]] as [Any] {
+                        var wrong = object; wrong[field] = invalid
+                        XCTAssertThrowsError(try BrowserBridgeJSON.decode(BrowserBridgeEnvelope.self, from: JSONSerialization.data(withJSONObject: wrong)))
+                    }
                     continue
                 }
                 XCTAssertThrowsError(try BrowserBridgeJSON.decode(BrowserBridgeEnvelope.self, from: JSONSerialization.data(withJSONObject: missing)))
@@ -334,8 +338,9 @@ final class BrowserBridgeProtocolTests: XCTestCase {
             case 0: _ = try server.receive(frame(first))
             case 1: bad = second
             case 2:
-                _ = try client.send(.init(id: 3, operation: .status))
-                bad = second
+                _ = try server.receive(frame(first))
+                let third = try client.send(.init(id: 3, operation: .status))
+                bad = third
             case 3:
                 guard case .message(let n, var c) = first else { return XCTFail() }
                 c[c.startIndex] ^= 1; bad = .message(n: n, c: c)

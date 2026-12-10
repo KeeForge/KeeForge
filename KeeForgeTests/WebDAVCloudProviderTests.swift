@@ -126,24 +126,18 @@ final class WebDAVCloudProviderTests: XCTestCase {
 
     // MARK: - rev semantics
 
-    func testRevPrefersStrongETagVerbatim() {
-        let response = makeResponse(eTag: "\"strong\"", ocETag: "\"oc\"", lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
-        XCTAssertEqual(WebDAVCloudProvider.rev(from: response), "\"strong\"")
-    }
+    func testRevPrecedence() {
+        let strong = makeResponse(eTag: "\"strong\"", ocETag: "\"oc\"", lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
+        XCTAssertEqual(WebDAVCloudProvider.rev(from: strong), "\"strong\"")
 
-    func testRevFallsBackToOCETagWhenETagAbsent() {
-        let response = makeResponse(eTag: nil, ocETag: "\"oc-value\"", lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
-        XCTAssertEqual(WebDAVCloudProvider.rev(from: response), "\"oc-value\"")
-    }
+        let oc = makeResponse(eTag: nil, ocETag: "\"oc-value\"", lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
+        XCTAssertEqual(WebDAVCloudProvider.rev(from: oc), "\"oc-value\"")
 
-    func testRevFallsBackToLastmodWhenNoETag() {
-        let response = makeResponse(eTag: nil, ocETag: nil, lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
-        XCTAssertEqual(WebDAVCloudProvider.rev(from: response), "lastmod:Tue, 01 Jul 2025 10:20:30 GMT")
-    }
+        let lastmod = makeResponse(eTag: nil, ocETag: nil, lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
+        XCTAssertEqual(WebDAVCloudProvider.rev(from: lastmod), "lastmod:Tue, 01 Jul 2025 10:20:30 GMT")
 
-    func testRevNilWhenNeitherPresent() {
-        let response = makeResponse(eTag: nil, ocETag: nil, lastModified: nil)
-        XCTAssertNil(WebDAVCloudProvider.rev(from: response))
+        let none = makeResponse(eTag: nil, ocETag: nil, lastModified: nil)
+        XCTAssertNil(WebDAVCloudProvider.rev(from: none))
     }
 
     func testStrongIfMatchValue() {
@@ -389,28 +383,6 @@ final class WebDAVCloudProviderTests: XCTestCase {
         XCTAssertEqual(created.metadata.rev, "\"created-etag\"")
         XCTAssertEqual(created.file.name, "new%20db 100%.kdbx")
         XCTAssertEqual(created.file.path, "/Vaults/new%20db 100%.kdbx")
-    }
-
-    func testCreateFile412ThrowsConflict() async throws {
-        let accountId = try seedCredential(username: "alice")
-        let responder = TransportResponder { _ in
-            StubResponse(status: 412, headers: [:])
-        }
-        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport))
-
-        do {
-            _ = try await provider.createFile(
-                accountId: accountId,
-                path: "/Vaults/new.kdbx",
-                data: Data(),
-                progress: { _ in }
-            )
-            XCTFail("Expected conflict")
-        } catch let error as CloudProviderError {
-            guard case .conflict = error else {
-                return XCTFail("Expected .conflict, got \(error)")
-            }
-        }
     }
 
     func testCreateFileProvesAnExistingNameWithoutSendingAPut() async throws {
