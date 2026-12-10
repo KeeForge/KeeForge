@@ -69,14 +69,4 @@ enum PerformanceSignpost {
         defer { interval.end() }
         return try body()
     }
-
-    static func measure<T>(
-        _ phase: Phase,
-        isolation: isolated (any Actor)? = #isolation,
-        _ body: () async throws -> T
-    ) async rethrows -> T {
-        let interval = begin(phase)
-        defer { interval.end() }
-        return try await body()
-    }
 }

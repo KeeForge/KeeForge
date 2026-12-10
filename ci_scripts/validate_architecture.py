@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Check presentation boundaries before generated projects reach local or CI builds."""
+"""Check presentation and test-suite boundaries before generated projects reach local or CI builds."""
 
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+COMPATIBILITY_TESTS = "KeeForgeTests/KDBXCompatibilityTests.swift"
+# The KeePassXC format gate runs this whole class; cloud upload, journal and sync flows have their own suites.
+CLOUD_MACHINERY = re.compile(
+    r"\b(?:PendingUploadQueue|PendingUploadDrainer|CloudDatabaseSaver|CloudSyncCoordinator|LiveUploads"
+    r"|CloudUpload\w*|\w+CloudProvider|DatabaseListStore\.addCloud)\b"
+)
 
 
 def violations(path: str, source: str) -> list[str]:
@@ -19,6 +26,11 @@ def violations(path: str, source: str) -> list[str]:
             r"\bSettingsService\.\w+\s*=(?!=)", line
         ):
             failures.append(f"{path}:{number}: persist preferences through AppSettingsViewModel")
+        if path == COMPATIBILITY_TESTS and (match := CLOUD_MACHINERY.search(line)):
+            failures.append(
+                f"{path}:{number}: {match.group(0)} drives cloud saving; KDBXCompatibilityTests is the KeePassXC "
+                "format gate, so put this test in a cloud suite such as CloudSaveReopenTests"
+            )
     return failures
 
 
@@ -30,6 +42,11 @@ def self_test():
         ("KeeForge/Views/Settings/SettingsView.swift", "SettingsService.clipboardTimeout = value", True),
         ("KeeForge/Views/Settings/SettingsView.swift", "SettingsService.clipboardTimeout == value", False),
         ("KeeForge/Views/Entry/EntryEditView.swift", "import SwiftUI", False),
+        (COMPATIBILITY_TESTS, "try PendingUploadQueue.update(stored)", True),
+        (COMPATIBILITY_TESTS, "let provider = GoogleDriveCloudProvider()", True),
+        (COMPATIBILITY_TESTS, "try DatabaseListStore.addCloud(provider: p)", True),
+        (COMPATIBILITY_TESTS, "try await AutoFillSaveCoordinator.saveNewEntry(draftPayload: d)", False),
+        ("KeeForgeTests/CloudSaveReopenTests.swift", "try PendingUploadQueue.update(stored)", False),
     ]
     for path, source, expected in checks:
         assert bool(violations(path, source)) == expected, (path, source)
@@ -40,6 +57,7 @@ def main() -> int:
         self_test()
     paths = sorted((ROOT / "KeeForge/ViewModels").rglob("*.swift"))
     paths.append(ROOT / "KeeForge/Views/Settings/SettingsView.swift")
+    paths.append(ROOT / COMPATIBILITY_TESTS)
     failures = [
         failure
         for path in paths
@@ -48,7 +66,7 @@ def main() -> int:
     if failures:
         print("\n".join(failures), file=sys.stderr)
         return 1
-    print("Presentation architecture checks passed")
+    print("Presentation and test-suite boundary checks passed")
     return 0
 
 

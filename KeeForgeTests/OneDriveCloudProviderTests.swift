@@ -51,7 +51,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
                 XCTFail("Lost acknowledgement cannot settle or be retried internally")
             } catch { XCTAssertNil(error as? CloudUploadFailure, "Post-dispatch uncertainty is not rejection proof") }
             let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
             XCTAssertNotNil(retained.marker.uploadAttemptID)
             XCTAssertFalse(retained.marker.attemptIsFenced == true)
             let before = probe.puts
@@ -59,7 +59,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTAssertEqual(before.first?.value(forHTTPHeaderField: "If-Match"),
                 scenario.0 <= OneDriveCloudProvider.simpleUploadByteLimit && scenario.1 ? "base-rev" : nil)
             for _ in 0..<2 {
-                guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+                guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
                     return XCTFail("An unresolved attempt must remain retained")
                 }
             }
@@ -92,11 +92,11 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTFail("Expected current-request rejection")
         } catch let failure as CloudUploadFailure { XCTAssertEqual(failure.outcome, .uncertain) }
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
         XCTAssertFalse(retained.marker.attemptIsFenced == true)
         XCTAssertEqual(probe.puts.count, 1)
         XCTAssertEqual(probe.acceptedBytes, context.payload)
-        guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+        guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
             return XCTFail("An unobserved commit cannot be retried")
         }
         XCTAssertEqual(probe.puts.count, 1)
@@ -153,6 +153,33 @@ final class OneDriveCloudProviderTests: XCTestCase {
         XCTAssertEqual(probe.puts.count, 2)
         XCTAssertEqual(probe.sessionStatusReads, 1)
         XCTAssertEqual(probe.conflictBehavior, "fail")
+    }
+
+    func testCreateNameConflictAtSessionSetupIsProvenWithoutContent() async throws {
+        let probe = OneDriveHTTPProbe(firstFailure: nil, sessionConflict: true)
+        defer { probe.close() }
+        do {
+            _ = try await probe.provider().createFile(accountId: "probe", path: "/probe.kdbx", data: Data([1, 2, 3]), progress: { _ in })
+            XCTFail("Expected a name conflict")
+        } catch let failure as CloudUploadFailure {
+            XCTAssertEqual(failure.outcome, .rejected)
+            XCTAssertEqual(failure.underlying, .conflict(remoteRev: nil))
+        }
+        XCTAssertEqual(probe.conflictBehavior, "fail")
+        XCTAssertTrue(probe.puts.isEmpty)
+    }
+
+    func testCreateConflictAfterContentStaysUnproven() async throws {
+        let probe = OneDriveHTTPProbe(firstFailure: 412)
+        defer { probe.close() }
+        do {
+            _ = try await probe.provider().createFile(accountId: "probe", path: "/probe.kdbx", data: Data([1, 2, 3]), progress: { _ in })
+            XCTFail("Expected a conflict")
+        } catch {
+            XCTAssertNil(error as? CloudUploadFailure, "A conflict after content was sent may be our own commit")
+            guard case .conflict? = error as? CloudProviderError else { return XCTFail("Expected .conflict, got \(error)") }
+        }
+        XCTAssertEqual(probe.puts.count, 1)
     }
 
     func testReplacementChunkSuccessCrossesBoundaryWithoutRetries() async throws {
@@ -842,6 +869,7 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
     private let firstFailure: Int?
     private let dropsResponse: Bool
     private let commitBeforeFailure: Bool
+    private let sessionConflict: Bool
     private var failed = false
     private var requests: [URLRequest] = []
     private var accepted = Data()
@@ -853,10 +881,11 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
     var sessionStatusReads: Int { lock.withLock { statusReads } }
     var conflictBehavior: String? { lock.withLock { behavior } }
 
-    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false) {
+    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false, sessionConflict: Bool = false) {
         self.firstFailure = firstFailure
         self.dropsResponse = dropsResponse
         self.commitBeforeFailure = commitBeforeFailure
+        self.sessionConflict = sessionConflict
         OneDriveProbeURLProtocol.install(self)
     }
 
@@ -891,6 +920,7 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
             if request.httpMethod == "POST" {
                 let json = try JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: Any]
                 behavior = (json?["item"] as? [String: Any])?["@microsoft.graph.conflictBehavior"] as? String
+                if sessionConflict { return (409, Data(#"{"error":{"code":"nameAlreadyExists"}}"#.utf8)) }
                 return (200, Data("{\"uploadUrl\":\"https://\(host)/session\"}".utf8))
             }
             if request.httpMethod == "PUT" {

@@ -72,8 +72,6 @@ Before changing a folder, read its `AGENTS.md` and each parent's up to this file
 - Check iPhone, iPad, Mac, and AutoFill parity where affected. Shared SwiftUI and passing unit tests do not establish native layout, keyboard/focus behavior, or usable recovery actions. Check localized copy against the actual behavior.
 - For browser extension changes, check Chrome and Firefox: they differ in visibility tracking, document targeting and extension URLs (`BrowserExtension/README.md`), and Node tests do not establish real-browser behavior.
 - Use focused tests or production-code reproductions for suspected bugs. Regression tests should fail on the broken behavior and exercise relevant persistence/cache effects, not mock them away. Check KDBX interoperability when format or save behavior changes.
-- For persistent workflows, verify safety and recoverability separately: what each state protects, which supported action resolves it, and what remains usable if recovery fails. Retaining bytes or refusing a retry alone does not prove a usable recovery path.
-- Trace critical tests through the wiring used by production, including adapter retries. A patch-only re-review does not establish whole-PR acceptance after cross-cutting changes; the final reviewer must be free to challenge previously accepted code and the contract itself.
 - Report actionable findings by severity with a precise code location, trigger, user impact, and evidence. State the reviewed revision, validation performed, and remaining UI/device/hardware gaps; skipped tests and green CI do not prove untested behavior.
 - When asked to post findings, use inline comments on the relevant code. Post reviews, approve, or resolve discussions only within the user's authorization.
 
@@ -98,6 +96,7 @@ cd BrowserExtension && env -u NODE_USE_SYSTEM_CA node --test
 ```
 
 - Run the smallest relevant slice, always with `-only-testing:`. Do not run the full UI suite unless explicitly asked.
+- `KDBXCompatibilityTests` is the release's KeePassXC format gate and holds only KDBX format tests. Put cloud, sync and AutoFill save-flow tests in their own suites, even when they end by reopening the file (`KeeForgeTests/AGENTS.md`); `ci_scripts/validate_architecture.py` enforces it on every `xcodegen generate`.
 - A `BrowserExtension/` change runs `BrowserExtension/tools/ci.sh` (needs Chrome and Firefox), which is the `browser-extension` CI job; `node --test` alone is the quick subset. Both run against `tools/mock-host.mjs`, not the app: the bridge against the signed app is `MacBrowserBridgeUITests` and `MacBrowserExtensionUITests`, which never run in CI (`BrowserExtension/AGENTS.md`, `KeeForgeMacUITests/AGENTS.md`).
 
 ### macOS tests

@@ -7,6 +7,7 @@ import SwiftUI
 import XCTest
 import KDBXKit
 import KDBXXML
+import RemoteFileTransports
 @testable import KeeForge
 
 @MainActor
@@ -295,7 +296,8 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(vm.lockCycleID, cycle + 1)
         XCTAssertNil(vm.lastLockCause, "A session that never opened has no lock cause")
         await gate.release()
-        await unlock.value
+        let didUnlock = await unlock.value
+        XCTAssertFalse(didUnlock, "A cancelled attempt does not report an unlock")
         XCTAssertState(vm.state, is: .locked)
         XCTAssertNil(vm.rootGroup)
         XCTAssertNil(vm.compositeKey)
@@ -371,8 +373,11 @@ final class DatabaseViewModelTests: XCTestCase {
     func testUnlockWithCorrectPasswordTransitionsToUnlocked() async throws {
         let vm = try makeViewModel()
 
-        await vm.unlock(password: fixturePassword)
+        let wrongAttemptUnlocked = await vm.unlock(password: "wrong")
+        let didUnlock = await vm.unlock(password: fixturePassword)
 
+        XCTAssertFalse(wrongAttemptUnlocked)
+        XCTAssertTrue(didUnlock)
         XCTAssertState(vm.state, is: .unlocked)
         XCTAssertNotNil(vm.rootGroup)
         XCTAssertFalse(vm.rootGroup?.allEntries.isEmpty ?? true)
@@ -5949,6 +5954,35 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertTrue(allEntryTitles(in: try XCTUnwrap(vm.rootGroup)).contains("Remote Only Entry"))
     }
 
+    func testMergeAndSaveLocalIgnoresItsOwnAdmissionWhileWriting() async throws {
+        let remoteData = try makeRemoteVariantData { $0.entries.append(KPEntry(title: "Remote Only Entry")) }
+        let remoteHash = FileDigest.sha512(remoteData)
+        let fixture = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        let probe = MergeAdmissionProbe()
+        defer { PendingLocalSaveStore.clearAll() }
+        let vm = try makeViewModel(localSaveOperation: { _, reference, _, _, _, _, _ in
+            guard await probe.nextCall() > 1 else { return .conflict(remoteSHA512: remoteHash, remoteData: remoteData) }
+            // The real write leaves the store non-idle and posts didChange, which the alert answers with a refresh.
+            _ = try PendingLocalSaveStore.prepareSource(fixture, for: reference.id, baseCacheSHA512: FileDigest.sha512(fixture))
+            let flipped = await probe.refreshFlipsToRecovery()
+            PendingLocalSaveStore.clearAll()
+            XCTAssertFalse(flipped, "The merge's own write must not turn its conflict into pending recovery")
+            return .saved(newSHA512: Data("merged".utf8))
+        })
+        probe.viewModel = vm
+
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Local Only Entry")
+        try await vm.save()
+        XCTAssertEqual(vm.saveConflict?.requiresLocalRecovery, false)
+
+        try await vm.mergeAndSave()
+
+        XCTAssertEqual(probe.calls, 2)
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertNotNil(vm.mergeSummaryMessage)
+    }
+
     func testMergeAndSaveCloudGatesOnConflictBytesAndKeepsRecordedRevision() async throws {
         let remoteData = try makeRemoteVariantData { $0.entries.append(KPEntry(title: "Cloud Remote Entry")) }
         let remoteHash = FileDigest.sha512(remoteData)
@@ -6580,6 +6614,62 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertNil(vm.saveConflict)
     }
 
+    func testSaveAsConflictCopyRetriesNumberedNameAfterWebDAVProvesTheNameTaken() async throws {
+        guard AppGroupContainer.isRedirectedForTesting else { throw XCTSkip("Requires isolated test App Group") }
+        let root = AppGroupContainer.url.appendingPathComponent("conflict-fixture-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var creationEnvironment = CloudFileCreationCoordinator.Environment.live
+        creationEnvironment.queue.appGroupContainerURL = { root }
+        creationEnvironment.queue.createDirectory = { try createDurableDirectory(at: $0, anchor: root) }
+        creationEnvironment.queue.postDarwinNotification = {}
+        let fixedDate = Date(timeIntervalSince1970: 1_775_603_700)
+        let taken = "/Vaults/\(expectedConflictFilename(originalFilename: "vault.kdbx", date: fixedDate))"
+        let numbered = (taken as NSString).deletingPathExtension + " 2.kdbx"
+        let requests = OSAllocatedUnfairLock<[(String, String)]>(initialState: [])
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: { request in
+            let path = request.url.map { WebDAVCloudProvider.serverRelativePath(from: $0.path) } ?? ""
+            let method = request.httpMethod ?? ""
+            requests.withLock { $0.append((method, path)) }
+            let status: Int
+            var body = Data()
+            if method == "PROPFIND", path == "/dav" + taken {
+                status = 207
+                body = Data("""
+                <?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>\(request.url?.path ?? "")</d:href>\
+                <d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
+                """.utf8)
+            } else if method == "PROPFIND" { status = 404 } else { status = 201 }
+            return (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["ETag": "\"new\""])!)
+        }), credentialLoader: { _ in WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "u", password: "p") })
+        let bytes = Data("encrypted conflict copy".utf8)
+        let reference = makeCloudReference(remoteRev: "rev-A")
+        DatabaseListStore.testUpsert(reference)
+        let fixtureData = try Data(contentsOf: fixtureURL())
+        let creation = creationEnvironment
+        let vm = try makeViewModel(reference: reference, cloudSyncOperation: { reference, _ in
+            CloudSyncResolution(reference: reference, localURL: DatabaseListStore.cacheLocation(for: reference), data: fixtureData, status: .current)
+        }, cloudSaveOperation: { _, _, _, _, _, _, _, _ in
+            .conflict(remoteSHA512: Data("remote".utf8), remoteData: Data("remote-data".utf8))
+        }, conflictCopyEncryptionOperation: { _, _, _ in bytes }, cloudConflictCopyOperation: { reference, fileID, payload, batchID in
+            try await DatabaseViewModel.writeConflictCopyToCloud(reference: reference, fileID: fileID, bytes: payload, batchID: batchID,
+                providerResolver: { _ in provider }, creationEnvironment: creation)
+        }, conflictCopyDateProvider: { fixedDate })
+        defer { vm.lock() }
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "WebDAV Conflict Copy Entry")
+        try await vm.save()
+        try await vm.saveAsConflictCopy()
+
+        let sent = requests.withLock { $0 }
+        XCTAssertEqual(sent.filter { $0.0 == "PUT" }.map(\.1), ["/dav" + numbered], "The taken name must never receive a PUT")
+        XCTAssertNil(vm.draft)
+        XCTAssertNil(vm.saveConflict)
+        let records = try PendingUploadQueue.listCreations(environment: creationEnvironment.queue)
+        XCTAssertEqual(records.map(\.intent.phase), [.completed], "The proven sibling is cleaned once the numbered copy completes")
+        XCTAssertEqual(records.first?.intent.target, numbered)
+    }
+
     func testConflictCopyDoesNotRetryAfterAuthorityChanges() async throws {
         let recorder = ConflictCopyRecorder()
         let gate = AsyncGate()
@@ -6766,6 +6856,49 @@ final class DatabaseViewModelTests: XCTestCase {
     }
 
     // MARK: - Save serialization and lock safety (M9, L2)
+
+    func testConsecutiveOrdinarySavesBothWriteTheFile() async throws {
+        let vm = try makeViewModel()
+        defer { PendingLocalSaveStore.clearAll() }
+        await vm.unlock(password: fixturePassword)
+
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "First Save")
+        try await vm.save()
+        XCTAssertNil(vm.draft)
+        // The first save replaced the file (a new inode), so its bookmark is stale; a list refresh renews it.
+        _ = DatabaseListStore.resolveDatabaseURL(for: vm.databaseReference, renewBookmark: true)
+        vm.reconcileReference(try XCTUnwrap(DatabaseListStore.databases.first { $0.id == vm.databaseReference.id }))
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Second Save")
+        do { try await vm.save() } catch { XCTFail("Second save: \(error)") }
+
+        XCTAssertNil(vm.draft)
+        XCTAssertNil(vm.saveConflict)
+        let titles = allEntryTitles(in: try XCTUnwrap(vm.rootGroup))
+        XCTAssertTrue(titles.contains("First Save") && titles.contains("Second Save"))
+    }
+
+    func testASaveDoesNotFollowAListBookmarkToADifferentFile() async throws {
+        let vm = try makeViewModel()
+        defer { PendingLocalSaveStore.clearAll() }
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "First Save")
+        try await vm.save()
+
+        let original = try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: vm.databaseReference, renewBookmark: false))
+        let other = original.deletingLastPathComponent().appendingPathComponent("other-\(UUID().uuidString).kdbx")
+        try Data(contentsOf: original).write(to: other)
+        defer { try? FileManager.default.removeItem(at: other) }
+        var relinked = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == vm.databaseReference.id })
+        relinked.bookmarkData = try SecurityScopedBookmarkManager.makeBookmarkData(for: other)
+        DatabaseListStore.testUpsert(relinked)
+        vm.reconcileReference(relinked)
+        let otherBytes = try Data(contentsOf: other)
+
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Second Save")
+        do { try await vm.save(); XCTFail("The save followed a bookmark to another file") } catch {}
+        XCTAssertEqual(try Data(contentsOf: other), otherBytes)
+        XCTAssertNotNil(vm.draft)
+    }
 
     func testSecondSaveWhileTheFirstIsInFlightIsIgnored() async throws {
         let gate = SaveGate()
@@ -10962,6 +11095,49 @@ final class DatabaseViewModelTests: XCTestCase {
     /// front of the view model: they are read-only (parsed from KDBX 4.1
     /// files), so neither `DatabaseCreationService` nor any KeeForge edit can
     /// author one.
+    func testListPasswordStrengthStaysOffUntilChosenAndMatchesTheDetailRating() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let weak = KPEntry(title: "Weak", password: try EncryptedValue.encrypt("hunter2", using: key))
+        let strong = KPEntry(title: "Strong", password: try EncryptedValue.encrypt("t7#Qv!9zL2@xW4&mR8pK", using: key))
+        let empty = KPEntry(title: "Passkey only")
+        let reference = KPEntry(
+            title: "Alias",
+            password: try EncryptedValue.encrypt("{REF:P@I:\(weak.id.kdbxHexString)}", using: key)
+        )
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: KPGroup(name: "Root", entries: [weak, strong, empty, reference]), key: key,
+            bundle: Bundle(for: Self.self)
+        )
+        defer { session.lock() }
+
+        session.showsPasswordStrengthInLists = false
+        for entry in [weak, strong, empty, reference] {
+            XCTAssertNil(session.listPasswordStrength(for: entry), "Off: \(entry.title)")
+        }
+
+        session.showsPasswordStrengthInLists = true
+        XCTAssertEqual(session.listPasswordStrength(for: weak), PasswordStrengthEstimator.estimate("hunter2")?.level)
+        XCTAssertEqual(session.listPasswordStrength(for: weak), .veryWeak)
+        XCTAssertEqual(session.listPasswordStrength(for: strong),
+                       PasswordStrengthEstimator.estimate("t7#Qv!9zL2@xW4&mR8pK")?.level)
+        XCTAssertNil(session.listPasswordStrength(for: empty), "Nothing to rate")
+        XCTAssertNil(session.listPasswordStrength(for: reference), "A row never resolves a protected reference")
+    }
+
+    func testListPasswordStrengthEndsWithTheLock() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let entry = KPEntry(title: "Weak", password: try EncryptedValue.encrypt("hunter2", using: key))
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: KPGroup(name: "Root", entries: [entry]), key: key, bundle: Bundle(for: Self.self)
+        )
+        session.showsPasswordStrengthInLists = true
+        XCTAssertEqual(session.listPasswordStrength(for: entry), .veryWeak)
+
+        session.lock()
+
+        XCTAssertNil(session.listPasswordStrength(for: entry))
+    }
+
     private func makeInjectedViewModel(rootGroup: KPGroup) async throws -> DatabaseViewModel {
         let vm = try makeViewModel(
             reloadOperation: { reference, _ in
@@ -11516,5 +11692,18 @@ private actor OpenGate {
         isReleased = true
         waiter?.resume()
         waiter = nil
+    }
+}
+
+@MainActor
+private final class MergeAdmissionProbe {
+    weak var viewModel: DatabaseViewModel?
+    private(set) var calls = 0
+
+    func nextCall() -> Int { calls += 1; return calls }
+
+    func refreshFlipsToRecovery() async -> Bool {
+        await viewModel?.refreshLocalConflictRecovery()
+        return viewModel?.saveConflict?.requiresLocalRecovery == true
     }
 }

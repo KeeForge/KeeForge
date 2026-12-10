@@ -106,6 +106,7 @@ Apple renames some of these, and KeeForge follows Apple:
 | Search & AutoFill | Suche & AutoFill | Recherche et remplissage automatique | Búsqueda y autorrelleno | Ricerca e inserimento automatico | Поиск и автозаполнение | 検索と自動入力 | 搜索与自动填充 | 搜尋與自動填寫 |
 | passkey | Passkey (m.) | clé d'accès | llave de acceso | passkey (f.) | ключ входа | パスキー | 通行密钥 | 通行金鑰 |
 | relying party | Relying Party | Relying Party | Relying Party | relying party | проверяющая сторона | リライングパーティ | 依赖方 | 信賴方 |
+| private key (passkey) | privater Schlüssel | clé privée | clave privada | chiave privata | закрытый ключ | 秘密鍵 | 私钥 | 私密金鑰 |
 | verification code (TOTP) | Bestätigungscode | code de vérification | código de verificación | codice di verifica | код проверки | 確認コード | 验证码 | 驗證碼 |
 | one-time password | Einmalpasswort | mot de passe à usage unique | contraseña de un solo uso | password monouso | одноразовый пароль | ワンタイムパスワード | 一次性密码 | 一次性密碼 |
 | setup key / setup link | Einrichtungsschlüssel / Einrichtungslink | clé / lien de configuration | clave / enlace de configuración | chiave / link di configurazione | ключ / ссылка настройки | 設定キー / 設定リンク | 设置密钥 / 设置链接 | 設定金鑰 / 設定連結 |

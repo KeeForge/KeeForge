@@ -236,8 +236,14 @@ final class DatabaseListViewModel {
         }
     }
 
-    func setKeyFile(url: URL?, for reference: DatabaseReference) async throws {
-        let observed = databases.first { $0.id == reference.id } ?? reference
+    /// `onlyIfUnchanged` publishes only while the stored reference still has `reference`'s key file, master-key
+    /// change and target, instead of applying the choice to the list's latest copy, and is refused rather than
+    /// cancelling a choice for the same database that is still running.
+    func setKeyFile(url: URL?, for reference: DatabaseReference, onlyIfUnchanged: Bool = false) async throws {
+        if onlyIfUnchanged, keyFileRequests[reference.id] != nil {
+            throw DatabaseListStore.KeyFilePreferenceError(outcome: .rejected)
+        }
+        let observed = onlyIfUnchanged ? reference : databases.first(where: { $0.id == reference.id }) ?? reference
         let request = KeyFilePreferenceRequest()
         keyFileRequests[reference.id]?.cancel()
         keyFileRequests[reference.id] = request
@@ -478,7 +484,7 @@ final class DatabaseListViewModel {
                 databaseId: conflictedId,
                 kind: .conflict,
                 title: String(localized: "Pending Upload Conflict"),
-                message: String(localized: "A change saved through AutoFill couldn’t be uploaded because the copy of this database in the cloud changed since. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device.")
+                message: String(localized: "A pending change couldn’t be uploaded, either because the copy of this database in the cloud changed or because KeeForge couldn’t confirm that the upload reached it. Open the database to merge the change into it. You can also export a copy to merge it in another KeePass app, or discard the pending upload. KeeForge keeps a backup of the discarded change on this device.")
             )
         }
 

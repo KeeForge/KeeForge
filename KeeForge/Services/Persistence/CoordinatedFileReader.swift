@@ -302,3 +302,10 @@ func synchronizeDirectory(_ directory: URL) throws {
     defer { Darwin.close(descriptor) }
     try synchronizeDescriptor(descriptor)
 }
+
+/// The folder of a file the user picked: the sandbox grant covers the file, not its folder,
+/// and file providers may not sync directories, so a refusal there is the platform's limit, not a failed write.
+func synchronizeUserFileDirectory(_ directory: URL) throws {
+    do { try synchronizeDirectory(directory) }
+    catch let error as POSIXError where [.EPERM, .EACCES, .ENOTSUP, .EINVAL].contains(error.code) {}
+}

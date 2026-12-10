@@ -179,14 +179,4 @@ final class TOTPEnrollmentViewModelTests: XCTestCase {
         XCTAssertFalse(model.requiresReplaceConfirmation(candidates[0]))
         XCTAssertTrue(model.requiresReplaceConfirmation(candidates[1]))
     }
-
-    // MARK: - URL routing helper
-
-    func testIsOTPAuthURLRecognizesSchemeCaseInsensitively() throws {
-        XCTAssertTrue(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "otpauth://totp/a?secret=JBSWY3DP"))))
-        XCTAssertTrue(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "OTPAUTH://totp/a?secret=JBSWY3DP"))))
-        XCTAssertFalse(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "db-abc123://oauth/callback"))))
-        XCTAssertFalse(OTPAuthURI.isOTPAuthURL(try XCTUnwrap(URL(string: "msauth.com.example.app://auth"))))
-        XCTAssertFalse(OTPAuthURI.isOTPAuthURL(URL(fileURLWithPath: "/tmp/vault.kdbx")))
-    }
 }

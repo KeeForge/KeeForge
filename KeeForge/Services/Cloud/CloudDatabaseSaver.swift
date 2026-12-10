@@ -24,6 +24,29 @@ enum CloudDatabaseSaver {
         var payloadSHA: Data? { lock.withLock { digest } }
     }
 
+    /// Attempts this process is sending; an `.attempting` marker without one is uncertain.
+    /// Each is registered before its attempting write and ended after the delivery's last journal effect,
+    /// so an attempt listed after a journal read was still being sent when its marker was read.
+    final class LiveUploads: @unchecked Sendable {
+        static let shared = LiveUploads()
+        private let lock = NSLock()
+        private var databaseByAttempt: [UUID: UUID] = [:]
+
+        func begin(_ attempt: UUID, database: UUID) {
+            lock.withLock { databaseByAttempt[attempt] = database }
+        }
+
+        func end(_ attempt: UUID) {
+            lock.withLock { _ = databaseByAttempt.removeValue(forKey: attempt) }
+        }
+
+        func attempts(database: UUID) -> Set<UUID> {
+            lock.withLock { Set(databaseByAttempt.filter { $0.value == database }.keys) }
+        }
+    }
+
+    private struct JournalAdmissionRefused: Error {}
+
     // This registry contains only weak, session-owned completion tickets, never keys.
     final class RekeyTicket: @unchecked Sendable {
         private final class Registry: @unchecked Sendable {
@@ -467,6 +490,7 @@ enum CloudDatabaseSaver {
             guard newCompositeKey == nil, encryptionSettings == nil else { throw SaveError.saveContextUnavailable }
             try mergeContext.begin(reference: reference, remoteSHA512: reconciledRemoteSHA512)
         }
+        let chainsOntoLiveUploads = newCompositeKey == nil && encryptionSettings == nil && mergeContext == nil
         do { return try await Task.detached(priority: .utility) {
             try await Self.$mergeContext.withValue(mergeContext) { try await Self.$rekeyTicket.withValue(rekeyTicket) { try await Self.$saveTicket.withValue(saveTicket) { try await saveOffMain(
                 draft: draft,
@@ -484,18 +508,23 @@ enum CloudDatabaseSaver {
                 environment: environment
             ) } } }
         }.value } catch {
-            let requiresRecovery: Bool
+            var requiresRecovery = true
             do {
                 let journal = try PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue)
                 for stored in journal where stored.marker.journalVersion != nil {
                     _ = try PendingUploadQueue.readImmutablePayload(stored, environment: environment.queue)
                 }
+                let live = chainsOntoLiveUploads ? LiveUploads.shared.attempts(database: reference.id) : []
                 requiresRecovery = journal.contains {
-                    [.prepared, .attempting, .confirmed, .recoveryRequired, .invalid].contains(CloudJournalDecision.state(of: $0.marker)) || $0.marker.keyChange != nil
+                    !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
+                        && ([.prepared, .attempting, .unresolved, .confirmed, .recoveryRequired, .invalid].contains(CloudJournalDecision.state(of: $0.marker))
+                            || $0.marker.keyChange != nil)
                 }
-            } catch { requiresRecovery = true }
+            } catch {
+                requiresRecovery = true
+            }
             if requiresRecovery { throw CloudSaveRecoveryWarning() }
-            throw error
+            throw error is JournalAdmissionRefused ? SaveError.saveContextUnavailable : error
         }
     }
 
@@ -511,13 +540,19 @@ enum CloudDatabaseSaver {
         keyChange: PendingUploadQueue.KeyChange?,
         environment: Environment
     ) async throws -> SaveResult {
-        let existing = try PendingUploadQueue.withCommitLock(for: reference.id, environment: environment.queue) {
+        // Only an ordinary save chains onto this process's own uploads; rekey, re-encryption and merge keep the recovery warning.
+        let liveAttempts: (() -> Set<UUID>)? = keyChange == nil && encryptionSettings == nil && mergeContext == nil
+            ? { LiveUploads.shared.attempts(database: reference.id) } : nil
+        let (existing, live) = try PendingUploadQueue.withCommitLock(for: reference.id, environment: environment.queue) {
             try PendingUploadQueue.recoverLocalCommits(for: reference.id, environment: environment.queue)
-            return try PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue)
+            return try PendingUploadQueue.readWithLiveAttempts({
+                try PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue)
+            }, liveAttempts: liveAttempts)
         }
-        guard CloudJournalDecision.permitsMutation(existing.map(\.marker), changingKey: keyChange != nil),
+        guard CloudJournalDecision.permitsMutation(existing.map(\.marker), changingKey: keyChange != nil, chainingOnto: live,
+                                                   merging: mergeContext != nil),
               mergeContext != nil || !existing.contains(where: { $0.marker.journalVersion == nil }) else {
-            throw SaveError.saveContextUnavailable
+            throw JournalAdmissionRefused()
         }
         let cacheURL = environment.cacheURL(reference)
         let currentData = try mergeContext?.readBeforeEncryption() ?? environment.readData(cacheURL)
@@ -597,7 +632,8 @@ enum CloudDatabaseSaver {
             var prepared = try PendingUploadQueue.prepare(
                 reference: mergeContext?.ownerReference ?? reference, currentData: currentData, intendedData: newData,
                 cacheURL: cacheURL, keyChange: keyChange,
-                remoteBaseSHA512: baseline.reconciledRemoteSHA512, authenticatedMergeSources: mergeContext?.sources, operationID: mergeContext?.operationID ?? ticket?.operationID ?? saveTicket?.operationID ?? UUID(), environment: environment.queue
+                remoteBaseSHA512: baseline.reconciledRemoteSHA512, authenticatedMergeSources: mergeContext?.sources, operationID: mergeContext?.operationID ?? ticket?.operationID ?? saveTicket?.operationID ?? UUID(),
+                liveAttempts: liveAttempts, environment: environment.queue
             )
             intent = prepared
             if keyChange != nil { return .replaced() }
@@ -709,6 +745,13 @@ enum CloudDatabaseSaver {
             }
             return try PendingUploadQueue.recoverPrepared(current, environment: environment.queue)
         }) else { return nil }
+        // Read after the marker, like admission: an attempt missing here has made its last journal effect.
+        if CloudJournalDecision.state(of: stored.marker) == .attempting, stored.marker.keyChange == nil,
+           let attempt = stored.marker.uploadAttemptID, !LiveUploads.shared.attempts(database: reference.id).contains(attempt) {
+            do { try recordUnknownOutcome(stored, environment: environment) }
+            catch is PendingUploadQueue.UpdateError { return .retained(updatedReference: reference) }
+            return .conflict(remoteRev: nil)
+        }
         let isInstalledRekey = stored.marker.confirmedAt.flatMap { date in
             stored.marker.keyChange.flatMap { change in
                 stored.marker.binding?.matchesInstalled(reference: reference, operationID: stored.id, keyChange: change, committedAt: date)
@@ -778,12 +821,17 @@ enum CloudDatabaseSaver {
             return .retained(updatedReference: reference)
         }
         var response: CloudFileMetadata?
+        var liveAttempt: UUID?
+        defer { if let liveAttempt { LiveUploads.shared.end(liveAttempt) } }
         do {
             for effect in dispatch.effects {
                 switch effect {
                 case .persist:
+                    let attempt = UUID()
+                    LiveUploads.shared.begin(attempt, database: reference.id)
+                    liveAttempt = attempt
                     stored.marker.expectedRev = expectedRev
-                    stored.marker.uploadAttemptID = UUID()
+                    stored.marker.uploadAttemptID = attempt
                     stored.marker.attemptIsFenced = false
                     stored = try PendingUploadQueue.update(stored, environment: environment.queue)
                 case .upload:
@@ -807,7 +855,8 @@ enum CloudDatabaseSaver {
                     _ = try PendingUploadQueue.update(stored, environment: environment.queue)
                     return .conflict(remoteRev: remoteRevision)
                 default:
-                    _ = try PendingUploadQueue.update(stored, environment: environment.queue)
+                    if stored.marker.keyChange == nil { try recordUnknownOutcome(stored, environment: environment) }
+                    else { _ = try PendingUploadQueue.update(stored, environment: environment.queue) }
                     throw recovery
                 }
             }
@@ -818,6 +867,8 @@ enum CloudDatabaseSaver {
                     stored.marker.attemptIsFenced = true
                     stored = try PendingUploadQueue.update(stored, environment: environment.queue)
                 }
+            } else if stored.marker.keyChange == nil {
+                try recordUnknownOutcome(stored, environment: environment)
             }
             throw error
         }
@@ -836,6 +887,16 @@ enum CloudDatabaseSaver {
             }
         }
         throw SaveError.saveContextUnavailable
+    }
+
+    /// An ordinary attempt that ended without proof of its outcome is never sent again. It and its descendants become
+    /// a conflict the user resolves with Merge, which writes their content over the current remote, or Discard.
+    private static func recordUnknownOutcome(_ snapshot: PendingUploadQueue.StoredMarker, environment: Environment) throws {
+        var stored = snapshot
+        stored.marker.attemptOutcomeUnknown = true
+        stored.marker.isConflicted = true
+        _ = try PendingUploadQueue.update(stored, environment: environment.queue)
+        try PendingUploadQueue.markDatabaseConflicted(for: stored.marker.databaseId, environment: environment.queue)
     }
 
     /// Completes only local reconciliation of an already-confirmed journal; never contacts a provider.
@@ -1052,7 +1113,7 @@ enum CloudDatabaseSaver {
 
     private static func installMissingCache(_ bytes: Data, _ cacheURL: URL) throws -> Bool {
         let directory = cacheURL.deletingLastPathComponent()
-        guard let anchor = AppGroupContainer.resolvedURL else { throw CocoaError(.fileWriteNoPermission) }
+        let anchor = AppGroupContainer.url
         try createDurableDirectory(at: directory, anchor: anchor)
         let stagedURL = directory.appendingPathComponent(".commit-recovery-\(UUID().uuidString).kdbx")
         defer { try? FileManager.default.removeItem(at: stagedURL) }

@@ -37,20 +37,9 @@ final class MacWebDAVSmokeUITests: MacUITestCase {
         app.launchEnvironment[Self.cloudDatabasesEnv] = String(decoding: cloudDatabasesData, as: UTF8.self)
     }
 
-    func testSeededWebDAVDatabaseUnlocksViaMockProviderAndLocks() {
-        unlockSuccessfully()
-        let groupLink = app.descendants(matching: .any).matching(identifier: "group.navlink").firstMatch
-        XCTAssertTrue(groupLink.exists, "WebDAV-backed vault did not unlock")
-
-        typeCommandShortcut("l")
-
-        let passwordField = app.secureTextFields["unlock.password.field"]
-        XCTAssertTrue(passwordField.waitForExistence(timeout: 15), "⌘L did not lock the WebDAV-backed vault")
-    }
-
     /// The status card's Sync Now reaches the cloud sync and its line reports
-    /// the outcome, and the window's Discard Pending Upload… stays dimmed; the
-    /// wording and gates are unit-tested in `MacDatabaseStatusTests`.
+    /// the outcome, the window's Discard Pending Upload… stays dimmed, Database
+    /// Settings reports the Sync tab healthy, and ⌘L locks the vault again.
     func testSyncNowFromTheStatusCardReportsTheDatabaseSynced() {
         unlockSuccessfully()
         let window = databaseWindow
@@ -88,6 +77,9 @@ final class MacWebDAVSmokeUITests: MacUITestCase {
         XCTAssertTrue(healthy.waitForExistence(timeout: 10), "The Sync tab does not report the database healthy")
         settings.buttons["database-settings.done"].firstMatch.click()
         XCTAssertTrue(settings.waitForNonExistence(timeout: 10), "Done did not close Database Settings")
+
+        typeCommandShortcut("l")
+        XCTAssertTrue(waitForLockedState(in: window), "⌘L did not lock the WebDAV-backed vault")
     }
 
     /// Re-queries the line every pass: a sync outcome rebuilds the card.

@@ -610,6 +610,9 @@ final class DatabaseViewModel {
             updateSearchResults()
         }
     }
+    /// Settings fans this out to every session (`DatabaseSessionStore`).
+    var showsPasswordStrengthInLists = SettingsService.showPasswordStrengthInLists
+
     /// Root tiles the user hid on iPhone and iPad; each stays reachable from
     /// the root's More menu.
     var hiddenVaultTiles: Set<DatabaseCollection> = HiddenVaultTilesStore.load() {
@@ -692,6 +695,9 @@ final class DatabaseViewModel {
     private(set) var contentRevision = 0
     @ObservationIgnored private var sortedEntryOrders = SortedOrderCache()
     @ObservationIgnored private var sortedGroupOrders = SortedOrderCache()
+    @ObservationIgnored private var listPasswordStrengths = PasswordStrengthCache()
+    /// Passwords decrypted and rated for list rows, for `ListDisplayCachesTests`.
+    @ObservationIgnored private(set) var listPasswordStrengthRatingCount = 0
     /// Decoded custom icons for the list rows; the view layer decodes.
     @ObservationIgnored let customIconImages = CustomIconDecodeCache()
     private(set) var searchResults: [KPEntry] = []
@@ -1390,7 +1396,9 @@ final class DatabaseViewModel {
         return min(30, pow(2, Double(failedAttempts - 2)))
     }
 
-    func unlock(password: String, keyFileData: Data? = nil) async {
+    /// Whether this attempt unlocked the database; false when it failed or another attempt or a lock superseded it.
+    @discardableResult
+    func unlock(password: String, keyFileData: Data? = nil) async -> Bool {
         let failedAttemptsBeforeAttempt = failedAttempts
         if let until = lockoutUntil, Date.now < until {
             let seconds = Int(ceil(until.timeIntervalSinceNow))
@@ -1404,7 +1412,7 @@ final class DatabaseViewModel {
             )
             canRemoveMissingDocumentsFile = false
             state = .error(lockoutFailure(seconds: seconds, diagnostics: diagnostics))
-            return
+            return false
         }
 
         let attempt = prepareForUnlock()
@@ -1454,7 +1462,7 @@ final class DatabaseViewModel {
             await cachePublication?.value
             try await applyCloudReadReference(cloudReadReference)
 
-            guard finishUnlockAttempt(attempt) else { return }
+            guard finishUnlockAttempt(attempt) else { return false }
             let readCycle = lockCycleID
             sessionKeyFileData = keyFileData
             keyCommitPublicationPermit?.close()
@@ -1474,12 +1482,13 @@ final class DatabaseViewModel {
                 keys: QuickUnlockKeys(storedKey: quickLaunchKey, expressKey: hardwareKey == nil ? unlockPayload.expressKey : nil),
                 masterKeyEntered: true, actionID: attempt, expectedCycle: readCycle)
             guard readCycle == lockCycleID, case .unlocked = state,
-                  keyCommitPublicationActionID == attempt else { return }
+                  keyCommitPublicationActionID == attempt else { return true }
             if completed { await mergePendingLocalSaves() }
+            return true
         } catch {
             await cachePublication?.value
             try? await applyCloudReadReference(cloudReadReference)
-            guard finishUnlockAttempt(attempt) else { return }
+            guard finishUnlockAttempt(attempt) else { return false }
             let diagnostics = makeUnlockDiagnostics(
                 unlockMethod: .password,
                 passwordSupplied: password.isEmpty == false,
@@ -1489,6 +1498,7 @@ final class DatabaseViewModel {
                 cloudSyncStatus: cloudSyncStatus
             )
             handleUnlockFailure(error, diagnostics: diagnostics)
+            return false
         }
     }
 
@@ -1706,6 +1716,20 @@ final class DatabaseViewModel {
     func resolvedPassword(for entry: KPEntry) -> String {
         guard let sessionKey, let plaintext = try? entry.password.decrypt(using: sessionKey) else { return "" }
         return resolvingFieldReferencesIncludingProtectedValues(plaintext)
+    }
+
+    /// The rating an entry row shows: nil while the setting is off or the
+    /// session is locked, and for an empty password or one holding a field
+    /// reference, which a row never resolves. `entry` must come from the
+    /// current tree: the rating is cached by its ID under `contentRevision`.
+    func listPasswordStrength(for entry: KPEntry) -> PasswordStrengthEstimate.Level? {
+        guard showsPasswordStrengthInLists, let sessionKey else { return nil }
+        return listPasswordStrengths.level(for: entry.id, contentRevision: contentRevision) {
+            listPasswordStrengthRatingCount += 1
+            guard let password = try? entry.password.decrypt(using: sessionKey),
+                  FieldReferenceResolver.containsReference(password) == false else { return nil }
+            return PasswordStrengthEstimator.estimate(password)?.level
+        }
     }
 
     private func currentFieldReferenceResolver() -> FieldReferenceResolver {
@@ -2792,6 +2816,7 @@ final class DatabaseViewModel {
         draft = nil
         sortedEntryOrders.removeAll()
         sortedGroupOrders.removeAll()
+        listPasswordStrengths.removeAll()
         customIconImages.removeAll()
         credentialStoreShowsDraft = false
         openTimeSHA512 = nil
@@ -3265,7 +3290,10 @@ final class DatabaseViewModel {
         // A pending local save is ciphertext under the old key: it has to be
         // in the file before the key changes, or it can never be merged.
         let pendingMerge = await mergePendingLocalSaves()
-        guard case .unlocked = state, let compositeKey, let openTimeSHA512 else {
+        let databaseID = databaseReference.id
+        // The owner flock can wait on file-provider IO; keep it off the main actor.
+        let hasPendingLocalSaves = await Task.detached { PendingLocalSaveStore.hasSaves(for: databaseID) }.value
+        guard case .unlocked = state, let compositeKey, let openTimeSHA512, databaseReference.id == databaseID else {
             throw RekeyError.sessionUnavailable
         }
         guard isReadOnly == false else {
@@ -3285,7 +3313,7 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked, pendingUploadMarkerCheck(databaseReference) {
             throw RekeyError.pendingUploadsExist
         }
-        guard PendingLocalSaveStore.hasSaves(for: databaseReference.id) == false else {
+        guard hasPendingLocalSaves == false else {
             // A save the changed file is holding up is a conflict to reload
             // out of, not something to wait for.
             if pendingMerge == .fileChangedSinceOpen { throw RekeyError.conflict }
@@ -3867,10 +3895,11 @@ final class DatabaseViewModel {
     }
 
     func refreshLocalConflictRecovery() async {
-        guard let observed = saveConflict, !databaseReference.isCloudBacked else { return }
+        // A save acting on the conflict holds its own admission until it settles; that is not pending recovery.
+        guard let observed = saveConflict, !databaseReference.isCloudBacked, !isSaving else { return }
         let cycle = lockCycleID
         let required = await localConflictRequiresRecovery()
-        guard cycle == lockCycleID, saveConflict == observed else { return }
+        guard cycle == lockCycleID, saveConflict == observed, !isSaving else { return }
         var current = observed
         current.requiresLocalRecovery = required
         saveConflict = current
@@ -4053,7 +4082,7 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked {
             let id = databaseReference.id
             mergedCloudSources = try await Task.detached { try PendingUploadQueue.readJournal(for: id) }.value
-            guard CloudJournalDecision.permitsMutation(mergedCloudSources.map(\.marker), changingKey: false),
+            guard CloudJournalDecision.permitsMutation(mergedCloudSources.map(\.marker), changingKey: false, merging: true),
                   !mergedCloudSources.contains(where: { $0.marker.confirmedAt != nil }) else { throw CloudSaveRecoveryWarning() }
         } else { mergedCloudSources = [] }
 
@@ -4342,6 +4371,8 @@ final class DatabaseViewModel {
             return .settledOrDeferred
         }
 
+        await adoptListBookmarkRenewalOfSameFile()
+        guard case .unlocked = state, isSaving == false else { return .settledOrDeferred }
         let reference = databaseReference
         var completedMergeReference: DatabaseReference?
         let expectedLockCycleID = lockCycleID
@@ -4879,7 +4910,7 @@ final class DatabaseViewModel {
         isCloudRefreshPending = false
 
         if !resolution.pendingUploadSources.isEmpty {
-            guard CloudJournalDecision.permitsMutation(resolution.pendingUploadSources.map(\.marker), changingKey: false) else {
+            guard CloudJournalDecision.permitsMutation(resolution.pendingUploadSources.map(\.marker), changingKey: false, merging: true) else {
                 cloudSyncOutcome = .failed(CloudSaveRecoveryWarning().localizedDescription)
                 return
             }
@@ -5239,13 +5270,6 @@ final class DatabaseViewModel {
         if databaseReference.isCloudBacked, databaseReference.cloudSyncPolicy == .manual {
             return nil
         }
-        // See `cacheDatabaseCopyForLocalDatabase`.
-        if databaseReference.isCloudBacked == false,
-           PendingLocalSaveStore.hasSaves(for: databaseReference.id) {
-            return Task {
-                _ = await mergePendingLocalSaves()
-            }
-        }
         let compositeKeyForStoreRefresh: SymmetricKey?
 
         if case .unlocked = state,
@@ -5257,6 +5281,11 @@ final class DatabaseViewModel {
         }
 
         return Task.detached(priority: .utility) {
+            // See `cacheDatabaseCopyForLocalDatabase`. Checked here because the owner flock can wait on file-provider IO.
+            if databaseReference.isCloudBacked == false, PendingLocalSaveStore.hasSaves(for: databaseReference.id) {
+                _ = await self.mergePendingLocalSaves()
+                return
+            }
             do {
                 let fingerprint = databaseReference.isCloudBacked
                     ? nil
@@ -5408,6 +5437,10 @@ final class DatabaseViewModel {
 
     var cachedSortOrderCount: Int {
         sortedEntryOrders.count + sortedGroupOrders.count
+    }
+
+    var cachedPasswordStrengthCount: Int {
+        listPasswordStrengths.count
     }
 
     func populateCredentialStoreIfUnlocked() {
@@ -6050,7 +6083,36 @@ final class DatabaseViewModel {
         pendingBookmarkRead = nil
     }
 
+    /// A save replaces the file (a new inode), so a later list refresh renews the database bookmark.
+    /// `reconcileReference` keeps the session's bookmark, so follow the renewal here, and only to the same file.
+    private func adoptListBookmarkRenewalOfSameFile() async {
+        let reference = databaseReference
+        guard !reference.isCloudBacked, pendingBookmarkRead == nil, let sessionBookmark = reference.bookmarkData else { return }
+        let cycle = lockCycleID
+        let renewed = await Task.detached(priority: .userInitiated) { () -> Data? in
+            guard let current = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
+                  let listBookmark = current.bookmarkData, listBookmark != sessionBookmark else { return nil }
+            var followed = reference
+            followed.bookmarkData = listBookmark
+            guard PendingLocalSaveStore.PreferenceObservation(followed).matches(current),
+                  let sessionTarget = Self.bookmarkTarget(sessionBookmark),
+                  let listTarget = Self.bookmarkTarget(listBookmark), sessionTarget == listTarget else { return nil }
+            return listBookmark
+        }.value
+        guard let renewed, cycle == lockCycleID, databaseReference == reference, pendingBookmarkRead == nil else { return }
+        databaseReference.bookmarkData = renewed
+    }
+
+    nonisolated private static func bookmarkTarget(_ bookmark: Data) -> PendingLocalSaveStore.TargetIdentity? {
+        guard let url = SecurityScopedBookmarkManager.resolveURL(from: bookmark)?.url,
+              !SecurityScopedBookmarkManager.isInTrashDirectory(url) else { return nil }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        return try? PendingLocalSaveStore.targetIdentity(at: url)
+    }
+
     private func refreshSameEpochKeyFilePreference() async throws {
+        await adoptListBookmarkRenewalOfSameFile()
         try await reconcileOwnBookmarkBeforeMutation()
         guard !databaseReference.isCloudBacked else { return }
         let cycle = lockCycleID

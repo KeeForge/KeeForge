@@ -236,7 +236,7 @@ final class BrowserBridgeRequestHandler {
                         entry: entry.id, db: session.databaseReference.id,
                         dbName: Self.displayField(session.databaseReference.displayName),
                         title: Self.displayField(entry.title),
-                        username: Self.displayField(session.fieldReferenceResolution(of: entry.username).value ?? ""),
+                        username: Self.displayField(session.fieldReferenceResolution(of: .username, in: entry).value ?? ""),
                         hasTotp: entry.hasTOTP, exact: isExact
                     )
                     if isExact { if exact.count < 50 { exact.append(row) } }
@@ -354,7 +354,8 @@ final class BrowserBridgeRequestHandler {
     }
 
     /// Whether an unlocked database already holds a login for this site and user
-    /// name; an empty user name matches any login for the site.
+    /// name; an empty user name matches any login for the site. A protected user
+    /// name never matches a given one, so the reply cannot be used to guess it.
     private func hasLogin(for origin: String, username: String) -> Bool {
         let wanted = username.trimmingCharacters(in: .whitespacesAndNewlines)
         for session in sessionsProvider().filter(Self.isUnlocked) {
@@ -362,8 +363,9 @@ final class BrowserBridgeRequestHandler {
             for entry in root.autoFillEntries(excludingGroupID: root.recycleBinUUID) {
                 let match = CredentialMatcher.interactiveMatches(from: [entry], for: [SiteRequest.url(origin)])
                 guard !match.exact.isEmpty || !match.possible.isEmpty else { continue }
-                let stored = (session.fieldReferenceResolution(of: entry.username).value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if wanted.isEmpty || stored.caseInsensitiveCompare(wanted) == .orderedSame { return true }
+                if wanted.isEmpty { return true }
+                guard let stored = session.fieldReferenceResolution(of: .username, in: entry).value else { continue }
+                if stored.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(wanted) == .orderedSame { return true }
             }
         }
         return false

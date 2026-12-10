@@ -205,7 +205,7 @@ struct MacEntryEditorView: View {
     @ViewBuilder
     private var headerIcon: some View {
         if case .edit(let entryID) = form.mode, let entry = viewModel.entry(withID: entryID) {
-            FaviconView(url: entry.url, iconID: entry.iconID, size: MacDetailMetrics.headerIconSize,
+            FaviconView(entry: entry, size: MacDetailMetrics.headerIconSize,
                         customIconData: viewModel.customIconData(for: entry))
                 .accessibilityHidden(true)
         } else {
@@ -232,13 +232,21 @@ struct MacEntryEditorView: View {
 
     private var usernameRow: some View {
         MacDetailRow(label: String(localized: "Username"), isFirst: form.offersTemplates == false) {
-            TextField("Username", text: $form.username)
-                .textFieldStyle(.roundedBorder)
-                .labelsHidden()
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("entry-edit.username-field")
+            if form.isProtected(.username) {
+                MacEditorSecretField(
+                    title: String(localized: "Username"), text: $form.username,
+                    isVisible: session.masks(.username) == false, identifier: "entry-edit.username-field"
+                )
+            } else {
+                TextField("Username", text: $form.username)
+                    .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("entry-edit.username-field")
+            }
         } trailing: {
-            EmptyView()
+            standardFieldRevealButton(.username, title: String(localized: "Username"),
+                                      identifier: "entry-edit.username-visibility-button")
         }
     }
 
@@ -275,15 +283,23 @@ struct MacEntryEditorView: View {
     private var websiteRows: some View {
         MacDetailRow(label: String(localized: "Website"), alignsTop: true) {
             VStack(alignment: .leading, spacing: 6) {
-                TextField("Website", text: $form.url)
-                    .textFieldStyle(.roundedBorder)
-                    .labelsHidden()
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("entry-edit.url-field")
+                if form.isProtected(.url) {
+                    MacEditorSecretField(
+                        title: String(localized: "Website"), text: $form.url,
+                        isVisible: session.masks(.url) == false, identifier: "entry-edit.url-field"
+                    )
+                } else {
+                    TextField("Website", text: $form.url)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("entry-edit.url-field")
+                }
                 if form.additionalURLs.isEmpty { addURLLink }
             }
         } trailing: {
-            EmptyView()
+            standardFieldRevealButton(.url, title: String(localized: "Website"),
+                                      identifier: "entry-edit.url-visibility-button")
         }
         ForEach(Array(form.additionalURLs.enumerated()), id: \.element.id) { index, additionalURL in
             additionalURLRow(additionalURL, index: index, isLast: index == form.additionalURLs.count - 1)
@@ -433,18 +449,46 @@ struct MacEntryEditorView: View {
 
     private var notesRow: some View {
         MacDetailRow(label: String(localized: "Notes"), isFirst: true, minHeight: 80, alignsTop: true) {
-            TextEditor(text: $form.notes)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(4)
-                .frame(minHeight: 62)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
-                .accessibilityLabel(Text("Notes"))
-                .accessibilityIdentifier("entry-edit.notes-field")
+            if session.masks(.notes) {
+                // A masked multi-line field cannot be edited in place, so the value stays out until revealed.
+                Text(verbatim: PasswordVisualStyle.concealedText)
+                    .font(.body.monospaced())
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(Text("Notes"))
+                    .accessibilityIdentifier("entry-edit.notes-field")
+            } else {
+                notesEditor
+            }
         } trailing: {
-            EmptyView()
+            standardFieldRevealButton(.notes, title: String(localized: "Notes"),
+                                      identifier: "entry-edit.notes-visibility-button")
         }
+    }
+
+    /// The eye of a protected standard field; nothing for an unprotected one.
+    @ViewBuilder
+    private func standardFieldRevealButton(_ field: ProtectedStandardField, title: String, identifier: String) -> some View {
+        if form.isProtected(field) {
+            let isVisible = session.masks(field) == false
+            MacDetailIconButton(systemImage: isVisible ? "eye.slash" : "eye", label: revealLabel(title, isVisible: isVisible)) {
+                session.toggleStandardFieldVisibility(field)
+            }
+            .disabled(session.isAuthenticating)
+            .accessibilityIdentifier(identifier)
+        }
+    }
+
+    private var notesEditor: some View {
+        TextEditor(text: $form.notes)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .frame(minHeight: 62)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
+            .accessibilityLabel(Text("Notes"))
+            .accessibilityIdentifier("entry-edit.notes-field")
     }
 
     private var tagsRow: some View {

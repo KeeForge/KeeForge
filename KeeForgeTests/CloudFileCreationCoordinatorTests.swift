@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import KeeForge
 
@@ -189,15 +190,19 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readCreationPayload(stored, environment: queue), Data([1]))
     }
 
-    func testUnreadableCreationDoesNotHideOtherRecoveryOrPermitNewCreation() throws {
+    func testUnreadableCreationDoesNotHideOtherRecoveryOrBlockUnrelatedCreation() throws {
         let (root, queue, reference) = try fixture()
         defer { _ = DatabaseListStore.remove(id: reference.id); try? FileManager.default.removeItem(at: root) }
         let confirmed = try confirmedCreation(queue: queue, reference: reference)
-        let corruptURL = root.appendingPathComponent("cloud-creation-journal/" + UUID().uuidString + ".creation")
+        let corruptName = UUID().uuidString
+        let journal = root.appendingPathComponent("cloud-creation-journal", isDirectory: true)
+        let corruptURL = journal.appendingPathComponent(corruptName + ".creation")
         let corrupt = Data("not a journal".utf8)
         try corrupt.write(to: corruptURL)
+        try Data([9, 9]).write(to: journal.appendingPathComponent(corruptName + ".kdbx"))
         let listing = try PendingUploadQueue.listCreationsForRecovery(environment: queue)
-        XCTAssertTrue(listing.hasUnreadableRecords)
+        XCTAssertEqual(listing.unreadable.map(\.name), [corruptName])
+        XCTAssertEqual(listing.unreadable.first?.hasPayload, true)
         XCTAssertEqual(listing.records.map(\.intent.operationID), [confirmed.intent.operationID])
         var env = CloudFileCreationCoordinator.Environment()
         env.queue = queue
@@ -205,8 +210,35 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         _ = try CloudFileCreationCoordinator.resumeKnownRegistration(operationID: confirmed.intent.operationID, environment: env)
         XCTAssertEqual(try PendingUploadQueue.readCreation(confirmed.intent.operationID, environment: queue).intent.phase, .completed)
         XCTAssertEqual(try Data(contentsOf: corruptURL), corrupt)
-        XCTAssertThrowsError(try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "another",
-            target: "/another", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue))
+        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "another",
+            target: "/another", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
+
+        let record = try XCTUnwrap(listing.unreadable.first)
+        XCTAssertEqual(try PendingUploadQueue.readUnreadableCreationPayload(record, environment: queue), Data([9, 9]))
+        try PendingUploadQueue.removeUnreadableCreation(record, environment: queue)
+        XCTAssertTrue(try PendingUploadQueue.listCreationsForRecovery(environment: queue).unreadable.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journal.appendingPathComponent(corruptName + ".kdbx").path))
+    }
+
+    func testUnreadableCreationStillReservesTheDestinationItNames() throws {
+        let (root, queue, reference) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let name = UUID().uuidString
+        let url = root.appendingPathComponent("cloud-creation-journal", isDirectory: true).appendingPathComponent(name + ".creation")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let future = Data(#"{"version":2,"provider":"webdav","accountID":"account","target":"/vault"}"#.utf8)
+        try future.write(to: url)
+        XCTAssertThrowsError(try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/vault", payload: Data([1]), referenceTemplate: reference, isConflictCopy: false, environment: queue)) {
+            guard case PendingUploadQueue.CreationError.reserved = $0 else { return XCTFail("Expected reserved, got \($0)") }
+        }
+        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/other", payload: Data([1]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
+
+        let record = try XCTUnwrap(PendingUploadQueue.listCreationsForRecovery(environment: queue).unreadable.first)
+        try Data(#"{"version":3}"#.utf8).write(to: url)
+        XCTAssertThrowsError(try PendingUploadQueue.removeUnreadableCreation(record, environment: queue), "A changed record is not the one the user saw")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
     @MainActor
@@ -400,7 +432,7 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
     func testRecoveryActionsMatchPersistedPhase() {
         let actions = CloudFileCreationCoordinator.RecoveryActions.forPhase
         XCTAssertEqual(actions(.prepared), .init(export: true, retry: true, complete: false, discard: true))
-        XCTAssertEqual(actions(.attempting), .init(export: true, retry: false, complete: false, discard: false))
+        XCTAssertEqual(actions(.attempting), .init(export: true, retry: false, complete: false, discard: true))
         XCTAssertEqual(actions(.confirmed), .init(export: true, retry: false, complete: true, discard: false))
         XCTAssertEqual(actions(.completed), .init(export: false, retry: false, complete: false, discard: false))
     }
@@ -411,7 +443,7 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         let id = UUID()
         let prepared = try PendingUploadQueue.prepareCreation(operationID: id, provider: "webdav", accountID: "account",
             target: "/vault", payload: Data([1, 2, 3]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
-        try PendingUploadQueue.discardPreparedCreation(prepared, environment: queue)
+        try PendingUploadQueue.discardUnfinishedCreation(prepared, isLive: { _ in false }, environment: queue)
         XCTAssertTrue(try PendingUploadQueue.listCreations(environment: queue).isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(id, queue).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(id, queue).path))
@@ -426,8 +458,8 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         let prepared = try PendingUploadQueue.prepareCreation(operationID: id, provider: "webdav", accountID: "account",
             target: "/vault", payload: Data([1, 2, 3]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
         let attempting = try PendingUploadQueue.transitionCreation(prepared, to: .attempting, environment: queue)
-        XCTAssertThrowsError(try PendingUploadQueue.discardPreparedCreation(prepared, environment: queue))
-        XCTAssertThrowsError(try PendingUploadQueue.discardPreparedCreation(attempting, environment: queue))
+        XCTAssertThrowsError(try PendingUploadQueue.discardUnfinishedCreation(prepared, isLive: { _ in false }, environment: queue))
+        XCTAssertThrowsError(try PendingUploadQueue.discardUnfinishedCreation(attempting, isLive: { $0 == id }, environment: queue))
         XCTAssertEqual(try PendingUploadQueue.listCreations(environment: queue).first?.intent.phase, .attempting)
         XCTAssertEqual(try PendingUploadQueue.readCreationPayload(attempting, environment: queue), Data([1, 2, 3]))
     }
@@ -439,12 +471,86 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
             target: "/vault", payload: Data([1, 2, 3]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
         var failing = queue
         failing.synchronizeRetirementDirectory = { _ in throw POSIXError(.EIO) }
-        XCTAssertThrowsError(try PendingUploadQueue.discardPreparedCreation(prepared, environment: failing))
+        XCTAssertThrowsError(try PendingUploadQueue.discardUnfinishedCreation(prepared, isLive: { _ in false }, environment: failing))
         let retained = try XCTUnwrap(PendingUploadQueue.listCreations(environment: queue).first)
         XCTAssertEqual(retained.intent.phase, .prepared)
         XCTAssertEqual(try PendingUploadQueue.readCreationPayload(retained, environment: queue), Data([1, 2, 3]))
-        try PendingUploadQueue.discardPreparedCreation(retained, environment: queue)
+        try PendingUploadQueue.discardUnfinishedCreation(retained, isLive: { _ in false }, environment: queue)
         XCTAssertTrue(try PendingUploadQueue.listCreations(environment: queue).isEmpty)
+    }
+
+    func testProvenNameConflictReleasesANewDatabaseRecord() async throws {
+        let (root, queue, reference) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var environment = CloudFileCreationCoordinator.Environment()
+        environment.queue = queue
+        environment.createFile = { _, _, _, _ in throw CloudUploadFailure(underlying: .conflict(remoteRev: nil), outcome: .rejected) }
+        let operation = UUID()
+        do {
+            _ = try await CloudFileCreationCoordinator.create(operationID: operation, provider: "webdav", accountID: "account",
+                target: "/taken.kdbx", bytes: Data([1, 2, 3]), referenceTemplate: reference, environment: environment)
+            XCTFail("Expected a conflict")
+        } catch let error as CloudProviderError {
+            XCTAssertEqual(error, .conflict(remoteRev: nil))
+        }
+        XCTAssertTrue(try PendingUploadQueue.listCreations(environment: queue).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(operation, queue).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(operation, queue).path))
+        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/taken.kdbx", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
+    }
+
+    func testProvenNameConflictKeepsAConflictCopyAttemptAsItsDurableCopy() async throws {
+        let (root, queue, reference) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var environment = CloudFileCreationCoordinator.Environment()
+        environment.queue = queue
+        environment.createFile = { _, _, _, _ in throw CloudUploadFailure(underlying: .conflict(remoteRev: nil), outcome: .rejected) }
+        do {
+            _ = try await CloudFileCreationCoordinator.create(operationID: UUID(), provider: "webdav", accountID: "account",
+                target: "/copy.kdbx", bytes: Data([1, 2, 3]), referenceTemplate: reference, isConflictCopy: true,
+                conflictBatchID: UUID(), environment: environment)
+            XCTFail("Expected a conflict")
+        } catch let error as CloudProviderError {
+            XCTAssertEqual(error, .conflict(remoteRev: nil))
+        }
+        XCTAssertEqual(try PendingUploadQueue.listCreations(environment: queue).map(\.intent.phase), [.prepared])
+    }
+
+    func testAttemptingDiscardReleasesTheNameButNeverALiveAttempt() async throws {
+        let (root, queue, reference) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = Transport(fails: true)
+        let liveRefusals = OSAllocatedUnfairLock(initialState: 0)
+        var environment = CloudFileCreationCoordinator.Environment()
+        environment.queue = queue
+        let discardEnvironment = environment
+        environment.createFile = { _, _, _, _ in try await transport.create() }
+        environment.afterAttemptPersisted = {
+            guard let live = try? PendingUploadQueue.listCreations(environment: queue).first else { return }
+            do { try CloudFileCreationCoordinator.discard(live, environment: discardEnvironment) }
+            catch { liveRefusals.withLock { $0 += 1 } }
+        }
+        let operation = UUID()
+        do {
+            _ = try await CloudFileCreationCoordinator.create(operationID: operation, provider: "webdav", accountID: "account",
+                target: "/vault", bytes: Data([1, 2, 3]), referenceTemplate: reference, environment: environment)
+            XCTFail("Expected an uncertain attempt")
+        } catch is CloudFileCreationCoordinator.UncertainCreation {}
+        XCTAssertEqual(liveRefusals.withLock { $0 }, 1)
+        let attempting = try XCTUnwrap(PendingUploadQueue.listCreations(environment: queue).first)
+        XCTAssertEqual(attempting.intent.phase, .attempting)
+        XCTAssertThrowsError(try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/vault", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue))
+
+        try CloudFileCreationCoordinator.discard(attempting, environment: environment)
+        XCTAssertTrue(try PendingUploadQueue.listCreations(environment: queue).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(operation, queue).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(operation, queue).path))
+        _ = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/vault", payload: Data([4]), referenceTemplate: reference, isConflictCopy: false, environment: queue)
+        let count = await transport.count()
+        XCTAssertEqual(count, 1)
     }
 
     func testExplicitPreparedRetryUsesPersistedPayload() async throws {
@@ -707,6 +813,82 @@ final class CloudFileCreationCoordinatorTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.listCreations(environment: queue).first?.intent.phase, .completed)
         let count = await transport.count()
         XCTAssertEqual(count, 1)
+    }
+
+    private func unconfirmedRegistration(queue: PendingUploadQueue.Environment, reference: DatabaseReference) async throws -> UUID {
+        var env = CloudFileCreationCoordinator.Environment()
+        env.queue = queue
+        env.createFile = { _, _, _, _ in try await Transport().create() }
+        env.register = { stored, bytes, queue in
+            var io = DurableFileWriteIO()
+            io.afterPublication = { _ in throw CocoaError(.fileWriteUnknown) }
+            return DatabaseListStore.registerCloudCreation(stored, bytes: bytes, queue: queue, registryIO: io)
+        }
+        let operation = UUID()
+        do {
+            _ = try await CloudFileCreationCoordinator.create(operationID: operation, provider: "webdav",
+                accountID: "account-" + reference.id.uuidString, target: "/vault-" + operation.uuidString,
+                bytes: Data([1, 2, 3]), referenceTemplate: reference, environment: env)
+            XCTFail("Expected unconfirmed publication")
+        } catch {}
+        XCTAssertEqual(try PendingUploadQueue.readCreation(operation, environment: queue).intent.phase, .confirmed)
+        XCTAssertTrue(DatabaseListStore.databases.contains(where: { $0.id == reference.id }))
+        return operation
+    }
+
+    func testFinishCompletesARegisteredCreationAfterItsKeyChanges() async throws {
+        let (root, queue, reference) = try fixture()
+        defer { _ = DatabaseListStore.remove(id: reference.id); try? FileManager.default.removeItem(at: root) }
+        let operation = try await unconfirmedRegistration(queue: queue, reference: reference)
+        var rekeyed = try XCTUnwrap(DatabaseListStore.databases.first(where: { $0.id == reference.id }))
+        rekeyed.keyFileBookmarkData = Data([8])
+        rekeyed.lastMasterKeyChangeAt = Date(timeIntervalSince1970: 200)
+        DatabaseListStore.testUpsert(rekeyed)
+        var env = CloudFileCreationCoordinator.Environment()
+        env.queue = queue
+
+        _ = try CloudFileCreationCoordinator.resumeKnownRegistration(operationID: operation, environment: env)
+        XCTAssertEqual(try PendingUploadQueue.readCreation(operation, environment: queue).intent.phase, .completed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(operation, queue).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(operation, queue).path))
+        XCTAssertEqual(DatabaseListStore.databases.first(where: { $0.id == reference.id }), rekeyed)
+    }
+
+    func testRecoverySweepCompletesOnlyRegisteredCreations() async throws {
+        let (root, queue, reference) = try fixture()
+        defer { _ = DatabaseListStore.remove(id: reference.id); try? FileManager.default.removeItem(at: root) }
+        let registered = try await unconfirmedRegistration(queue: queue, reference: reference)
+        let unregistered = try confirmedCreation(queue: queue, reference: DatabaseReference(id: UUID(), nickname: nil,
+            filename: "other.kdbx", bookmarkData: nil, keyFileBookmarkData: nil, keyFileFilename: nil, isQuickLaunch: false,
+            lastOpenedAt: nil, addedAt: Date(timeIntervalSince1970: 1), colorTag: nil, legacyKeychainFilename: nil))
+        var env = CloudFileCreationCoordinator.Environment()
+        env.queue = queue
+
+        try CloudFileCreationCoordinator.completeRegisteredCreations(environment: env)
+        XCTAssertEqual(try PendingUploadQueue.readCreation(registered, environment: queue).intent.phase, .completed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(registered, queue).path))
+        XCTAssertEqual(try PendingUploadQueue.readCreation(unregistered.intent.operationID, environment: queue).intent.phase, .confirmed)
+        XCTAssertEqual(try PendingUploadQueue.readCreationPayload(unregistered, environment: queue), Data([1, 2, 3]))
+    }
+
+    func testRemovingARegisteredDatabaseRetiresItsCreationRecords() async throws {
+        guard AppGroupContainer.isRedirectedForTesting else { throw XCTSkip("Requires isolated test App Group") }
+        let queue = PendingUploadQueue.Environment.live
+        let reference = DatabaseReference(id: UUID(), nickname: nil, filename: "vault.kdbx", bookmarkData: nil,
+            keyFileBookmarkData: Data([7]), keyFileFilename: "key", isQuickLaunch: false, lastOpenedAt: nil,
+            addedAt: Date(timeIntervalSince1970: 1), colorTag: nil, legacyKeychainFilename: nil)
+        let operation = try await unconfirmedRegistration(queue: queue, reference: reference)
+        let unrelated = try PendingUploadQueue.prepareCreation(operationID: UUID(), provider: "webdav", accountID: "account",
+            target: "/unrelated-" + operation.uuidString, payload: Data([5]), referenceTemplate: reference, isConflictCopy: true,
+            conflictBatchID: UUID(), environment: queue)
+        defer { try? PendingUploadQueue.discardUnfinishedCreation(unrelated, isLive: { _ in false }, environment: queue) }
+
+        XCTAssertTrue(DatabaseListStore.remove(id: reference.id))
+        XCTAssertNil(try PendingUploadQueue.readCreationIfPresent(operation, environment: queue))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationPayloadURL(operation, queue).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PendingUploadQueue.creationStageURL(operation, queue).path))
+        XCTAssertEqual(try PendingUploadQueue.readCreationPayload(unrelated, environment: queue), Data([5]),
+            "A conflict copy's prepared attempt may be the only copy of unsynced changes")
     }
 
     func testConcurrentAttemptsDispatchAtMostOnce() async throws {

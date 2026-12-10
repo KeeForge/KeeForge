@@ -18,13 +18,28 @@ import UIKit
 /// expiration date bounds the copy there instead.
 @MainActor
 enum ClipboardService {
+    struct Backend {
+        var setString: @MainActor (String, [UIPasteboard.OptionsKey: Any]) -> Int
+        var changeCount: @MainActor () -> Int
+        var clear: @MainActor () -> Void
+
+        static let system = Backend(
+            setString: { string, options in
+                let pasteboard = UIPasteboard.general
+                pasteboard.setItems([[UIPasteboard.typeAutomatic: string]], options: options)
+                return pasteboard.changeCount
+            },
+            changeCount: { UIPasteboard.general.changeCount },
+            clear: { UIPasteboard.general.items = [] }
+        )
+    }
+
+    static var backend: Backend = .system
     private static var ownedChangeCount: Int?
 
     static func copy(_ string: String) {
-        let pasteboard = UIPasteboard.general
         let options = pasteboardOptions(for: SettingsService.clipboardTimeout)
-        pasteboard.setItems([[UIPasteboard.typeAutomatic: string]], options: options)
-        ownedChangeCount = pasteboard.changeCount
+        ownedChangeCount = backend.setString(string, options)
     }
 
     static func pasteboardOptions(
@@ -46,9 +61,8 @@ enum ClipboardService {
         defer { ownedChangeCount = nil }
         guard let ownedChangeCount else { return }
 
-        let pasteboard = UIPasteboard.general
-        if pasteboard.changeCount == ownedChangeCount {
-            pasteboard.items = []
+        if backend.changeCount() == ownedChangeCount {
+            backend.clear()
         }
     }
 }
@@ -75,10 +89,29 @@ import AppKit
 /// exclusion) — Settings documents this honest regression.
 @MainActor
 enum ClipboardService {
+    struct Backend {
+        var setString: @MainActor (String, NSPasteboard.PasteboardType) -> Int
+        var changeCount: @MainActor () -> Int
+        var clear: @MainActor () -> Void
+
+        static let system = Backend(
+            setString: { string, concealedType in
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(string, forType: .string)
+                pasteboard.setString("", forType: concealedType)
+                return pasteboard.changeCount
+            },
+            changeCount: { NSPasteboard.general.changeCount },
+            clear: { NSPasteboard.general.clearContents() }
+        )
+    }
+
     /// De-facto standard type that tells clipboard managers not to store this
     /// pasteboard entry. See http://nspasteboard.org.
     static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
 
+    static var backend: Backend = .system
     private static var pendingClear: Task<Void, Never>?
     private static var ownedChangeCount: Int?
 
@@ -87,11 +120,7 @@ enum ClipboardService {
     }
 
     static func copy(_ string: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(string, forType: .string)
-        pasteboard.setString("", forType: concealedType)
-        ownedChangeCount = pasteboard.changeCount
+        ownedChangeCount = backend.setString(string, concealedType)
         scheduleClear(after: SettingsService.clipboardTimeout.seconds)
     }
 
@@ -105,9 +134,8 @@ enum ClipboardService {
         defer { ownedChangeCount = nil }
         guard let ownedChangeCount else { return }
 
-        let pasteboard = NSPasteboard.general
-        if pasteboard.changeCount == ownedChangeCount {
-            pasteboard.clearContents()
+        if backend.changeCount() == ownedChangeCount {
+            backend.clear()
         }
     }
 

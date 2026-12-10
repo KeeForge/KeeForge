@@ -47,6 +47,41 @@ struct SortedOrderCache {
     }
 }
 
+/// Each listed entry's password rating under one content revision, so a
+/// redraw neither decrypts nor rates the password again. Holds levels only,
+/// never a password.
+struct PasswordStrengthCache {
+    private var contentRevision: Int?
+    private var levels: [UUID: PasswordStrengthEstimate.Level?] = [:]
+
+    var count: Int {
+        levels.count
+    }
+
+    /// `rate` runs only on a miss; a nil rating is remembered too.
+    mutating func level(
+        for entryID: UUID,
+        contentRevision current: Int,
+        rate: () -> PasswordStrengthEstimate.Level?
+    ) -> PasswordStrengthEstimate.Level? {
+        if contentRevision != current {
+            levels.removeAll()
+            contentRevision = current
+        }
+        if let cached = levels[entryID] {
+            return cached
+        }
+        let level = rate()
+        levels[entryID] = level
+        return level
+    }
+
+    mutating func removeAll() {
+        levels.removeAll()
+        contentRevision = nil
+    }
+}
+
 /// Custom icons from `Meta/CustomIcons`, decoded once per icon UUID until
 /// the image data under that UUID changes or the session locks. The view
 /// layer supplies the decoder, so this stays free of UIKit and AppKit.

@@ -48,6 +48,7 @@ final class MacWindowCoordinator {
     @ObservationIgnored let registry: MacDatabaseWindowRegistry
     @ObservationIgnored let routing = MacApplicationRouting()
     @ObservationIgnored let enrollment = TOTPEnrollmentCoordinator()
+    @ObservationIgnored let passkeyImport = PasskeyImportCoordinator()
     @ObservationIgnored let launcher: MacDatabasesLauncherViewModel
     private(set) var databaseWindows: [UUID: DatabaseWindowController] = [:]
     /// The database window the user last focused; Settings, the Databases window and panels never replace it.
@@ -64,8 +65,10 @@ final class MacWindowCoordinator {
     @ObservationIgnored private var databasesWindowController: DatabasesWindowController?
     @ObservationIgnored private let sessionObservation = MacObservation()
     @ObservationIgnored private let deferredPresentationObservation = MacObservation()
+    @ObservationIgnored private let passkeyImportPresentationObservation = MacObservation()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var pendingURLs: [URL] = []
+    @ObservationIgnored private var pendingPasskeyImportToken: UUID?
     @ObservationIgnored private var didStart = false
 
     @ObservationIgnored private let restorationStore: MacWindowRestorationStore?
@@ -184,11 +187,16 @@ final class MacWindowCoordinator {
         let release = transitionNotice ? nil : whatsNewRelease
         launcher.whatsNewRelease = release
         enrollment.isLaunchPresentationPending = transitionNotice || release != nil
+        passkeyImport.isLaunchPresentationPending = enrollment.isLaunchPresentationPending
         let urls = pendingURLs
         pendingURLs.removeAll()
         collectsLaunchOpens = true
         for url in urls { handleOpenURL(url) }
         collectsLaunchOpens = false
+        if let token = pendingPasskeyImportToken {
+            pendingPasskeyImportToken = nil
+            receivePasskeyImport(token: token)
+        }
         let quickLaunchID = transitionNotice ? nil : automaticOpenID
         let plan = makeRestorationPlan(quickLaunchDatabaseID: quickLaunchID)
         restorationPlan = plan
@@ -246,7 +254,12 @@ final class MacWindowCoordinator {
         guard routing.launchPresentation == presentation else { return }
         if presentation == .whatsNew { launcher.whatsNewRelease = nil }
         apply(routing.finishLaunchPresentation(presentation, openDatabaseIDs: openDatabaseIDs))
-        guard routing.launchPresentation == nil, enrollment.isLaunchPresentationPending else { return }
+        guard routing.launchPresentation == nil else { return }
+        if passkeyImport.isLaunchPresentationPending {
+            passkeyImport.isLaunchPresentationPending = false
+            passkeyImport.resumeAfterLaunchPresentation()
+        }
+        guard enrollment.isLaunchPresentationPending else { return }
         enrollment.isLaunchPresentationPending = false
         // A link with no destination yet waits for the chooser instead.
         if enrollment.destinationDatabaseID != nil {
@@ -345,7 +358,11 @@ final class MacWindowCoordinator {
         }
         let presenter = self.presenter
         let controller = DatabaseWindowController(session: session, windowRegistry: registry, enrollment: enrollment,
-            persistsLayout: persistsLayout, initialContentSize: databaseWindowContentSize,
+            passkeyImport: passkeyImport, persistsLayout: persistsLayout, initialContentSize: databaseWindowContentSize,
+            rememberKeyFile: { [weak list = listViewModel] url, unlockedReference in
+                // Refused once a rekey or another key-file choice replaced that reference; Set Key File remains.
+                try? await list?.setKeyFile(url: url, for: unlockedReference, onlyIfUnchanged: true)
+            },
             requestClose: { presenter.requestClose($0) })
         controller.isCommandTarget = { [weak self, weak controller] in
             guard let self, let controller else { return false }
@@ -418,6 +435,9 @@ final class MacWindowCoordinator {
         }
         if enrollment.destinationDatabaseID == databaseID {
             enrollment.updateSession(nil)
+        }
+        if passkeyImport.destinationDatabaseID == databaseID {
+            passkeyImport.updateSession(nil)
         }
         if sessionStore.session(for: databaseID) === controller.session {
             sessionStore.retire(databaseID, force: true)
@@ -551,6 +571,31 @@ final class MacWindowCoordinator {
         showDatabasesWindow()
     }
 
+    // MARK: - Passkey import
+
+    /// Another app's credential export picked KeeForge. It is bound to the
+    /// database window targeted when it arrives; without one, it goes to the
+    /// first database window that is unlocked and turned to.
+    func receivePasskeyImport(token: UUID) {
+        guard didStart else {
+            pendingPasskeyImportToken = token
+            return
+        }
+        let target = commandTarget()
+        passkeyImport.receive(token: token, destination: target.map { Self.enrollmentSession(for: $0.session) })
+        if let target {
+            showDatabaseWindow(target.databaseID, deliberate: false)
+        } else {
+            showDatabasesWindow()
+        }
+    }
+
+    /// Alerts belong to the destination's window while it is open, otherwise to the Databases window.
+    var launcherHostsPasskeyImportAlert: Bool {
+        guard let destination = passkeyImport.destinationDatabaseID else { return true }
+        return databaseWindows[destination] == nil
+    }
+
     // MARK: - Effects
 
     func apply(_ effects: [MacApplicationRouting.Effect]) {
@@ -580,6 +625,9 @@ final class MacWindowCoordinator {
             coordinator.lastFocusedDatabaseID = controller.databaseID
             coordinator.quickAccess.focusedDatabaseID = controller.databaseID
             coordinator.bringToFront(controller.databaseID)
+            if coordinator.passkeyImport.destinationDatabaseID == nil {
+                coordinator.passkeyImport.updateSession(Self.enrollmentSession(for: controller.session))
+            }
         }
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification,
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
@@ -591,7 +639,10 @@ final class MacWindowCoordinator {
             }
         }
         for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-            observe(name) { coordinator, _ in coordinator.enrollment.discardExpiredEnrollment() }
+            observe(name) { coordinator, _ in
+                coordinator.enrollment.discardExpiredEnrollment()
+                coordinator.passkeyImport.discardExpiredImport()
+            }
         }
         let delay = deferredPresentationDelay
         deferredPresentationObservation.start(reading: { [weak self] in
@@ -604,6 +655,29 @@ final class MacWindowCoordinator {
                 self?.enrollment.completeDeferredPresentation(id: requestID)
             }
         })
+        passkeyImportPresentationObservation.start(reading: { [weak self] in
+            self?.passkeyImportPresentationGate
+        }, onChange: { [weak self] gate in
+            guard let gate, let requestID = gate.requestID, gate.isBlocked == false else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: delay)
+                guard let self, self.passkeyImportPresentationGate.isBlocked == false else { return }
+                self.passkeyImport.completeDeferredPresentation(id: requestID)
+            }
+        })
+    }
+
+    struct PasskeyImportPresentationGate: Equatable {
+        let requestID: UUID?
+        let isBlocked: Bool
+    }
+
+    /// An enrollment on screen in the import's window holds the import back until it closes.
+    private var passkeyImportPresentationGate: PasskeyImportPresentationGate {
+        let destination = passkeyImport.destinationDatabaseID
+        let isBlocked = destination != nil && enrollment.destinationDatabaseID == destination
+            && enrollment.presentedEnrollment != nil
+        return PasskeyImportPresentationGate(requestID: passkeyImport.deferredPresentation?.id, isBlocked: isBlocked)
     }
 
     // MARK: - Restoration record

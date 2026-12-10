@@ -344,7 +344,7 @@ struct MacDatabaseStatus: Equatable {
         }
         if state.hasUploadConflict, state.isSaving == false {
             notices.append(Notice(kind: .uploadConflict, text: String(
-                localized: "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it."
+                localized: "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it."
             ), action: .mergePendingUploads, isWarning: true, isActionEnabled: state.isDiscardingPendingUpload == false))
         }
         switch state.cachedCopy {

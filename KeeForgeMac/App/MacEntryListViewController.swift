@@ -40,6 +40,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
     private(set) var snapshot: MacEntryListSnapshot?
     private var rows: [MacEntryListSnapshot.Row] = []
     private var contentRevision: Int?
+    private var showsPasswordStrength = false
     private var copied: MacCopyFeedback.Copied?
     private var isApplyingModel = false
 
@@ -235,6 +236,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
         var isFrozen: Bool
         var isUnlocked: Bool
         var contentRevision: Int
+        var showsPasswordStrength: Bool
         var copied: MacCopyFeedback.Copied?
         var sortOrder: DatabaseViewModel.SortOrder
         var sortAscending: Bool
@@ -248,6 +250,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
             isFrozen: presentation.freezesWorkspace(session),
             isUnlocked: session.state == .unlocked,
             contentRevision: session.contentRevision,
+            showsPasswordStrength: session.showsPasswordStrengthInLists,
             copied: presentation.copyFeedback.copied,
             sortOrder: session.sortOrder,
             sortAscending: session.sortAscending
@@ -274,10 +277,11 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
             if rows.isEmpty == false, tableView.visibleRect.isEmpty == false { tableView.scrollRowToVisible(0) }
         } else if rows != new.rows {
             applyRowChanges(new.rows, refreshingAll: contentRevision != state.contentRevision)
-        } else if contentRevision != state.contentRevision {
+        } else if contentRevision != state.contentRevision || showsPasswordStrength != state.showsPasswordStrength {
             refreshCells { _ in true }
         }
         contentRevision = state.contentRevision
+        showsPasswordStrength = state.showsPasswordStrength
         if oldCopied != state.copied {
             let changed = Set([oldCopied?.entryID, state.copied?.entryID].compactMap(\.self))
             refreshCells { changed.contains($0.id) }
@@ -530,7 +534,8 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
                                display: codeClock.display(for: row.id, session: session),
                                keepsStatusBadges: snapshot?.mode != .collection(.verificationCodes))
         } else {
-            cell.configure(row, username: username, rowIdentifier: rowIdentifier)
+            let strength = session.entry(withID: row.id).flatMap(session.listPasswordStrength(for:))
+            cell.configure(row, username: username, rowIdentifier: rowIdentifier, passwordStrength: strength)
         }
         cell.showCopied(presentation.copyFeedback.field(copiedFor: row.id))
     }
@@ -786,6 +791,7 @@ class MacEntryCellView: NSTableCellView {
     let verificationCodeGlyph = MacEntryBadgeView(.symbol("timer"), label: String(localized: "Has a verification code"),
                                                   identifier: "entry-row.totp")
     let sshGlyph = MacEntryBadgeView(.ssh, label: String(localized: "Has an SSH key"), identifier: "entry-row.ssh")
+    let strengthMeter = MacEntryStrengthMeterView()
     /// The tick a copy from this window leaves for `MacCopyFeedback.duration`.
     let copiedGlyph = NSImageView()
     private(set) var copiedField: MacCopyFeedback.Field?
@@ -804,7 +810,8 @@ class MacEntryCellView: NSTableCellView {
         folderRow = NSStackView(views: [folderField])
         let title = NSTextField(labelWithString: "")
         textStack = NSStackView(views: [title, usernameField, folderRow])
-        accessoryStack = NSStackView(views: [expiredGlyph, passkeyGlyph, verificationCodeGlyph, sshGlyph, copiedGlyph])
+        accessoryStack = NSStackView(views: [expiredGlyph, passkeyGlyph, verificationCodeGlyph, sshGlyph, strengthMeter,
+                                             copiedGlyph])
         super.init(frame: .zero)
         identifier = Self.reuseIdentifier
 
@@ -877,7 +884,8 @@ class MacEntryCellView: NSTableCellView {
         requestedFaviconDomain = nil
     }
 
-    func configure(_ row: MacEntryListSnapshot.Row, username: String, rowIdentifier: String) {
+    func configure(_ row: MacEntryListSnapshot.Row, username: String, rowIdentifier: String,
+                   passwordStrength: PasswordStrengthEstimate.Level? = nil) {
         icon = row.icon
         textField?.stringValue = row.title
         usernameField.stringValue = username
@@ -888,6 +896,7 @@ class MacEntryCellView: NSTableCellView {
         passkeyGlyph.isHidden = row.hasPasskey == false
         verificationCodeGlyph.isHidden = row.hasVerificationCode == false
         sshGlyph.isHidden = row.hasSSHKey == false
+        strengthMeter.level = passwordStrength
         toolTip = row.title
         // XCUITest drops a table cell's own identifier, so the title carries it.
         textField?.setAccessibilityIdentifier(rowIdentifier)
@@ -915,6 +924,7 @@ class MacEntryCellView: NSTableCellView {
         let emphasized = backgroundStyle == .emphasized
         imageView?.image = image(emphasized: emphasized)
         for badge in [expiredGlyph, passkeyGlyph, verificationCodeGlyph, sshGlyph] { badge.isEmphasized = emphasized }
+        strengthMeter.isEmphasized = emphasized
         copiedGlyph.contentTintColor = emphasized ? .white : .systemGreen
     }
 
@@ -1054,6 +1064,75 @@ final class MacEntryBadgeView: NSView {
         textField.textColor = tintColor
         imageView.contentTintColor = tintColor
         needsDisplay = true
+    }
+}
+
+/// A row's password rating as four small segments; the tooltip and
+/// VoiceOver say the word. Hidden while `level` is nil.
+final class MacEntryStrengthMeterView: NSView {
+    static let segmentSize = NSSize(width: 7, height: 4)
+    static let segmentGap: CGFloat = 2
+
+    var level: PasswordStrengthEstimate.Level? {
+        didSet {
+            guard level != oldValue else { return }
+            isHidden = level == nil
+            let label = level.map { String(localized: "Password strength: \($0.title)") }
+            setAccessibilityLabel(label)
+            toolTip = label
+            needsDisplay = true
+        }
+    }
+
+    var isEmphasized = false {
+        didSet {
+            guard isEmphasized != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isHidden = true
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityIdentifier("entry-row.strength")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var intrinsicContentSize: NSSize {
+        let count = CGFloat(PasswordVisualStyle.segmentCount)
+        return NSSize(width: count * Self.segmentSize.width + (count - 1) * Self.segmentGap,
+                      height: Self.segmentSize.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let level else { return }
+        let y = (bounds.height - Self.segmentSize.height) / 2
+        for index in 0..<PasswordVisualStyle.segmentCount {
+            let x = CGFloat(index) * (Self.segmentSize.width + Self.segmentGap)
+            let rect = NSRect(x: x, y: y, width: Self.segmentSize.width, height: Self.segmentSize.height)
+            let radius = Self.segmentSize.height / 2
+            (index < level.filledSegments ? filledColor(level) : emptyColor).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        }
+    }
+
+    private var emptyColor: NSColor {
+        isEmphasized ? NSColor.white.withAlphaComponent(0.3) : .quaternaryLabelColor
+    }
+
+    private func filledColor(_ level: PasswordStrengthEstimate.Level) -> NSColor {
+        if isEmphasized { return .white }
+        return switch level {
+        case .veryWeak: .systemRed
+        case .weak: .systemOrange
+        case .good, .veryGood: .systemGreen
+        }
     }
 }
 

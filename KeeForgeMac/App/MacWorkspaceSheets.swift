@@ -139,7 +139,8 @@ final class MacWorkspaceSheets {
         } else if let entryID = presentation.entryIconID, let entry = session.entry(withID: entryID) {
             let model = MacIconPickerModel(purpose: .entry,
                 selection: entry.customIconUUID.map { .custom(uuid: $0) } ?? .standard(iconID: entry.iconID),
-                customIcons: session.customIcons.filter { NSImage(data: $0.data) != nil }, websiteURL: entry.url)
+                customIcons: session.customIcons.filter { NSImage(data: $0.data) != nil }, websiteURL: entry.url,
+                isWebsiteURLProtected: entry.isProtected(.url))
             let picker = MacIconPickerController(title: entry.title.isEmpty ? String(localized: "Entry Icon") : entry.title, model: model, database: session, download: { [weak self] in
                 guard let self, isCurrent(lockCycle), !session.isReadOnly else { return }
                 try await session.downloadFavicon(forEntryID: entryID)

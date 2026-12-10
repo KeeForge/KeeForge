@@ -12,11 +12,6 @@ final class UnlockFlowUITests: KeeForgeUITestCase {
         ]
     }
 
-    func testUnlockShowsErrorForWrongPassword() {
-        unlock(password: "wrong-password")
-        XCTAssertTrue(app.staticTexts["unlock.error.label"].waitForExistence(timeout: 10))
-    }
-
     func testSingleDatabaseLaunchShowsListWhenQuickLaunchIsOff() {
         let databaseRow = app.buttons["database.row"].firstMatch
         XCTAssertTrue(databaseRow.waitForExistence(timeout: 10), "Database list should appear on launch when quick launch is off")

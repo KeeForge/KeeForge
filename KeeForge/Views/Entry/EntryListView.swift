@@ -99,7 +99,8 @@ struct EntryListView: View {
                         entry: entry,
                         username: viewModel.resolvingFieldReferences(of: .username, in: entry),
                         customIcon: viewModel.customIcon(for: entry),
-                        folderPath: viewModel.folderPath(forEntryID: entry.id)
+                        folderPath: viewModel.folderPath(forEntryID: entry.id),
+                        passwordStrength: viewModel.listPasswordStrength(for: entry)
                     )
                 }
                 .macHoverHighlight()
@@ -124,7 +125,8 @@ struct EntryListView: View {
                     entry: entry,
                     username: viewModel.resolvingFieldReferences(of: .username, in: entry),
                     customIcon: viewModel.customIcon(for: entry),
-                    folderPath: viewModel.folderPath(forEntryID: entry.id)
+                    folderPath: viewModel.folderPath(forEntryID: entry.id),
+                    passwordStrength: viewModel.listPasswordStrength(for: entry)
                 )
             }
             .accessibilityIdentifier("search.entry.navlink")

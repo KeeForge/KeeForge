@@ -330,8 +330,8 @@ Setup:
    A socket path can be at most 103 bytes, for KeeForge and SSH clients alike.
    With a UUID-named container that leaves room for account names of up to 20
    bytes. With a longer name the socket is `ssh.sock` in the app's browser group
-   container instead, which fits names of up to 30 bytes:
-   `/Users/<you>/Library/Group Containers/<TeamID>.com.keevault.browser/ssh.sock`.
+   container instead, which fits names of up to 34 bytes:
+   `/Users/<you>/Library/Group Containers/<TeamID>.com.keevault.app/ssh.sock`.
    The path never changes between launches. macOS refuses to list that folder
    (`ls` says "Operation not permitted"), but SSH clients connect to the socket
    without a prompt. When even that path is too long, Settings says the socket
@@ -398,7 +398,7 @@ suite. Native window interactions belong in the Mac UI suite.
 
 ## Entitlements Gotchas
 
-- App Sandbox + Hardened Runtime, user-selected read-write files, network client, app-scoped security bookmarks, App Group `group.com.keevault.shared`. The app also has the team-prefixed `$(TeamIdentifierPrefix)com.keevault.browser` group for the browser bridge socket; AutoFill does not. Both host and app find that group by reading their own entitlements, so an unsigned build has no group and the bridge reports itself unavailable.
+- App Sandbox + Hardened Runtime, user-selected read-write files, network client, app-scoped security bookmarks, App Group `group.com.keevault.shared`. The app also has the team-prefixed `$(TeamIdentifierPrefix)com.keevault.app` group for the browser bridge socket; AutoFill does not. Both host and app find that group by reading their own entitlements, so an unsigned build has no group and the bridge reports itself unavailable.
 - The embedded `keeforge-browser-host` has its own `BrowserHost/BrowserHost.entitlements`: App Sandbox and the browser group only. `ci_scripts/verify_mac_artifact.sh` fails a release whose host has any other entitlement, no Hardened Runtime, another signing team, or a version or build that differs from the app's.
 - `keychain-access-groups`: the app and the extension both list exactly one group, `com.keevault.sharedkeychain`. Ordering matters the moment a second one is added — items stored without an explicit `kSecAttrAccessGroup` land in the **first** listed group, so the shared group must stay first (see comments in both entitlements files). MSAL's macOS token cache group (`com.microsoft.identity.universalstorage`) is deliberately absent: the Mac app offers only WebDAV and FTP, so nothing authenticates through MSAL. Re-enabling OneDrive means adding it back *and* regenerating the Developer ID profiles, which embed the entitlements.
 

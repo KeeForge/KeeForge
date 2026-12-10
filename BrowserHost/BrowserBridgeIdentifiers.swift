@@ -18,7 +18,7 @@ enum BrowserBridgeIdentifiers {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
     }
 
-    static let groupSuffix = "com.keevault.browser"
+    static let groupSuffix = "com.keevault.app"
     static let socketName = "b.sock"
     static let nativeHostName = "com.keevault.browser"
     static let firefoxExtensionID = "browser-extension@keeforge.com"

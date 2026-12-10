@@ -304,7 +304,11 @@ final class CredentialProviderSaveTests: XCTestCase {
         let environment = makeLiveCloudEnvironment(local: .autoFillExtension, recorder: recorder)
         guard case .saved = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData,
             title: "First Save", environment: environment) else { return XCTFail("Expected first save") }
-        let attempting = try markAttempting(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first))
+        // The host app's drainer would settle an attempt no live upload owns as unresolved.
+        let attemptID = UUID()
+        CloudDatabaseSaver.LiveUploads.shared.begin(attemptID, database: reference.id)
+        defer { CloudDatabaseSaver.LiveUploads.shared.end(attemptID) }
+        let attempting = try markAttempting(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first), attemptID: attemptID)
         let nextReference = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let source = try Data(contentsOf: cacheURL)
@@ -365,9 +369,9 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 2)
     }
 
-    private func markAttempting(_ stored: PendingUploadQueue.StoredMarker) throws -> PendingUploadQueue.StoredMarker {
+    private func markAttempting(_ stored: PendingUploadQueue.StoredMarker, attemptID: UUID = UUID()) throws -> PendingUploadQueue.StoredMarker {
         var stored = stored
-        stored.marker.uploadAttemptID = UUID()
+        stored.marker.uploadAttemptID = attemptID
         stored.marker.attemptIsFenced = false
         let updated = try PendingUploadQueue.update(stored)
         XCTAssertEqual(CloudJournalDecision.state(of: updated.marker), .attempting)
@@ -517,8 +521,7 @@ final class CredentialProviderSaveTests: XCTestCase {
             recorder.populatedEntryTitles.append(entries.map(\.title).sorted())
         }
         environment.saveDraft = { draft, reference, key, sha in
-            recorder.saveCalls.append(.init(referenceID: reference.id, compositeKey: key,
-                openTimeSHA512: sha, entryTitles: draft.rootGroup.allEntries.map(\.title)))
+            recorder.saveCalls.append(.init(compositeKey: key, openTimeSHA512: sha))
             switch try await LocalDatabaseSaver.save(draft: draft, reference: reference, compositeKey: key,
                 openTimeSHA512: sha, kdfPolicy: .autoFillExtension, environment: local) {
             case .saved(let newSHA, _, _):
@@ -879,14 +882,11 @@ final class CredentialProviderSaveTests: XCTestCase {
             generatePassword: {
                 "generated-password"
             },
-            saveDraft: saveDraft ?? { draft, reference, compositeKey, openTimeSHA512 in
-                recorder.events.append("saveDraft")
+            saveDraft: saveDraft ?? { draft, _, compositeKey, openTimeSHA512 in
                 recorder.saveCalls.append(
                     SaveRecorder.SaveCall(
-                        referenceID: reference.id,
                         compositeKey: compositeKey,
-                        openTimeSHA512: openTimeSHA512,
-                        entryTitles: draft.rootGroup.allEntries.map(\.title)
+                        openTimeSHA512: openTimeSHA512
                     )
                 )
                 return .saved(
@@ -963,13 +963,10 @@ final class CredentialProviderSaveTests: XCTestCase {
 
     private final class SaveRecorder: @unchecked Sendable {
         struct SaveCall: Sendable {
-            let referenceID: UUID
             let compositeKey: SymmetricKey
             let openTimeSHA512: Data
-            let entryTitles: [String]
         }
 
-        var events: [String] = []
         var saveCalls: [SaveCall] = []
         var populatedEntryTitles: [[String]] = []
         var populatedDatabaseIDs: [UUID] = []

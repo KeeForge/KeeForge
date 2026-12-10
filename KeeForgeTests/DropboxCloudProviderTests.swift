@@ -24,6 +24,36 @@ final class DropboxCloudProviderTests: XCTestCase {
         }
     }
 
+    func testCreateConflictOnFirstSendIsProven() async throws {
+        let transport = DropboxHTTPProbe(status: 409)
+        let client = transport.client()
+        defer { client.shutdown(); transport.close() }
+        let provider = DropboxCloudProvider(clientForAccount: { _ in client })
+        do {
+            _ = try await provider.createFile(accountId: "sdk-probe", path: "/taken.kdbx", data: Data([1]), progress: { _ in })
+            XCTFail("Expected a name conflict")
+        } catch let failure as CloudUploadFailure {
+            XCTAssertEqual(failure.outcome, .rejected)
+            guard case .conflict = failure.underlying else { return XCTFail("Expected .conflict, got \(failure.underlying)") }
+        }
+        XCTAssertEqual(transport.requests.map(\.mode), ["add"])
+    }
+
+    func testCreateConflictAfterRetriedServerErrorStaysUnproven() async throws {
+        let transport = DropboxHTTPProbe(status: 503, laterStatus: 409)
+        let client = transport.client()
+        defer { client.shutdown(); transport.close() }
+        let provider = DropboxCloudProvider(clientForAccount: { _ in client })
+        do {
+            _ = try await provider.createFile(accountId: "sdk-probe", path: "/maybe-ours.kdbx", data: Data([1]), progress: { _ in })
+            XCTFail("Expected a conflict")
+        } catch {
+            XCTAssertNil(error as? CloudUploadFailure, "The first send may have committed before its server error")
+            guard case .conflict? = error as? CloudProviderError else { return XCTFail("Expected .conflict, got \(error)") }
+        }
+        XCTAssertEqual(transport.requests.count, 2)
+    }
+
     func testAuthenticateRequestsWriteScope() {
         let scopeRequest = DropboxCloudProvider.makeScopeRequest()
 
@@ -85,9 +115,9 @@ final class DropboxCloudProviderTests: XCTestCase {
                 }
             }
             let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
             for _ in 0..<2 {
-                guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+                guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
                     return XCTFail("Unknown SDK request must never be sent again")
                 }
             }
@@ -330,6 +360,7 @@ private final class DropboxHTTPProbe: @unchecked Sendable {
     private let lock = NSLock()
     let host = "dropbox-\(UUID().uuidString.lowercased()).invalid"
     let status: Int
+    private let laterStatus: Int?
     private var uploads: [Upload] = []
     private var paths: [String] = []
     private var canInitCalls = 0
@@ -341,8 +372,9 @@ private final class DropboxHTTPProbe: @unchecked Sendable {
     var requests: [Upload] { lock.withLock { uploads } }
     var otherPaths: [String] { lock.withLock { paths } }
 
-    init(status: Int) {
+    init(status: Int, laterStatus: Int? = nil) {
         self.status = status
+        self.laterStatus = laterStatus
         DropboxProbeURLProtocol.install(self)
     }
 
@@ -374,7 +406,10 @@ private final class DropboxHTTPProbe: @unchecked Sendable {
                     bytes.append(contentsOf: buffer.prefix(read))
                 }
             }
-            lock.withLock { uploads.append(.init(path: json["path"] as? String ?? "missing", mode: mode, bytes: bytes)) }
+            let status = lock.withLock {
+                uploads.append(.init(path: json["path"] as? String ?? "missing", mode: mode, bytes: bytes))
+                return uploads.count > 1 ? laterStatus ?? self.status : self.status
+            }
             let body = status == 409
                 ? #"{"error_summary":"path/conflict/file/","error":{".tag":"path","reason":{".tag":"conflict","conflict":{".tag":"file"}},"upload_session_id":"unit"}}"#
                 : #"{"error":"accepted response was lost"}"#

@@ -103,13 +103,4 @@ enum AutoFillStatusService {
         false
         #endif
     }
-
-    static func resetForTesting() {
-        defaults.removeObject(forKey: Key.tipDismissed)
-        enabledProvider = { await ASCredentialIdentityStore.shared.state().isEnabled }
-        incrementalUpdatesProvider = {
-            await ASCredentialIdentityStore.shared.state().supportsIncrementalUpdates
-        }
-        enableRequester = { await systemEnableRequest() }
-    }
 }

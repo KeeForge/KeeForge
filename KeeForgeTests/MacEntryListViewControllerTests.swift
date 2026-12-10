@@ -545,6 +545,48 @@ final class MacEntryListViewControllerTests: MacSidebarSessionTestCase {
 
     // MARK: - Cells
 
+    func testCellsShowThePasswordRatingOnlyWhileTheSettingIsOn() async throws {
+        let strongPassword = "t7#Qv!9zL2@xW4&mR8pK"
+        let (controller, session, _, tree) = try await makeController(count: 4, configure: { key, entries in
+            entries[1].password = (try? EncryptedValue.encrypt(strongPassword, using: key)) ?? .empty
+            entries[2].password = .empty
+            entries[3].password = (try? EncryptedValue.encrypt(strongPassword, using: key)) ?? .empty
+            entries[3].totpConfig = Self.fakeTOTP
+        })
+        let ids = tree.work.entries.map(\.id)
+        func meter(_ index: Int) throws -> MacEntryStrengthMeterView {
+            try XCTUnwrap(cell(controller, entryID: ids[index])).strengthMeter
+        }
+        session.showsPasswordStrengthInLists = false
+        await settle()
+        XCTAssertTrue(try (0..<3).allSatisfy { try meter($0).isHidden }, "Off by default")
+
+        session.showsPasswordStrengthInLists = true
+        await settle()
+        let weakLevel = try XCTUnwrap(PasswordStrengthEstimator.estimate("secret0")?.level)
+        let weak = try meter(0)
+        XCTAssertFalse(weak.isHidden, "The open list follows the setting at once")
+        XCTAssertEqual(weak.level, weakLevel)
+        XCTAssertEqual(weak.accessibilityIdentifier(), "entry-row.strength")
+        XCTAssertEqual(weak.accessibilityRole(), .image)
+        XCTAssertEqual(weak.accessibilityLabel(), String(localized: "Password strength: \(weakLevel.title)"))
+        XCTAssertEqual(weak.toolTip, weak.accessibilityLabel(), "Hovering says the rating in words")
+        XCTAssertEqual(try meter(1).level, PasswordStrengthEstimator.estimate(strongPassword)?.level)
+        XCTAssertTrue(try meter(2).isHidden, "An empty password has no rating")
+        let groupCodeCell = try XCTUnwrap(cell(controller, entryID: ids[3]) as? MacVerificationCodeCellView)
+        XCTAssertTrue(groupCodeCell.strengthMeter.isHidden, "A row showing its code shows the code, not the rating")
+
+        session.workspace.selectedCollection = .verificationCodes
+        await settle()
+        let codeCell = try XCTUnwrap(cell(controller, entryID: ids[3]) as? MacVerificationCodeCellView)
+        XCTAssertTrue(codeCell.strengthMeter.isHidden, "Verification Codes rows show the code, not the rating")
+
+        session.workspace.selectedGroupID = tree.work.id
+        session.showsPasswordStrengthInLists = false
+        await settle()
+        XCTAssertTrue(try (0..<3).allSatisfy { try meter($0).isHidden })
+    }
+
     func testCellsCarryIdentifiersLabelsGlyphsAndResolvedUsernames() async throws {
         let now = Date()
         let (controller, session, _, tree) = try await makeController(configure: { _, entries in

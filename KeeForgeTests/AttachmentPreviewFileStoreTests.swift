@@ -31,13 +31,6 @@ final class AttachmentPreviewFileStoreTests: XCTestCase {
         AttachmentPreviewFileStore.remove(url, owner: owner)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
-        let orphan = url.deletingLastPathComponent().appendingPathComponent("orphan.txt")
-        try FileManager.default.createDirectory(at: orphan.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("orphan".utf8).write(to: orphan)
-
-        AttachmentPreviewFileStore.purgeOrphanedFiles()
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
     }
 
     func testClearOwnerRemovesEveryOwnedFile() throws {
@@ -111,6 +104,7 @@ final class AttachmentPreviewFileStoreTests: XCTestCase {
             .appendingPathComponent("attachment-previews", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: orphanDirectory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: orphanDirectory) }
         let orphan = orphanDirectory.appendingPathComponent("stale.txt")
         try Data("stale".utf8).write(to: orphan)
 
@@ -123,10 +117,11 @@ final class AttachmentPreviewFileStoreTests: XCTestCase {
     func testPurgeOrphanedFilesIsNoOpWhileAnyOwnerHasLivePreviews() throws {
         let first = try AttachmentPreviewFileStore.write(Data("first".utf8), suggestedName: "a.txt", owner: owner)
         let second = try AttachmentPreviewFileStore.write(Data("second".utf8), suggestedName: "b.txt", owner: otherOwner)
-        let orphan = first.deletingLastPathComponent().deletingLastPathComponent()
+        let orphanDirectory = first.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            .appendingPathComponent("orphan.txt")
-        try FileManager.default.createDirectory(at: orphan.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let orphan = orphanDirectory.appendingPathComponent("orphan.txt")
+        try FileManager.default.createDirectory(at: orphanDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: orphanDirectory) }
         try Data("orphan".utf8).write(to: orphan)
 
         AttachmentPreviewFileStore.purgeOrphanedFiles()

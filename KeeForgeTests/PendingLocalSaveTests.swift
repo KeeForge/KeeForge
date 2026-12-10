@@ -800,7 +800,7 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertTrue(PendingLocalSaveStore.hasSaves(for: id))
     }
 
-    func testRemovalListWriteFailureKeepsReferenceButDurablyRevokesLateWriters() throws {
+    func testRemovalListWriteFailureKeepsReferenceAndLeavesItWritable() throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
         _ = try PendingLocalSaveStore.recovery(for: reference.id)
@@ -814,11 +814,33 @@ final class PendingLocalSaveTests: XCTestCase {
         let list = try JSONDecoder().decode([DatabaseReference].self,
             from: Data(contentsOf: root.appendingPathComponent("database-list.json")))
         XCTAssertTrue(list.contains { $0.id == reference.id })
-        XCTAssertTrue(PendingLocalSaveStore.isRevoked(reference.id))
+        XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id), "A refused removal left a listed database unwritable")
         let original = try Data(contentsOf: url)
-        XCTAssertThrowsError(try LocalDatabaseSaver.replaceFileAtomically(Data("late".utf8), at: url,
-            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id)))
-        XCTAssertEqual(try Data(contentsOf: url), original)
+        let written = try LocalDatabaseSaver.replaceFileAtomically(original + Data("late".utf8), at: url,
+            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id))
+        guard case .replaced = written else { return XCTFail("\(written)") }
+    }
+
+    func testSavesAndRemovalStillWorkWhenTheAppGroupIsDenied() async throws {
+        AppGroupContainer.deniesForTesting = true
+        defer { AppGroupContainer.deniesForTesting = false }
+        XCTAssertNil(AppGroupContainer.resolvedURL)
+        let url = try makeScratchDatabaseCopy()
+        let reference = try DatabaseListStore.add(url: url)
+        let sessionKey = SymmetricKey(size: .bits256)
+        var sha = FileDigest.sha512(try Data(contentsOf: url))
+        for title in ["First Save", "Second Save"] {
+            let parsed = try KDBXParser.parseWithMeta(data: try Data(contentsOf: url), password: fixturePassword, sessionKey: sessionKey)
+            var draft = DatabaseDraft(rootGroup: parsed.rootGroup, meta: parsed.meta, sessionKey: sessionKey)
+            draft = try draft.apply(.createEntry(parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: draft.rootGroup),
+                draft: EntryDraftPayload(title: title, password: "secret")))
+            let result = try await LocalDatabaseSaver.save(draft: draft, reference: reference,
+                compositeKey: KDBXCrypto.compositeKey(password: fixturePassword), openTimeSHA512: sha)
+            guard case .saved(let newSHA, _, _) = result else { return XCTFail("\(title): \(result)") }
+            sha = newSHA
+        }
+        XCTAssertEqual(DatabaseListStore.remove(observed: try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })), .removed)
+        XCTAssertFalse(DatabaseListStore.databases.contains { $0.id == reference.id })
     }
 
     func testRemovalRegistryFailureRetainsDataAndSameIDRetryCompletes() async throws {
@@ -840,14 +862,16 @@ final class PendingLocalSaveTests: XCTestCase {
         defer { CredentialIdentityStoreManager.removeDatabaseObserver = nil }
         var io = DurableFileWriteIO()
         io.synchronizeFile = { _ in throw POSIXError(.EIO) }
-        XCTAssertEqual(DatabaseListStore.remove(observed: reference, io: io), .revokedRegistryNotPublished)
-        XCTAssertTrue(PendingLocalSaveStore.isRevoked(reference.id))
+        XCTAssertEqual(DatabaseListStore.remove(observed: reference, io: io), .notPublished)
+        // The row stayed listed, so the refused removal leaves the database writable.
+        XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id))
         XCTAssertTrue(DatabaseListStore.databases.contains { $0.id == reference.id })
         XCTAssertEqual(try Data(contentsOf: cache), cached)
         if hasKeychain { XCTAssertTrue(KeychainService.hasStoredKey(for: reference.id)) }
         let original = try Data(contentsOf: url)
-        XCTAssertThrowsError(try LocalDatabaseSaver.replaceFileAtomically(Data("late".utf8), at: url,
-            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id)))
+        let written = try LocalDatabaseSaver.replaceFileAtomically(original + Data("late".utf8), at: url,
+            expectedSHA512: FileDigest.sha512(original), authorization: .init(databaseID: reference.id))
+        guard case .replaced = written else { return XCTFail("\(written)") }
         await fulfillment(of: [noRemoval], timeout: 0.2)
         await CredentialIdentityStoreManager.waitForPendingMutations()
         let removed = expectation(description: "Identity removal after durable registry publication")
@@ -1884,6 +1908,32 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference)), pending)
         XCTAssertEqual(PendingLocalSaveStore.saves(for: reference.id).count, 1)
         XCTAssertEqual(try Data(contentsOf: databaseURL), original)
+    }
+
+    func testSharedCacheRefreshDoesNotWaitOnTheOwnerLockOnTheMainActor() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try TestDatabaseSupport.makeReference(for: databaseURL)
+        DatabaseListStore.testUpsert(reference)
+        let vm = DatabaseViewModel(databaseReference: reference)
+        // Another writer holds the owner flock, as a save does across file-provider IO and fsyncs.
+        let held = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let holder = Thread {
+            _ = try? PendingLocalSaveStore.withRelinkAuthorization(for: reference.id) {
+                held.signal()
+                _ = release.wait(timeout: .now() + 5)
+            }
+        }
+        holder.start()
+        XCTAssertEqual(held.wait(timeout: .now() + 5), .success)
+
+        let started = Date.now
+        let worker = vm.refreshSharedDatabaseCacheIfPossible()
+        let blocked = Date.now.timeIntervalSince(started)
+        release.signal()
+        await worker?.value
+
+        XCTAssertLessThan(blocked, 1, "The main actor waited on the owner lock")
     }
 
     // MARK: - Helpers

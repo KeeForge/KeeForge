@@ -34,8 +34,16 @@ final class DatabaseListViewModelTests: XCTestCase {
             desired: PendingLocalSaveStore.KeyFilePreference(reference), io: io, localToken: token)
         XCTAssertEqual(outcome, .saved)
     }
-    private let autoFillSuiteName = "DatabaseListViewModelTests.AutoFill"
-    private let macAppSuggestionSuiteName = "DatabaseListViewModelTests.MacAppSuggestion"
+    private var autoFillSuiteName: String!
+    private var autoFillDefaults: UserDefaults!
+    private var originalAutoFillDefaults: UserDefaults!
+    private var originalAutoFillEnabledProvider: (@Sendable () async -> Bool)!
+    private var originalAutoFillIncrementalUpdatesProvider: (@Sendable () async -> Bool)!
+    private var originalAutoFillEnableRequester: (@Sendable () async -> Bool)!
+    private var macAppSuggestionSuiteName: String!
+    private var macAppSuggestionDefaults: UserDefaults!
+    private var originalMacAppSuggestionDefaults: UserDefaults!
+    private var originalIsiOSAppOnMac: (@Sendable () -> Bool)!
 
     override func setUp() async throws {
         try await super.setUp()
@@ -44,10 +52,18 @@ final class DatabaseListViewModelTests: XCTestCase {
         CloudAccountStore.clearAll()
         SharedVaultStore.clearBookmark()
         SettingsService.showDatabaseUsageStats = true
-        AutoFillStatusService.defaults = UserDefaults(suiteName: autoFillSuiteName)!
-        AutoFillStatusService.resetForTesting()
-        MacAppSuggestionService.defaults = UserDefaults(suiteName: macAppSuggestionSuiteName)!
-        MacAppSuggestionService.resetForTesting()
+        autoFillSuiteName = "DatabaseListViewModelTests.AutoFill.\(UUID().uuidString)"
+        autoFillDefaults = UserDefaults(suiteName: autoFillSuiteName)!
+        originalAutoFillDefaults = AutoFillStatusService.defaults
+        originalAutoFillEnabledProvider = AutoFillStatusService.enabledProvider
+        originalAutoFillIncrementalUpdatesProvider = AutoFillStatusService.incrementalUpdatesProvider
+        originalAutoFillEnableRequester = AutoFillStatusService.enableRequester
+        AutoFillStatusService.defaults = autoFillDefaults
+        macAppSuggestionSuiteName = "DatabaseListViewModelTests.MacAppSuggestion.\(UUID().uuidString)"
+        macAppSuggestionDefaults = UserDefaults(suiteName: macAppSuggestionSuiteName)!
+        originalMacAppSuggestionDefaults = MacAppSuggestionService.defaults
+        originalIsiOSAppOnMac = MacAppSuggestionService.isiOSAppOnMac
+        MacAppSuggestionService.defaults = macAppSuggestionDefaults
         await resetCredentialIdentityStoreState()
     }
 
@@ -57,11 +73,13 @@ final class DatabaseListViewModelTests: XCTestCase {
         CloudAccountStore.clearAll()
         SharedVaultStore.clearBookmark()
         SettingsService.showDatabaseUsageStats = true
-        AutoFillStatusService.resetForTesting()
-        AutoFillStatusService.defaults = .standard
+        AutoFillStatusService.enabledProvider = originalAutoFillEnabledProvider
+        AutoFillStatusService.incrementalUpdatesProvider = originalAutoFillIncrementalUpdatesProvider
+        AutoFillStatusService.enableRequester = originalAutoFillEnableRequester
+        AutoFillStatusService.defaults = originalAutoFillDefaults
         UserDefaults.standard.removePersistentDomain(forName: autoFillSuiteName)
-        MacAppSuggestionService.resetForTesting()
-        MacAppSuggestionService.defaults = .standard
+        MacAppSuggestionService.isiOSAppOnMac = originalIsiOSAppOnMac
+        MacAppSuggestionService.defaults = originalMacAppSuggestionDefaults
         UserDefaults.standard.removePersistentDomain(forName: macAppSuggestionSuiteName)
         await resetCredentialIdentityStoreState()
         try await super.tearDown()
@@ -238,6 +256,34 @@ final class DatabaseListViewModelTests: XCTestCase {
                 _ = await pending.result
                 throw error
             }
+        }
+    }
+
+    func testAKeyFileRememberedAfterUnlockNeverCancelsAChoiceStillRunning() async throws {
+        let setup = try await makePreferenceDatabase()
+        defer { setup.database.lock() }
+        let gate = InFlightSaveGate()
+        let list = DatabaseListViewModel(keyFileBookmarkOperation: { url in
+            await gate.parkFirstCall()
+            return try await Task.detached { try SecurityScopedBookmarkManager.makeBookmarkData(for: url, readOnly: true) }.value
+        })
+        let explicit = Task { try await list.setKeyFile(url: setup.secondKeyURL, for: setup.reference) }
+        do {
+            try await gate.firstCallStarted(for: explicit)
+            do {
+                try await list.setKeyFile(url: setup.firstKeyURL, for: setup.reference, onlyIfUnchanged: true)
+                XCTFail("Remembering must yield to a choice that is still running")
+            } catch {
+                XCTAssertEqual((error as? DatabaseListStore.KeyFilePreferenceError)?.outcome, .rejected)
+            }
+            await gate.releaseFirstCall()
+            try await explicit.value
+            XCTAssertEqual(DatabaseListStore.databases.first { $0.id == setup.reference.id }?.keyFileFilename,
+                           setup.secondKeyURL.lastPathComponent)
+        } catch {
+            await gate.releaseFirstCall()
+            _ = await explicit.result
+            throw error
         }
     }
 
@@ -1162,6 +1208,7 @@ final class DatabaseListViewModelTests: XCTestCase {
 
         XCTAssertFalse(viewModel.shouldShowAutoFillTip)
         XCTAssertTrue(AutoFillStatusService.tipDismissed)
+        XCTAssertTrue(autoFillDefaults.bool(forKey: "KeeForge.autoFillTip.dismissed"))
 
         let freshViewModel = DatabaseListViewModel()
         await freshViewModel.refreshAutoFillStatus()
@@ -1202,6 +1249,7 @@ final class DatabaseListViewModelTests: XCTestCase {
 
         XCTAssertFalse(viewModel.shouldShowMacAppSuggestion)
         XCTAssertTrue(MacAppSuggestionService.isDismissed)
+        XCTAssertTrue(macAppSuggestionDefaults.bool(forKey: "KeeForge.macAppSuggestion.dismissed"))
         XCTAssertFalse(DatabaseListViewModel().shouldShowMacAppSuggestion)
     }
 

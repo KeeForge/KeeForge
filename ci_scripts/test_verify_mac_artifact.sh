@@ -31,10 +31,10 @@ for CASE in valid missing signature runtime sandbox group extra cs debug malform
 import plistlib, sys
 case = sys.argv[2]
 host_team = "OTHER" if case == "host-team" else "FIXTURE"
-e = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": [host_team + ".com.keevault.browser"]}
-app = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": ["group.com.keevault.shared", "FIXTURE.com.keevault.browser"]}
+e = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": [host_team + ".com.keevault.app"]}
+app = {"com.apple.security.app-sandbox": True, "com.apple.security.application-groups": ["group.com.keevault.shared", "FIXTURE.com.keevault.app"]}
 if case == "app-missing-group": app["com.apple.security.application-groups"] = ["group.com.keevault.shared"]
-if case == "app-other-group": app["com.apple.security.application-groups"].append("OTHER.com.keevault.browser")
+if case == "app-other-group": app["com.apple.security.application-groups"].append("OTHER.com.keevault.app")
 with open(sys.argv[3], "wb") as f:
     plistlib.dump(app, f)
 if case == "sandbox": e["com.apple.security.app-sandbox"] = False
@@ -51,6 +51,18 @@ PY
     [[ "$CASE" == valid ]] || { echo "FAIL: accepted $CASE" >&2; exit 1; }
   else
     [[ "$CASE" != valid ]] || { cat "${TMP_DIR}/result" >&2; exit 1; }
+    case "$CASE" in
+      missing) expected_err="browser host executable is missing" ;;
+      signature) expected_err="browser host signature is invalid" ;;
+      runtime) expected_err="hardened runtime is missing" ;;
+      cs|debug) expected_err="code-signing exception entitlement is present" ;;
+      sandbox|group|extra|malformed) expected_err="browser host entitlements do not match the relay boundary" ;;
+      host-team) expected_err="browser host and app signing teams differ" ;;
+      app-missing-group|app-other-group) expected_err="app entitlements do not list the browser host group" ;;
+      *) echo "FAIL: unhandled negative case $CASE" >&2; exit 1 ;;
+    esac
+    grep -Fq "$expected_err" "${TMP_DIR}/result" \
+      || { echo "FAIL: $CASE failed with unexpected message (expected '$expected_err'):" >&2; cat "${TMP_DIR}/result" >&2; exit 1; }
   fi
   passed=$((passed + 1))
 done
