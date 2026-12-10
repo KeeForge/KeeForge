@@ -375,27 +375,40 @@ final class EntrySecretActionTests: XCTestCase {
         let entryID = try XCTUnwrap(session.workspace.selectedEntryID)
         let action = EntrySecretAction()
         var stillShown = true
+        var currentValue: String? = "secret"
+        var valueReads = 0
         var disclosed: [String] = []
-        func disclose(value: String?, duringPrompt: () -> Void = {}) async throws -> Task<Void, Never> {
+        func disclose(duringPrompt: () -> Void = {}) async throws -> Task<Void, Never> {
             let authentication = SuspendedAuthentication()
+            let readsBefore = valueReads
             let task = try XCTUnwrap(DatabaseCommands.discloseEntrySecret(
                 entryID: entryID, in: session, action: action, reason: "Test",
                 currentSession: { session }, authenticate: authentication.authenticate,
-                isCurrent: { stillShown }, value: { _ in value }, disclose: { disclosed.append($0) }
+                isCurrent: { stillShown },
+                value: { _ in
+                    valueReads += 1
+                    return currentValue
+                },
+                disclose: { disclosed.append($0) }
             ))
             await authentication.waitUntilRequested()
+            XCTAssertEqual(valueReads, readsBefore, "Value must not be read before authentication finishes")
             XCTAssertTrue(disclosed.isEmpty, "Nothing before authentication")
             duringPrompt()
             authentication.complete()
             return task
         }
 
-        try await disclose(value: "secret", duringPrompt: { stillShown = false }).value
+        try await disclose(duringPrompt: { stillShown = false }).value
+        XCTAssertEqual(valueReads, 0, "A failed caller check must not even read the secret")
         XCTAssertTrue(disclosed.isEmpty, "The caller's own check failing after the prompt discloses nothing")
         stillShown = true
-        try await disclose(value: nil).value
-        XCTAssertTrue(disclosed.isEmpty, "A value that is gone by then discloses nothing")
-        try await disclose(value: "secret").value
+        try await disclose(duringPrompt: { currentValue = nil }).value
+        XCTAssertEqual(valueReads, 1)
+        XCTAssertTrue(disclosed.isEmpty, "A value that disappears during authentication discloses nothing")
+        currentValue = "secret"
+        try await disclose().value
+        XCTAssertEqual(valueReads, 2)
         XCTAssertEqual(disclosed, ["secret"])
         XCTAssertFalse(action.isAuthenticating)
         stillShown = false

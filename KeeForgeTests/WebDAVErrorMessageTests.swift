@@ -10,13 +10,14 @@ final class WebDAVErrorMessageTests: XCTestCase {
     // MARK: - HTTP status mapping
 
     func testMapHTTPStatusTable() {
+        let isEnglish = Locale.current.language.languageCode?.identifier == "en"
         XCTAssertEqual(CloudProviderError.webDAVStatus(401), .notAuthenticated)
 
         // 403 maps to .unknown (access denied), NOT .writeScopeRequired.
         guard case .unknown(let denied)? = CloudProviderError.webDAVStatus(403) else {
             return XCTFail("403 should map to .unknown")
         }
-        XCTAssertTrue(denied.lowercased().contains("denied"))
+        if isEnglish { XCTAssertTrue(denied.lowercased().contains("denied")) }
         XCTAssertNotEqual(CloudProviderError.webDAVStatus(403), .writeScopeRequired)
 
         XCTAssertEqual(CloudProviderError.webDAVStatus(404), .fileNotFound)
@@ -26,13 +27,14 @@ final class WebDAVErrorMessageTests: XCTestCase {
         guard case .unknown(let propfind405)? = CloudProviderError.webDAVStatus(405, isPropfind: true) else {
             return XCTFail("405 PROPFIND should map to .unknown")
         }
-        XCTAssertTrue(propfind405.lowercased().contains("webdav"))
+        if isEnglish { XCTAssertTrue(propfind405.lowercased().contains("webdav")) }
 
         // 405 generic: different message, no WebDAV mention.
         guard case .unknown(let generic405)? = CloudProviderError.webDAVStatus(405, isPropfind: false) else {
             return XCTFail("405 generic should map to .unknown")
         }
-        XCTAssertFalse(generic405.lowercased().contains("webdav server"))
+        if isEnglish { XCTAssertFalse(generic405.lowercased().contains("webdav server")) }
+        XCTAssertNotEqual(propfind405, generic405)
 
         XCTAssertEqual(CloudProviderError.webDAVStatus(412), .conflict(remoteRev: nil))
 
@@ -45,7 +47,7 @@ final class WebDAVErrorMessageTests: XCTestCase {
         guard case .unknown(let locked)? = CloudProviderError.webDAVStatus(423) else {
             return XCTFail("423 should map to .unknown")
         }
-        XCTAssertTrue(locked.lowercased().contains("locked"))
+        if isEnglish { XCTAssertTrue(locked.lowercased().contains("locked")) }
 
         // Gateway / maintenance statuses read as "server unreachable" so an
         // open takes the calm cached-copy path.
@@ -109,6 +111,7 @@ final class WebDAVErrorMessageTests: XCTestCase {
             (NSURLErrorClientCertificateRequired, "client certificate"),   // -1206
             (NSURLErrorAppTransportSecurityRequiresSecureConnection, "https://"), // -1022
         ]
+        let isEnglish = Locale.current.language.languageCode?.identifier == "en"
         for (raw, fragment) in tlsCases {
             let error = URLError(URLError.Code(rawValue: raw))
             let mapped = mapURLError(error)
@@ -116,16 +119,18 @@ final class WebDAVErrorMessageTests: XCTestCase {
                 XCTFail("Expected \(raw) → .unknown secure-connection message, got \(mapped)")
                 continue
             }
-            XCTAssertTrue(message.lowercased().contains("secure"), "Code \(raw) message must mention the secure connection")
-            XCTAssertTrue(
-                message.lowercased().contains(fragment),
-                "Code \(raw) message must contain \"\(fragment)\", got: \(message)"
-            )
+            if isEnglish {
+                XCTAssertTrue(message.lowercased().contains("secure"), "Code \(raw) message must mention the secure connection")
+                XCTAssertTrue(
+                    message.lowercased().contains(fragment),
+                    "Code \(raw) message must contain \"\(fragment)\", got: \(message)"
+                )
+            }
             XCTAssertNotEqual(mapped, .networkUnavailable, "TLS code \(raw) must NOT be .networkUnavailable")
         }
 
         // A handshake failure must not blame the certificate.
-        if case .unknown(let handshakeMessage) = mapURLError(
+        if isEnglish, case .unknown(let handshakeMessage) = mapURLError(
             URLError(URLError.Code(rawValue: NSURLErrorSecureConnectionFailed))
         ) {
             XCTAssertFalse(handshakeMessage.lowercased().contains("certificate"))

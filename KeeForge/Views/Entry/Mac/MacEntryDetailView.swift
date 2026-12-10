@@ -161,7 +161,7 @@ struct MacEntryDetailView: View {
     /// The icon opens the picker (saved at once) unless the database is read-only.
     @ViewBuilder
     private func iconButton(_ entry: KPEntry) -> some View {
-        let icon = FaviconView(url: entry.url, iconID: entry.iconID, size: MacDetailMetrics.headerIconSize,
+        let icon = FaviconView(entry: entry, size: MacDetailMetrics.headerIconSize,
                                customIconData: viewModel.customIconData(for: entry))
         if viewModel.isReadOnly {
             icon

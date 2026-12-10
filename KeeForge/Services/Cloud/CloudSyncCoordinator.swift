@@ -565,37 +565,54 @@ enum CloudSyncCoordinator {
 
     /// User-invoked resolution for a conflicted pending upload (the orange
     /// badge in the database list): retains the exact payload in a non-prunable
-    /// backup. An uncertain mutation keeps its marker and ciphertext as a fence.
-    /// Returns only markers actually removed, never unresolved discard requests.
+    /// backup, then drops the marker. A conflicted commit's journal descendants
+    /// go with it, since each was encrypted from a cache that held its change.
+    /// An unresolved attempt is discarded like any other; one still being sent
+    /// is skipped. Returns only markers actually removed.
     static func discardConflictedPendingUploads(for reference: DatabaseReference) async -> Int {
         await Task.detached(priority: .utility) {
-            let conflictedMarkers = PendingUploadQueue.listMarkers(for: reference.id)
-                .filter { $0.marker.isConflicted && $0.marker.confirmedAt == nil }
-            guard conflictedMarkers.isEmpty == false else { return 0 }
+            let journal = PendingUploadQueue.listMarkers(for: reference.id)
+            var discarding = Set(journal.filter { $0.marker.isConflicted && $0.marker.confirmedAt == nil }.map(\.id))
+            guard discarding.isEmpty == false else { return 0 }
+            var grew = true
+            while grew {
+                let children = journal.filter {
+                    !discarding.contains($0.id) && $0.marker.confirmedAt == nil
+                        && ($0.marker.predecessorOperationID.map(discarding.contains) == true
+                            || $0.marker.absorbedOperationIDs?.contains(where: discarding.contains) == true)
+                }
+                grew = !children.isEmpty
+                discarding.formUnion(children.map(\.id))
+            }
 
             var discardedCount = 0
-            for var stored in conflictedMarkers {
+            for stored in journal where discarding.contains(stored.id) {
                 let marker = stored.marker
+                let state = CloudJournalDecision.state(of: marker)
+                guard state != .attempting, marker.confirmedAt == nil else { continue }
                 let hasKnownIntendedPayload = marker.intendedPayloadSHA512 != nil && marker.intendedPayloadPath != nil
-                guard marker.isPayloadFinalized == true || (hasKnownIntendedPayload && (marker.requiresLocalRecovery == true || marker.keyChange != nil)) else { continue }
+                let isLegacyUnidentified = marker.journalVersion == nil && marker.binding == nil && marker.isPayloadFinalized != true
+                guard marker.isPayloadFinalized == true || isLegacyUnidentified
+                    || (hasKnownIntendedPayload && (marker.requiresLocalRecovery == true || marker.keyChange != nil)) else { continue }
                 let payloadSHA = marker.intendedPayloadSHA512 ?? marker.openTimeSHA512
                 let candidates = [marker.intendedPayloadPath.map { PendingUploadQueue.resolveAppGroupURL(for: $0) },
                     PendingUploadQueue.resolveAppGroupURL(for: marker.encryptedBytesCacheURL), DatabaseListStore.cacheLocation(for: reference)]
                     .compactMap { $0 } + DatabaseListStore.recentBackups(for: reference)
-                guard let payload = candidates.lazy.compactMap({ try? CoordinatedFileReader.readData(from: $0) })
-                    .first(where: { FileDigest.sha512($0) == payloadSHA }) else { continue }
+                // An unidentified legacy marker's hash may be its base; the cache is the copy sure to hold its change.
+                let payload = isLegacyUnidentified
+                    ? [PendingUploadQueue.resolveAppGroupURL(for: marker.encryptedBytesCacheURL), DatabaseListStore.cacheLocation(for: reference)]
+                        .lazy.compactMap({ try? CoordinatedFileReader.readData(from: $0) }).first
+                    : candidates.lazy.compactMap({ try? CoordinatedFileReader.readData(from: $0) })
+                        .first(where: { FileDigest.sha512($0) == payloadSHA })
+                guard payload != nil || isLegacyUnidentified else { continue }
                 do {
-                    let directory = DatabaseListStore.databaseBackupDirectoryURL(for: reference)
-                    let filename = String(pendingOverwriteBackupFilename(for: .now).dropLast(5)) + DatabaseListStore.retainedBackupSuffix + ".kdbx"
-                    guard let anchor = AppGroupContainer.resolvedURL else { continue }
-                    try writeAtomicallyAndDurably(payload, to: directory.appendingPathComponent(filename), directoryAnchor: anchor)
-                    let unresolved = marker.uploadAttemptID != nil && marker.confirmedAt == nil && marker.attemptIsFenced != true
-                    if unresolved {
-                        stored.marker.discardRequested = true
-                        _ = try PendingUploadQueue.update(stored)
-                        continue
+                    if let payload {
+                        let directory = DatabaseListStore.databaseBackupDirectoryURL(for: reference)
+                        let filename = String(pendingOverwriteBackupFilename(for: .now).dropLast(5)) + DatabaseListStore.retainedBackupSuffix + ".kdbx"
+                        let anchor = AppGroupContainer.url
+                        try writeAtomicallyAndDurably(payload, to: directory.appendingPathComponent(filename), directoryAnchor: anchor)
                     }
-                    if try PendingUploadQueue.dropIfUnchanged(stored) { discardedCount += 1 }
+                    if try PendingUploadQueue.dropIfUnchanged(stored, retiringUnresolved: true) { discardedCount += 1 }
                 } catch { continue }
             }
             return discardedCount

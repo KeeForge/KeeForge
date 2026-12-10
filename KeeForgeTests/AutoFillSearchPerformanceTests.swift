@@ -16,25 +16,12 @@ final class AutoFillSearchPerformanceTests: XCTestCase {
         )
     }
 
-    /// Every prefix of a query typed into the picker, one search per keystroke.
-    private static let keystrokes = (1...12).map { String("service 1999".prefix($0)) }
-
-    func testTypingIntoAutoFillSearchOver2000Entries() {
+    func testIndexingAndSearching2000EntriesFindsExactMatch() {
         let index = EntrySearchIndex(entries: Self.corpus)
-        measure(metrics: [XCTClockMetric()]) {
-            for query in Self.keystrokes {
-                _ = AutoFillSearchResults(entries: [], searchIndex: index, possibleEntries: [], query: query, hasExpandedSearch: true)
-            }
-        }
+        XCTAssertEqual(index.entries.count, 2_000)
+
         let results = AutoFillSearchResults(entries: [], searchIndex: index, possibleEntries: [], query: "Service 1999", hasExpandedSearch: true)
         XCTAssertEqual(results.entries.map(\.title), ["Service 1999"])
-    }
-
-    /// Paid once when the picker appears.
-    func testIndexing2000Entries() {
-        measure(metrics: [XCTClockMetric()]) {
-            XCTAssertEqual(EntrySearchIndex(entries: Self.corpus).entries.count, 2_000)
-        }
     }
 
     func testPickerSearchMatchesTheAppSearchFields() {

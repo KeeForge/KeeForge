@@ -24,40 +24,21 @@ final class EntryAttachmentsSmokeUITests: UnlockedDatabaseUITestCase {
         XCTAssertTrue(secondRow.label.contains("pixel.png"), "Expected second row to show 'pixel.png', got: \(secondRow.label)")
 
         // Both index-prefixed rows are present for this entry; assert the row
-        // count here — before opening the QuickLook preview — so it does not
-        // depend on the detail view re-rendering after the sheet is dismissed,
-        // a race that is flaky on slower CI simulators. The tap → preview →
-        // dismiss round-trip is covered separately by
-        // testTappingAttachmentRowOpensAndDismissesQuickLookPreview.
+        // count before opening the QuickLook preview so it does not depend on
+        // the detail view re-rendering after the sheet is dismissed.
         let attachmentRows = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'entry.attachment.' AND NOT identifier ENDSWITH 'share'")
         )
         XCTAssertGreaterThanOrEqual(attachmentRows.count, 2, "Expected at least two attachment rows")
 
-        // Tapping a row resolves its bytes; the resolved size is rendered by
-        // ByteCountFormatter as "<n> bytes" in a caption that SwiftUI folds
-        // into the row button's own accessibility label (e.g.
-        // "note-ü.txt, 71 bytes"). Assert the byte-count text appears on the
-        // row label once resolution completes.
+        // Tapping a row resolves its bytes (rendering "<n> bytes" and the
+        // in-row share affordance) and presents the QuickLook preview sheet.
         tapElement(firstRow)
         let resolvedFirstRow = app.buttons.matching(
             NSPredicate(format: "identifier == 'entry.attachment.0' AND label CONTAINS[c] 'byte'")
         ).firstMatch
         XCTAssertTrue(resolvedFirstRow.waitForExistence(timeout: 10), "Expected a formatted byte-count caption after resolving the first attachment")
-        dismissQuickLookIfPresented()
-    }
 
-    func testTappingAttachmentRowOpensAndDismissesQuickLookPreview() {
-        unlockSuccessfully()
-
-        openFixtureEntry(groupName: "Attachments", entryName: "Multi Attachment Entry")
-
-        let firstRow = app.buttons["entry.attachment.0"]
-        XCTAssertTrue(revealElement(firstRow), "First attachment row was not visible")
-        tapElement(firstRow)
-
-        // Once the bytes resolve, the row exposes an in-row share affordance and
-        // the QuickLook preview sheet presents its preview surface.
         let shareButton = app.buttons["entry.attachment.share"]
         XCTAssertTrue(shareButton.waitForExistence(timeout: 10), "Share button did not appear once attachment bytes resolved")
 

@@ -182,6 +182,7 @@ final class FTPKnownAnswerTests: XCTestCase {
         XCTAssertNil(FTPListingParser.passivePort(from: "Entering Passive Mode (192,168,1,20,256,1)."))
         XCTAssertNil(FTPListingParser.passivePort(from: "Entering Passive Mode (192,168,1,20,0,0)."))
         XCTAssertNil(FTPListingParser.passivePort(from: "Entering Passive Mode (192,168,1,4,1)."))
+        XCTAssertNil(FTPListingParser.passivePort(from: "Entering Passive Mode"))
     }
 
     // MARK: - RFC 2428 EPSV (3)

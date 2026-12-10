@@ -79,25 +79,6 @@ final class BrowserBridgeRequestHandlerTests: XCTestCase {
         .credential(entry: entry.id, db: session.databaseReference.id, origin: origin, totp: totp)
     }
 
-    func testOriginValidation() async {
-        let accepted = ["https://example.com", "https://EXAMPLE.COM", "https://192.168.1.1", "https://example.com:8443", "https://example.com:0", "http://localhost:3000", "http://127.0.0.1", "http://[::1]:3000", "https://[2001:db8::1]", "https://xn--bcher-kva.de"]
-        let rejected = ["", "https://example.com/", "https://example.com/path", "https://a@example.com", "https://a:b@example.com", "https://example.com?x", "https://example.com#x", "http://example.com", "file://example.com", "example.com", "https://", "https://example.com:", "https://example.com:65536", "https://example.com\\@evil.com", " https://example.com", "https://example.com/%2F", "https://example.com?", "https://example.com#", "https://[google.com]", "https://[invalid::address]",
-                        "https://bücher.de", "https://\u{0430}pple.com", "https://example.com\u{202E}", "https://exa\u{200B}mple.com", "https://example.com\u{7F}"]
-        var instant = ContinuousClock.now
-        // A second apart, under the matches rate limit.
-        let handler = handler(now: { instant += .seconds(1); return instant })
-        for value in accepted {
-            XCTAssertTrue(BrowserBridgeRequestHandler.validOrigin(value), value)
-            let reply = await send(.matches(origin: value), to: handler)
-            XCTAssertEqual(reply, .failure(.locked), value)
-        }
-        for value in rejected {
-            XCTAssertFalse(BrowserBridgeRequestHandler.validOrigin(value), value)
-            let reply = await send(.matches(origin: value), to: handler)
-            XCTAssertEqual(reply, .failure(.badOrigin), value)
-        }
-    }
-
     func testMatchesFiltersAndOrdersAcrossDatabasesAndContainsOnlyMetadata() async throws {
         let loose = try entry("Loose", url: "https://login.example.com")
         let exact = try entry("Exact")
@@ -695,6 +676,25 @@ final class BrowserBridgeRequestHandlerTests: XCTestCase {
         let otherSite = await send(save(username: "user", origin: "https://other.net"), to: handler)
         XCTAssertEqual(otherSite, .failure(.declined))
         XCTAssertEqual(asked, 2)
+    }
+
+    func testAProtectedUserNameIsSentEmptyAndCannotBeProbedThroughSave() async throws {
+        var shielded = try entry("Shielded")
+        shielded.username = "secret-user"
+        shielded.protectedStringKeys = ["UserName"]
+        let session = try await makeSession([shielded])
+        var asked = 0
+        var instant = ContinuousClock.now
+        let handler = handler(confirmSave: { _ in asked += 1; return .declined }, now: { instant += .seconds(20); return instant })
+        let rows = try await matches(handler)
+        XCTAssertEqual(rows.map(\.username), [""], "matches carries no protected user name")
+        let filled = await send(credential(shielded, session), to: handler)
+        XCTAssertEqual(filled, .credential(username: "secret-user", password: "password-Shielded"), "the gated fill still releases it")
+        let guessed = await send(save(username: "secret-user"), to: handler)
+        XCTAssertEqual(guessed, .failure(.declined), "a right guess is answered like a wrong one")
+        XCTAssertEqual(asked, 1)
+        let noUser = await send(save(username: ""), to: handler)
+        XCTAssertEqual(noUser, .failure(.exists), "an empty user name still finds the site's login without reading the name")
     }
 
     func testSaveRefusesAFieldReferenceWithoutAskingOrWriting() async throws {

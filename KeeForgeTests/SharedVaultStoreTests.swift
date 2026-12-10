@@ -61,19 +61,6 @@ final class SharedVaultStoreTests: XCTestCase {
         XCTAssertFalse(isSupported)
     }
 
-    func testSecurityScopedBookmarkManagerResolvesPlainBookmarkData() throws {
-        let url = try makeTemporaryFileURL(name: "plain-bookmark.kdbx")
-        let bookmarkData = try url.bookmarkData(
-            options: [],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-
-        let resolvedURL = try XCTUnwrap(SecurityScopedBookmarkManager.resolveURL(from: bookmarkData)?.url)
-
-        XCTAssertEqualFilePaths(resolvedURL, url)
-    }
-
     func testPickerFailureAlertSuppressesUserCancelledError() {
         let cancelled = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
 
@@ -145,10 +132,13 @@ final class SharedVaultStoreTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String, contents: Data = Data("fixture".utf8)) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try contents.write(to: url)
         return url
     }

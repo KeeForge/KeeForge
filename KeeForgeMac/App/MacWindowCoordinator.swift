@@ -359,6 +359,10 @@ final class MacWindowCoordinator {
         let presenter = self.presenter
         let controller = DatabaseWindowController(session: session, windowRegistry: registry, enrollment: enrollment,
             passkeyImport: passkeyImport, persistsLayout: persistsLayout, initialContentSize: databaseWindowContentSize,
+            rememberKeyFile: { [weak list = listViewModel] url, unlockedReference in
+                // Refused once a rekey or another key-file choice replaced that reference; Set Key File remains.
+                try? await list?.setKeyFile(url: url, for: unlockedReference, onlyIfUnchanged: true)
+            },
             requestClose: { presenter.requestClose($0) })
         controller.isCommandTarget = { [weak self, weak controller] in
             guard let self, let controller else { return false }
@@ -818,7 +822,6 @@ final class MacWindowCoordinator {
         }
         for controller in saves {
             await controller.session.saveHandlingError()
-            await controller.session.waitForSaveIncludingUpload()
             guard isCurrent(controller), !controller.session.isDirty, controller.session.saveError == nil else {
                 if isCurrent(controller) { present(controller) }
                 return false

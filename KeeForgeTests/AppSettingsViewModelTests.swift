@@ -5,7 +5,7 @@ import XCTest
 final class AppSettingsViewModelTests: XCTestCase {
     private let keys = [
         "autoLockTimeout", "lockOnBackground", "clipboardTimeout", "authenticationGracePeriod",
-        "autoUnlockWithFaceID",
+        "autoUnlockWithFaceID", "quickUnlockPasswordInterval",
         "showWebsiteIcons", "showDatabaseUsageStats", "showPasswordStrengthInLists", "showWhatsNewAfterUpdates", "appearanceMode", "appAccentColor",
         "quickAutoFillEnabled", "autoFillCopyTOTP", "sortOrder", "sortAscending",
         "macLockPolicy", "macBackgroundLockDelay", "blockScreenCapture", "searchProtectedFields",
@@ -107,8 +107,6 @@ final class AppSettingsViewModelTests: XCTestCase {
         )
         SettingsService.autoLockTimeout = .oneMinute
         SettingsService.authenticationGracePeriod = .oneMinute
-        let previousInterval = SettingsService.quickUnlockPasswordInterval
-        defer { SettingsService.quickUnlockPasswordInterval = previousInterval }
         SettingsService.quickUnlockPasswordInterval = .always
         SettingsService.quickAutoFillEnabled = !model.quickAutoFillEnabled
         SettingsService.blockScreenCapture = !model.blockScreenCapture
@@ -187,8 +185,6 @@ final class AppSettingsViewModelTests: XCTestCase {
     /// Saved keys that a stricter interval makes due must go when the setting
     /// changes, not at their next use.
     func testPasswordIntervalPersistsBeforeExpiringDueKeys() {
-        let previousInterval = SettingsService.quickUnlockPasswordInterval
-        defer { SettingsService.quickUnlockPasswordInterval = previousInterval }
         SettingsService.quickUnlockPasswordInterval = .fourteenDays
         var observedIntervals: [SettingsService.QuickUnlockPasswordInterval] = []
         let model = AppSettingsViewModel(quickUnlockPasswordIntervalDidChange: {

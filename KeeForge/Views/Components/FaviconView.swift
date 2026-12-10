@@ -1,8 +1,7 @@
 import SwiftUI
 
 struct FaviconView: View {
-    let url: String?
-    let iconID: Int
+    let entry: KPEntry
     let size: CGFloat
     /// Image data of the entry's custom icon from `Meta/CustomIcons`. Takes
     /// precedence over favicons and the standard-icon fallback.
@@ -15,17 +14,12 @@ struct FaviconView: View {
         customIconData.flatMap { PlatformImage(data: $0) }
     }
 
-    private var domain: String? {
-        guard let url else { return nil }
-        return FaviconService.extractDomain(from: url)
-    }
-
     private var showFavicons: Bool {
         SettingsService.showWebsiteIcons
     }
 
     private var requestedDomain: String? {
-        customIconData == nil && showFavicons ? domain : nil
+        customIconData == nil && showFavicons ? entry.faviconDomain : nil
     }
 
     var body: some View {
@@ -65,7 +59,7 @@ struct FaviconView: View {
     }
 
     private var fallbackIcon: some View {
-        StandardIconView(iconID: iconID)
+        StandardIconView(iconID: entry.iconID)
             .font(.system(size: size * 0.6))
     }
 }
@@ -88,8 +82,8 @@ struct FaviconEntryIconView: View {
     @State private var loader = FaviconLoadModel()
 
     private var requestedDomain: String? {
-        guard customIcon == nil, SettingsService.showWebsiteIcons, entry.isProtected(.url) == false else { return nil }
-        return FaviconService.extractDomain(from: entry.url)
+        guard customIcon == nil, SettingsService.showWebsiteIcons else { return nil }
+        return entry.faviconDomain
     }
 
     var body: some View {

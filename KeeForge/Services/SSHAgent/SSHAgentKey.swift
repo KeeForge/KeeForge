@@ -262,7 +262,7 @@ struct SSHAgentKey {
 }
 
 /// The RSA fields of an OpenSSH private key, as unsigned big-endian magnitudes.
-private struct RSAComponents {
+struct RSAComponents {
     let modulus: Data
     let publicExponent: Data
     let privateExponent: Data

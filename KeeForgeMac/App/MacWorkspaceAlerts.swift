@@ -284,7 +284,7 @@ final class MacWorkspaceAlerts {
             case .conflict:
                 // The list's wording sends the user to open the database; this window merges in place.
                 alert.informativeText = String(
-                    localized: "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it."
+                    localized: "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it."
                 )
                 addButton(String(localized: "Merge Changes"), identifier: "pending-upload-push.merge", to: alert)
                 addButton(String(localized: "Cancel"), identifier: "pending-upload-push.cancel", to: alert)

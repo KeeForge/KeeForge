@@ -281,6 +281,23 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         XCTAssertTrue(commands.canImportPasswords)
     }
 
+    func testTheOpenImportSheetIgnoresOnlyItsOwnRequest() async throws {
+        let (session, presentation, _) = try await makeSession()
+        let commands = MacWorkspaceCommands(session: session, presentation: presentation)
+        commands.importPasswords()
+        XCTAssertFalse(commands.canImportPasswords, "The menu item is dimmed while the sheet is up")
+        XCTAssertTrue(commands.canRunPasswordImport, "The sheet's own request does not disable it")
+        presentation.isShowingDatabaseDetails = true
+        XCTAssertFalse(commands.canRunPasswordImport, "Another requested sheet still does")
+        presentation.isShowingDatabaseDetails = false
+        presentation.beginNewEntry(in: session)
+        XCTAssertFalse(commands.canRunPasswordImport)
+        presentation.closeEntryEditor()
+        XCTAssertTrue(commands.canRunPasswordImport)
+        session.lockRequest(force: true)
+        XCTAssertFalse(commands.canRunPasswordImport)
+    }
+
     func testExportPasskeysNeedsPasskeysAndAQuietUnlockedWindow() async throws {
         guard PasskeyExportViewModel.isAvailable else { throw XCTSkip("Credential exchange needs macOS 26") }
         let (session, presentation, tree) = try await makeSession()

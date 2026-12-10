@@ -18,6 +18,7 @@ final class MacEntryEditorSession {
     private(set) var isPasswordVisible: Bool
     private(set) var isTOTPSecretVisible: Bool
     private(set) var revealedCustomFieldIDs: Set<UUID> = []
+    private(set) var revealedStandardFields: Set<ProtectedStandardField> = []
 
     private let secretAction = EntrySecretAction()
     private let database: DatabaseViewModel
@@ -159,6 +160,24 @@ final class MacEntryEditorSession {
         isPasswordVisible = false
         isTOTPSecretVisible = false
         revealedCustomFieldIDs = []
+        revealedStandardFields = []
+    }
+
+    /// A protected User Name, URL or Notes shows as dots until revealed through the same gate as the password.
+    func masks(_ field: ProtectedStandardField) -> Bool {
+        form.isProtected(field) && revealedStandardFields.contains(field) == false
+    }
+
+    func toggleStandardFieldVisibility(_ field: ProtectedStandardField) {
+        let value = form.value(of: field)
+        toggleVisibility(
+            isVisible: revealedStandardFields.contains(field),
+            set: { [weak self] isVisible in
+                if isVisible { self?.revealedStandardFields.insert(field) } else { self?.revealedStandardFields.remove(field) }
+            },
+            reason: String(localized: "View protected field"),
+            isCurrentSource: { [weak self] in self?.form.value(of: field) == value }
+        )
     }
 
     func togglePasswordVisibility() {

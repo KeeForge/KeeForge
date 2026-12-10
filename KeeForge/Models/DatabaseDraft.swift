@@ -1321,8 +1321,9 @@ struct DatabaseDraft: Sendable {
     }
 
     /// Protection requested by the draft, limited to keys the entry will
-    /// actually serialize: its stored custom fields plus the diverted passkey
-    /// PEM key, which the serializer re-emits keyed off `protectedStringKeys`.
+    /// actually serialize: the standard fields, its stored custom fields, and
+    /// the diverted passkey PEM key, which the serializer re-emits keyed off
+    /// `protectedStringKeys`.
     private func draftProtectedStringKeys(
         from draft: EntryDraftPayload,
         customFields: [String: String],
@@ -1333,6 +1334,7 @@ struct DatabaseDraft: Sendable {
             serializableKeys.insert(PasskeyCredential.privateKeyPEMKey)
         }
         var keys = (draft.protectedCustomFieldKeys ?? []).intersection(serializableKeys)
+            .union(draft.protectedStandardFields.map(\.key))
         if draft.totpConfig?.otpauthURI != nil, draft.totpConfig?.keeOTPSource == nil {
             // A freshly enrolled otpauth URI serializes into the otp slot and
             // must be protected, matching how KeePassXC stores it. A KeeOTP

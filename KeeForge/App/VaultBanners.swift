@@ -4,9 +4,7 @@ struct UnsavedChangesBanner: View {
     @Bindable var viewModel: DatabaseViewModel
 
     var body: some View {
-        if viewModel.isSaveWaitingForUpload {
-            SaveWaitingForUploadBanner()
-        } else if PlatformDesign.followsIOSDesign {
+        if PlatformDesign.followsIOSDesign {
             HStack(spacing: Theme.Spacing.iconText) {
                 Circle()
                     .fill(Theme.warning)
@@ -57,36 +55,6 @@ struct UnsavedChangesBanner: View {
     }
 }
 
-/// The draft is saved as soon as this database's previous change finishes uploading.
-struct SaveWaitingForUploadBanner: View {
-    var body: some View {
-        if PlatformDesign.followsIOSDesign {
-            HStack(spacing: Theme.Spacing.iconText) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Waiting for upload…")
-                    .font(Theme.Font.subhead.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .vaultNoticeCard()
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("database.save-pending-indicator")
-        } else {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Waiting for upload…")
-                    .font(.caption.weight(.medium))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("database.save-pending-indicator")
-        }
-    }
-}
-
 extension View {
     /// A notice above the vault: the design's card on iPhone and iPad, the
     /// outlined card macOS has always drawn.
@@ -133,7 +101,7 @@ struct PendingUploadConflictBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it.")
+            Text("A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it.")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             Button("Merge Changes") {

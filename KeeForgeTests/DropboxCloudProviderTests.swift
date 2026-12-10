@@ -24,6 +24,36 @@ final class DropboxCloudProviderTests: XCTestCase {
         }
     }
 
+    func testCreateConflictOnFirstSendIsProven() async throws {
+        let transport = DropboxHTTPProbe(status: 409)
+        let client = transport.client()
+        defer { client.shutdown(); transport.close() }
+        let provider = DropboxCloudProvider(clientForAccount: { _ in client })
+        do {
+            _ = try await provider.createFile(accountId: "sdk-probe", path: "/taken.kdbx", data: Data([1]), progress: { _ in })
+            XCTFail("Expected a name conflict")
+        } catch let failure as CloudUploadFailure {
+            XCTAssertEqual(failure.outcome, .rejected)
+            guard case .conflict = failure.underlying else { return XCTFail("Expected .conflict, got \(failure.underlying)") }
+        }
+        XCTAssertEqual(transport.requests.map(\.mode), ["add"])
+    }
+
+    func testCreateConflictAfterRetriedServerErrorStaysUnproven() async throws {
+        let transport = DropboxHTTPProbe(status: 503, laterStatus: 409)
+        let client = transport.client()
+        defer { client.shutdown(); transport.close() }
+        let provider = DropboxCloudProvider(clientForAccount: { _ in client })
+        do {
+            _ = try await provider.createFile(accountId: "sdk-probe", path: "/maybe-ours.kdbx", data: Data([1]), progress: { _ in })
+            XCTFail("Expected a conflict")
+        } catch {
+            XCTAssertNil(error as? CloudUploadFailure, "The first send may have committed before its server error")
+            guard case .conflict? = error as? CloudProviderError else { return XCTFail("Expected .conflict, got \(error)") }
+        }
+        XCTAssertEqual(transport.requests.count, 2)
+    }
+
     func testAuthenticateRequestsWriteScope() {
         let scopeRequest = DropboxCloudProvider.makeScopeRequest()
 
@@ -41,17 +71,6 @@ final class DropboxCloudProviderTests: XCTestCase {
             return XCTFail("Expected upload arguments")
         }
         XCTAssertEqual(fields["path"], .str("/Vaults%20 100%/new%20db 100%.kdbx"))
-    }
-
-    func testSDKProbeInterceptionIsRestrictedToItsRegisteredHost() throws {
-        let probe = DropboxHTTPProbe(status: 503)
-        defer { probe.close() }
-        let own = URLRequest(url: try XCTUnwrap(URL(string: "https://\(probe.host)/2/files/upload")))
-        let foreign = URLRequest(url: try XCTUnwrap(URL(string: "https://unregistered-dropbox-probe.invalid/2/files/upload")))
-        XCTAssertTrue(DropboxProbeURLProtocol.canInit(with: own))
-        XCTAssertFalse(DropboxProbeURLProtocol.canInit(with: foreign))
-        XCTAssertEqual(probe.startLoadingCount, 0)
-        XCTAssertTrue(probe.requests.isEmpty)
     }
 
     @MainActor
@@ -85,9 +104,9 @@ final class DropboxCloudProviderTests: XCTestCase {
                 }
             }
             let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
             for _ in 0..<2 {
-                guard case .retained? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
+                guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
                     return XCTFail("Unknown SDK request must never be sent again")
                 }
             }
@@ -167,12 +186,6 @@ final class DropboxCloudProviderTests: XCTestCase {
         XCTAssertEqual(failure?.mapped, .serviceUnavailable)
     }
 
-    func testServerErrorRetryDelayBacksOffAndExhausts() {
-        XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .serverError, attempt: 1), 1)
-        XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .serverError, attempt: 2), 2)
-        XCTAssertNil(DropboxCloudProvider.retryDelay(for: .serverError, attempt: DropboxCloudProvider.maxAttempts))
-    }
-
     func testExpiredAccessTokenStillMapsToNotAuthenticated() {
         let error = CallError<Files.UploadError>.authError(.expiredAccessToken, nil, nil, nil)
 
@@ -221,31 +234,21 @@ final class DropboxCloudProviderTests: XCTestCase {
 
     // MARK: - Retry delays
 
-    func testRateLimitDelayHonoursRetryAfter() {
+    func testRetryDelayTable() {
+        let lastAttempt = DropboxCloudProvider.maxAttempts
         XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .rateLimited(retryAfter: 3), attempt: 1), 3)
-    }
-
-    func testRateLimitDelayIsClampedToTheCeiling() {
         XCTAssertEqual(
             DropboxCloudProvider.retryDelay(for: .rateLimited(retryAfter: 600), attempt: 1),
             DropboxCloudProvider.maxRetryDelay
         )
-    }
-
-    func testRateLimitDelayHasAFloorOfOneSecond() {
         XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .rateLimited(retryAfter: 0), attempt: 1), 1)
-    }
-
-    func testWriteBackoffGrowsBetweenAttempts() {
         XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .tooManyWriteOperations, attempt: 1), 1)
         XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .tooManyWriteOperations, attempt: 2), 2)
-    }
-
-    func testRetryStopsOnceTheAttemptBudgetIsSpent() {
-        let lastAttempt = DropboxCloudProvider.maxAttempts
-
+        XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .serverError, attempt: 1), 1)
+        XCTAssertEqual(DropboxCloudProvider.retryDelay(for: .serverError, attempt: 2), 2)
         XCTAssertNil(DropboxCloudProvider.retryDelay(for: .rateLimited(retryAfter: 1), attempt: lastAttempt))
         XCTAssertNil(DropboxCloudProvider.retryDelay(for: .tooManyWriteOperations, attempt: lastAttempt))
+        XCTAssertNil(DropboxCloudProvider.retryDelay(for: .serverError, attempt: lastAttempt))
     }
 
     // MARK: - Typed write errors
@@ -330,8 +333,8 @@ private final class DropboxHTTPProbe: @unchecked Sendable {
     private let lock = NSLock()
     let host = "dropbox-\(UUID().uuidString.lowercased()).invalid"
     let status: Int
+    private let laterStatus: Int?
     private var uploads: [Upload] = []
-    private var paths: [String] = []
     private var canInitCalls = 0
     private var starts = 0
     var canInitCount: Int { lock.withLock { canInitCalls } }
@@ -339,10 +342,10 @@ private final class DropboxHTTPProbe: @unchecked Sendable {
     func observedCanInit() { lock.withLock { canInitCalls += 1 } }
     func observedStartLoading() { lock.withLock { starts += 1 } }
     var requests: [Upload] { lock.withLock { uploads } }
-    var otherPaths: [String] { lock.withLock { paths } }
 
-    init(status: Int) {
+    init(status: Int, laterStatus: Int? = nil) {
         self.status = status
+        self.laterStatus = laterStatus
         DropboxProbeURLProtocol.install(self)
     }
 
@@ -374,13 +377,15 @@ private final class DropboxHTTPProbe: @unchecked Sendable {
                     bytes.append(contentsOf: buffer.prefix(read))
                 }
             }
-            lock.withLock { uploads.append(.init(path: json["path"] as? String ?? "missing", mode: mode, bytes: bytes)) }
+            let status = lock.withLock {
+                uploads.append(.init(path: json["path"] as? String ?? "missing", mode: mode, bytes: bytes))
+                return uploads.count > 1 ? laterStatus ?? self.status : self.status
+            }
             let body = status == 409
                 ? #"{"error_summary":"path/conflict/file/","error":{".tag":"path","reason":{".tag":"conflict","conflict":{".tag":"file"}},"upload_session_id":"unit"}}"#
                 : #"{"error":"accepted response was lost"}"#
             return (status, Data(body.utf8))
         }
-        lock.withLock { paths.append(request.url?.path ?? "missing") }
         return (409, Data(#"{"error_summary":"path/not_found/","error":{".tag":"path","path":{".tag":"not_found"}}}"#.utf8))
     }
 }

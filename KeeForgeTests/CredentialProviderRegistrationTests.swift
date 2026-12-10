@@ -86,32 +86,34 @@ final class CredentialProviderRegistrationTests: XCTestCase {
     }
 
     func test_prepare_nonES256_presentsDeferredFailure_thenCancelsFailed() throws {
-        let (coordinator, presenter) = makeCoordinator()
-        try seedResolvableDefaultDatabase()
-        presenter.isPresentationActive = false
+        for algorithms: [ASCOSEAlgorithmIdentifier] in [[], [ASCOSEAlgorithmIdentifier(rawValue: -257)]] {
+            let (coordinator, presenter) = makeCoordinator()
+            try seedResolvableDefaultDatabase()
+            presenter.isPresentationActive = false
 
-        coordinator.prepareInterface(
-            forPasskeyRegistration: makeRegistrationRequest(supportedAlgorithms: [])
-        )
+            coordinator.prepareInterface(
+                forPasskeyRegistration: makeRegistrationRequest(supportedAlgorithms: algorithms)
+            )
 
-        XCTAssertNotNil(coordinator.pendingPasskeyRegistrationFailureMessage)
-        XCTAssertNil(coordinator.pendingPasskeyRegistrationRequest)
-        XCTAssertFalse(coordinator.pendingUnlock)
-        XCTAssertTrue(
-            presenter.cancelledErrorCodes.isEmpty,
-            "The failure must be shown to the user before the request is cancelled"
-        )
+            XCTAssertNotNil(coordinator.pendingPasskeyRegistrationFailureMessage, "Expected rejection for \(algorithms)")
+            XCTAssertNil(coordinator.pendingPasskeyRegistrationRequest)
+            XCTAssertFalse(coordinator.pendingUnlock)
+            XCTAssertTrue(
+                presenter.cancelledErrorCodes.isEmpty,
+                "The failure must be shown to the user before the request is cancelled"
+            )
 
-        presenter.isPresentationActive = true
-        coordinator.presentationDidBecomeActive()
+            presenter.isPresentationActive = true
+            coordinator.presentationDidBecomeActive()
 
-        let failure = try XCTUnwrap(presenter.passkeyRegistrationFailure)
-        XCTAssertFalse(failure.message.isEmpty)
+            let failure = try XCTUnwrap(presenter.passkeyRegistrationFailure)
+            XCTAssertFalse(failure.message.isEmpty)
 
-        failure.onAcknowledge()
+            failure.onAcknowledge()
 
-        XCTAssertEqual(presenter.cancelledError?.code, .failed)
-        assertCleanedUp(coordinator)
+            XCTAssertEqual(presenter.cancelledError?.code, .failed)
+            assertCleanedUp(coordinator)
+        }
     }
 
     func test_prepare_noEnabledDatabases_presentsDeferredEmptyState_thenCancelsUserCanceled() throws {

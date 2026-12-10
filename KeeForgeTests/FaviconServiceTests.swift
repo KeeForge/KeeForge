@@ -14,13 +14,33 @@ final class FaviconServiceTests: XCTestCase {
         AppGroupContainer.defaults
     }
 
+    private var cacheOverrideRoot: URL!
+
+    override func setUp() {
+        super.setUp()
+        cacheOverrideRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FaviconServiceTests-\(UUID().uuidString)", isDirectory: true)
+        FaviconService.cacheContainerURLOverride = cacheOverrideRoot
+    }
+
     override func tearDown() {
         sharedDefaults.removeObject(forKey: showWebsiteIconsKey)
         FaviconService.clearCache()
+        FaviconService.cacheContainerURLOverride = nil
+        if let cacheOverrideRoot {
+            try? FileManager.default.removeItem(at: cacheOverrideRoot)
+        }
         super.tearDown()
     }
 
     // MARK: - Domain Extraction
+
+    func testAProtectedURLHasNoFaviconDomain() {
+        let open = KPEntry(title: "Mail", url: "https://mail.example.com/inbox")
+        XCTAssertEqual(open.faviconDomain, "mail.example.com")
+        let shielded = KPEntry(title: "Mail", url: "https://mail.example.com/inbox", protectedStringKeys: ["URL"])
+        XCTAssertNil(shielded.faviconDomain, "a protected URL's host is never sent to the icon service")
+    }
 
     func testExtractDomainFromHTTPS() {
         XCTAssertEqual(FaviconService.extractDomain(from: "https://www.google.com/search?q=test"), "www.google.com")
@@ -50,8 +70,12 @@ final class FaviconServiceTests: XCTestCase {
         XCTAssertNil(FaviconService.extractDomain(from: "http://localhost:8080"))
     }
 
-    func testExtractDomainRejectsIPAddress() {
+    func testExtractDomainRejectsIPAddresses() {
+        // Public and private IPv4/IPv6 literals are all rejected before any
+        // domain lookup happens.
+        XCTAssertNil(FaviconService.extractDomain(from: "http://8.8.8.8"))
         XCTAssertNil(FaviconService.extractDomain(from: "http://192.168.1.1"))
+        XCTAssertNil(FaviconService.extractDomain(from: "http://[::1]:8080"))
     }
 
     func testExtractDomainWithPort() {
@@ -63,29 +87,6 @@ final class FaviconServiceTests: XCTestCase {
     }
 
     // MARK: - Private Domain Filtering
-
-    func testRejectsRFC1918_10() {
-        XCTAssertNil(FaviconService.extractDomain(from: "http://10.0.0.1"))
-    }
-
-    func testRejectsRFC1918_172() {
-        XCTAssertNil(FaviconService.extractDomain(from: "http://172.16.0.1"))
-        XCTAssertNil(FaviconService.extractDomain(from: "http://172.31.255.255"))
-    }
-
-    func testRejectsRFC1918_192() {
-        XCTAssertNil(FaviconService.extractDomain(from: "http://192.168.1.1"))
-        XCTAssertNil(FaviconService.extractDomain(from: "http://192.168.0.100"))
-    }
-
-    func testRejectsLinkLocal() {
-        XCTAssertNil(FaviconService.extractDomain(from: "http://169.254.1.1"))
-    }
-
-    func testRejectsLoopback127() {
-        XCTAssertNil(FaviconService.extractDomain(from: "http://127.0.0.1"))
-        XCTAssertNil(FaviconService.extractDomain(from: "http://127.0.0.2"))
-    }
 
     func testRejectsLocalTLD() {
         XCTAssertNil(FaviconService.extractDomain(from: "http://myserver.local"))
@@ -133,9 +134,15 @@ final class FaviconServiceTests: XCTestCase {
         XCTAssertTrue(FaviconService.isPrivateDomain("myserver"))
         XCTAssertTrue(FaviconService.isPrivateDomain("wiki.internal"))
         XCTAssertTrue(FaviconService.isPrivateDomain("10.0.0.1"))
-        XCTAssertTrue(FaviconService.isPrivateDomain("172.20.0.1"))
+        XCTAssertTrue(FaviconService.isPrivateDomain("172.16.0.1"))
+        XCTAssertTrue(FaviconService.isPrivateDomain("172.31.255.255"))
+        XCTAssertFalse(FaviconService.isPrivateDomain("172.15.255.255"))
+        XCTAssertFalse(FaviconService.isPrivateDomain("172.32.0.1"))
+        XCTAssertTrue(FaviconService.isPrivateDomain("192.168.0.100"))
         XCTAssertTrue(FaviconService.isPrivateDomain("192.168.1.1"))
         XCTAssertTrue(FaviconService.isPrivateDomain("169.254.0.1"))
+        XCTAssertTrue(FaviconService.isPrivateDomain("127.0.0.1"))
+        XCTAssertTrue(FaviconService.isPrivateDomain("127.0.0.2"))
         XCTAssertTrue(FaviconService.isPrivateDomain("::1"))
         XCTAssertTrue(FaviconService.isPrivateDomain("fe80::1"))
         XCTAssertFalse(FaviconService.isPrivateDomain("github.com"))
@@ -152,18 +159,6 @@ final class FaviconServiceTests: XCTestCase {
         for (domain, expected) in vectors {
             XCTAssertEqual(FaviconService.cacheKey(for: domain), expected, domain)
         }
-    }
-
-    func testCacheKeyDeterministic() {
-        let key1 = FaviconService.cacheKey(for: "google.com")
-        let key2 = FaviconService.cacheKey(for: "google.com")
-        XCTAssertEqual(key1, key2)
-    }
-
-    func testCacheKeyDifferentDomains() {
-        let key1 = FaviconService.cacheKey(for: "google.com")
-        let key2 = FaviconService.cacheKey(for: "github.com")
-        XCTAssertNotEqual(key1, key2)
     }
 
     // MARK: - Disk Cache
@@ -186,6 +181,9 @@ final class FaviconServiceTests: XCTestCase {
     }
 
     func testCacheDirectoryLocation() {
+        FaviconService.cacheContainerURLOverride = nil
+        defer { FaviconService.cacheContainerURLOverride = cacheOverrideRoot }
+
         let dir = FaviconService.cacheDirectory
         XCTAssertTrue(dir.path.contains("favicons"))
 

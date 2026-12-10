@@ -8,10 +8,20 @@ import XCTest
 /// build that tries to talk to StoreKit.
 final class DistributionChannelTests: XCTestCase {
 
-    func testChannelMatchesCompilationCondition() {
-        #if KEEFORGE_DIRECT_DOWNLOAD
-        XCTAssertEqual(DistributionChannel.current, .directDownload)
-        XCTAssertFalse(DistributionChannel.supportsStoreKit)
+    func testChannelMatchesHostBundlePackaging() {
+        #if os(macOS)
+        let hasSparkleFramework = Bundle.main.privateFrameworksURL.map {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("Sparkle.framework").path)
+        } ?? false
+        let sparkleAutoChecks = (Bundle.main.object(forInfoDictionaryKey: "SUEnableAutomaticChecks") as? String) == "YES"
+        XCTAssertEqual(
+            hasSparkleFramework,
+            sparkleAutoChecks,
+            "Sparkle.framework embedding and SUEnableAutomaticChecks must stay in sync"
+        )
+        let expectedChannel: DistributionChannel = hasSparkleFramework ? .directDownload : .appStore
+        XCTAssertEqual(DistributionChannel.current, expectedChannel)
+        XCTAssertEqual(DistributionChannel.supportsStoreKit, !hasSparkleFramework)
         #else
         XCTAssertEqual(DistributionChannel.current, .appStore)
         XCTAssertTrue(DistributionChannel.supportsStoreKit)

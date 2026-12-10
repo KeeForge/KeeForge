@@ -671,17 +671,6 @@ final class MacDatabaseStatusTests: MacSidebarSessionTestCase {
         XCTAssertEqual(status.notices.map(\.kind), [], "The upload notice waits for the save")
     }
 
-    func testASaveWaitingForItsUploadSaysSoWithoutRetryOrBlockingTheLock() {
-        let status = MacDatabaseStatus(cloudState {
-            $0.isSaveWaitingForUpload = true
-            $0.isDirty = true
-        })
-
-        XCTAssertEqual(status.line, .init(storage: "WebDAV", state: String(localized: "Waiting for upload…"), dot: .neutral))
-        XCTAssertNil(status.action)
-        XCTAssertTrue(status.canLock)
-    }
-
     func testASaveConflictOffersResolve() {
         let status = MacDatabaseStatus(cloudState {
             $0.hasSaveConflict = true
@@ -731,7 +720,7 @@ final class MacDatabaseStatusTests: MacSidebarSessionTestCase {
         XCTAssertNil(status.action)
         XCTAssertEqual(status.notices.map(\.kind), [.uploadConflict])
         XCTAssertEqual(status.notices.first?.text, String(
-            localized: "A change saved through AutoFill couldn’t be uploaded because the cloud copy changed. Merge it into this database to upload it."
+            localized: "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it."
         ))
         XCTAssertEqual(status.notices.first?.action, .mergePendingUploads)
         XCTAssertEqual(status.notices.first?.action?.title, String(localized: "Merge Changes"))

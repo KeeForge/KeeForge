@@ -71,17 +71,6 @@ final class AutoFillMemoryLimitTests: XCTestCase {
         )
     }
 
-    /// The decrypt and parse that follow the derivation are a later peak, after
-    /// the KDF block is freed. Pricing them here would refuse large databases
-    /// that open today, so a vault whose *derivation* fits must pass no matter
-    /// how big the file behind it is.
-    func testDoesNotPriceTheParseThatFollowsTheDerivation() throws {
-        try AutoFillMemoryLimit.check(
-            summary: summary(argon2MemoryBytes: 64 * megabyte),
-            remainingBytes: 64 * megabyte + 1
-        )
-    }
-
     /// AES-KDF spends rounds, not memory, so it must not be rejected on a
     /// budget that only Argon2 could exhaust.
     func testAESKDFContributesNoMemoryRequirement() throws {

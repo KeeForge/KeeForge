@@ -11,26 +11,6 @@ import KDBXXML
 /// ChaCha20 primitive itself is tested in `Packages/KDBXKit`.
 final class ChaCha20Tests: XCTestCase {
 
-    /// Known-answer vectors for the shared primitive driven through the KDBX4
-    /// protected-stream convention: ChaCha20 key = SHA-512(inner stream key)
-    /// bytes 0..<32, nonce = bytes 32..<44, one keystream spanning every
-    /// protected value in document order.
-    ///
-    /// Ciphertexts were produced independently of this codebase with Python's
-    /// `cryptography` ChaCha20 (validated against RFC 8439 Appendix A.1 first).
-    func test_innerStreamChaCha20_matchesKnownAnswerVectors_acrossBlockBoundaries() throws {
-        var keystream = try Self.makeInnerStreamKeystream()
-
-        for value in Self.protectedValues {
-            let expected = try XCTUnwrap(Data(hex: value.chachaCiphertextHex))
-            XCTAssertEqual(
-                keystream.apply(Data(value.plaintext.utf8)),
-                expected,
-                "protected value \(value.key) (\(value.plaintext.count) bytes)"
-            )
-        }
-    }
-
     /// The serializer must consume the shared keystream in document order with
     /// no gaps, so its emitted base64 has to equal the same known-answer vectors.
     func test_serializerProtectedValues_matchKnownAnswerVectors() throws {
@@ -138,10 +118,6 @@ final class ChaCha20Tests: XCTestCase {
                 "c09f9b6707d283da"
         ),
     ]
-
-    private static func makeInnerStreamKeystream() throws -> KDBXInnerStream {
-        try KDBXInnerStream(algorithm: .chaCha20, key: innerStreamKey)
-    }
 
     private static func serializeProtectedValueEntry(sessionKey: SymmetricKey) throws -> Data {
         var entry = KPEntry(title: "Protected", password: .empty)

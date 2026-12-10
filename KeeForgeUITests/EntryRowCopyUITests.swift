@@ -1,13 +1,12 @@
 import XCTest
 
-/// Covers the Copy Username / Copy Password actions a long press adds to every
-/// entry row (#102). The copied value itself is not asserted: reading the
-/// pasteboard from the runner process raises the system paste prompt, so these
-/// stay at the level the other row-context tests use — the action is offered
-/// where it should be, and hidden where the field is empty.
+/// Covers the Copy Username / Copy Password / Change Icon row context menu
+/// actions (#102). The copied value itself is not asserted (reading the
+/// pasteboard from the runner raises the system paste prompt); per-entry
+/// empty-field gating is unit-tested in `DatabaseViewModelTests`.
 @MainActor
 final class EntryRowCopyUITests: EntryEditUITestCase {
-    func testContextMenuOffersCopyUsernameAndPassword() {
+    func testRowContextMenuOffersCopyActionsAndChangesEntryIcon() {
         unlockSuccessfully()
 
         openGroup(named: socialGroupName)
@@ -25,12 +24,7 @@ final class EntryRowCopyUITests: EntryEditUITestCase {
             entry(named: discordEntryTitle).waitForExistence(timeout: 5),
             "Copying from the context menu should leave the entry list in place"
         )
-    }
 
-    func testChangeIconFromTheRowMenuChangesTheEntryIcon() {
-        unlockSuccessfully()
-
-        openGroup(named: socialGroupName)
         revealContextMenuButton(
             rowNamed: discordEntryTitle,
             identifier: "entry-row.change-icon-context",

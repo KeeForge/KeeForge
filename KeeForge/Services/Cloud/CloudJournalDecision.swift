@@ -2,7 +2,9 @@ import Foundation
 
 /// Pure admission and transition policy; storage and provider calls belong to the adapters.
 enum CloudJournalDecision {
-    enum State: Equatable { case legacy, prepared, ready, attempting, confirmed, recoveryRequired, invalid }
+    /// `unresolved`: an ordinary attempt that ended without proof of its outcome. It is never sent again;
+    /// only an explicit merge or discard retires it.
+    enum State: Equatable { case legacy, prepared, ready, attempting, unresolved, confirmed, recoveryRequired, invalid }
     static func driveUploadRecoveryIssue(for marker: PendingUploadQueue.Marker) -> CloudSyncIssue? {
         guard marker.binding?.provider == CloudProviderKind.googleDrive.rawValue,
               marker.uploadAttemptID != nil, marker.attemptIsFenced != true,
@@ -27,7 +29,9 @@ enum CloudJournalDecision {
         if marker.requiresLocalRecovery == true { return .recoveryRequired }
         if marker.binding?.alternatePreferenceFingerprint != nil { return .recoveryRequired }
         if marker.confirmedAt != nil { return .confirmed }
-        if marker.uploadAttemptID != nil && marker.attemptIsFenced != true { return .attempting }
+        if marker.uploadAttemptID != nil && marker.attemptIsFenced != true {
+            return marker.attemptOutcomeUnknown == true && marker.keyChange == nil ? .unresolved : .attempting
+        }
         if marker.isPayloadFinalized == false && marker.keyChange == nil { return .prepared }
         guard marker.isPayloadFinalized == true || marker.keyChange != nil else { return .invalid }
         return .ready
@@ -60,6 +64,7 @@ enum CloudJournalDecision {
             return marker.journalVersion == nil && marker.isPayloadFinalized == true ? .conflict : .retain
         }
         if state(of: marker) == .confirmed { return .reconcile }
+        if state(of: marker) == .unresolved { return .conflict }
         if marker.uploadRecoveryIssue != nil { return .retain }
         if snapshot.siblings.contains(where: {
             $0.keyChange != nil || ($0.uploadAttemptID != nil && $0.confirmedAt == nil && $0.attemptIsFenced != true)
@@ -106,26 +111,56 @@ enum CloudJournalDecision {
 
     static func permitsAuthenticatedMergeSource(_ source: PendingUploadQueue.StoredMarker, reference: DatabaseReference) -> Bool {
         let marker = source.marker
+        let unresolved = state(of: marker) == .unresolved
         guard marker.databaseId == reference.id, marker.isPayloadFinalized == true,
-              marker.confirmedAt == nil, marker.uploadAttemptID == nil || marker.attemptIsFenced == true,
+              marker.confirmedAt == nil, marker.uploadAttemptID == nil || marker.attemptIsFenced == true || unresolved,
               marker.intendedPayloadPath != nil, marker.intendedPayloadSHA512 != nil else { return false }
         if marker.journalVersion == nil && marker.binding == nil { return true }
-        return state(of: marker) == .ready && marker.keyEpoch == reference.cloudSyncMetadata?.keyEpoch
+        return (state(of: marker) == .ready || unresolved) && marker.keyEpoch == reference.cloudSyncMetadata?.keyEpoch
             && marker.localCommitBaseline?.hasCompatibleEpoch(reference) == true
             && PendingUploadQueue.hasBoundAuthority(source, reference: reference)
     }
 
-    static func permitsMutation(_ markers: [PendingUploadQueue.Marker], changingKey: Bool) -> Bool {
-        guard !markers.contains(where: {
-            [.invalid, .prepared, .attempting, .recoveryRequired].contains(state(of: $0)) || $0.keyChange != nil
+    /// An ordinary commit may chain onto `liveAttempts`, the attempts this process is still sending; an attempt that ended uncertain still blocks.
+    /// A merge (`merging`) is the one commit that may consume unresolved attempts: it writes their content into a new payload.
+    static func permitsMutation(
+        _ markers: [PendingUploadQueue.Marker], changingKey: Bool, chainingOnto liveAttempts: Set<UUID> = [], merging: Bool = false
+    ) -> Bool {
+        let blocking = changingKey ? markers : markers.filter {
+            !isLiveOrdinaryAttempt($0, liveAttempts) && !(merging && state(of: $0) == .unresolved)
+        }
+        guard !blocking.contains(where: {
+            [.invalid, .prepared, .attempting, .unresolved, .recoveryRequired].contains(state(of: $0)) || $0.keyChange != nil
                 || (state(of: $0) == .legacy && $0.isPayloadFinalized != true)
         }) else { return false }
         return !changingKey || markers.isEmpty
     }
 
+    static func isLiveOrdinaryAttempt(_ marker: PendingUploadQueue.Marker, _ liveAttempts: Set<UUID>) -> Bool {
+        state(of: marker) == .attempting && marker.keyChange == nil && marker.uploadAttemptID.map(liveAttempts.contains) == true
+    }
+
+    /// A commit chained onto live attempts must descend from each, so it inherits their remote ancestry and waits for their outcome.
+    static func descends(from ancestors: [PendingUploadQueue.StoredMarker], predecessor: PendingUploadQueue.StoredMarker?,
+                         journal: [PendingUploadQueue.StoredMarker]) -> Bool {
+        var lineage = Set<UUID>()
+        var hop = predecessor
+        while let current = hop, lineage.insert(current.id).inserted {
+            hop = current.marker.predecessorOperationID.flatMap { id in journal.first { $0.id == id } }
+        }
+        return ancestors.allSatisfy { lineage.contains($0.id) }
+    }
+
     /// Refused only by ordinary upload attempts. Admits nothing: a live attempt and an uncertain one look alike.
     static func mutationAwaitsUploadAttempts(_ markers: [PendingUploadQueue.Marker]) -> Bool {
         let remaining = markers.filter { state(of: $0) != .attempting || $0.keyChange != nil }
+        return remaining.count < markers.count && permitsMutation(remaining, changingKey: false)
+            && !remaining.contains { $0.journalVersion == nil }
+    }
+
+    /// Refused only by unresolved attempts, which wait for the user's Merge or Discard in the app.
+    static func mutationAwaitsResolution(_ markers: [PendingUploadQueue.Marker]) -> Bool {
+        let remaining = markers.filter { state(of: $0) != .unresolved }
         return remaining.count < markers.count && permitsMutation(remaining, changingKey: false)
             && !remaining.contains { $0.journalVersion == nil }
     }

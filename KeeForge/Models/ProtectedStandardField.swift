@@ -2,7 +2,7 @@ import Foundation
 
 /// A standard text field the database can mark protected. A protected one is gated like a protected
 /// custom field on every app surface. Title is not one: it names the entry on every list and screen.
-enum ProtectedStandardField: CaseIterable, Sendable {
+enum ProtectedStandardField: String, CaseIterable, Codable, Sendable {
     case username, url, notes
 
     /// The KDBX `<String>` key.

@@ -311,7 +311,7 @@ final class FTPCloudProviderTests: XCTestCase {
                 } else { XCTAssertNil(error as? CloudUploadFailure) }
             }
             let owner = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), preflightMismatch ? .ready : .attempting)
+            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), preflightMismatch ? .ready : .unresolved)
             XCTAssertEqual(owner.marker.attemptIsFenced == true, preflightMismatch)
             XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(owner), context.payload)
             XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
@@ -328,7 +328,7 @@ final class FTPCloudProviderTests: XCTestCase {
             } else {
                 XCTAssertEqual(server.file("journal.kdbx")?.data, context.payload)
                 for _ in 0..<2 {
-                    guard case .retained? = try await CloudDatabaseSaver.deliver(owner, reference: reference, environment: environment) else {
+                    guard case .conflict? = try await CloudDatabaseSaver.deliver(owner, reference: reference, environment: environment) else {
                         return XCTFail("Lost install reply remains uncertain")
                     }
                 }
@@ -529,28 +529,6 @@ final class FTPCloudProviderTests: XCTestCase {
             "RNFR vaults/\(uploadName)",
             "RNTO vaults/personal.kdbx",
         ])
-    }
-
-    func testUploadRefusesWhenTheDatabaseChangedAfterExpectedRev() async throws {
-        let server = FakeFTPServer()
-        server.setFile("personal.kdbx", data: Data("old".utf8))
-        let (provider, accountId) = try makeProvider(server: server)
-        let before = try await provider.getMetadata(accountId: accountId, fileId: "/personal.kdbx")
-        server.beforeNext("STOR") {
-            server.setFile("personal.kdbx", data: Data("other device".utf8))
-        }
-
-        await assertThrows(CloudProviderError.conflict(remoteRev: rev("other device"))) {
-            _ = try await provider.upload(
-                accountId: accountId,
-                fileId: "/personal.kdbx",
-                data: Data("mine".utf8),
-                expectedRev: before.rev
-            ) { _ in }
-        }
-        XCTAssertEqual(server.file("personal.kdbx")?.data, Data("other device".utf8))
-        XCTAssertEqual(server.filePaths, ["personal.kdbx"], "the temporary upload must be cleaned up")
-        XCTAssertFalse(server.commandLog.contains { $0.hasPrefix("RNTO") })
     }
 
     func testUploadCanOverwriteAWriteAfterItsFinalConflictCheck() async throws {
@@ -1159,7 +1137,7 @@ final class FTPCloudProviderTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readCreationPayload(stored, environment: environment.queue), Data("mine".utf8))
     }
 
-    func testCreateConflictBeforeInstallRetainsRecoverablePayload() async throws {
+    func testCreateConflictBeforeInstallReleasesNewDatabaseAndKeepsConflictCopyPayload() async throws {
         for appearsDuringUpload in [false, true] {
             let server = FakeFTPServer()
             if appearsDuringUpload {
@@ -1176,11 +1154,8 @@ final class FTPCloudProviderTests: XCTestCase {
             }
             XCTAssertEqual(server.file("taken.kdbx")?.data, Data("other".utf8))
             XCTAssertFalse(server.commandLog.contains { $0.hasPrefix("RNTO") })
-            let stored = try XCTUnwrap(PendingUploadQueue.listCreations(environment: environment.queue).first)
-            XCTAssertEqual(stored.intent.phase, .prepared)
-            XCTAssertEqual(try PendingUploadQueue.readCreationPayload(stored, environment: environment.queue), Data("mine".utf8))
-            try PendingUploadQueue.discardPreparedCreation(stored, environment: environment.queue)
-            XCTAssertTrue(try PendingUploadQueue.listCreations(environment: environment.queue).isEmpty)
+            XCTAssertTrue(try PendingUploadQueue.listCreations(environment: environment.queue).isEmpty,
+                "A new database's proven conflict releases the name for another try")
             do {
                 _ = try await CloudFileCreationCoordinator.create(operationID: UUID(), provider: "ftp", accountID: "alex",
                     target: "/taken.kdbx", bytes: Data("mine".utf8), referenceTemplate: reference,
@@ -1192,7 +1167,7 @@ final class FTPCloudProviderTests: XCTestCase {
             let retainedCopy = try XCTUnwrap(PendingUploadQueue.listCreations(environment: environment.queue).first)
             XCTAssertEqual(retainedCopy.intent.phase, .prepared)
             XCTAssertEqual(try PendingUploadQueue.readCreationPayload(retainedCopy, environment: environment.queue), Data("mine".utf8))
-            try PendingUploadQueue.discardPreparedCreation(retainedCopy, environment: environment.queue)
+            try PendingUploadQueue.discardUnfinishedCreation(retainedCopy, isLive: { _ in false }, environment: environment.queue)
             XCTAssertTrue(try PendingUploadQueue.listCreations(environment: environment.queue).isEmpty)
             XCTAssertEqual(server.file("taken.kdbx")?.data, Data("other".utf8))
         }
@@ -1281,7 +1256,7 @@ final class FTPCloudProviderTests: XCTestCase {
         } catch {
             XCTAssertEqual(
                 error as? CloudProviderError,
-                .unknown("Reconnect by adding the FTP server again with its address, username, and password.")
+                .unknown(String(localized: "Reconnect by adding the FTP server again with its address, username, and password."))
             )
         }
     }

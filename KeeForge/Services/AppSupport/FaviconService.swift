@@ -55,7 +55,10 @@ enum FaviconService: Sendable {
     ///   product benefit.
     ///
     /// Extension-safe: uses only Foundation `FileManager` APIs (no UIKit/AppKit).
+    nonisolated(unsafe) static var cacheContainerURLOverride: URL?
+
     private static var cacheContainerURL: URL {
+        if let cacheContainerURLOverride { return cacheContainerURLOverride }
         #if os(macOS)
         if let appSupport = try? FileManager.default.url(
             for: .applicationSupportDirectory,
@@ -287,5 +290,13 @@ enum FaviconService: Sendable {
 
     static func clearCache() {
         try? FileManager.default.removeItem(at: cacheDirectory)
+    }
+}
+
+extension KPEntry {
+    /// The domain whose website icon may stand for the entry. A protected URL has none: fetching
+    /// its icon would send the host to the icon service and show it on screen.
+    var faviconDomain: String? {
+        isProtected(.url) ? nil : FaviconService.extractDomain(from: url)
     }
 }

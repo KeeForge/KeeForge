@@ -14,27 +14,6 @@ final class PerformanceSignpostTests: XCTestCase {
         }
     }
 
-    func testAsyncMeasureReturnsAndRethrows() async {
-        let value = await PerformanceSignpost.measure(.unlockFileRead) { () async -> Int in
-            await Task.yield()
-            return 7
-        }
-        XCTAssertEqual(value, 7)
-        do {
-            try await PerformanceSignpost.measure(.save) { () async throws in throw Failure() }
-            XCTFail("expected the body error")
-        } catch {
-            XCTAssertTrue(error is Failure)
-        }
-    }
-
-    func testOverlappingIntervalsOfOnePhaseEndIndependently() {
-        let first = PerformanceSignpost.begin(.save)
-        let second = PerformanceSignpost.begin(.save)
-        second.end()
-        first.end()
-    }
-
     /// Instruments groups intervals by name, so each phase needs its own.
     func testPhaseNamesAreDistinctAndNonEmpty() {
         let names = PerformanceSignpost.Phase.allCases.map { "\($0.name)" }

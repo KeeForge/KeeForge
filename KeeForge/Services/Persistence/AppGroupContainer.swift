@@ -35,15 +35,34 @@ enum AppGroupContainer {
     }()
 
     static var url: URL {
-        resolvedURL ?? FileManager.default.temporaryDirectory
+        #if DEBUG
+        if isRedirectedForTesting && deniesForTesting { return testDeniedFallbackURL }
+        #endif
+        return resolvedURL ?? FileManager.default.temporaryDirectory
     }
+
+    #if DEBUG
+    /// Unit tests only: behave as when the system denies the App Group (both Mac builds installed).
+    nonisolated(unsafe) static var deniesForTesting = false
+    private static let testDeniedFallbackURL: URL = {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KeeForgeUnitTestAppGroup", isDirectory: true)
+            .appendingPathComponent("denied-fallback", isDirectory: true)
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+    #endif
 
     /// The container as the system reports it, `nil` when the App Group is
     /// denied or undeclared. Only `MacTransitionNoticeService` needs that
     /// distinction — the denial is the signal it reads. Everything else wants
     /// `url`, which absorbs the nil into a temporary directory.
     static var resolvedURL: URL? {
-        isRedirectedForTesting
+        #if DEBUG
+        if isRedirectedForTesting && deniesForTesting { return nil }
+        #endif
+        return isRedirectedForTesting
             ? testContainerURL
             : FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
     }

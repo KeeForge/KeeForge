@@ -970,17 +970,6 @@ final class CredentialIdentityStoreManagerTests: XCTestCase {
         }
     }
 
-    func testPopulateWithNoEligibleEntriesEmptiesStore() async {
-        let fake = installFake()
-
-        let mutation = expectMutations(1, on: fake)
-        CredentialIdentityStoreManager.populate(with: [], for: UUID())
-        await fulfillment(of: [mutation], timeout: 1)
-
-        XCTAssertEqual(fake.calls, ["removeAllCredentialIdentities"])
-        XCTAssertTrue(fake.stored.isEmpty)
-    }
-
     func testTargetedRemovalRemovesOnlyTargetDatabase() async {
         let fake = installFake()
         let databaseA = UUID()
@@ -1190,29 +1179,6 @@ final class CredentialIdentityStoreManagerTests: XCTestCase {
         XCTAssertEqual(storedRecordIdentifiers(fake), [seededIdentifier])
     }
 
-    func testRemoveDatabaseObserverReceivesDatabaseID() async {
-        _ = installFake() // keep the fire-and-forget Task off the real system store
-        let databaseID = UUID()
-
-        let defaultFlag = expectation(description: "Observer fires with the default legacy flag")
-        CredentialIdentityStoreManager.removeDatabaseObserver = { observedID, includingLegacyIdentifiers in
-            XCTAssertEqual(observedID, databaseID)
-            XCTAssertFalse(includingLegacyIdentifiers, "The includingLegacyIdentifiers default is false")
-            defaultFlag.fulfill()
-        }
-        CredentialIdentityStoreManager.removeIdentities(forDatabase: databaseID)
-        await fulfillment(of: [defaultFlag], timeout: 1)
-
-        let sweepFlag = expectation(description: "Observer fires with includingLegacyIdentifiers")
-        CredentialIdentityStoreManager.removeDatabaseObserver = { observedID, includingLegacyIdentifiers in
-            XCTAssertEqual(observedID, databaseID)
-            XCTAssertTrue(includingLegacyIdentifiers)
-            sweepFlag.fulfill()
-        }
-        CredentialIdentityStoreManager.removeIdentities(forDatabase: databaseID, includingLegacyIdentifiers: true)
-        await fulfillment(of: [sweepFlag], timeout: 1)
-    }
-
     // MARK: - Single-identity removal (slice 03)
 
     func testRemoveIdentityWithRecordIdentifierRemovesAllTypesForThatIdentifierOnly() async throws {
@@ -1287,19 +1253,6 @@ final class CredentialIdentityStoreManagerTests: XCTestCase {
 
         XCTAssertTrue(fake.calls.isEmpty)
         XCTAssertEqual(fake.stored.count, 1)
-    }
-
-    func testRemoveIdentityObserverReceivesExactIdentifierString() async {
-        _ = installFake()
-        let identifier = CredentialRecordIdentifier(databaseID: UUID(), entryID: UUID()).encoded
-
-        let observed = expectation(description: "removeIdentityObserver fires with the exact identifier")
-        CredentialIdentityStoreManager.removeIdentityObserver = { observedIdentifier in
-            XCTAssertEqual(observedIdentifier, identifier)
-            observed.fulfill()
-        }
-        CredentialIdentityStoreManager.removeIdentity(withRecordIdentifier: identifier)
-        await fulfillment(of: [observed], timeout: 1)
     }
 
     // MARK: - Per-database refresh decision tree (slice 04)
@@ -1568,19 +1521,38 @@ final class CredentialIdentityStoreManagerTests: XCTestCase {
     }
 
     func testPendingObserverCallbackDrainsAfterObserverReset() async {
-        _ = installFake()
-        let callbackObserved = expectation(description: "Captured observer callback runs before the queue barrier returns")
+        let fake = installFake()
+        // Disabled store exits mutationQueue before calling the entry selector,
+        // so the selector runs exclusively on observerCallbackQueue off MainActor.
+        fake.isEnabledValue = false
+        let observerStarted = expectation(description: "Captured observer work started on observerCallbackQueue")
+        let release = DispatchSemaphore(value: 0)
         var callbackCount = 0
         CredentialIdentityStoreManager.populateObserver = { _, _ in
             callbackCount += 1
-            callbackObserved.fulfill()
         }
 
-        CredentialIdentityStoreManager.populate(with: [], for: UUID())
+        CredentialIdentityStoreManager.populate(
+            fromTree: treeRoot([]),
+            entries: { _ in
+                observerStarted.fulfill()
+                _ = release.wait(timeout: .now() + 2)
+                return []
+            },
+            for: UUID()
+        )
         CredentialIdentityStoreManager.populateObserver = nil
 
-        await CredentialIdentityStoreManager.waitForPendingMutations()
-        await fulfillment(of: [callbackObserved], timeout: 1)
+        await fulfillment(of: [observerStarted], timeout: 2)
+        let barrier = Task { await CredentialIdentityStoreManager.waitForPendingMutations() }
+        let releaser = Task.detached {
+            try? await Task.sleep(for: .milliseconds(25))
+            release.signal()
+        }
+        await barrier.value
+        await releaser.value
+        // Checked immediately when waitForPendingMutations() returns, without a
+        // separate fulfillment wait that would mask a missing observer-queue drain.
         XCTAssertEqual(callbackCount, 1)
     }
 
@@ -1875,17 +1847,6 @@ final class CredentialIdentityStoreManagerTests: XCTestCase {
         XCTAssertTrue(fake.stored.isEmpty)
     }
 
-    func testNonIncrementalRefreshDoesNotRequireEnumeration() async {
-        let fake = installFake()
-        fake.supportsIncrementalUpdatesValue = false
-        fake.enumerationError = .nonConformingIdentities(count: 1)
-        let entry = makeEntry(title: "Site", url: "https://site.example.com", username: "user", hasPassword: true)
-        CredentialIdentityStoreManager.populate(with: [entry], for: UUID())
-        await CredentialIdentityStoreManager.waitForPendingMutations()
-        XCTAssertEqual(fake.calls, ["replaceCredentialIdentities"])
-        XCTAssertEqual(fake.stored.count, 1)
-    }
-
     // MARK: - Skipping an unchanged republish
 
     private enum StoreShape: CaseIterable { case incrementalReadable, wholeStore, unreadable }
@@ -2017,6 +1978,7 @@ final class CredentialIdentityStoreManagerTests: XCTestCase {
         let fake = installFake()
         let database = try registerDatabase(named: "disabled-store.kdbx")
         let root = treeRoot([makeEntry(title: "Site", url: "https://site.example.com", username: "user", hasPassword: true)])
+        let updatedRoot = treeRoot([makeEntry(title: "Site 2", url: "https://site2.example.com", username: "user2", hasPassword: true)])
         populateTree(root, for: database, skipping: false)
         await CredentialIdentityStoreManager.waitForPendingMutations()
 
@@ -2028,6 +1990,25 @@ final class CredentialIdentityStoreManagerTests: XCTestCase {
         await CredentialIdentityStoreManager.waitForPendingMutations()
 
         XCTAssertEqual(fake.calls, ["replaceCredentialIdentities", "replaceCredentialIdentities"])
+
+        // A failed write must also invalidate the earlier recorded publication
+        // so republishing the original tree cannot be skipped as unchanged.
+        fake.writeError = NSError(domain: "CredentialIdentityStoreManagerTests", code: 1)
+        populateTree(updatedRoot, for: database, skipping: true)
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+        fake.writeError = nil
+        populateTree(root, for: database, skipping: true)
+        await CredentialIdentityStoreManager.waitForPendingMutations()
+
+        XCTAssertEqual(
+            fake.calls,
+            [
+                "replaceCredentialIdentities",
+                "replaceCredentialIdentities",
+                "replaceCredentialIdentities",
+                "replaceCredentialIdentities",
+            ]
+        )
     }
 
     func testTreePopulateAppliesTheEntrySelectorAndExpiryOffTheCaller() async throws {

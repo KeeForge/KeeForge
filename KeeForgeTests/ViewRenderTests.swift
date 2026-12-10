@@ -172,7 +172,6 @@ final class ViewRenderTests: XCTestCase {
         let session = DatabaseViewModel(databaseReference: reference("Personal"))
         try render([
             RenderedState(caption: "Changes not saved", card: false) { UnsavedChangesBanner(viewModel: session) },
-            RenderedState(caption: "Waiting for the previous upload", card: false) { SaveWaitingForUploadBanner() },
         ], named: "save-notices")
     }
 
@@ -251,11 +250,16 @@ final class ViewRenderTests: XCTestCase {
         let syncedWhileQueued = await unlockedSession(syncWithQueuedSource: true)
         let syncedWithNothingNewer = await unlockedSession(syncWithQueuedSource: false)
         defer { [opened, syncedWhileQueued, syncedWithNothingNewer].forEach { $0.lock() } }
+        XCTAssertTrue(opened.isCloudRefreshPending)
+        XCTAssertTrue(opened.hasPendingCloudUploads)
+        XCTAssertEqual(syncedWhileQueued.cloudSyncOutcome, .uploadsPending)
+        XCTAssertNil(syncedWhileQueued.saveConflict)
+        XCTAssertEqual(syncedWithNothingNewer.cloudSyncOutcome, .uploadsPending)
         try render([
             RenderedState(caption: "Opened from the cache, AutoFill change waiting") {
                 CloudSyncStatusRow(viewModel: opened)
             },
-            RenderedState(caption: "Sync Now while the AutoFill upload is queued\(syncedWhileQueued.saveConflict == nil ? "" : " + Save Conflict alert")") {
+            RenderedState(caption: "Sync Now while the AutoFill upload is queued") {
                 CloudSyncStatusRow(viewModel: syncedWhileQueued)
             },
             RenderedState(caption: "Sync Now, nothing newer, change still waiting") {
@@ -399,7 +403,22 @@ final class ViewRenderTests: XCTestCase {
         let editor = NavigationStack {
             EntryEditView(formViewModel: form, databaseViewModel: DatabaseViewModel(databaseReference: reference("Personal")))
         }
-        try renderScreens([("New entry, filled", AnyView(editor))], named: "entry-editor")
+        let shielded = EntryEditViewModel(
+            mode: .edit(entryID: UUID()),
+            title: "Example",
+            username: "ada@example.com",
+            password: "correct-Horse-battery-staple-42",
+            url: "https://example.com",
+            notes: "Recovery codes in the safe",
+            protectedStandardFields: [.username, .url, .notes]
+        )
+        let protectedEditor = NavigationStack {
+            EntryEditView(formViewModel: shielded, databaseViewModel: DatabaseViewModel(databaseReference: reference("Personal")))
+        }
+        try renderScreens([
+            ("New entry, filled", AnyView(editor)),
+            ("Editing, protected fields", AnyView(protectedEditor)),
+        ], named: "entry-editor")
     }
 
     func testEntryEditorTemplates() throws {
@@ -459,10 +478,10 @@ final class ViewRenderTests: XCTestCase {
     /// Whole screens need a real window: `ImageRenderer` draws Form, Toggle,
     /// Slider and Picker as placeholders.
     private func renderScreens(_ states: [(String, AnyView)], named name: String) throws {
-        let columns: [(size: CGSize, type: DynamicTypeSize, label: String)] = [
-            (CGSize(width: 375, height: 1800), .large, "375pt"),
-            (CGSize(width: 440, height: 1800), .large, "440pt"),
-            (CGSize(width: 440, height: 2400), .accessibility2, "440pt AX2"),
+        let columns: [(size: CGSize, type: DynamicTypeSize)] = [
+            (CGSize(width: 375, height: 1800), .large),
+            (CGSize(width: 440, height: 1800), .large),
+            (CGSize(width: 440, height: 2400), .accessibility2),
         ]
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,

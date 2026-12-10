@@ -125,7 +125,7 @@ final class DatabaseWorkspaceStateTests: XCTestCase {
             visibleRootGroupID: rootID,
             groupExists: { $0 == rootID },
             tagExists: { _ in false },
-            entryIsSelectable: { _ in true }
+            entryIsSelectable: { _ in false }
         )
         XCTAssertEqual(workspace.selectedEntryID, entryID)
 
@@ -246,8 +246,13 @@ final class DatabaseWorkspaceStateTests: XCTestCase {
 
     func testSelectingFromTheMoreMenuStartsWithNothingPicked() {
         let workspace = DatabaseWorkspaceState()
+        let detailEntryID = UUID()
+        workspace.selectedEntryID = detailEntryID
+        XCTAssertEqual(workspace.commandEntryID, detailEntryID)
+
         workspace.beginEntrySelection()
         XCTAssertEqual(workspace.entrySelection, [])
+        XCTAssertEqual(workspace.selectedEntryID, detailEntryID)
         XCTAssertNil(workspace.commandEntryID, "Single-entry commands pause while entries are being picked")
 
         let entryID = UUID()

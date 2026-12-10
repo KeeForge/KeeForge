@@ -5,6 +5,7 @@ final class LockUnlockUITests: KeeForgeUITestCase {
 
     func testManualLockBehavior() {
         unlockSuccessfully()
+        let isRegularWidth = usesRegularWidthLayout
 
         let lockButton = currentLockButton()
         XCTAssertTrue(lockButton.waitForExistence(timeout: 5), "Lock button not found")
@@ -19,22 +20,18 @@ final class LockUnlockUITests: KeeForgeUITestCase {
             app.buttons["lock.button"].waitForNonExistence(timeout: 10),
             "Lock button should NOT exist — vault should remain locked after manual lock"
         )
-        XCTAssertTrue(
-            app.buttons["database.row"].exists || app.secureTextFields["unlock.password.field"].exists,
-            "A locked landing screen should remain visible after manual lock"
-        )
-    }
-
-    func testManualLockOnCompactReturnsToTheDatabaseList() throws {
-        unlockSuccessfully()
-        guard usesRegularWidthLayout == false else {
-            throw XCTSkip("The regular layout keeps the locked database in the detail column")
+        if isRegularWidth {
+            XCTAssertTrue(
+                app.secureTextFields["unlock.password.field"].waitForExistence(timeout: 10),
+                "The regular layout should keep the locked database in the detail column"
+            )
+        } else {
+            XCTAssertTrue(
+                app.buttons["database.row"].waitForExistence(timeout: 10),
+                "A manual lock on compact width must return to the database list"
+            )
+            XCTAssertFalse(app.secureTextFields["unlock.password.field"].exists)
         }
-
-        tapElement(currentLockButton())
-
-        XCTAssertTrue(app.buttons["database.row"].waitForExistence(timeout: 10), "A manual lock must return to the database list")
-        XCTAssertFalse(app.secureTextFields["unlock.password.field"].exists)
     }
 
     // Repeated-failure/lockout behavior is BackoffUITests' responsibility

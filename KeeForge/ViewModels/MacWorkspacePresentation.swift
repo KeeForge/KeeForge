@@ -166,9 +166,11 @@ final class MacWorkspacePresentation {
     }
 
     /// A New Group, icon, group editor, move, Import or Database Settings sheet is requested or up.
-    var hasWorkspaceSheet: Bool {
+    var hasWorkspaceSheet: Bool { passwordImport || hasSheetOtherThanImport }
+
+    /// A New Group, icon, group editor, move or Database Settings sheet is requested or up.
+    var hasSheetOtherThanImport: Bool {
         isShowingNewGroupSheet || entryIconID != nil || groupEditor != nil || pendingMove != nil || isShowingDatabaseDetails
-            || passwordImport
     }
 
     /// File ▸ Save while the editor is open: the editor's Save, which writes the database too.

@@ -25,7 +25,14 @@ unavailable). It keeps a chosen key file's bytes across failed attempts so the
 user need not pick it again. Unlocking, Clear (also of the database's associated
 key file, for that attempt), a new pick, a cleared or changed key-file
 association, every lock of that session (including Cancel while opening) and
-closing the window wipe them with `SecureWipe`.
+closing the window wipe them with `SecureWipe`. Once a key file picked in the
+form has itself unlocked the database, the form saves it as the database's key
+file the way Set Key File does: a read-only bookmark and the file's name in the
+database list, never its bytes. It saves only while the list still holds the
+key file and master-key change the attempt started from, so a Change Master
+Key or a newer key-file choice, finished or still running, is never
+overwritten. A failed or superseded
+attempt, a Touch ID unlock, or Clear for that attempt saves nothing.
 
 Reconnect for a WebDAV or FTP database (recovery page, status card, notice,
 including a cached copy opened while the saved sign-in is rejected) shows the Connect to Server form as a sheet on that window, prefilled with the
@@ -707,7 +714,7 @@ contract is [browser-bridge-protocol.md](../docs/browser-bridge-protocol.md).
 
 The browser starts the native-messaging host `keeforge-browser-host`, which ships
 inside the app at `Contents/MacOS/` ([BrowserHost](../BrowserHost/AGENTS.md)). It
-is sandboxed with only the team-prefixed `com.keevault.browser` App Group, no
+is sandboxed with only the team-prefixed `com.keevault.app` App Group, no
 network or file access, and relays complete frames between the browser's pipes and
 `b.sock` in that group's container. It reads each frame only to find its own
 `host` control frames, logs nothing, and can ask LaunchServices to open the app
@@ -1019,7 +1026,7 @@ The source entitlements in [KeeForgeMac.entitlements](KeeForgeMac.entitlements) 
 | `com.apple.security.files.user-selected.read-write` | Access to files selected by the user. |
 | `com.apple.security.files.bookmarks.app-scope` | Persistent access through security-scoped bookmarks. |
 | `com.apple.security.network.client` | Outbound provider sync, opt-in favicon fetching, feedback submission, and channel-specific store/update operations. |
-| `com.apple.security.application-groups` | Shared encrypted vault caches and extension metadata in `group.com.keevault.shared`; the browser bridge socket in the separate team-prefixed `com.keevault.browser` group, which the AutoFill extension does not have. |
+| `com.apple.security.application-groups` | Shared encrypted vault caches and extension metadata in `group.com.keevault.shared`; the browser bridge socket in the separate team-prefixed `com.keevault.app` group, which the AutoFill extension does not have. |
 | `keychain-access-groups` | Team-prefixed `com.keevault.sharedkeychain`, shared with AutoFill. |
 
 The [direct-build entitlements](KeeForgeMacDirect.entitlements) add only
@@ -1038,7 +1045,7 @@ SDK dependency, the MSAL keychain group, and matching Developer ID profiles.
 
 Both channels embed `keeforge-browser-host` in `Contents/MacOS`, signed on copy
 with [its own entitlements](../BrowserHost/BrowserHost.entitlements): App Sandbox
-and the team-prefixed `com.keevault.browser` group, nothing else. The artifact
+and the team-prefixed `com.keevault.app` group, nothing else. The artifact
 verifier requires exactly that set, Hardened Runtime, the app's signing team and
 a matching group in the app, and the app's version and build in the host's
 embedded Info.plist.

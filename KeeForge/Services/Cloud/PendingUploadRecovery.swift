@@ -32,10 +32,10 @@ enum PendingUploadRecovery {
         /// change the user is looking for stays stranded.
         case unavailable
         /// At least one conflicted marker is not proven to record the saved
-        /// AutoFill payload's hash: it is still provisional, or it was written
-        /// before markers recorded that. Its hash may be the pre-AutoFill
-        /// base, whose backup would match, merge nothing, and strand the
-        /// change. The change itself is still on the device.
+        /// AutoFill payload's hash and could not be identified from the cache
+        /// (`PendingUploadQueue.preserveLegacyPayloads`), which is unreadable.
+        /// Its hash may be the pre-AutoFill base, whose backup would match,
+        /// merge nothing, and strand the change.
         case unidentified
     }
 
@@ -88,7 +88,9 @@ enum PendingUploadRecovery {
         for storedMarker in conflictedMarkers {
             // Same rule as the drainer: bytes saved before a master-key change
             // are ciphertext under the old key.
-            guard storedMarker.marker.uploadAttemptID == nil || storedMarker.marker.attemptIsFenced == true else { return .unavailable }
+            // An unresolved attempt merges like any other source; one still being sent has no outcome to merge yet.
+            guard storedMarker.marker.uploadAttemptID == nil || storedMarker.marker.attemptIsFenced == true
+                || CloudJournalDecision.state(of: storedMarker.marker) == .unresolved else { return .unavailable }
             let markerEpoch = storedMarker.marker.keyEpoch
             let epochMismatch = markerEpoch != nil && markerEpoch != reference.cloudSyncMetadata?.keyEpoch
             let legacyPredatesRekey = markerEpoch == nil && reference.lastMasterKeyChangeAt.map { storedMarker.marker.createdAt < $0 } == true

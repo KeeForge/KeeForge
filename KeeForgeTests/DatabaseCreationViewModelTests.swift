@@ -1,4 +1,5 @@
 import XCTest
+import RemoteFileTransports
 @testable import KeeForge
 
 /// Covers `DatabaseCreationViewModel`'s own state/lifecycle logic. Scenarios
@@ -441,24 +442,31 @@ final class DatabaseCreationViewModelTests: XCTestCase {
         XCTAssertTrue(DatabaseListStore.databases.isEmpty)
     }
 
-    func testCreateInCloudSurfacesGenericDescriptionForNonConflictUploadFailure() async throws {
-        let viewModel = DatabaseCreationViewModel(
-            environment: cloudEnvironment { _, _, _, _, _ in
-                throw CloudProviderError.insufficientSpace
-            }
-        )
-        viewModel.databaseName = "Cloud Vault"
-        viewModel.password = "cloud password"
-        viewModel.confirmPassword = "cloud password"
+    func testCreateInCloudShowsExistingNameWhenWebDAVProvesItAndFreesTheName() async throws {
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: { request in
+            let exists = request.httpMethod == "PROPFIND"
+            let body = exists ? Data("""
+                <?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>\(request.url?.path ?? "")</d:href>\
+                <d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
+                """.utf8) : Data()
+            return (body, HTTPURLResponse(url: request.url!, statusCode: exists ? 207 : 201, httpVersion: "HTTP/1.1", headerFields: [:])!)
+        }), credentialLoader: { _ in WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "u", password: "p") })
+        let environment = cloudEnvironment { _, accountID, path, data, progress in
+            try await provider.createFile(accountId: accountID, path: path, data: data, progress: progress)
+        }
+        for _ in 0..<2 {
+            let viewModel = DatabaseCreationViewModel(environment: environment)
+            viewModel.databaseName = "Taken"
+            viewModel.password = "cloud password"
+            viewModel.confirmPassword = "cloud password"
 
-        let created = await viewModel.createInCloud(
-            provider: CloudProviderKind.dropbox.rawValue,
-            accountID: "acct-1",
-            folderPath: nil
-        )
+            let created = await viewModel.createInCloud(provider: CloudProviderKind.webDAV.rawValue, accountID: "acct-1", folderPath: nil)
 
-        XCTAssertNil(created)
-        XCTAssertEqual(viewModel.creationError, "Cloud creation may have succeeded. Open Cloud Recovery to keep or recover the encrypted copy.")
+            XCTAssertNil(created)
+            XCTAssertEqual(viewModel.creationError, "A database with this name already exists in this cloud folder.")
+            XCTAssertEqual(viewModel.password, "cloud password")
+            XCTAssertTrue(try PendingUploadQueue.listCreations(environment: environment.creationQueue).isEmpty)
+        }
         XCTAssertTrue(DatabaseListStore.databases.isEmpty)
     }
 
@@ -701,6 +709,9 @@ final class DatabaseCreationViewModelTests: XCTestCase {
     private func makeTemporaryFileURL(name: String, contents: Data) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: directory)
+        }
         let url = directory.appendingPathComponent(name, isDirectory: false)
         try contents.write(to: url, options: .atomic)
         return url

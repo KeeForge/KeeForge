@@ -214,6 +214,7 @@ final class KDBXParserTests: XCTestCase {
         let cases: [(String, String, Data)] = [
             ("Base32", "JBSWY3DP", Data("Hello".utf8)),
             ("Base32", "jbswy3dp", Data("Hello".utf8)), // KeeOtp2 emits lowercase Base32 keys.
+            ("Base32", "MZXW6", Data("foo".utf8)), // Two-sided control: valid unpadded Base32, invalid Base64 below.
             ("Base64", "AAEC/w==", Data([0x00, 0x01, 0x02, 0xFF])),
             ("Hex", "000102ff", Data([0x00, 0x01, 0x02, 0xFF])),
             ("UTF8", "p%C3%A4ss", Data("päss".utf8)),
@@ -228,8 +229,8 @@ final class KDBXParserTests: XCTestCase {
         }
 
         XCTAssertNil(try parseSingleEntry(fields: [
-            "otp": "key=JBSWY3DP====&type=TOTP&step=30&size=6&encoding=Base64&otpHashMode=SHA1",
-        ]).totpConfig, "A Base32-looking key must not fall back from declared Base64")
+            "otp": "key=MZXW6&type=TOTP&step=30&size=6&encoding=Base64&otpHashMode=SHA1",
+        ]).totpConfig, "A valid unpadded Base32 key must not fall back from declared Base64")
 
         XCTAssertNil(try parseSingleEntry(fields: [
             "otp": "key=AAEC/w===&type=TOTP&step=30&size=6&encoding=Base64&otpHashMode=SHA1",
@@ -627,19 +628,10 @@ final class KDBXParserTests: XCTestCase {
     /// `F5FAD53F79F9DF58…B1280B71`).
     ///
     /// Lengths straddle the 64-byte block boundary (63/1/64/65) and include a
-    /// multi-block run, so a counter or offset slip cannot pass.
-    func testKDBX31Salsa20InnerStreamMatchesKnownAnswerVectors() throws {
-        let entry = try parseSalsa20ProtectedValues(interleavingEmptyValues: false)
-
-        for vector in Self.salsa20Vectors {
-            XCTAssertEqual(entry.customFields[vector.key], vector.plaintext, "protected value \(vector.key)")
-        }
-    }
-
-    /// An empty protected value must not consume keystream, otherwise every
-    /// later value in the document decodes against a shifted stream.
+    /// multi-block run, so a counter or offset slip cannot pass; interleaved
+    /// empty protected values must not consume keystream either.
     func testKDBX31Salsa20InnerStreamEmptyProtectedValueDoesNotAdvanceStream() throws {
-        let entry = try parseSalsa20ProtectedValues(interleavingEmptyValues: true)
+        let entry = try parseSalsa20ProtectedValues()
 
         for vector in Self.salsa20Vectors {
             XCTAssertEqual(entry.customFields[vector.key], vector.plaintext, "protected value \(vector.key)")
@@ -1167,12 +1159,10 @@ final class KDBXParserTests: XCTestCase {
         ),
     ]
 
-    private func parseSalsa20ProtectedValues(interleavingEmptyValues: Bool) throws -> KPEntry {
+    private func parseSalsa20ProtectedValues() throws -> KPEntry {
         var strings = ""
         for (index, vector) in Self.salsa20Vectors.enumerated() {
-            if interleavingEmptyValues {
-                strings += "<String><Key>Empty\(index)</Key><Value Protected=\"True\"></Value></String>"
-            }
+            strings += "<String><Key>Empty\(index)</Key><Value Protected=\"True\"></Value></String>"
             strings += "<String><Key>\(vector.key)</Key>"
             strings += "<Value Protected=\"True\">\(vector.base64Ciphertext)</Value></String>"
         }

@@ -165,6 +165,7 @@ final class MacBrowserBridgeSettingsModelTests: XCTestCase {
     func testBridgeKeyUnavailabilityText() async throws {
         keychain.fails = true
         let path = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bs-\(UUID().uuidString.prefix(6))").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
         controller = MacBrowserBridgeController(defaults: defaults, store: store, socketPath: path)
         let model = makeModel()
         model.isEnabled = true

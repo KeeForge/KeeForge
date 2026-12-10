@@ -152,23 +152,30 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         }
     }
 
-    func testKeepEditingCancelsDatabaseTransitionAndLaterLockCannotReviveIt() async throws {
-        let database = try await makeDatabase()
-        defer { database.lock() }
-        let editorID = UUID()
-        database.setEditorHasUnsavedChanges(true, editorID: editorID)
-        let routing = AppRoutingCoordinator()
-        routing.requestDatabaseTransition(to: .open(reference()), from: database)
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
+    func testKeepEditingCancelsDatabaseTransitionAcrossCompletionOrders() async throws {
+        for lockBeforeFirstCheck in [false, true] {
+            let database = try await makeDatabase()
+            defer { database.lock() }
+            database.setEditorHasUnsavedChanges(true, editorID: UUID())
+            let routing = AppRoutingCoordinator()
+            routing.requestDatabaseTransition(to: .open(reference()), from: database)
+            XCTAssertNil(routing.completeDatabaseTransition(from: database))
 
-        await database.continueEditingAfterLockRequest()
+            await database.continueEditingAfterLockRequest()
+            XCTAssertEqual(database.state, .unlocked)
+            XCTAssertTrue(database.hasUnsavedEditor)
 
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
-        XCTAssertNil(routing.databaseTransition)
-        XCTAssertEqual(database.state, .unlocked)
-        XCTAssertTrue(database.hasUnsavedEditor)
-        database.lock()
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
+            if lockBeforeFirstCheck {
+                database.lock()
+            } else {
+                XCTAssertNil(routing.completeDatabaseTransition(from: database))
+                XCTAssertNil(routing.databaseTransition)
+                database.lock()
+            }
+
+            XCTAssertNil(routing.completeDatabaseTransition(from: database))
+            XCTAssertNil(routing.databaseTransition)
+        }
     }
 
     func testFailedSaveKeepsDatabaseTransitionPendingUntilTheDraftRetryLocks() async throws {
@@ -206,20 +213,6 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         XCTAssertTrue(probe.sawSavingWithoutLockRequest)
     }
 
-    func testKeepEditingThenAnIndependentLockCannotCompleteTheCancelledDestination() async throws {
-        let database = try await makeDatabase()
-        defer { database.lock() }
-        database.setEditorHasUnsavedChanges(true, editorID: UUID())
-        let routing = AppRoutingCoordinator()
-        routing.requestDatabaseTransition(to: .open(reference()), from: database)
-
-        await database.continueEditingAfterLockRequest()
-        database.lock()
-
-        XCTAssertNil(routing.completeDatabaseTransition(from: database))
-        XCTAssertNil(routing.databaseTransition)
-    }
-
     func testDatabaseTransitionFromAReplacedSessionCannotAffectTheNewSession() async throws {
         let database = try await makeDatabase()
         defer { database.lock() }
@@ -227,7 +220,13 @@ final class AppRoutingCoordinatorTests: XCTestCase {
         let routing = AppRoutingCoordinator()
         routing.requestDatabaseTransition(to: .close, from: database)
 
-        let replacement = DatabaseViewModel(databaseReference: reference())
+        let replacement = DatabaseViewModel(databaseReference: database.databaseReference)
+        XCTAssertEqual(replacement.databaseReference.id, database.databaseReference.id)
+        XCTAssertFalse(replacement === database)
+        replacement.lock()
+        XCTAssertNotEqual(replacement.lockCycleID, database.lockCycleID)
+        XCTAssertEqual(replacement.state, .locked)
+
         XCTAssertNil(routing.completeDatabaseTransition(from: replacement))
         XCTAssertNil(routing.databaseTransition)
         database.lock()
