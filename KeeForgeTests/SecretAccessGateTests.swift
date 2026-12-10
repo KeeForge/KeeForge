@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import KeeForge
 
@@ -216,19 +217,50 @@ final class SecretAccessGateTests: XCTestCase {
 
     /// One gate per session: a changed setting has to reach all of them.
     func testAChangedSettingReachesEveryLiveGate() {
-        let first = SecretAccessGateHarness(gracePeriod: .fiveMinutes)
-        let second = SecretAccessGateHarness(gracePeriod: .fiveMinutes)
-        first.gate.noteSuccessfulAuthentication()
-        second.gate.noteSuccessfulAuthentication()
-        first.announcesSettingChanges = false
-        first.gracePeriod = .alwaysAsk
+        @MainActor
+        final class State {
+            var period: SettingsService.AuthenticationGracePeriod = .fiveMinutes
+            var writes = 0
+            var firstReads: [SettingsService.AuthenticationGracePeriod] = []
+            var secondReads: [SettingsService.AuthenticationGracePeriod] = []
+        }
+        let state = State()
+        let first = SecretAccessGate(
+            gracePeriod: {
+                state.firstReads.append(state.period)
+                return state.period
+            },
+            isAuthenticationAvailable: { true },
+            prompt: { _ in },
+            settingWriteCount: { state.writes }
+        )
+        let second = SecretAccessGate(
+            gracePeriod: {
+                state.secondReads.append(state.period)
+                return state.period
+            },
+            isAuthenticationAvailable: { true },
+            prompt: { _ in },
+            settingWriteCount: { state.writes }
+        )
+        first.noteSuccessfulAuthentication()
+        second.noteSuccessfulAuthentication()
+        state.firstReads.removeAll()
+        state.secondReads.removeAll()
 
-        second.gracePeriod = .alwaysAsk
-        first.gracePeriod = .fiveMinutes
-        second.gracePeriod = .fiveMinutes
+        state.period = .alwaysAsk
+        state.writes += 1
+        SecretAccessGate.gracePeriodSettingDidChange()
 
-        XCTAssertTrue(first.gate.requiresAuthentication)
-        XCTAssertTrue(second.gate.requiresAuthentication)
+        XCTAssertEqual(state.firstReads, [.alwaysAsk], "Broadcast must tighten the first live gate before it is queried")
+        XCTAssertEqual(state.secondReads, [.alwaysAsk], "Broadcast must tighten the second live gate before it is queried")
+
+        state.period = .fiveMinutes
+        state.writes += 1
+        SecretAccessGate.gracePeriodSettingDidChange()
+
+        XCTAssertTrue(first.requiresAuthentication)
+        XCTAssertTrue(second.requiresAuthentication)
     }
 
     /// Otherwise whoever holds an unlocked app could pick a longer period in
@@ -265,9 +297,10 @@ final class SecretAccessGateTests: XCTestCase {
     func testAFailedPromptEndsANeverAskGrant() async {
         let harness = SecretAccessGateHarness(gracePeriod: .never)
         harness.gate.noteSuccessfulAuthentication()
+        XCTAssertFalse(harness.gate.requiresAuthentication)
         harness.promptSucceeds = false
 
-        try? await harness.gate.authenticate(reason: "View password")
+        await assertPromptFails(harness)
 
         XCTAssertTrue(harness.gate.requiresAuthentication)
     }
@@ -390,19 +423,6 @@ final class SecretAccessSessionTests: XCTestCase {
         XCTAssertTrue(harness.promptReasons.isEmpty)
     }
 
-    func testALockDeferredByUnsavedWorkEndsANeverAskGrant() async throws {
-        let harness = SecretAccessGateHarness(gracePeriod: .never)
-        let vm = try await makeUnlockedViewModel(harness)
-        vm.setEditorHasUnsavedChanges(true, editorID: UUID())
-
-        vm.lockRequest()
-
-        guard case .unlocked = vm.state else {
-            return XCTFail("Expected the unsaved editor to defer the lock, got \(vm.state)")
-        }
-        XCTAssertTrue(vm.secretAccess.requiresAuthentication)
-    }
-
     func testUnlockingWithAlwaysAskStillRequiresAuthentication() async throws {
         let harness = SecretAccessGateHarness(gracePeriod: .alwaysAsk)
         let vm = try await makeUnlockedViewModel(harness)
@@ -461,27 +481,53 @@ final class SecretAccessSessionTests: XCTestCase {
         SettingsService.autoLockTimeout = .thirtySeconds
         let harness = SecretAccessGateHarness()
         let vm = try await makeUnlockedViewModel(harness)
+        let locked = expectation(description: "inactivity timer locks the session")
+        @MainActor
+        final class LockObserver {
+            let satisfied: XCTestExpectation
+            let vm: DatabaseViewModel
+            var fulfilled = false
+            init(satisfied: XCTestExpectation, vm: DatabaseViewModel) {
+                self.satisfied = satisfied
+                self.vm = vm
+            }
+            func start() {
+                withObservationTracking {
+                    if vm.state == .locked, !fulfilled {
+                        fulfilled = true
+                        satisfied.fulfill()
+                    }
+                } onChange: { [weak self] in
+                    Task { @MainActor in self?.start() }
+                }
+            }
+        }
+        let observer = LockObserver(satisfied: locked, vm: vm)
+        observer.start()
 
         try XCTUnwrap(vm.inactivityTimer).fire()
-        try await waitUntil { vm.state == .locked }
+        await fulfillment(of: [locked], timeout: 1)
+        withExtendedLifetime(observer) {}
 
+        XCTAssertEqual(vm.state, .locked)
         XCTAssertTrue(vm.secretAccess.requiresAuthentication)
     }
 
     /// The session stays open while the editor's prompt is up, so the lock
     /// itself cannot be what ends the grace period.
     func testALockDeferredByUnsavedWorkStillEndsTheGracePeriod() async throws {
-        let harness = SecretAccessGateHarness()
-        let vm = try await makeUnlockedViewModel(harness)
-        vm.setEditorHasUnsavedChanges(true, editorID: UUID())
+        for gracePeriod in [SettingsService.AuthenticationGracePeriod.fiveMinutes, .never] {
+            let harness = SecretAccessGateHarness(gracePeriod: gracePeriod)
+            let vm = try await makeUnlockedViewModel(harness)
+            XCTAssertFalse(vm.secretAccess.requiresAuthentication, "Unlock should open a grant for \(gracePeriod)")
+            vm.setEditorHasUnsavedChanges(true, editorID: UUID())
 
-        vm.lockRequest()
+            vm.lockRequest()
 
-        guard case .unlocked = vm.state else {
-            return XCTFail("Expected the unsaved editor to defer the lock, got \(vm.state)")
+            XCTAssertEqual(vm.state, .unlocked, "Expected the unsaved editor to defer the lock for \(gracePeriod)")
+            XCTAssertEqual(vm.pendingLockRequest?.reason, .openEditor)
+            XCTAssertTrue(vm.secretAccess.requiresAuthentication, "Deferred lock must revoke the grant for \(gracePeriod)")
         }
-        XCTAssertNotNil(vm.pendingLockRequest)
-        XCTAssertTrue(vm.secretAccess.requiresAuthentication)
     }
 
     func testKeepEditingAfterAnAutomaticLockAuthenticatesAndReopensTheGracePeriod() async throws {
@@ -521,15 +567,24 @@ final class SecretAccessSessionTests: XCTestCase {
         vm.setEditorHasUnsavedChanges(true, editorID: UUID())
         vm.lockRequest()
         let first = try XCTUnwrap(vm.pendingLockRequest)
-        harness.duringPrompt = { vm.lockRequest(cause: .background) }
+        var replacedDuringPrompt: DatabaseViewModel.PendingLockRequest?
+        var stateDuringPrompt: DatabaseViewModel.State?
+        harness.duringPrompt = {
+            vm.lockRequest(cause: .background)
+            replacedDuringPrompt = vm.pendingLockRequest
+            stateDuringPrompt = vm.state
+        }
         harness.promptSucceeds = false
 
         await vm.continueEditingAfterLockRequest()
 
-        XCTAssertNotEqual(first.cause, .background)
-        guard case .locked = vm.state else {
-            return XCTFail("Expected locked, got \(vm.state)")
-        }
+        let replaced = try XCTUnwrap(replacedDuringPrompt)
+        XCTAssertEqual(first.cause, .system)
+        XCTAssertNotEqual(replaced, first)
+        XCTAssertEqual(replaced.cause, .background)
+        XCTAssertEqual(stateDuringPrompt, .unlocked)
+        XCTAssertEqual(vm.state, .locked)
+        XCTAssertEqual(vm.lastLockCause, .background)
     }
 
     func testKeepEditingAfterAManualLockDoesNotReopenTheGracePeriod() async throws {
@@ -668,13 +723,5 @@ final class SecretAccessSessionTests: XCTestCase {
         }
         await vm.unlock(password: fixturePassword)
         return try XCTUnwrap(vm.state == .unlocked ? vm : nil, "The fixture did not unlock: \(vm.state)")
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Condition never became true")
     }
 }

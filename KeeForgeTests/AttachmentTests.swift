@@ -230,10 +230,15 @@ final class AttachmentTests: XCTestCase {
             draft: payload(for: entry, attachments: [.new(name: "first.bin", data: Data("first".utf8))])
         ))
         let updated = try XCTUnwrap(draft.rootGroup.allEntries.first { $0.id == entry.id })
+        XCTAssertEqual(updated.attachments.map(\.name), ["first.bin"])
+        let draftPool = BinaryPool(rawFields: try XCTUnwrap(draft.binaryPoolFields))
+        XCTAssertEqual(draftPool[updated.attachments[0].ref]?.data, Data("first".utf8))
 
         let reparsed = try fixture.writeAndReparse(draft)
         let saved = try XCTUnwrap(reparsed.rootGroup.allEntries.first { $0.id == entry.id })
         XCTAssertEqual(saved.attachments, updated.attachments)
+        let savedPool = BinaryPool(rawFields: reparsed.header.innerHeaderBinaryFields)
+        XCTAssertEqual(savedPool[saved.attachments[0].ref]?.data, Data("first".utf8))
         XCTAssertEqual(saved.unknownXML, updated.unknownXML)
         XCTAssertEqual(saved.customFields, updated.customFields)
     }
@@ -338,6 +343,8 @@ final class AttachmentTests: XCTestCase {
         }
 
         let removed = try poolless.apply(.updateEntry(entryID: entry.id, draft: payload(for: entry, attachments: [])))
+        let updated = try XCTUnwrap(removed.rootGroup.allEntries.first { $0.id == entry.id })
+        XCTAssertTrue(updated.attachments.isEmpty)
         XCTAssertNil(removed.binaryPoolFields)
     }
 
@@ -604,7 +611,6 @@ final class AttachmentTests: XCTestCase {
             sessionKey: sessionKey
         )
 
-        XCTAssertTrue(reparsed.header.innerHeaderBinaryFields.isEmpty)
         XCTAssertTrue(reparsed.header.innerHeaderBinaryFields.isEmpty)
     }
 }

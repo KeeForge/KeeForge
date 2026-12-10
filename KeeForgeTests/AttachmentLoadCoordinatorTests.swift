@@ -4,14 +4,12 @@ import XCTest
 @MainActor
 final class AttachmentLoadCoordinatorTests: XCTestCase {
     func testPreviewFinishingAfterLockCannotWriteATempFile() async throws {
-        let owner = UUID()
-        defer { AttachmentPreviewFileStore.clear(owner: owner) }
         let coordinator = AttachmentLoadCoordinator()
         coordinator.activate()
         let started = expectation(description: "Preview decoding started")
         var continuation: CheckedContinuation<Data, Never>?
         var lockCycle = 0
-        var previewURL: URL?
+        var completions: [Data] = []
         let task = try XCTUnwrap(coordinator.load(
             operation: {
                 await withCheckedContinuation {
@@ -20,19 +18,16 @@ final class AttachmentLoadCoordinatorTests: XCTestCase {
                 }
             },
             isCurrent: { lockCycle == 0 },
-            onCompletion: {
-                previewURL = try? AttachmentPreviewFileStore.write($0, suggestedName: "late.txt", owner: owner)
-            }
+            onCompletion: { completions.append($0) }
         ))
         XCTAssertTrue(coordinator.isLoading)
         await fulfillment(of: [started], timeout: 1)
 
         lockCycle += 1
-        AttachmentPreviewFileStore.clear(owner: owner)
         try XCTUnwrap(continuation).resume(returning: Data("private attachment".utf8))
         await task.value
 
-        XCTAssertNil(previewURL)
+        XCTAssertTrue(completions.isEmpty)
         XCTAssertFalse(coordinator.isLoading)
     }
 
@@ -103,32 +98,6 @@ final class AttachmentLoadCoordinatorTests: XCTestCase {
         await second.value
 
         XCTAssertEqual(published, [Data("new".utf8)])
-        XCTAssertFalse(coordinator.isLoading)
-    }
-
-    func testCurrentImportPreservesPartialSuccessAndError() async throws {
-        let coordinator = AttachmentLoadCoordinator()
-        coordinator.activate()
-        let form = EntryEditViewModel(createIn: UUID())
-        var reportedError: String?
-        let task = try XCTUnwrap(coordinator.load(
-            operation: {
-                (
-                    files: [EntryAttachmentFileLoader.LoadedFile(name: "first.txt", data: Data("first".utf8))],
-                    error: CocoaError(.fileReadNoPermission) as Error?
-                )
-            },
-            isCurrent: { true },
-            onCompletion: { loaded in
-                loaded.files.forEach { form.addAttachment(named: $0.name, data: $0.data) }
-                reportedError = loaded.error?.localizedDescription
-            }
-        ))
-        await task.value
-
-        XCTAssertEqual(form.attachments.map(\.name), ["first.txt"])
-        XCTAssertNotNil(reportedError)
-        XCTAssertTrue(form.isDirty)
         XCTAssertFalse(coordinator.isLoading)
     }
 

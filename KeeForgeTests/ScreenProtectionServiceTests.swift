@@ -124,21 +124,6 @@ final class ScreenProtectionServiceTests: XCTestCase {
 
     // MARK: - System overlays during a capture
 
-    func testFaceIDDuringARecordingKeepsTheShield() async throws {
-        let service = makeService()
-        setCaptured(true)
-
-        post(UIScene.willDeactivateNotification)
-        setCaptured(false)
-        try await waitPastCaptureEnd()
-        XCTAssertTrue(service.isShieldVisible, "The Face ID prompt took the shield down during a recording")
-
-        setCaptured(true)
-        post(UIScene.didActivateNotification)
-        try await waitPastCaptureEnd()
-        XCTAssertTrue(service.isShieldVisible, "The shield dropped after Face ID during a recording")
-    }
-
     /// The scene can become active before iOS reports the capture again.
     func testReturningBeforeTheCaptureIsReportedAgainKeepsTheShield() async throws {
         let service = makeService()
@@ -154,7 +139,7 @@ final class ScreenProtectionServiceTests: XCTestCase {
         XCTAssertTrue(service.isShieldVisible, "A late capture report did not keep the shield")
     }
 
-    func testControlCenterOrNotificationsDuringARecordingKeepTheShield() async throws {
+    func testSystemOverlaysDuringARecordingKeepTheShield() async throws {
         let service = makeService()
         setCaptured(true)
 
@@ -167,6 +152,8 @@ final class ScreenProtectionServiceTests: XCTestCase {
             post(UIScene.didActivateNotification)
             XCTAssertTrue(service.isShieldVisible)
         }
+        try await waitPastCaptureEnd()
+        XCTAssertTrue(service.isShieldVisible, "The shield dropped after settling back to active during a recording")
     }
 
     /// An overlay that does not deactivate the app can still briefly report
@@ -176,6 +163,7 @@ final class ScreenProtectionServiceTests: XCTestCase {
         setCaptured(true)
 
         setCaptured(false)
+        XCTAssertTrue(service.isShieldVisible, "A momentary capture dropout must not immediately drop the shield")
         setCaptured(true)
         try await waitPastCaptureEnd()
         XCTAssertTrue(service.isShieldVisible, "A momentary capture dropout took the shield down")

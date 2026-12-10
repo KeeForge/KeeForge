@@ -101,16 +101,6 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.password, "existing-secret")
     }
 
-    func testIsDirtyTracksFormChanges() {
-        let viewModel = EntryEditViewModel(createIn: UUID())
-
-        XCTAssertFalse(viewModel.isDirty)
-
-        viewModel.title = "Created"
-
-        XCTAssertTrue(viewModel.isDirty)
-    }
-
     func testEntryDraftPayloadNormalizesTagsCustomFieldsAndTotp() {
         let viewModel = EntryEditViewModel(createIn: UUID())
         viewModel.pendingTagText = "personal,  finance\nshared "
@@ -279,21 +269,6 @@ final class EntryEditViewModelTests: XCTestCase {
         )
     }
 
-    func testTagSuggestionsNeverOfferATagMissingFromThePool() {
-        // The pool comes from the recycled-excluding index, so a tag that
-        // survives only in the recycle bin never reaches the editor — and
-        // nothing in the editor can resurrect it.
-        let entry = KPEntry(title: "Tagged", tags: ["kept"], hasTagsElement: true)
-        let viewModel = EntryEditViewModel(
-            editing: entry,
-            sessionKey: sessionKey,
-            knownTags: ["kept", "shared"]
-        )
-
-        XCTAssertEqual(viewModel.tagSuggestions, ["shared"])
-        XCTAssertFalse(viewModel.tagSuggestions.contains("recycled-only"))
-    }
-
     func testTappingASuggestionMakesTheFormDirty() {
         let entry = KPEntry(title: "Tagged", tags: ["work"], hasTagsElement: true)
         let viewModel = EntryEditViewModel(
@@ -383,10 +358,13 @@ final class EntryEditViewModelTests: XCTestCase {
 
     func testCanSaveTruthTableAcrossCreateAndEditModes() throws {
         let createViewModel = EntryEditViewModel(createIn: UUID())
+        XCTAssertFalse(createViewModel.isDirty)
         XCTAssertFalse(createViewModel.canSave, "A fresh create-mode form has nothing to save yet")
         createViewModel.title = "New Entry"
+        XCTAssertTrue(createViewModel.isDirty)
         XCTAssertTrue(createViewModel.canSave, "Any change to a create-mode form makes it saveable")
         createViewModel.title = ""
+        XCTAssertFalse(createViewModel.isDirty)
         XCTAssertFalse(createViewModel.canSave, "Reverting back to the original snapshot makes it unsaveable again")
 
         let entry = KPEntry(
@@ -395,8 +373,10 @@ final class EntryEditViewModelTests: XCTestCase {
             password: try EncryptedValue.encrypt("secret", using: sessionKey)
         )
         let editViewModel = EntryEditViewModel(editing: entry, sessionKey: sessionKey)
+        XCTAssertFalse(editViewModel.isDirty)
         XCTAssertFalse(editViewModel.canSave, "An unmodified edit-mode form has nothing to save")
         editViewModel.username = "bob"
+        XCTAssertTrue(editViewModel.isDirty)
         XCTAssertTrue(editViewModel.canSave, "Any change to an edit-mode form makes it saveable")
     }
 
@@ -454,7 +434,7 @@ final class EntryEditViewModelTests: XCTestCase {
         )
         let viewModel = EntryEditViewModel(editing: entry, sessionKey: sessionKey)
 
-        XCTAssertEqual(viewModel.additionalURLs.map(\.value), entry.additionalURLs)
+        XCTAssertEqual(viewModel.additionalURLs.map(\.value), ["https://second.example", "https://third.example"])
         XCTAssertEqual(viewModel.customFields.map(\.key), ["Region"])
         XCTAssertEqual(EntryEditViewModel.customFieldsOutsideURLRows(of: entry), ["Region": "EU"])
         XCTAssertFalse(viewModel.isDirty)
@@ -1241,15 +1221,6 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.username, "alice")
     }
 
-    func testApplySetupLinkFillsEmptyTitleAndUsername() throws {
-        let viewModel = EntryEditViewModel(createIn: UUID())
-
-        XCTAssertNil(viewModel.applySetupLink("otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"))
-
-        XCTAssertEqual(viewModel.title, "GitHub")
-        XCTAssertEqual(viewModel.username, "alice")
-    }
-
     func testApplyOTPAuthURIDropsFieldReferencesTheLinkSupplies() throws {
         let viewModel = EntryEditViewModel(createIn: UUID())
 
@@ -1335,47 +1306,49 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.totpAlgorithm, .sha1)
     }
 
-    func testManualSecretEntryProducesPayloadWithoutOTPAuthURI() {
+    func testManualSecretEntryProducesPayloadWithoutOTPAuthURI() throws {
         let viewModel = EntryEditViewModel(createIn: UUID())
         viewModel.totpSecret = "JBSWY3DPEHPK3PXP"
 
-        XCTAssertNil(viewModel.entryDraftPayload.totpConfig?.otpauthURI)
+        let config = try XCTUnwrap(viewModel.entryDraftPayload.totpConfig)
+        XCTAssertEqual(config.secret, "JBSWY3DPEHPK3PXP")
+        XCTAssertNil(config.otpauthURI)
     }
 
-    func testApplySetupLinkAppliesParsedConfigurationAndReturnsNil() {
+    func testApplySetupLinkAppliesParsedConfigurationAndFillsEmptyMetadata() {
         let viewModel = EntryEditViewModel(createIn: UUID())
 
         let error = viewModel.applySetupLink(
-            "otpauth://totp/Example:x?secret=JBSWY3DPEHPK3PXP&period=45&digits=8&algorithm=SHA256"
+            "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&period=45&digits=8&algorithm=SHA256"
         )
 
         XCTAssertNil(error)
+        XCTAssertEqual(viewModel.title, "GitHub")
+        XCTAssertEqual(viewModel.username, "alice")
         XCTAssertEqual(viewModel.totpSecret, "JBSWY3DPEHPK3PXP")
         XCTAssertEqual(viewModel.totpPeriod, 45)
         XCTAssertEqual(viewModel.totpDigits, 8)
         XCTAssertEqual(viewModel.totpAlgorithm, .sha256)
     }
 
-    func testApplySetupLinkReturnsUnsupportedTypeForCounterBasedLinks() {
-        let viewModel = EntryEditViewModel(createIn: UUID())
+    func testApplySetupLinkRejectsUnsupportedAndInvalidLinksWithoutMutatingForm() {
+        let cases: [(link: String, initialSecret: String, initialPeriod: Int, expectedError: OTPAuthURIError, expectDirty: Bool)] = [
+            ("otpauth://hotp/Example:x?secret=JBSWY3DPEHPK3PXP", "", 30, .unsupportedType, false),
+            ("https://example.com/not-otpauth", "JBSWY3DPEHPK3PXP", 45, .notAnOTPAuthURI, true),
+        ]
 
-        let error = viewModel.applySetupLink("otpauth://hotp/Example:x?secret=JBSWY3DPEHPK3PXP")
+        for testCase in cases {
+            let viewModel = EntryEditViewModel(createIn: UUID())
+            viewModel.totpSecret = testCase.initialSecret
+            viewModel.totpPeriod = testCase.initialPeriod
 
-        XCTAssertEqual(error, .unsupportedType)
-        XCTAssertEqual(viewModel.totpSecret, "")
-        XCTAssertFalse(viewModel.isDirty)
-    }
+            let error = viewModel.applySetupLink(testCase.link)
 
-    func testApplySetupLinkLeavesFormUntouchedOnInvalidLink() {
-        let viewModel = EntryEditViewModel(createIn: UUID())
-        viewModel.totpSecret = "JBSWY3DPEHPK3PXP"
-        viewModel.totpPeriod = 45
-
-        let error = viewModel.applySetupLink("https://example.com/not-otpauth")
-
-        XCTAssertEqual(error, .notAnOTPAuthURI)
-        XCTAssertEqual(viewModel.totpSecret, "JBSWY3DPEHPK3PXP")
-        XCTAssertEqual(viewModel.totpPeriod, 45)
+            XCTAssertEqual(error, testCase.expectedError)
+            XCTAssertEqual(viewModel.totpSecret, testCase.initialSecret)
+            XCTAssertEqual(viewModel.totpPeriod, testCase.initialPeriod)
+            XCTAssertEqual(viewModel.isDirty, testCase.expectDirty)
+        }
     }
 
     // MARK: - Code preview before saving

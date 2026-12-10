@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 import KDBXKit
 @testable import KeeForge
@@ -21,7 +22,9 @@ final class EncryptionSettingsViewModelTests: XCTestCase {
             XCTAssertTrue(vm.hasCompleted)
             XCTAssertNotNil(vm.completedWarning)
             XCTAssertFalse(vm.canSave)
-            vm.isCompressed = true
+            vm.cipher = .chacha20
+            XCTAssertTrue(vm.hasChanges)
+            XCTAssertFalse(vm.canSave)
             let second = await vm.performChange()
             XCTAssertFalse(second)
             XCTAssertNotNil(vm.completedWarning)
@@ -317,23 +320,36 @@ final class EncryptionSettingsViewModelTests: XCTestCase {
         private var _onMain: [Bool] = []
         private var _running = 0
         private var _maxRunning = 0
-        let release = DispatchSemaphore(value: 0)
+        private var _timedOut = false
+        private let release = DispatchSemaphore(value: 0)
         var holds = false
+        var results: [Double] = [0.64]
+        var onStart: (@Sendable (Int) -> Void)?
         var calls: Int { lock.withLock { _calls } }
         var onMain: [Bool] { lock.withLock { _onMain } }
         var maxRunning: Int { lock.withLock { _maxRunning } }
+        var timedOut: Bool { lock.withLock { _timedOut } }
+
+        func releaseNext() {
+            release.signal()
+        }
 
         func measure(_ parameters: KDBXVariantMap) throws -> Double {
-            lock.withLock {
+            let (callIndex, callback, result) = lock.withLock { () -> (Int, (@Sendable (Int) -> Void)?, Double) in
                 _calls += 1
                 _onMain.append(Thread.isMainThread)
                 _running += 1
                 _maxRunning = max(_maxRunning, _running)
+                let result = results[min(_calls - 1, max(results.count - 1, 0))]
+                return (_calls, onStart, result)
             }
-            if holds { release.wait() }
+            callback?(callIndex)
+            if holds && release.wait(timeout: .now() + 5) == .timedOut {
+                lock.withLock { _timedOut = true }
+            }
             lock.withLock { _running -= 1 }
             XCTAssertNotNil(parameters.bytes("$UUID"))
-            return 0.64
+            return result
         }
     }
 
@@ -341,7 +357,7 @@ final class EncryptionSettingsViewModelTests: XCTestCase {
         EncryptionSettingsViewModel(current: summary(), measure: { try probe.measure($0) }) { _, _, _ in }
     }
 
-    func testBenchmarkRunsOffTheMainThreadOnlyWhenAsked() async {
+    func testBenchmarkRunsOffTheMainThreadOnlyWhenAsked() async throws {
         let probe = BenchmarkProbe()
         let viewModel = makeBenchmarkViewModel(probe)
         viewModel.keyDerivation = .argon2id(.strong)
@@ -351,10 +367,10 @@ final class EncryptionSettingsViewModelTests: XCTestCase {
         XCTAssertEqual(probe.calls, 0, "Nothing runs without the button")
         XCTAssertFalse(viewModel.isBenchmarking)
 
-        let task = viewModel.benchmark()
+        let task = try XCTUnwrap(viewModel.benchmark())
         XCTAssertTrue(viewModel.isBenchmarking)
         XCTAssertFalse(viewModel.canBenchmark)
-        await task?.value
+        await task.value
 
         XCTAssertEqual(probe.calls, 1)
         XCTAssertEqual(probe.onMain, [false])
@@ -378,74 +394,132 @@ final class EncryptionSettingsViewModelTests: XCTestCase {
         XCTAssertEqual(probe.calls, 0)
     }
 
-    func testCancelledBenchmarkDiscardsItsResultAndTheNextWaitsForIt() async {
+    func testCancelledBenchmarkDiscardsItsResultAndTheNextWaitsForIt() async throws {
         let probe = BenchmarkProbe()
         probe.holds = true
+        probe.results = [0.32, 0.91]
+        let firstStarted = expectation(description: "first derivation starts")
+        let secondStarted = expectation(description: "second derivation starts")
+        probe.onStart = { call in
+            if call == 1 { firstStarted.fulfill() }
+            if call == 2 { secondStarted.fulfill() }
+        }
+        defer {
+            probe.releaseNext()
+            probe.releaseNext()
+        }
         let viewModel = makeBenchmarkViewModel(probe)
-        let first = viewModel.benchmark()
-        while probe.calls == 0 { await Task.yield() }
+        let first = try XCTUnwrap(viewModel.benchmark())
+        await fulfillment(of: [firstStarted], timeout: 2)
 
         viewModel.keyDerivation = .argon2id(.maximum)
         XCTAssertFalse(viewModel.isBenchmarking)
-        let second = viewModel.benchmark()
-        for _ in 0..<20 { await Task.yield() }
+        let second = try XCTUnwrap(viewModel.benchmark())
+        await Task.yield()
         XCTAssertEqual(probe.calls, 1, "A derivation cannot stop midway, so the next waits for it")
 
-        probe.release.signal()
-        await first?.value
-        while probe.calls < 2 { await Task.yield() }
+        probe.releaseNext()
+        await first.value
+        XCTAssertNil(viewModel.benchmarkSeconds, "The cancelled first derivation must not publish")
+        await fulfillment(of: [secondStarted], timeout: 2)
         viewModel.cancelBenchmark()
-        probe.release.signal()
-        await second?.value
+        probe.releaseNext()
+        await second.value
 
+        XCTAssertFalse(probe.timedOut)
         XCTAssertNil(viewModel.benchmarkSeconds, "A cancelled measurement is never shown")
         XCTAssertFalse(viewModel.isBenchmarking)
         XCTAssertEqual(probe.maxRunning, 1)
     }
 
-    func testSavingCancelsABenchmark() async {
+    func testSavingCancelsABenchmark() async throws {
         let probe = BenchmarkProbe()
         probe.holds = true
+        probe.results = [0.32]
+        let benchmarkStarted = expectation(description: "benchmark derivation starts")
+        probe.onStart = { call in
+            if call == 1 { benchmarkStarted.fulfill() }
+        }
+        defer { probe.releaseNext() }
         let recorder = ChangeRecorder()
         let viewModel = EncryptionSettingsViewModel(current: summary(), measure: { try probe.measure($0) }) { cipher, kdf, compressed in
             recorder.calls.append((cipher, kdf, compressed))
         }
         viewModel.cipher = .chacha20
-        let benchmark = viewModel.benchmark()
-        while probe.calls == 0 { await Task.yield() }
+        let benchmark = try XCTUnwrap(viewModel.benchmark())
+        await fulfillment(of: [benchmarkStarted], timeout: 2)
 
+        let working = expectation(description: "save enters working state")
+        @MainActor
+        final class WorkingObserver {
+            let satisfied: XCTestExpectation
+            let viewModel: EncryptionSettingsViewModel
+            var fulfilled = false
+            init(satisfied: XCTestExpectation, viewModel: EncryptionSettingsViewModel) {
+                self.satisfied = satisfied
+                self.viewModel = viewModel
+            }
+            func start() {
+                withObservationTracking {
+                    if viewModel.isWorking, !fulfilled {
+                        fulfilled = true
+                        satisfied.fulfill()
+                    }
+                } onChange: { [weak self] in
+                    Task { @MainActor in self?.start() }
+                }
+            }
+        }
+        let observer = WorkingObserver(satisfied: working, viewModel: viewModel)
+        observer.start()
         let save = Task { await viewModel.performChange() }
-        for _ in 0..<20 { await Task.yield() }
+        await fulfillment(of: [working], timeout: 2)
+        withExtendedLifetime(observer) {}
         XCTAssertTrue(viewModel.isWorking)
         XCTAssertEqual(recorder.calls.count, 0, "Save re-encrypts only once the benchmark's derivation has run out")
-        probe.release.signal()
-        await benchmark?.value
+        probe.releaseNext()
+        await benchmark.value
         let saved = await save.value
 
+        XCTAssertFalse(probe.timedOut)
         XCTAssertTrue(saved)
         XCTAssertEqual(recorder.calls.count, 1)
         XCTAssertNil(viewModel.benchmarkSeconds)
         XCTAssertFalse(viewModel.isBenchmarking)
     }
 
-    func testBenchmarksInDifferentSheetsNeverDeriveAtOnce() async {
+    func testBenchmarksInDifferentSheetsNeverDeriveAtOnce() async throws {
         let probe = BenchmarkProbe()
         probe.holds = true
+        probe.results = [0.32, 0.91]
+        let firstStarted = expectation(description: "first sheet derivation starts")
+        let secondStarted = expectation(description: "second sheet derivation starts")
+        probe.onStart = { call in
+            if call == 1 { firstStarted.fulfill() }
+            if call == 2 { secondStarted.fulfill() }
+        }
+        defer {
+            probe.releaseNext()
+            probe.releaseNext()
+        }
         let first = makeBenchmarkViewModel(probe)
         let second = makeBenchmarkViewModel(probe)
-        let firstRun = first.benchmark()
-        while probe.calls == 0 { await Task.yield() }
+        let firstRun = try XCTUnwrap(first.benchmark())
+        await fulfillment(of: [firstStarted], timeout: 2)
         first.cancelBenchmark()
-        let secondRun = second.benchmark()
-        for _ in 0..<20 { await Task.yield() }
+        let secondRun = try XCTUnwrap(second.benchmark())
+        await Task.yield()
         XCTAssertEqual(probe.calls, 1, "The other sheet waits for the running derivation")
-        probe.release.signal()
-        await firstRun?.value
-        while probe.calls < 2 { await Task.yield() }
-        probe.release.signal()
-        await secondRun?.value
+        probe.releaseNext()
+        await firstRun.value
+        await fulfillment(of: [secondStarted], timeout: 2)
+        probe.releaseNext()
+        await secondRun.value
+
+        XCTAssertFalse(probe.timedOut)
         XCTAssertEqual(probe.maxRunning, 1)
-        XCTAssertEqual(second.benchmarkSeconds, 0.64)
+        XCTAssertNil(first.benchmarkSeconds)
+        XCTAssertEqual(second.benchmarkSeconds, 0.91)
     }
 
     func testNoBenchmarkWhileTheDatabaseIsSaving() async {

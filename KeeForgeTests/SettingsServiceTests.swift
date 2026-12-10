@@ -22,7 +22,34 @@ final class SettingsServiceTests: XCTestCase {
     private let searchProtectedFieldsKey = "KeeForge.searchProtectedFields"
     private let macMenuBarQuickAccessKey = "KeeForge.macMenuBarQuickAccess"
     private let macQuickSearchShortcutKey = "KeeForge.macQuickSearchShortcut"
+    private let macBackgroundLockDelayKey = "KeeForge.macBackgroundLockDelay"
     private let passwordGeneratorOptionsKey = "KeeForge.passwordGeneratorOptions"
+
+    private var allKeys: [String] {
+        [
+            autoLockKey,
+            lockOnBackgroundKey,
+            clipboardKey,
+            authenticationGraceKey,
+            autoUnlockWithFaceIDKey,
+            showDatabaseUsageStatsKey,
+            showWhatsNewAfterUpdatesKey,
+            quickAutoFillEnabledKey,
+            autoFillCopyTOTPKey,
+            appearanceModeKey,
+            appAccentColorKey,
+            hasTippedKey,
+            macLockPolicyKey,
+            macBackgroundLockDelayKey,
+            blockScreenCaptureKey,
+            searchProtectedFieldsKey,
+            macMenuBarQuickAccessKey,
+            macQuickSearchShortcutKey,
+            passwordGeneratorOptionsKey,
+        ]
+    }
+    private var savedStandardDefaults: [String: Any] = [:]
+    private var savedSharedDefaults: [String: Any] = [:]
 
     private var sharedDefaults: UserDefaults {
         AppGroupContainer.defaults
@@ -30,37 +57,29 @@ final class SettingsServiceTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // `clipboardTimeout` now reads the App Group suite first and lazily
-        // migrates the legacy standard-defaults value into it, so both stores
-        // have to start clean or an earlier test's value decides this one.
-        UserDefaults.standard.removeObject(forKey: clipboardKey)
-        UserDefaults.standard.removeObject(forKey: appAccentColorKey)
-        sharedDefaults.removeObject(forKey: clipboardKey)
-        sharedDefaults.removeObject(forKey: autoFillCopyTOTPKey)
-        sharedDefaults.removeObject(forKey: passwordGeneratorOptionsKey)
+        savedStandardDefaults = [:]
+        savedSharedDefaults = [:]
+        for key in allKeys {
+            savedStandardDefaults[key] = UserDefaults.standard.object(forKey: key)
+            savedSharedDefaults[key] = sharedDefaults.object(forKey: key)
+            UserDefaults.standard.removeObject(forKey: key)
+            sharedDefaults.removeObject(forKey: key)
+        }
     }
 
     override func tearDown() {
-        UserDefaults.standard.removeObject(forKey: autoLockKey)
-        UserDefaults.standard.removeObject(forKey: lockOnBackgroundKey)
-        UserDefaults.standard.removeObject(forKey: clipboardKey)
-        UserDefaults.standard.removeObject(forKey: authenticationGraceKey)
-        UserDefaults.standard.removeObject(forKey: autoUnlockWithFaceIDKey)
-        UserDefaults.standard.removeObject(forKey: showDatabaseUsageStatsKey)
-        UserDefaults.standard.removeObject(forKey: showWhatsNewAfterUpdatesKey)
-        UserDefaults.standard.removeObject(forKey: appearanceModeKey)
-        UserDefaults.standard.removeObject(forKey: appAccentColorKey)
-        UserDefaults.standard.removeObject(forKey: hasTippedKey)
-        UserDefaults.standard.removeObject(forKey: macLockPolicyKey)
-        UserDefaults.standard.removeObject(forKey: blockScreenCaptureKey)
-        UserDefaults.standard.removeObject(forKey: searchProtectedFieldsKey)
-        UserDefaults.standard.removeObject(forKey: macMenuBarQuickAccessKey)
-        UserDefaults.standard.removeObject(forKey: macQuickSearchShortcutKey)
-        sharedDefaults.removeObject(forKey: autoUnlockWithFaceIDKey)
-        sharedDefaults.removeObject(forKey: quickAutoFillEnabledKey)
-        sharedDefaults.removeObject(forKey: clipboardKey)
-        sharedDefaults.removeObject(forKey: autoFillCopyTOTPKey)
-        sharedDefaults.removeObject(forKey: passwordGeneratorOptionsKey)
+        for key in allKeys {
+            if let value = savedStandardDefaults[key] {
+                UserDefaults.standard.set(value, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            if let value = savedSharedDefaults[key] {
+                sharedDefaults.set(value, forKey: key)
+            } else {
+                sharedDefaults.removeObject(forKey: key)
+            }
+        }
         super.tearDown()
     }
 
@@ -382,20 +401,16 @@ final class SettingsServiceTests: XCTestCase {
         XCTAssertTrue(SettingsService.quickAutoFillEnabled)
     }
 
-    func testQuickAutoFillEnabledPersists() {
+    func testQuickAutoFillEnabledPersistsInSharedDefaults() {
         SettingsService.quickAutoFillEnabled = true
         XCTAssertTrue(SettingsService.quickAutoFillEnabled)
+        XCTAssertEqual(sharedDefaults.object(forKey: quickAutoFillEnabledKey) as? Bool, true)
+        XCTAssertNil(UserDefaults.standard.object(forKey: quickAutoFillEnabledKey))
 
         SettingsService.quickAutoFillEnabled = false
         XCTAssertFalse(SettingsService.quickAutoFillEnabled)
-    }
-
-    func testQuickAutoFillEnabledUsesSharedDefaults() {
-        SettingsService.quickAutoFillEnabled = true
-        XCTAssertTrue(sharedDefaults.bool(forKey: quickAutoFillEnabledKey))
-
-        SettingsService.quickAutoFillEnabled = false
-        XCTAssertFalse(sharedDefaults.bool(forKey: quickAutoFillEnabledKey))
+        XCTAssertEqual(sharedDefaults.object(forKey: quickAutoFillEnabledKey) as? Bool, false)
+        XCTAssertNil(UserDefaults.standard.object(forKey: quickAutoFillEnabledKey))
     }
 
     // MARK: - Copy verification code on AutoFill
@@ -405,22 +420,17 @@ final class SettingsServiceTests: XCTestCase {
         XCTAssertFalse(SettingsService.autoFillCopyTOTP, "Clipboard copy on AutoFill must be opt-in")
     }
 
-    func testAutoFillCopyTOTPPersists() {
-        SettingsService.autoFillCopyTOTP = true
-        XCTAssertTrue(SettingsService.autoFillCopyTOTP)
-
-        SettingsService.autoFillCopyTOTP = false
-        XCTAssertFalse(SettingsService.autoFillCopyTOTP)
-    }
-
-    func testAutoFillCopyTOTPUsesSharedDefaults() {
+    func testAutoFillCopyTOTPPersistsInSharedDefaults() {
         // The AutoFill extension reads this, so it must live in the App Group.
         SettingsService.autoFillCopyTOTP = true
-        XCTAssertTrue(sharedDefaults.bool(forKey: autoFillCopyTOTPKey))
+        XCTAssertTrue(SettingsService.autoFillCopyTOTP)
+        XCTAssertEqual(sharedDefaults.object(forKey: autoFillCopyTOTPKey) as? Bool, true)
         XCTAssertNil(UserDefaults.standard.object(forKey: autoFillCopyTOTPKey))
 
         SettingsService.autoFillCopyTOTP = false
-        XCTAssertFalse(sharedDefaults.bool(forKey: autoFillCopyTOTPKey))
+        XCTAssertFalse(SettingsService.autoFillCopyTOTP)
+        XCTAssertEqual(sharedDefaults.object(forKey: autoFillCopyTOTPKey) as? Bool, false)
+        XCTAssertNil(UserDefaults.standard.object(forKey: autoFillCopyTOTPKey))
     }
 
     // MARK: - Clipboard timeout App Group migration
@@ -486,6 +496,7 @@ final class SettingsServiceTests: XCTestCase {
     func testBlockScreenCaptureUsesStandardDefaults() {
         // App-local (per-device UI preference), not App Group-shared.
         SettingsService.blockScreenCapture = false
+        XCTAssertEqual(UserDefaults.standard.object(forKey: blockScreenCaptureKey) as? Bool, false)
         XCTAssertNil(sharedDefaults.object(forKey: blockScreenCaptureKey))
     }
 
