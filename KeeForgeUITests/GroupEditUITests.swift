@@ -17,11 +17,10 @@ final class GroupEditUITests: EntryEditUITestCase {
         }
     }
 
-    func testEditGroupContextActionOpensTheEditorOnThatGroup() {
+    func testRenamingAGroupUpdatesTheRow() {
         unlockSuccessfully()
 
         openGroupEditor(forGroupNamed: socialGroupName)
-
         let nameField = app.textFields["group-edit.name-field"]
         XCTAssertEqual(
             nameField.value as? String,
@@ -30,13 +29,8 @@ final class GroupEditUITests: EntryEditUITestCase {
         )
         XCTAssertTrue(app.buttons["group-edit.cancel"].exists, "Editor is missing its Cancel action")
         XCTAssertTrue(app.buttons["group-edit.save"].exists, "Editor is missing its Save action")
-    }
 
-    func testRenamingAGroupUpdatesTheRow() {
-        unlockSuccessfully()
-
-        openGroupEditor(forGroupNamed: socialGroupName)
-        replaceText(in: app.textFields["group-edit.name-field"], with: renamedGroupName)
+        replaceText(in: nameField, with: renamedGroupName)
         saveGroupEditor()
 
         XCTAssertTrue(

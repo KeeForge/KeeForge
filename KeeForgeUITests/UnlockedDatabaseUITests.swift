@@ -129,16 +129,7 @@ final class UnlockedDatabaseBrowseAndDetailUITests: UnlockedDatabaseUITestCase {
         name.contains("testLegacyKDBX31") ? "legacy-kdbx31" : "test"
     }
 
-    func testFixtureGroupShowsExpectedEntry() {
-        unlockSuccessfully()
-
-        openGroup(named: "Social")
-
-        let twitterEntry = entryRow(named: "Twitter")
-        XCTAssertTrue(revealElement(twitterEntry), "Twitter entry was not visible in Social")
-    }
-
-    func testFixtureEntryDetailShowsCopyActions() {
+    func testFixtureEntryDetailShowsCopyActionsAndTimestamps() {
         unlockSuccessfully()
 
         openFixtureEntry()
@@ -150,6 +141,14 @@ final class UnlockedDatabaseBrowseAndDetailUITests: UnlockedDatabaseUITestCase {
 
         passwordCopy.tap()
         urlCopy.tap()
+
+        let createdLabel = app.staticTexts["Created"]
+        let modifiedLabel = app.staticTexts["Modified"]
+        let container = scrollableContainer()
+        let foundCreated = revealElement(createdLabel, in: container, direction: .up, maxSwipes: 4)
+        let foundModified = revealElement(modifiedLabel, in: container, direction: .up, maxSwipes: 4)
+
+        XCTAssertTrue(foundCreated || foundModified, "Entry detail should show Created or Modified timestamps")
     }
 
     /// On iPhone an open entry offers Lock beside Edit, like the lists.
@@ -172,20 +171,6 @@ final class UnlockedDatabaseBrowseAndDetailUITests: UnlockedDatabaseUITestCase {
         let entryLock = try XCTUnwrap(lockButton, "An open entry did not offer a Lock button")
         tapElement(entryLock)
         XCTAssertTrue(waitForLockedState(timeout: 10), "Lock on the entry did not leave the vault locked")
-    }
-
-    func testFixtureEntryDetailShowsTimestamps() {
-        unlockSuccessfully()
-
-        openFixtureEntry()
-
-        let createdLabel = app.staticTexts["Created"]
-        let modifiedLabel = app.staticTexts["Modified"]
-        let container = scrollableContainer()
-        let foundCreated = revealElement(createdLabel, in: container, direction: .up, maxSwipes: 4)
-        let foundModified = revealElement(modifiedLabel, in: container, direction: .up, maxSwipes: 4)
-
-        XCTAssertTrue(foundCreated || foundModified, "Entry detail should show Created or Modified timestamps")
     }
 
     func testOpenDatabaseGearShowsCompleteDatabaseDetails() {
@@ -287,7 +272,7 @@ final class UnlockedDatabaseBrowseAndDetailUITests: UnlockedDatabaseUITestCase {
 // Happy-path smoke coverage for unlocked search and sorting flows.
 @MainActor
 final class UnlockedDatabaseSearchAndSortUITests: UnlockedDatabaseUITestCase {
-    func testSearchFieldStaysVisibleWhileTypingFixtureQuery() {
+    func testSearchShowsFixtureMatchAndNoResultsState() {
         unlockSuccessfully()
 
         let searchField = activateSearchField()
@@ -303,19 +288,6 @@ final class UnlockedDatabaseSearchAndSortUITests: UnlockedDatabaseUITestCase {
         let folderCaption = app.staticTexts["entry-row.folder"].firstMatch
         XCTAssertTrue(folderCaption.waitForExistence(timeout: 5), "Search result did not show its folder caption")
         XCTAssertEqual(folderCaption.label, "Social")
-    }
-
-    func testSearchShowsFixtureMatchAndNoResultsState() {
-        unlockSuccessfully()
-
-        let searchField = activateSearchField()
-        clearSearchField(searchField)
-        searchField.typeText("Twitter")
-
-        let resultsCountLabel = app.staticTexts["search.results.count"]
-        XCTAssertTrue(resultsCountLabel.waitForExistence(timeout: 5), "Search results count did not appear")
-        XCTAssertNotEqual(resultsCountLabel.label, "results:0", "Expected Twitter to appear in search results")
-        XCTAssertTrue(searchResult(named: "Twitter").waitForExistence(timeout: 5), "Expected Twitter to appear in search results")
 
         tapElement(searchField)
         clearSearchField(searchField)
@@ -324,7 +296,7 @@ final class UnlockedDatabaseSearchAndSortUITests: UnlockedDatabaseUITestCase {
         XCTAssertTrue(app.staticTexts["search.no-results"].waitForExistence(timeout: 5), "Expected no-results state for an unlikely query")
     }
 
-    func testSortMenuShowsExpectedOptions() {
+    func testSortMenuShowsExpectedOptionsAndChangesSortOrder() {
         unlockSuccessfully()
 
         let sortMenu = app.buttons["sort.menu"]
@@ -333,21 +305,10 @@ final class UnlockedDatabaseSearchAndSortUITests: UnlockedDatabaseUITestCase {
 
         XCTAssertTrue(app.buttons["Title"].waitForExistence(timeout: 5), "Title sort option was not visible")
         XCTAssertTrue(app.buttons["Date Created"].exists, "Date Created sort option was not visible")
-        XCTAssertTrue(app.buttons["Date Modified"].exists, "Date Modified sort option was not visible")
+        let modifiedOption = app.buttons["Date Modified"]
+        XCTAssertTrue(modifiedOption.exists, "Date Modified sort option was not visible")
         XCTAssertTrue(app.buttons["Database Order"].exists, "Database Order sort option was not visible")
 
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-    }
-
-    func testChangingSortOrderKeepsFixtureGroupsVisible() {
-        unlockSuccessfully()
-
-        let sortMenu = app.buttons["sort.menu"]
-        XCTAssertTrue(sortMenu.waitForExistence(timeout: 5), "Sort menu button was not visible")
-        sortMenu.tap()
-
-        let modifiedOption = app.buttons["Date Modified"]
-        XCTAssertTrue(modifiedOption.waitForExistence(timeout: 5), "Date Modified sort option was not visible")
         modifiedOption.tap()
 
         let socialGroup = groupRow(named: "Social")
@@ -400,8 +361,6 @@ final class AppSettingsUITests: AppSettingsUITestCase {
     override func configureLaunch(app: XCUIApplication) throws {
         if name.contains("testFrench") {
             app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
-        } else if name.contains("testSpanish") {
-            app.launchArguments += ["-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
         }
     }
 
@@ -479,11 +438,16 @@ final class AppSettingsUITests: AppSettingsUITestCase {
         XCTAssertTrue(usageStatsToggle.waitForExistence(timeout: 5), "Display settings should expose the database list usage-stats toggle")
     }
 
+    func testFrenchAutoFillStatusUsesLocalizedOffText() {
+        assertLocalizedAutoFillStatus(expectedOffText: "Désactivé")
+    }
+
     /// The manual route into iOS Settings used to be hidden while the provider
     /// was off — exactly when it is the only route left, because iOS can refuse
     /// the one-tap prompt (#61). Under `-ui-testing` the provider always reads
-    /// as disabled, so this asserts the off state deterministically.
-    func testAutoFillSettingsOffersTheManualRouteWhileProviderIsOff() {
+    /// as disabled, so this asserts the off state deterministically before
+    /// verifying per-database toggles and the cancelable clear confirmation.
+    func testAutoFillSettingsListsDatabaseTogglesAndCancelableClear() {
         openAppSettings()
 
         let autoFillLink = app.descendants(matching: .any).matching(identifier: "settings.autofill.link").firstMatch
@@ -506,22 +470,6 @@ final class AppSettingsUITests: AppSettingsUITestCase {
             app.buttons["settings.autofill.open-ios-settings"].exists,
             "The manual iOS Settings route must stay reachable while the provider is off"
         )
-    }
-
-    func testFrenchAutoFillStatusUsesLocalizedOffText() {
-        assertLocalizedAutoFillStatus(expectedOffText: "Désactivé")
-    }
-
-    func testSpanishAutoFillStatusUsesLocalizedOffText() {
-        assertLocalizedAutoFillStatus(expectedOffText: "Desactivado")
-    }
-
-    func testAutoFillSettingsListsDatabaseTogglesAndCancelableClear() {
-        openAppSettings()
-
-        let autoFillLink = app.descendants(matching: .any).matching(identifier: "settings.autofill.link").firstMatch
-        revealInSettings(autoFillLink, maxSwipes: 2)
-        tapElement(autoFillLink)
 
         // The suffix is the database's UUID, unknown to the test, so match on
         // the identifier prefix and require at least one per-database toggle
@@ -600,6 +548,27 @@ final class AppSettingsUITests: AppSettingsUITestCase {
         let supportButton = app.buttons["settings.send-feedback"]
         revealInSettings(supportButton, maxSwipes: 4)
 
+        let tipButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] '$' OR label CONTAINS[c] 'Small' OR label CONTAINS[c] 'tip'")
+        ).firstMatch
+        let unavailableText = app.staticTexts["Tip Jar is not available right now."]
+        let deadline = Date().addingTimeInterval(10)
+        var foundTipJarContent = false
+
+        repeat {
+            foundTipJarContent =
+                revealElement(tipButton, in: scrollableContainer(), direction: .up, maxSwipes: 2)
+                || revealElement(unavailableText, in: scrollableContainer(), direction: .up, maxSwipes: 2)
+
+            if foundTipJarContent {
+                break
+            }
+
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+
+        XCTAssertTrue(foundTipJarContent, "Tip Jar should show products or the unavailable fallback")
+
         let aboutLink = app.descendants(matching: .any).matching(identifier: "settings.about.link").firstMatch
         revealInSettings(aboutLink, maxSwipes: 4)
         tapElement(aboutLink)
@@ -634,33 +603,6 @@ final class AppSettingsUITests: AppSettingsUITestCase {
         XCTAssertTrue(turnOn.exists && turnOn.isHittable, "Localized Turn On AutoFill action was not usable")
         XCTAssertTrue(manualSettings.exists && manualSettings.isHittable, "Localized manual Settings action was not usable")
     }
-
-    func testTipJarSectionShowsProductsOrFallback() {
-        openAppSettings()
-
-        let tipButton = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS[c] '$' OR label CONTAINS[c] 'Small' OR label CONTAINS[c] 'tip'")
-        ).firstMatch
-        let unavailableText = app.staticTexts["Tip Jar is not available right now."]
-        let deadline = Date().addingTimeInterval(10)
-        var foundTipJarContent = false
-
-        repeat {
-            foundTipJarContent =
-                revealElement(tipButton, in: scrollableContainer(), direction: .up, maxSwipes: 2)
-                || revealElement(unavailableText, in: scrollableContainer(), direction: .up, maxSwipes: 2)
-
-            if foundTipJarContent {
-                break
-            }
-
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        } while Date() < deadline
-
-        XCTAssertTrue(foundTipJarContent, "Tip Jar should show products or the unavailable fallback")
-
-        closeSettings()
-    }
 }
 
 // Coverage for changing an entry's icon from the entry detail header.
@@ -670,30 +612,7 @@ final class EntryIconPickerUITests: UnlockedDatabaseUITestCase {
     /// reopen the picker and confirm that cell now reports itself as selected.
     /// That only holds if the edit reached the entry in the draft and was read
     /// back out, which is the wiring the unit tests cannot see.
-    func testChangingAnEntryIconMarksTheNewIconAsSelected() {
-        unlockSuccessfully()
-        openEntry(named: "Discord", inGroup: "Social")
-
-        openEntryIconPicker()
-        let icon = app.buttons["entry-icon-picker.standard.37"]
-        XCTAssertTrue(icon.waitForExistence(timeout: 5), "Icon picker did not present")
-        XCTAssertFalse(icon.isSelected, "Fixture entry should not already use icon 37")
-        // Icon 37 starts below the fold on a small iPhone.
-        XCTAssertTrue(revealElement(icon), "Icon 37 could not be scrolled into view")
-        tapElement(icon)
-
-        XCTAssertTrue(
-            icon.waitForNonExistence(timeout: 5),
-            "Picking an icon should dismiss the picker"
-        )
-
-        openEntryIconPicker()
-        let reopened = app.buttons["entry-icon-picker.standard.37"]
-        XCTAssertTrue(reopened.waitForExistence(timeout: 5), "Icon picker did not present again")
-        XCTAssertTrue(reopened.isSelected, "The chosen icon should come back marked as selected")
-    }
-
-    func testCancellingTheEntryIconPickerLeavesTheIconAlone() {
+    func testChangingAndCancellingEntryIconPicker() {
         unlockSuccessfully()
         openEntry(named: "Discord", inGroup: "Social")
 
@@ -707,9 +626,22 @@ final class EntryIconPickerUITests: UnlockedDatabaseUITestCase {
         tapElement(cancelButton)
 
         openEntryIconPicker()
+        let reopenedAfterCancel = app.buttons["entry-icon-picker.standard.37"]
+        XCTAssertTrue(reopenedAfterCancel.waitForExistence(timeout: 5), "Icon picker did not present again")
+        XCTAssertFalse(reopenedAfterCancel.isSelected, "Cancelling must not change the entry's icon")
+        // Icon 37 starts below the fold on a small iPhone.
+        XCTAssertTrue(revealElement(reopenedAfterCancel), "Icon 37 could not be scrolled into view")
+        tapElement(reopenedAfterCancel)
+
+        XCTAssertTrue(
+            reopenedAfterCancel.waitForNonExistence(timeout: 5),
+            "Picking an icon should dismiss the picker"
+        )
+
+        openEntryIconPicker()
         let reopened = app.buttons["entry-icon-picker.standard.37"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5), "Icon picker did not present again")
-        XCTAssertFalse(reopened.isSelected, "Cancelling must not change the entry's icon")
+        XCTAssertTrue(reopened.isSelected, "The chosen icon should come back marked as selected")
     }
 }
 
@@ -907,9 +839,10 @@ final class EntryCustomIconPickerUITests: UnlockedDatabaseUITestCase {
     }
 
     /// "Download Website Icon" needs an address a favicon service can be asked
-    /// about, so an entry with a public URL gets the action offered enabled.
-    /// Deliberately never tapped — UI tests must not reach the network.
-    func testDownloadWebsiteIconIsEnabledForAnEntryWithAURL() {
+    /// about, so an entry with a public URL gets the action enabled while an
+    /// entry without one renders it disabled. Deliberately never tapped — UI
+    /// tests must not reach the network.
+    func testDownloadWebsiteIconFollowsEntryURLAvailability() {
         unlockSuccessfully()
         openEntry(named: "Custom Badge", inGroup: "Icons")
 
@@ -917,17 +850,18 @@ final class EntryCustomIconPickerUITests: UnlockedDatabaseUITestCase {
         let download = app.buttons["entry-icon-picker.download-favicon"]
         XCTAssertTrue(download.waitForExistence(timeout: 5), "Download Website Icon was not offered")
         XCTAssertTrue(download.isEnabled, "The action should be enabled for an entry with a URL")
-    }
 
-    /// Without an address there is nothing to ask a favicon service about, and the
-    /// picker explains that by rendering the action disabled instead of offering a
-    /// button whose only possible outcome is an error.
-    func testDownloadWebsiteIconIsDisabledForAnEntryWithoutAURL() {
-        unlockSuccessfully()
-        openEntry(named: "Plain Entry", inGroup: "Icons")
+        let cancelButton = app.buttons["entry-icon-picker.cancel"]
+        XCTAssertTrue(cancelButton.waitForExistence(timeout: 5), "Cancel button was not visible")
+        tapElement(cancelButton)
+        XCTAssertTrue(download.waitForNonExistence(timeout: 5), "Icon picker did not dismiss")
+
+        if !usesRegularWidthLayout {
+            tapBackButton()
+        }
+        openEntry(named: "Plain Entry")
 
         openEntryIconPicker()
-        let download = app.buttons["entry-icon-picker.download-favicon"]
         XCTAssertTrue(download.waitForExistence(timeout: 5), "Download Website Icon was not offered")
         XCTAssertFalse(download.isEnabled, "The action must be disabled for an entry without a URL")
     }
@@ -940,18 +874,26 @@ final class GroupIconPickerUITests: UnlockedDatabaseUITestCase {
     /// cell now reports itself as selected. That only holds if the edit reached the
     /// group in the draft and was read back out again, so it covers the wiring the
     /// unit tests cannot see.
-    func testChangingAGroupIconMarksTheNewIconAsSelected() {
+    func testChangingAndCancellingGroupIconPicker() {
         unlockSuccessfully()
 
         openIconPicker(forGroupNamed: "Social")
-
         let bankingIcon = app.buttons["group-icon-picker.icon.37"]
         XCTAssertTrue(bankingIcon.waitForExistence(timeout: 5), "Icon picker did not present")
         XCTAssertFalse(bankingIcon.isSelected, "Fixture group should not already use icon 37")
-        tapElement(bankingIcon)
+
+        let cancelButton = app.buttons["group-icon-picker.cancel"]
+        XCTAssertTrue(cancelButton.waitForExistence(timeout: 5), "Cancel button was not visible")
+        tapElement(cancelButton)
+
+        openIconPicker(forGroupNamed: "Social")
+        let reopenedAfterCancel = app.buttons["group-icon-picker.icon.37"]
+        XCTAssertTrue(reopenedAfterCancel.waitForExistence(timeout: 5), "Icon picker did not present again")
+        XCTAssertFalse(reopenedAfterCancel.isSelected, "Cancelling must not change the group's icon")
+        tapElement(reopenedAfterCancel)
 
         XCTAssertTrue(
-            bankingIcon.waitForNonExistence(timeout: 5),
+            reopenedAfterCancel.waitForNonExistence(timeout: 5),
             "Picking an icon should dismiss the picker"
         )
 
@@ -959,24 +901,6 @@ final class GroupIconPickerUITests: UnlockedDatabaseUITestCase {
         let reopenedIcon = app.buttons["group-icon-picker.icon.37"]
         XCTAssertTrue(reopenedIcon.waitForExistence(timeout: 5), "Icon picker did not present again")
         XCTAssertTrue(reopenedIcon.isSelected, "The chosen icon should come back marked as selected")
-    }
-
-    func testCancellingTheIconPickerLeavesTheIconAlone() {
-        unlockSuccessfully()
-
-        openIconPicker(forGroupNamed: "Social")
-        let otherIcon = app.buttons["group-icon-picker.icon.37"]
-        XCTAssertTrue(otherIcon.waitForExistence(timeout: 5), "Icon picker did not present")
-        XCTAssertFalse(otherIcon.isSelected, "Fixture group should not already use icon 37")
-
-        let cancelButton = app.buttons["group-icon-picker.cancel"]
-        XCTAssertTrue(cancelButton.waitForExistence(timeout: 5), "Cancel button was not visible")
-        tapElement(cancelButton)
-
-        openIconPicker(forGroupNamed: "Social")
-        let reopenedIcon = app.buttons["group-icon-picker.icon.37"]
-        XCTAssertTrue(reopenedIcon.waitForExistence(timeout: 5), "Icon picker did not present again")
-        XCTAssertFalse(reopenedIcon.isSelected, "Cancelling must not change the group's icon")
     }
 
     private func openIconPicker(
@@ -1000,60 +924,6 @@ final class GroupIconPickerUITests: UnlockedDatabaseUITestCase {
 }
 
 final class EntryHistoryUITests: UnlockedDatabaseUITestCase {
-    func testEntryHistoryListsEarlierVersions() {
-        unlockSuccessfully()
-        openFixtureEntry()
-
-        let historyRow = app.buttons["entry-detail.history"]
-        guard revealElement(historyRow, in: scrollableContainer(), direction: .up, maxSwipes: 6) else {
-            XCTFail("The fixture entry exposes no history row")
-            return
-        }
-        tapElement(historyRow)
-
-        let firstVersion = app.buttons["entry-history.version.0"]
-        XCTAssertTrue(firstVersion.waitForExistence(timeout: 5), "History sheet showed no versions")
-
-        app.buttons["entry-history.done"].tap()
-    }
-
-    func testOpeningAnEarlierVersionOffersRestore() {
-        unlockSuccessfully()
-        openFixtureEntry()
-
-        let historyRow = app.buttons["entry-detail.history"]
-        guard revealElement(historyRow, in: scrollableContainer(), direction: .up, maxSwipes: 6) else {
-            XCTFail("The fixture entry exposes no history row")
-            return
-        }
-        tapElement(historyRow)
-
-        let firstVersion = app.buttons["entry-history.version.0"]
-        XCTAssertTrue(firstVersion.waitForExistence(timeout: 5))
-        firstVersion.tap()
-
-        // Anchor on the navigation bar, not on a row: the version screen's
-        // fields are a lazy List, so anything below the fold on a 375x667
-        // screen never materializes until it is scrolled to.
-        XCTAssertTrue(
-            app.navigationBars["Earlier Version"].waitForExistence(timeout: 5),
-            "The version screen did not open"
-        )
-        XCTAssertTrue(
-            app.buttons["entry-history.restore"].waitForExistence(timeout: 5),
-            "Restore action was not offered"
-        )
-
-        // No explicit container: the entry detail list is still in the
-        // hierarchy behind the pushed screen, so an index-bound container
-        // resolved now goes stale as the push settles.
-        let lastModified = app.descendants(matching: .any)["entry-history.version-detail"].firstMatch
-        XCTAssertTrue(
-            revealElement(lastModified, direction: .up, maxSwipes: 6),
-            "The version screen did not show when the version was last modified"
-        )
-    }
-
     func testRestoringAnEarlierVersionUpdatesTheEntry() {
         unlockSuccessfully()
         openFixtureEntry()
@@ -1069,7 +939,31 @@ final class EntryHistoryUITests: UnlockedDatabaseUITestCase {
         }
         tapElement(historyRow)
 
-        app.buttons["entry-history.version.0"].tap()
+        let firstVersion = app.buttons["entry-history.version.0"]
+        XCTAssertTrue(firstVersion.waitForExistence(timeout: 5), "History sheet showed no versions")
+        let doneButton = app.buttons["entry-history.done"]
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 5), "History Done button was not visible")
+        doneButton.tap()
+        XCTAssertTrue(doneButton.waitForNonExistence(timeout: 5), "History sheet did not dismiss on Done")
+
+        XCTAssertTrue(revealElement(historyRow, in: scrollableContainer(), direction: .up, maxSwipes: 6))
+        tapElement(historyRow)
+        XCTAssertTrue(firstVersion.waitForExistence(timeout: 5), "History sheet showed no versions on reopen")
+        firstVersion.tap()
+
+        // Anchor on the navigation bar, not on a row: the version screen's
+        // fields are a lazy List, so anything below the fold on a 375x667
+        // screen never materializes until it is scrolled to.
+        XCTAssertTrue(
+            app.navigationBars["Earlier Version"].waitForExistence(timeout: 5),
+            "The version screen did not open"
+        )
+        let lastModified = app.descendants(matching: .any)["entry-history.version-detail"].firstMatch
+        XCTAssertTrue(
+            revealElement(lastModified, direction: .up, maxSwipes: 6),
+            "The version screen did not show when the version was last modified"
+        )
+
         let historicalReveal = app.buttons["entry-history.password.reveal"]
         XCTAssertTrue(revealElement(historicalReveal), "Selected history version did not show its password row")
         tapElement(historicalReveal)

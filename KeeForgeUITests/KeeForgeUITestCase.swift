@@ -17,9 +17,6 @@ class KeeForgeUITestCase: XCTestCase {
     /// the historical behavior: the fixture is written to a per-launch tmp
     /// directory and registered.
     enum DatabaseFixtureDisposition: String {
-        /// Written to the top level of the app's Documents directory and
-        /// registered as a Documents-resident database.
-        case documents
         /// Written to Documents but NOT registered — the app's launch
         /// `DocumentsVaultScanner` scan must discover it.
         case documentsUnregistered = "documents-unregistered"
