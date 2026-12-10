@@ -12,15 +12,20 @@ final class MacPasswordImportSheetTests: XCTestCase {
         let reads = ReadRecorder()
         let preview = try ApplePasswordsCSVImporter.preview(from: Data("Title,URL,Username,Password,Notes,OTPAuth\nImported,https://example.com,me,secret,,\n".utf8))
         let panels = MacFilePanels(present: { _, _ in url })
-        let importer = MacPasswordImportSheet(session: database, presentation: MacWorkspacePresentation(), panels: panels,
+        let presentation = MacWorkspacePresentation()
+        MacWorkspaceCommands(session: database, presentation: presentation).importPasswords()
+        XCTAssertTrue(presentation.passwordImport, "File ▸ Import Passwords… requests the sheet, which stays requested while it is up")
+        let importer = MacPasswordImportSheet(session: database, presentation: presentation, panels: panels,
             fileLoader: { picked in
                 await reads.record(picked)
                 return preview
             })
         importer.chooseFile()
-        while importer.model.preview == nil { await Task.yield() }
+        for _ in 0..<1_000 where importer.model.preview == nil { await Task.yield() }
+        _ = try XCTUnwrap(importer.model.preview, "The open sheet reads the picked file")
         let initialReads = await reads.urls()
         XCTAssertEqual(initialReads, [url])
+        XCTAssertTrue(importer.shell.canConfirm)
         importer.confirm()
         while importer.model.summary == nil { await Task.yield() }
         await settle()
