@@ -254,14 +254,6 @@ enum FeedbackPhotoProcessor {
 
 @MainActor @Observable
 final class FeedbackComposerModel {
-    typealias SubmitOperation = @Sendable (
-        _ message: String,
-        _ context: FeedbackComposerContext,
-        _ allowFollowUp: Bool,
-        _ contactEmail: String,
-        _ photo: AppFeedbackPhoto?
-    ) async throws -> AppFeedbackPayload
-
     let context: FeedbackComposerContext
     var message: String
     var allowFollowUp = false
@@ -273,23 +265,9 @@ final class FeedbackComposerModel {
     var submissionErrorMessage: String?
     var photoErrorMessage: String?
 
-    private let submitOperation: SubmitOperation
-
-    init(
-        context: FeedbackComposerContext,
-        submitOperation: @escaping SubmitOperation = { message, context, allowFollowUp, contactEmail, photo in
-            try await FeedbackSubmissionService.submit(
-                message: message,
-                context: context,
-                allowFollowUp: allowFollowUp,
-                contactEmail: contactEmail,
-                photo: photo
-            )
-        }
-    ) {
+    init(context: FeedbackComposerContext) {
         self.context = context
         self.message = context.initialMessage
-        self.submitOperation = submitOperation
     }
 
     var canSend: Bool {
@@ -328,7 +306,13 @@ final class FeedbackComposerModel {
         submissionErrorMessage = nil
 
         do {
-            _ = try await submitOperation(message, context, allowFollowUp, contactEmail, attachedPhoto)
+            _ = try await FeedbackSubmissionService.submit(
+                message: message,
+                context: context,
+                allowFollowUp: allowFollowUp,
+                contactEmail: contactEmail,
+                photo: attachedPhoto
+            )
             didSubmit = true
             HapticService.success()
         } catch {

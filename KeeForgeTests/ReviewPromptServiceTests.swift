@@ -7,18 +7,29 @@ private final class PromptCounter {
 
 @MainActor
 final class ReviewPromptServiceTests: XCTestCase {
-    private let suiteName = "ReviewPromptServiceTests"
+    private var suiteName: String!
     private var testDefaults: UserDefaults!
+    private var originalDefaults: UserDefaults!
+    private var originalCurrentVersion: String?
+    private var originalIsAppStoreBuild = true
+    private var originalIsSuppressedForUITesting = false
+    private var originalRequestReviewHandler: (() -> Void)?
+    private var originalAutoFillCount = 0
     private let counter = PromptCounter()
     private var promptCount: Int { counter.count }
 
     override func setUp() {
         super.setUp()
+        suiteName = "ReviewPromptServiceTests.\(UUID().uuidString)"
         testDefaults = UserDefaults(suiteName: suiteName)!
+        originalDefaults = ReviewPromptService.defaults
+        originalCurrentVersion = ReviewPromptService.currentVersion
+        originalIsAppStoreBuild = ReviewPromptService.isAppStoreBuild
+        originalIsSuppressedForUITesting = ReviewPromptService.isSuppressedForUITesting
+        originalRequestReviewHandler = ReviewPromptService.requestReviewHandler
+        originalAutoFillCount = SettingsService.successfulAutoFillCount
+
         ReviewPromptService.defaults = testDefaults
-        ReviewPromptService.resetForTesting()
-        ReviewPromptService.minimumSuccessfulSaves = 3
-        ReviewPromptService.minimumSuccessfulAutoFills = 5
         ReviewPromptService.currentVersion = "1.0"
         ReviewPromptService.isAppStoreBuild = true
         ReviewPromptService.isSuppressedForUITesting = false
@@ -29,14 +40,12 @@ final class ReviewPromptServiceTests: XCTestCase {
     }
 
     override func tearDown() {
-        ReviewPromptService.resetForTesting()
-        ReviewPromptService.defaults = .standard
-        ReviewPromptService.requestReviewHandler = nil
-        ReviewPromptService.currentVersion =
-            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ReviewPromptService.isAppStoreBuild = true
-        ReviewPromptService.isSuppressedForUITesting = false
-        SettingsService.successfulAutoFillCount = 0
+        ReviewPromptService.defaults = originalDefaults
+        ReviewPromptService.requestReviewHandler = originalRequestReviewHandler
+        ReviewPromptService.currentVersion = originalCurrentVersion
+        ReviewPromptService.isAppStoreBuild = originalIsAppStoreBuild
+        ReviewPromptService.isSuppressedForUITesting = originalIsSuppressedForUITesting
+        SettingsService.successfulAutoFillCount = originalAutoFillCount
         UserDefaults.standard.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -116,6 +125,7 @@ final class ReviewPromptServiceTests: XCTestCase {
     func testSaveAndAutoFillShareOnePromptPerVersion() {
         SettingsService.successfulAutoFillCount = 5
         ReviewPromptService.noteSuccessfulUnlock(followsError: false)
+        XCTAssertEqual(promptCount, 1)
         save(times: 3)
         XCTAssertEqual(promptCount, 1)
     }
@@ -138,12 +148,5 @@ final class ReviewPromptServiceTests: XCTestCase {
         ReviewPromptService.isSuppressedForUITesting = true
         save(times: 3)
         XCTAssertEqual(promptCount, 0, "UI-test launches must not present the review prompt")
-    }
-
-    func testResetClearsState() {
-        save(times: 3)
-        ReviewPromptService.resetForTesting()
-        XCTAssertEqual(ReviewPromptService.successfulSaveCount, 0)
-        XCTAssertNil(ReviewPromptService.lastPromptedVersion)
     }
 }

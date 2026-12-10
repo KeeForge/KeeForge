@@ -45,12 +45,14 @@ final class URLSchemeFormatTests: XCTestCase {
     func testDropboxSchemeIsSubstituted() throws {
         let schemes = try declaredURLSchemes()
         let dropboxSchemes = schemes.filter { $0.hasPrefix("db-") }
-
-        XCTAssertEqual(dropboxSchemes.count, 1, "Expected exactly one Dropbox OAuth scheme")
-        XCTAssertFalse(
-            dropboxSchemes.contains("db-$(DROPBOX_APP_KEY)"),
-            "DROPBOX_APP_KEY was not substituted into the Dropbox URL scheme"
+        let appKey = try XCTUnwrap(
+            Bundle.main.object(forInfoDictionaryKey: "DropboxAppKey") as? String,
+            "Missing DropboxAppKey in the host app bundle"
         )
+
+        XCTAssertFalse(appKey.isEmpty, "DropboxAppKey expanded to an empty string")
+        XCTAssertFalse(appKey.contains("$("), "DropboxAppKey was not substituted: \(appKey)")
+        XCTAssertEqual(dropboxSchemes, ["db-\(appKey)"], "Expected one substituted Dropbox OAuth scheme matching DropboxAppKey")
     }
     #endif
 
@@ -60,6 +62,13 @@ final class URLSchemeFormatTests: XCTestCase {
             "Missing CFBundleURLTypes in the host app bundle"
         )
 
-        return urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
+        return try urlTypes.flatMap { entry -> [String] in
+            let schemes = try XCTUnwrap(
+                entry["CFBundleURLSchemes"] as? [String],
+                "CFBundleURLTypes entry is missing a valid CFBundleURLSchemes string array: \(entry)"
+            )
+            XCTAssertFalse(schemes.isEmpty, "CFBundleURLTypes entry declared an empty CFBundleURLSchemes list: \(entry)")
+            return schemes
+        }
     }
 }

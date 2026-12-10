@@ -109,9 +109,4 @@ enum ReviewPromptService {
         // injects as `requestReviewHandler`; unset (e.g. in tests) means no-op.
         #endif
     }
-
-    static func resetForTesting() {
-        defaults.removeObject(forKey: Key.successfulSaveCount)
-        defaults.removeObject(forKey: Key.lastPromptedVersion)
-    }
 }
