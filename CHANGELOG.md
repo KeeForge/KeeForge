@@ -34,6 +34,8 @@
 
 ### Fixes
 
+- Fix iPhone and iPad storage path errors that could prevent database saves, cloud cache creation, or recovery after a cloud sync conflict.
+- Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 - A cloud database with an AutoFill change that KeeForge 1.23 was interrupted while saving can be merged, exported or discarded again. Before, the leftover upload record blocked saving, merging and removing that database. A change whose upload KeeForge couldn't confirm is never sent again on its own; open the database to merge it, or discard it from the database list.
 - On Mac, a key file you choose on a database's unlock screen is now remembered for that database once it unlocks it, so you no longer pick it again after quitting KeeForge (#374). A key file that didn't unlock the database is never saved. Clear Key File in the Databases window still removes it.
 - Fix saving a database whose text has `<` or `&` followed by an accent or other combining mark, or that keeps a protected value KeeForge doesn't show starting with one, which made the saved file fail to open.

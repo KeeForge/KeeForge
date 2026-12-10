@@ -1913,6 +1913,26 @@ final class LocalDatabaseSaverTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(replayRootCalls.count, 1)
     }
 
+    #if os(iOS)
+    func testDurableDirectoryAcceptsSandboxPathAliasAndRejectsSibling() throws {
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let anchor = parent.appendingPathComponent("vault")
+        try FileManager.default.createDirectory(at: anchor, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+
+        let child = anchor.appendingPathComponent("cache").appendingPathComponent("nested")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: child.path))
+        try createDurableDirectory(at: child, anchor: anchor)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: child.path)[.type] as? FileAttributeType, .typeDirectory)
+
+        let sibling = parent.appendingPathComponent("vault-other").appendingPathComponent("cache")
+        XCTAssertThrowsError(try createDurableDirectory(at: sibling, anchor: anchor)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sibling.deletingLastPathComponent().path))
+    }
+    #endif
+
     func testRemovalDuringRealStagingPreventsTheFinalReplacement() throws {
         let databaseURL = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: databaseURL)

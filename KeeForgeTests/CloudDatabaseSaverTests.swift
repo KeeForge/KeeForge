@@ -1748,7 +1748,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
     }
 
     func testRekeyRegistryFailureRecoversSameConfirmedUploadWithoutResend() async throws {
-        let reference = try makeCloudReference(remoteRev: "rev-A")
+        let reference = try makeCloudReference(remoteRev: "rev-A", remoteContentHash: "hash-A")
         let cache = DatabaseListStore.cacheLocation(for: reference)
         let context = try makeDirtySaveContext(cacheURL: cache, entryTitle: "Rekey recovery")
         let key = try KDBXCrypto.compositeKey(password: "new-rekey-test", keyFileData: nil)
@@ -1757,7 +1757,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
             getMetadata: { _ in CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(context.currentData.count), rev: "rev-A") },
             upload: { _, data, rev, _ in
                 await recorder.record(data: data, expectedRev: rev)
-                return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(data.count), rev: "rev-B")
+                return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(data.count), rev: nil)
             }, downloadRemoteData: { _ in context.currentData })
         environment.rekeyRegistryIO.write = { _, _, _ in 0 }
         _ = try await CloudDatabaseSaver.$keyChange.withValue(.init(keyFileBookmarkData: nil, keyFileFilename: nil)) {
@@ -1776,6 +1776,9 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let after = await recorder.callCount()
         XCTAssertEqual(after, 1)
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
+        let persisted = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        XCTAssertNil(persisted.cloudSyncMetadata?.remoteRev)
+        XCTAssertNil(persisted.cloudSyncMetadata?.remoteContentHash)
     }
 
     func testRekeySaveUploadsBytesEncryptedWithNewKey() async throws {
