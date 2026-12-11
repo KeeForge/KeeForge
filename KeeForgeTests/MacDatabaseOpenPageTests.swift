@@ -101,31 +101,34 @@ final class MacDatabaseOpenPageTests: XCTestCase {
 
     // MARK: - Recovery actions
 
-    func testLocateIsOfferedOnlyWhenTheFailureCanBeRelinked() {
-        let missing = failure("file.not_found", .fileAccess)
+    func testRecoveryActionsMatchReferenceRelinkabilityAndErrorCode() {
+        let rows: [(String, DatabaseReference, DatabaseOpenFailure, Bool, [Page.RecoveryAction])] = [
+            ("local relinkable", local, failure("file.not_found", .fileAccess), true,
+             [.locateDatabaseFile, .tryAgain, .removeFromList]),
+            ("local non-relinkable", local, failure("file.not_found", .fileAccess), false,
+             [.tryAgain, .removeFromList]),
+            ("local timeout", local, failure("file.read_timeout", .fileAccess), false,
+             [.tryAgain, .removeFromList]),
+            ("webdav network unavailable", webDAV, failure("cloud.network_unavailable", .cloud), false,
+             [.tryAgain, .removeFromList]),
+            ("webdav auth cancelled", webDAV, failure("cloud.authentication_cancelled", .cloud), false,
+             [.tryAgain, .removeFromList]),
+            ("webdav service unavailable", webDAV, failure("cloud.service_unavailable", .cloud), false,
+             [.tryAgain, .removeFromList]),
+            ("ftp not found", ftp, failure("cloud.file_not_found", .cloud), false,
+             [.tryAgain, .removeFromList]),
+            ("webdav not authenticated", webDAV, failure("cloud.not_authenticated", .cloud), false,
+             [.reconnect(.webDAV), .tryAgain, .removeFromList]),
+            ("webdav write scope", webDAV, failure("cloud.write_scope_required", .cloud), false,
+             [.reconnect(.webDAV), .tryAgain, .removeFromList]),
+            ("ftp not authenticated", ftp, failure("cloud.not_authenticated", .cloud), false,
+             [.reconnect(.ftp), .tryAgain, .removeFromList]),
+            ("ftp write scope", ftp, failure("cloud.write_scope_required", .cloud), false,
+             [.reconnect(.ftp), .tryAgain, .removeFromList]),
+        ]
 
-        XCTAssertEqual(recoveryActions(missing, reference: local, canRelink: true),
-            [.locateDatabaseFile, .tryAgain, .removeFromList])
-        XCTAssertEqual(recoveryActions(missing, reference: local, canRelink: false), [.tryAgain, .removeFromList])
-    }
-
-    func testRemoveFromListIsOfferedForLocalAndServerReferences() {
-        for (reference, failure) in [(local, failure("file.read_timeout", .fileAccess)),
-                                     (webDAV, failure("cloud.network_unavailable", .cloud)),
-                                     (ftp, failure("cloud.file_not_found", .cloud))] {
-            XCTAssertEqual(recoveryActions(failure, reference: reference).last, .removeFromList, failure.errorCode)
-        }
-    }
-
-    func testReconnectIsOfferedForTheTwoCloudSignInCodes() {
-        for code in ["cloud.not_authenticated", "cloud.write_scope_required"] {
-            XCTAssertEqual(recoveryActions(failure(code, .cloud), reference: webDAV),
-                [.reconnect(.webDAV), .tryAgain, .removeFromList], code)
-            XCTAssertEqual(recoveryActions(failure(code, .cloud), reference: ftp),
-                [.reconnect(.ftp), .tryAgain, .removeFromList], code)
-        }
-        for code in ["cloud.network_unavailable", "cloud.authentication_cancelled", "cloud.service_unavailable"] {
-            XCTAssertFalse(recoveryActions(failure(code, .cloud), reference: webDAV).contains(.reconnect(.webDAV)), code)
+        for (label, reference, error, canRelink, expected) in rows {
+            XCTAssertEqual(recoveryActions(error, reference: reference, canRelink: canRelink), expected, label)
         }
     }
 

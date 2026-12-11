@@ -20,22 +20,25 @@ final class MacPasswordImportSheetTests: XCTestCase {
                 await reads.record(picked)
                 return preview
             })
+        defer { importer.discard() }
         importer.chooseFile()
-        for _ in 0..<1_000 where importer.model.preview == nil { await Task.yield() }
+        try await waitUntil("Preview loaded and confirmation enabled") {
+            importer.model.preview != nil && importer.shell.canConfirm
+        }
         _ = try XCTUnwrap(importer.model.preview, "The open sheet reads the picked file")
         let initialReads = await reads.urls()
         XCTAssertEqual(initialReads, [url])
         XCTAssertTrue(importer.shell.canConfirm)
         importer.confirm()
-        while importer.model.summary == nil { await Task.yield() }
-        await settle()
+        try await waitUntil("Import finished") {
+            importer.model.summary != nil && importer.shell.window?.title == String(localized: "Import Finished")
+        }
         XCTAssertNil(importer.model.preview)
         XCTAssertNil(importer.model.fileName)
         let finalReads = await reads.urls()
         XCTAssertEqual(finalReads, [url], "Import uses the preview without reading or copying the CSV again")
         XCTAssertEqual(importer.shell.window?.title, String(localized: "Import Finished"))
         XCTAssertTrue(database.visibleRootGroup?.allEntries.contains(where: { $0.title == "Imported" }) == true)
-        importer.discard()
     }
 
     func testFrozenConfirmationCannotImportAndCloseOrLockDropsThePreview() async throws {
@@ -43,16 +46,22 @@ final class MacPasswordImportSheetTests: XCTestCase {
             let database = try await makeDatabase()
             let state = MacWorkspacePresentation()
             let importer = MacPasswordImportSheet(session: database, presentation: state)
+            defer {
+                importer.discard()
+                database.lockRequest(force: true)
+            }
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
             try Data("Title,URL,Username,Password,Notes,OTPAuth\nImported,,me,secret,,\n".utf8).write(to: url)
             defer { try? FileManager.default.removeItem(at: url) }
             await importer.model.loadFile(at: url)
+            XCTAssertNotNil(importer.model.preview, "Precondition: preview loaded before freeze/close")
             state.beginNewEntry(in: database)
             importer.confirm()
             await settle()
             XCTAssertNil(importer.model.summary)
             XCTAssertFalse(database.visibleRootGroup?.allEntries.contains(where: { $0.title == "Imported" }) == true)
             state.closeEntryEditor()
+            XCTAssertNotNil(importer.model.preview, "Precondition: preview still loaded before close or lock")
             let window = NSWindow()
             importer.shell.presentWindow = { _, _, _ in }
             importer.shell.begin(on: window) { _ in }
@@ -60,9 +69,15 @@ final class MacPasswordImportSheetTests: XCTestCase {
             else { importer.shell.performCancel() }
             XCTAssertNil(importer.model.preview)
             XCTAssertNil(importer.model.fileName)
-            importer.discard()
-            database.lockRequest(force: true)
         }
+    }
+
+    private func waitUntil(_ description: String, condition: @MainActor () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(condition(), description)
     }
 
     private func makeDatabase() async throws -> DatabaseViewModel {

@@ -62,37 +62,30 @@ final class MacDatabasesLauncherViewModelTests: XCTestCase {
 
         launcher.selectedDatabaseID = first.id
         launcher.openSelection()
-        launcher.open(second)
+        XCTAssertEqual(recorder.opened, [first.id])
+        XCTAssertNil(launcher.sheet)
+        XCTAssertNil(launcher.keyFileTarget)
+        XCTAssertNil(launcher.selectionAlert)
+
+        launcher.perform(.open, on: second)
         XCTAssertEqual(recorder.opened, [first.id, second.id])
         XCTAssertEqual(launcher.selectedDatabaseID, second.id)
+        XCTAssertNil(launcher.sheet)
+
+        launcher.open(first)
+        XCTAssertEqual(recorder.opened, [first.id, second.id, first.id])
+        XCTAssertEqual(launcher.selectedDatabaseID, first.id)
+
+        launcher.requestNewDatabase()
+        XCTAssertEqual(launcher.sheet, .newDatabase)
+        XCTAssertEqual(recorder.opened.count, 3, "New Database never opens the selection")
+        launcher.sheet = nil
 
         recorder.references = [second]
         launcher.selectedDatabaseID = first.id
         XCTAssertNil(launcher.selectedDatabase, "A removed row cannot be opened")
         launcher.open(first)
-        XCTAssertEqual(recorder.opened.count, 2)
-    }
-
-    /// Return, double-click and the row's Open act on the selected row only; adding a file is a separate command.
-    func testOpenSelectionOpensTheSelectedRowAndPresentsNothingElse() throws {
-        let first = try reference()
-        let second = try reference()
-        let (recorder, launcher) = makeLauncher([first, second])
-        launcher.selectedDatabaseID = second.id
-        launcher.openSelection()
-        XCTAssertEqual(recorder.opened, [second.id])
-        XCTAssertNil(launcher.sheet)
-        XCTAssertNil(launcher.keyFileTarget)
-        XCTAssertNil(launcher.selectionAlert)
-
-        launcher.perform(.open, on: first)
-        XCTAssertEqual(recorder.opened, [second.id, first.id])
-        XCTAssertEqual(launcher.selectedDatabaseID, first.id)
-        XCTAssertNil(launcher.sheet)
-
-        launcher.requestNewDatabase()
-        XCTAssertEqual(launcher.sheet, .newDatabase)
-        XCTAssertEqual(recorder.opened.count, 2, "New Database never opens the selection")
+        XCTAssertEqual(recorder.opened.count, 3)
     }
 
     func testRowsCarryStorageStateBadgesAndTheProblemOrLastOpenedLine() throws {

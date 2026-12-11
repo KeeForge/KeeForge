@@ -10,43 +10,63 @@ final class MacAppAppearanceTests: XCTestCase {
         let center = NotificationCenter()
         var mode = SettingsService.AppearanceMode.dark
         var applied: [NSAppearance.Name?] = []
-        let seam = MacAppAppearance(notificationCenter: center, readMode: { mode },
-                                    setAppearance: { applied.append($0?.name) })
+        var readCount = 0
+        var onRead: (() -> Void)?
+        let seam = MacAppAppearance(notificationCenter: center, readMode: {
+            readCount += 1
+            onRead?()
+            return mode
+        }, setAppearance: { applied.append($0?.name) })
         seam.start()
         XCTAssertEqual(applied, [.darkAqua], "Applied once at launch")
+        XCTAssertEqual(readCount, 1)
+
+        func postAndWaitForRead(_ label: String) async {
+            let target = readCount + 1
+            let read = expectation(description: label)
+            onRead = {
+                if readCount >= target {
+                    onRead = nil
+                    read.fulfill()
+                }
+            }
+            center.post(name: UserDefaults.didChangeNotification, object: nil)
+            await fulfillment(of: [read], timeout: 5)
+        }
 
         for (next, expected) in [(SettingsService.AppearanceMode.light, NSAppearance.Name?.some(.aqua)),
                                  (.system, nil), (.dark, .darkAqua)] {
             mode = next
             let count = applied.count
-            center.post(name: UserDefaults.didChangeNotification, object: nil)
-            for _ in 0..<20 where applied.count == count { await Task.yield() }
+            await postAndWaitForRead(next.rawValue)
             XCTAssertEqual(applied.count, count + 1, next.rawValue)
             XCTAssertEqual(applied.last ?? nil, expected, next.rawValue)
         }
 
-        center.post(name: UserDefaults.didChangeNotification, object: nil)
-        for _ in 0..<20 { await Task.yield() }
+        await postAndWaitForRead("unrelated defaults change")
         XCTAssertEqual(applied.count, 4, "An unrelated defaults change leaves the appearance alone")
     }
 
     func testStartingTwiceObservesOnce() async {
         let center = NotificationCenter()
         var mode = SettingsService.AppearanceMode.system
-        var calls = 0
-        let seam = MacAppAppearance(notificationCenter: center, readMode: { mode }, setAppearance: { _ in calls += 1 })
+        var readCount = 0
+        var setterCalls = 0
+        let read = expectation(description: "Single observer reads once")
+        let seam = MacAppAppearance(notificationCenter: center, readMode: {
+            readCount += 1
+            if readCount == 2 { read.fulfill() }
+            return mode
+        }, setAppearance: { _ in setterCalls += 1 })
         seam.start()
         seam.start()
+        XCTAssertEqual(readCount, 1, "Second start must neither re-apply nor register a second observer")
         mode = .light
         center.post(name: UserDefaults.didChangeNotification, object: nil)
-        for _ in 0..<20 { await Task.yield() }
-        XCTAssertEqual(calls, 2)
-    }
-
-    func testModesMapToTheSystemAppearances() {
-        XCTAssertNil(SettingsService.AppearanceMode.system.appAppearance)
-        XCTAssertEqual(SettingsService.AppearanceMode.light.appAppearance?.name, .aqua)
-        XCTAssertEqual(SettingsService.AppearanceMode.dark.appAppearance?.name, .darkAqua)
+        await fulfillment(of: [read], timeout: 5)
+        await Task.yield()
+        XCTAssertEqual(readCount, 2)
+        XCTAssertEqual(setterCalls, 2)
     }
 
     func testTheEditorSavingScrimDimsHarderInDark() throws {

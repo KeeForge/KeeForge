@@ -81,6 +81,7 @@ final class MacFilePanelsTests: XCTestCase {
 
         XCTAssertEqual(requested, DocumentPickerService.databasePickerContentTypes)
         XCTAssertEqual(session.relinked, [url])
+        XCTAssertNil(form.selectionAlert)
     }
 
     func testCancellingEitherPanelChangesNothing() async {
@@ -145,9 +146,9 @@ final class MacFilePanelsTests: XCTestCase {
     private func makeFile(named name: String, contents: Data) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        files.append(directory)
         let url = directory.appendingPathComponent(name)
         try contents.write(to: url)
-        files.append(directory)
         return url
     }
 }

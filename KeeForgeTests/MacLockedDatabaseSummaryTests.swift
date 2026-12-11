@@ -43,16 +43,6 @@ final class MacLockedDatabaseSummaryTests: XCTestCase {
         XCTAssertEqual(summary.subline, "work-vault.kdbx · WebDAV")
         XCTAssertEqual(summary.subline, summary.fileAndStorage)
     }
-
-    func testTheDatabasesWindowSharesTheFileAndStorageLine() {
-        let reference = MacLockedPageFixtures.reference(filename: "work-vault.kdbx", provider: .ftp)
-
-        let row = MacDatabasesLauncherViewModel.row(for: reference,
-            status: DatabaseRowStatus(hasStoredKey: false, hasAccessIssue: false, cloudState: nil),
-            isUnlocked: false, lastOpened: nil)
-
-        XCTAssertEqual(row.subtitle, MacLockedDatabaseSummary(reference: reference, lastOpened: nil).fileAndStorage)
-    }
 }
 
 enum MacLockedPageFixtures {

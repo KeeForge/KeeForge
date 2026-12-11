@@ -125,8 +125,11 @@ final class MacWorkspaceSplitViewControllerTests: XCTestCase {
 
     func testANewDatabaseOpensWithTheBoardColumnWidthsAndASavedLayoutKeepsItsOwn() throws {
         let session = try makeSession()
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "MacWorkspaceSplitDefaultWidths.\(UUID().uuidString)"))
-        defaults.set(["0 0 300 700"], forKey: "NSSplitView Subview Frames Saved")
+        let suiteName = "MacWorkspaceSplitDefaultWidths.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let savedAutosaveName = "Saved-\(UUID().uuidString)"
+        defaults.set(["0 0 300 700"], forKey: "NSSplitView Subview Frames \(savedAutosaveName)")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 700),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -162,7 +165,7 @@ final class MacWorkspaceSplitViewControllerTests: XCTestCase {
         let saved = layOut()
         saved.splitView.setPosition(210, ofDividerAt: 0)
         let before = widths(saved)
-        saved.splitView.autosaveName = "Saved"
+        saved.splitView.autosaveName = savedAutosaveName
         saved.applyDefaultWidthsIfUnsaved(defaults: defaults)
         saved.splitView.autosaveName = nil
         XCTAssertEqual(widths(saved), before, "A database with a saved layout keeps it")
@@ -283,7 +286,10 @@ final class MacWorkspaceSplitViewControllerTests: XCTestCase {
             }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        return try XCTUnwrap(controller.workspaceSplitViewController)
+        let split = try XCTUnwrap(controller.workspaceSplitViewController)
+        XCTAssertTrue(split.isViewLoaded, "workspaceSplitViewController did not load its view in time")
+        XCTAssertNotNil(split.view.window, "workspaceSplitViewController view did not attach to a window in time")
+        return split
     }
 
     private func makeSession() throws -> DatabaseViewModel {

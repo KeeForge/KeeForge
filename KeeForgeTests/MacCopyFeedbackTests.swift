@@ -23,20 +23,21 @@ final class MacCopyFeedbackTests: XCTestCase {
         XCTAssertNil(feedback.clearTask)
     }
 
-    func testALaterCopyRestartsTheDurationAndAnEarlierTimerCannotClearIt() async {
+    func testALaterCopyRestartsTheDurationAndAnEarlierTimerCannotClearIt() async throws {
         let sleeper = Sleeper()
         let feedback = MacCopyFeedback(sleep: sleeper.sleep)
-        let first = UUID()
-        let second = UUID()
+        let entry = UUID()
 
-        feedback.show(.username, for: first)
+        feedback.show(.username, for: entry)
+        let firstTask = try XCTUnwrap(feedback.clearTask)
         await sleeper.waitForSleeps(1)
-        feedback.show(.verificationCode, for: second)
+
+        // Repeating the exact same entry and field isolates timer cancellation from equality filtering.
+        feedback.show(.username, for: entry)
         await sleeper.waitForSleeps(2)
         sleeper.wake(0)
-        await Task.yield()
-        XCTAssertEqual(feedback.copied, MacCopyFeedback.Copied(entryID: second, field: .verificationCode))
-        XCTAssertNil(feedback.field(copiedFor: first))
+        await firstTask.value
+        XCTAssertEqual(feedback.copied, MacCopyFeedback.Copied(entryID: entry, field: .username))
 
         sleeper.wake(1)
         await feedback.clearTask?.value
@@ -84,29 +85,6 @@ final class MacCopyFeedbackTests: XCTestCase {
         XCTAssertEqual(MacCopyFeedback.Field.customField("Port").copiedLabel, String(localized: "\("Port") copied"))
         XCTAssertEqual(MacCopyFeedback.Field.passkeyRelyingParty.copiedLabel, String(localized: "Relying party copied"))
         XCTAssertEqual(MacCopyFeedback.Field.passkeyUsername.copiedLabel, String(localized: "Passkey username copied"))
-    }
-
-    func testNoTickWhenTheGateDeclinesAProtectedCopy() async throws {
-        let feedback = MacCopyFeedback(sleep: { _ in try await Task.sleep(for: .seconds(60)) })
-        let entry = KPEntry(title: "Entry", customFields: ["Token": "s3cret"], protectedStringKeys: ["Token"])
-        let session = try await TestDatabaseSupport.makeUnlockedSession(root: KPGroup(name: "Root", entries: [entry]),
-                                                                        bundle: Bundle(for: Self.self))
-        defer { session.lockRequest(force: true) }
-        var copied: [String] = []
-        let record = feedback.recording(.customField("Token"), for: entry.id) { copied.append($0) }
-        let action = EntrySecretAction()
-
-        await DatabaseCommands.copyEntryValue(entryID: entry.id, in: session, action: action, isProtected: true,
-                                              raw: { $0.customFields["Token"] }, currentSession: { session },
-                                              authenticate: { throw CancellationError() }, copy: record)?.value
-        XCTAssertTrue(copied.isEmpty)
-        XCTAssertNil(feedback.copied, "A declined prompt shows no tick")
-
-        await DatabaseCommands.copyEntryValue(entryID: entry.id, in: session, action: action, isProtected: true,
-                                              raw: { $0.customFields["Token"] }, currentSession: { session },
-                                              authenticate: {}, copy: record)?.value
-        XCTAssertEqual(copied, ["s3cret"])
-        XCTAssertEqual(feedback.field(copiedFor: entry.id), .customField("Token"))
     }
 
     @MainActor

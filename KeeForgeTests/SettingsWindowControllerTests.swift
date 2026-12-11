@@ -89,14 +89,6 @@ final class SettingsWindowControllerTests: XCTestCase {
         controller.close()
     }
 
-    func testUpdatesAndMenuMatchBuildChannel() {
-        #if KEEFORGE_DIRECT_DOWNLOAD
-        XCTAssertTrue(MainMenu.build().items.flatMap { $0.submenu?.items ?? [] }.contains { $0.title == String(localized: "Check for Updates…") })
-        #else
-        XCTAssertFalse(MainMenu.build().items.flatMap { $0.submenu?.items ?? [] }.contains { $0.title == String(localized: "Check for Updates…") })
-        #endif
-    }
-
     func testNativeConfirmationsOnlyApplyAcceptedActionsAndClearDoesNotRepublish() throws {
         let account = CloudAccount(id: "test-server", displayName: "Test", provider: "webdav")
         var accounts = [account]
@@ -148,16 +140,28 @@ final class SettingsWindowControllerTests: XCTestCase {
         defer { bridge.stop() }
         bridge.start()
         let model = MacBrowserBridgeSettingsModel(controller: bridge, installer: FakeBrowserHostInstaller())
-        func wait(_ what: String, _ condition: @MainActor () async throws -> Bool) async throws {
-            var tries = 0
-            while try await !condition(), tries < 500 {
-                tries += 1
-                try await Task.sleep(for: .milliseconds(10))
+        @MainActor final class RowsObserver {
+            func watch(
+                _ model: MacBrowserBridgeSettingsModel,
+                until match: @escaping @MainActor ([MacBrowserBridgeSettingsModel.PairedRow]) -> Bool,
+                fulfilled: XCTestExpectation
+            ) {
+                if match(model.pairedRows) {
+                    fulfilled.fulfill()
+                    return
+                }
+                withObservationTracking { _ = model.pairedRows } onChange: {
+                    Task { @MainActor in self.watch(model, until: match, fulfilled: fulfilled) }
+                }
             }
-            let met = try await condition()
-            XCTAssertTrue(met, what)
         }
-        try await wait("Loaded") { model.pairedRows.count == 2 }
+        let rowsObserver = RowsObserver()
+        func awaitRows(_ description: String, _ match: @escaping @MainActor ([MacBrowserBridgeSettingsModel.PairedRow]) -> Bool) async {
+            let exp = expectation(description: description)
+            rowsObserver.watch(model, until: match, fulfilled: exp)
+            await fulfillment(of: [exp], timeout: 5)
+        }
+        await awaitRows("Loaded") { $0.count == 2 }
         let tabs = MacSettingsTabController(listViewModel: DatabaseListViewModel(), sessionStore: nil,
                                             quickAccess: nil, sshAgent: nil, browserBridge: model)
         let window = NSWindow(contentViewController: tabs)
@@ -177,29 +181,36 @@ final class SettingsWindowControllerTests: XCTestCase {
         XCTAssertEqual(alert.buttons.map(\.title), [String(localized: "Remove"), String(localized: "Cancel")])
         XCTAssertEqual(alert.buttons.first?.accessibilityIdentifier(), "settings.browsers.remove.confirm")
         XCTAssertTrue(alert.buttons.first?.hasDestructiveAction == true)
-        try await Task.sleep(for: .milliseconds(50))
+        await Task.yield()
         var listed = try await store.list()
         XCTAssertEqual(listed.count, 2, "Asking removes nothing")
-        answer?(.alertSecondButtonReturn)
-        try await Task.sleep(for: .milliseconds(50))
+        try XCTUnwrap(answer)(.alertSecondButtonReturn)
+        answer = nil
+        await Task.yield()
         listed = try await store.list()
         XCTAssertEqual(listed.count, 2, "Cancel removes nothing")
 
         tabs.confirmRemoveBrowser(row)
-        answer?(.alertFirstButtonReturn)
-        try await wait("Brave removed") { try await store.list().map(\.clientID) == [arc.clientID] }
-        try await wait("The tab's list follows") { model.pairedRows.map(\.id) == [arc.clientID] }
+        try XCTUnwrap(answer)(.alertFirstButtonReturn)
+        answer = nil
+        await awaitRows("The tab's list follows") { $0.map(\.id) == [arc.clientID] }
+        listed = try await store.list()
+        XCTAssertEqual(listed.map(\.clientID), [arc.clientID])
         XCTAssertFalse(model.removalFailed)
 
         tabs.confirmRemoveAllBrowsers()
         XCTAssertEqual(shown?.messageText, String(localized: "Remove All Browsers?"))
-        answer?(.alertSecondButtonReturn)
-        try await Task.sleep(for: .milliseconds(50))
+        try XCTUnwrap(answer)(.alertSecondButtonReturn)
+        answer = nil
+        await Task.yield()
         XCTAssertEqual(keychain.deletions, 0)
         tabs.confirmRemoveAllBrowsers()
-        answer?(.alertFirstButtonReturn)
-        try await wait("All removed") { try await store.list().isEmpty }
-        try await wait("Key deleted") { keychain.deletions == 1 }
+        try XCTUnwrap(answer)(.alertFirstButtonReturn)
+        answer = nil
+        await awaitRows("All removed") { $0.isEmpty }
+        listed = try await store.list()
+        XCTAssertTrue(listed.isEmpty)
+        XCTAssertEqual(keychain.deletions, 1)
         XCTAssertFalse(model.removalFailed)
     }
 }

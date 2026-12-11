@@ -9,6 +9,22 @@ final class MacWorkspaceAlertsTests: XCTestCase {
     private static let fourthButton = NSApplication.ModalResponse(
         rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3)
     private var shown: [(alert: NSAlert, answer: @MainActor (NSApplication.ModalResponse) -> Void)] = []
+    private var registeredReferenceIDs: [UUID] = []
+
+    override func setUp() async throws {
+        try await super.setUp()
+        await resetCredentialIdentityStoreState()
+        registeredReferenceIDs = []
+    }
+
+    override func tearDown() async throws {
+        for id in registeredReferenceIDs {
+            DatabaseListStore.remove(id: id)
+        }
+        registeredReferenceIDs = []
+        await resetCredentialIdentityStoreState()
+        try await super.tearDown()
+    }
 
     func testPendingLocalRecoveryOffersDetailsInsteadOfMergeOrReload() async throws {
         let (alerts, session, presentation) = try await makeAlerts()
@@ -233,6 +249,7 @@ final class MacWorkspaceAlertsTests: XCTestCase {
 
     func testAPushFailureShowsInThisWindowAndOffersReconnect() async throws {
         let (alerts, session, presentation) = try await makeAlerts()
+        defer { alerts.invalidate() }
         let failure = PendingUploadAlert(databaseId: session.databaseReference.id, kind: .notAuthenticated,
                                          title: "Reconnect Cloud Account", message: "Sign in again.")
         presentation.pendingUploads = MacPendingUploads(counts: { _ in .init() }, push: { _ in failure })
@@ -249,10 +266,62 @@ final class MacWorkspaceAlertsTests: XCTestCase {
                        ["pending-upload-push.reconnect", "pending-upload-push.cancel"])
         XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
 
-        shown.last?.answer(.alertSecondButtonReturn)
+        try XCTUnwrap(shown.last).answer(.alertSecondButtonReturn)
         await settle()
         XCTAssertNil(presentation.pushAlert)
         XCTAssertNil(alerts.presented)
+
+        // Confirming Reconnect on a WebDAV-backed database opens the server credential prompt.
+        let file = CloudFile(id: "/Vaults/push.kdbx", name: "push.kdbx", path: "/Vaults/push.kdbx",
+                             isFolder: false, modifiedDate: nil, size: 128)
+        let webDAVReference = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue,
+                                                             accountId: "push-reconnect", file: file)
+        registeredReferenceIDs.append(webDAVReference.id)
+        let fixture = KDBXTestFixture.test
+        let data = try fixture.data(in: Bundle(for: Self.self))
+        let cloudSession = DatabaseViewModel(
+            databaseReference: webDAVReference,
+            cloudSyncOperation: { reference, _ in
+                CloudSyncResolution(reference: reference, localURL: DatabaseListStore.cacheLocation(for: reference),
+                                    data: data, status: .current)
+            },
+            quickUnlockKeyPersistOperation: { _, _, _ in false },
+            storedKeyPresenceCheck: { _ in false }
+        )
+        defer { cloudSession.lockRequest(force: true) }
+        await cloudSession.unlock(password: fixture.password)
+        let cloudPresentation = MacWorkspacePresentation()
+        defer { cloudPresentation.serverCredentialPrompt.finish(connected: false) }
+        let cloudAlerts = MacWorkspaceAlerts(session: cloudSession, presentation: cloudPresentation) { nil }
+        cloudAlerts.present = { [weak self] alert, _, answer in self?.shown.append((alert, answer)) }
+        cloudAlerts.start()
+        defer { cloudAlerts.invalidate() }
+        let cloudFailure = PendingUploadAlert(databaseId: webDAVReference.id, kind: .notAuthenticated,
+                                              title: "Reconnect Cloud Account", message: "Sign in again.")
+        cloudPresentation.pendingUploads = MacPendingUploads(counts: { _ in .init() }, push: { _ in cloudFailure })
+        await cloudPresentation.pushPendingUploads(in: cloudSession).value
+        await settle()
+
+        let promptOpened = expectation(description: "Reconnect prompt opened for WebDAV")
+        @MainActor final class PromptObserver {
+            func watch(_ prompt: MacServerCredentialPrompt, opened: XCTestExpectation) {
+                if prompt.request != nil {
+                    opened.fulfill()
+                    return
+                }
+                withObservationTracking { _ = prompt.request } onChange: {
+                    Task { @MainActor in self.watch(prompt, opened: opened) }
+                }
+            }
+        }
+        let observer = PromptObserver()
+        observer.watch(cloudPresentation.serverCredentialPrompt, opened: promptOpened)
+        try XCTUnwrap(shown.last).answer(.alertFirstButtonReturn)
+        await fulfillment(of: [promptOpened], timeout: 5)
+        guard case .webDAV? = cloudPresentation.serverCredentialPrompt.request?.form else {
+            return XCTFail("Expected WebDAV reconnect prompt")
+        }
+        cloudPresentation.serverCredentialPrompt.finish(connected: false)
     }
 
     func testAPushConflictOffersMergeHereAndAResultAfterALockIsDropped() async throws {
@@ -294,12 +363,17 @@ final class MacWorkspaceAlertsTests: XCTestCase {
         }
     }
 
-    func testDiscardPendingUploadAsksWithCancelAsTheDefaultAndDiscardsThroughTheList() async throws {
+    func testDiscardPendingUploadAsksWithCancelAsTheDefaultAndDispatchesDiscardCallback() async throws {
         let (alerts, session, presentation) = try await makeAlerts()
+        defer { alerts.invalidate() }
         var discarded: [UUID] = []
+        let dispatched = expectation(description: "Discard callback invoked")
         presentation.pendingUploads = MacPendingUploads(
             counts: { _ in .init(waiting: 0, conflicts: 1) }, push: { _ in nil },
-            discardConflicts: { discarded.append($0) })
+            discardConflicts: {
+                discarded.append($0)
+                dispatched.fulfill()
+            })
 
         alerts.requestDiscardPendingUpload()
         await settle()
@@ -316,15 +390,15 @@ final class MacWorkspaceAlertsTests: XCTestCase {
         XCTAssertEqual(alert.buttons[1].keyEquivalent, "\r", "Cancel is the default")
         try assertEscapeCancels(alert)
 
-        shown.last?.answer(.alertSecondButtonReturn)
+        try XCTUnwrap(shown.last).answer(.alertSecondButtonReturn)
         await settle()
         XCTAssertNil(alerts.presented)
         XCTAssertEqual(discarded, [])
 
         alerts.requestDiscardPendingUpload()
         await settle()
-        shown.last?.answer(.alertFirstButtonReturn)
-        try await waitUntil { discarded.isEmpty == false }
+        try XCTUnwrap(shown.last).answer(.alertFirstButtonReturn)
+        await fulfillment(of: [dispatched], timeout: 5)
         XCTAssertEqual(discarded, [session.databaseReference.id])
         XCTAssertEqual(shown.count, 2)
     }
@@ -408,6 +482,7 @@ final class MacWorkspaceAlertsTests: XCTestCase {
         let url = try TestDatabaseSupport.fixtureURL(named: "test", bundle: Bundle(for: Self.self))
         let reference = try TestDatabaseSupport.makeReference(for: url, autoFillEnabled: false)
         DatabaseListStore.testUpsert(reference)
+        registeredReferenceIDs.append(reference.id)
         let session = DatabaseViewModel(
             databaseReference: reference,
             localSaveOperation: save,

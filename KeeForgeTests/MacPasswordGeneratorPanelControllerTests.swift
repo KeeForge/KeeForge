@@ -52,6 +52,7 @@ final class MacPasswordGeneratorPanelControllerTests: XCTestCase {
 
     func testEscapeTheCloseButtonAndCloseDropThePanelAndTheSuggestion() throws {
         let controller = makeController()
+        defer { controller.close() }
         let triggers: [(String, @MainActor (MacPasswordGeneratorPanel) -> Void)] = [
             ("Escape", { $0.cancelOperation(nil) }),
             ("the close button", { $0.close() }),
