@@ -1123,14 +1123,34 @@ private final class RetentionTimer {
         end()
     }
 
-    func waitUntilStarted() async {
+    /// Fails the test instead of hanging when the retention sleep never starts.
+    func waitUntilStarted(file: StaticString = #filePath, line: UInt = #line) async {
         guard durations.isEmpty else { return }
+        let deadline = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard durations.isEmpty, !startWaiters.isEmpty else { return }
+            XCTFail("The retention sleep never started", file: file, line: line)
+            let waiters = startWaiters
+            startWaiters = []
+            waiters.forEach { $0.resume() }
+        }
         await withCheckedContinuation { startWaiters.append($0) }
+        deadline.cancel()
     }
 
-    func waitUntilCancelled() async {
+    /// Fails the test instead of hanging when the retention sleep is never cancelled.
+    func waitUntilCancelled(file: StaticString = #filePath, line: UInt = #line) async {
         guard cancelledCount == 0 else { return }
+        let deadline = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard cancelledCount == 0, !cancelWaiters.isEmpty else { return }
+            XCTFail("The retention sleep was never cancelled", file: file, line: line)
+            let waiters = cancelWaiters
+            cancelWaiters = []
+            waiters.forEach { $0.resume() }
+        }
         await withCheckedContinuation { cancelWaiters.append($0) }
+        deadline.cancel()
     }
 
     func end() {
