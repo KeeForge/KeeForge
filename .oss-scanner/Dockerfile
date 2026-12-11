@@ -9,10 +9,10 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY . /src
 WORKDIR /src
 
-RUN for package in Packages/*/; do swift package --package-path "$package" resolve; done
+RUN set -e; for package in Packages/*/; do swift package --package-path "$package" resolve; done
 
 # KDBXKit, KDBXXML, OneTimeCodes and RemoteFileTransports import CryptoKit, CommonCrypto, Security or Network.
-RUN for package in Packages/SiteMatching Vendor/KeeForgeTwofish; do \
+RUN set -e; for package in Packages/SiteMatching Vendor/KeeForgeTwofish; do \
       swift build --package-path "$package" --build-tests -Xswiftc -g; \
     done
 
