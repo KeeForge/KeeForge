@@ -19,7 +19,7 @@
 - On iOS rows move only in Edit mode (`moveDisabled` plus the shared `EditMode` binding). Otherwise the reorder gesture competes with the long-press context menu and XCTest waits on animations.
 - `isSidebarColumn` is passed in by the host, not read from `horizontalSizeClass`, which a sidebar column reports as compact. It picks `.sidebar` over `.insetGrouped`; the grouped card renders darker than the column on iPadOS.
 - `DatabaseListView`, `DatabaseDetailsView` and `DatabaseCreationView` are iOS only. The Mac uses native sheets and alerts over this folder's view models (`../../../KeeForgeMac/App/`); of this folder's views it uses only the export presenter's `.databaseExporter` bridge, in the launcher and in `MacDatabaseSettingsSheet`, and `PasskeyImportView`, in a database window's sheet.
-- On iOS, follow-ups to the pending-upload conflict alert and to a swipe action wait before presenting, because a dialog raised while the alert is dismissing or the cell is still open is dropped. Row dialogs stay attached to the row they act on. The Mac Databases window queues the same follow-ups natively (`MacDatabasesAlerts`).
+- On iOS, follow-ups to the pending-upload conflict alert, the database removal dialog, and a swipe action wait before presenting, because a dialog raised while the alert is dismissing or the cell is still open is dropped. Row dialogs stay attached to the row they act on. The Mac Databases window queues the same follow-ups natively (`MacDatabasesAlerts`).
 
 ### Details and the screens pushed from it
 
@@ -65,5 +65,5 @@
 
 - Distinguish a known committed ordinary file from an unknown save outcome. Known output supports a new explicit save without destructive record discard; neither acknowledgement nor activation resends the previous operation. Keep file-durability and record warnings truthful.
 
-- Cloud Details links to Cloud Recovery independently of a session, including when removal refuses pending journal ownership. Local recovery and source semantics stay separate.
+- Cloud Details links to Cloud Recovery independently of a session, including when removal refuses pending journal ownership. On iOS, an explicit second confirmation allows removal of a database with verified encrypted recovery copies for unconfirmed uploads. Local recovery and source semantics stay separate.
 - Local recovery content is shared with native Mac Database Settings; each platform owns its confirmation and encrypted export presenter. Confirmation copy belongs to `PendingLocalRecoveryViewModel` so a known commit is never described as an unknown write on another platform.

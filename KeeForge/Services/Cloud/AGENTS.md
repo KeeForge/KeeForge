@@ -47,6 +47,8 @@
 
 ### Durable cloud journal
 
+- Removal checks the app’s live attempts and any held attempt lease after reading the journal under the commit lock. Detachment uses marker CAS so a concurrent acknowledgement cannot be overwritten.
+
 - App saves publish an immutable encrypted payload and durable intent before replacing the shared cache. A successful local save means cached and queued, not remote delivery. Local/AutoFill replacement truth and revocation remain owned by the local saver.
 - Explicit creation discard accepts only the exact prepared or attempting snapshot the user saw, under target and operation locks, and never an attempt this process is still sending (`CloudFileCreationCoordinator` tracks live attempts). It durably removes the record before cleaning its ciphertext; changed records remain untouched. Recovery asks for export before discarding an attempt, which may exist remotely.
 - A creation conflict is proven (`CloudUploadFailure` `.rejected`) only where no write of ours can have committed: FTP's destination checks before the rename, a WebDAV PROPFIND that finds the name before any PUT, a Dropbox `add` conflict on the first send (a POST URLSession does not resend), and a OneDrive conflict at upload-session creation. A WebDAV 412, a Dropbox conflict after a retried server error, a OneDrive chunk conflict and errors once an FTP rename starts remain uncertain: the conflicting file may be our own resent write. A proven conflict deletes a new database's record (its form still holds everything); a conflict copy keeps its prepared record as the durable copy until a numbered sibling completes.
