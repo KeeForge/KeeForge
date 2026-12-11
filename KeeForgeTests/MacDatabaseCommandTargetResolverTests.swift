@@ -14,33 +14,31 @@ final class MacDatabaseCommandTargetResolverTests: XCTestCase {
     private let targetA = Target()
     private let targetB = Target()
 
-    func testKeyDatabaseWindowWinsOverMainWindow() {
-        XCTAssertTrue(resolve(key: databaseA, main: databaseB) === targetA)
-        XCTAssertTrue(resolve(key: databaseB, main: databaseA) === targetB)
-    }
+    func testResolvesTargetAcrossWindowAndSheetHierarchy() {
+        let databaseSheet = ResolverSheetWindow()
+        databaseSheet.owner = databaseB
+        let nestedSheet = ResolverSheetWindow()
+        nestedSheet.owner = databaseSheet
+        let launcherSheet = ResolverSheetWindow()
+        launcherSheet.owner = launcher
 
-    func testKeySheetResolvesToItsParentDatabase() {
-        let sheet = ResolverSheetWindow()
-        sheet.owner = databaseB
-        XCTAssertTrue(resolve(key: sheet, main: databaseA) === targetB)
-        let nested = ResolverSheetWindow()
-        nested.owner = sheet
-        XCTAssertTrue(resolve(key: nested, main: databaseA) === targetB)
-    }
+        let rows: [(String, NSWindow?, NSWindow?, Target?)] = [
+            ("key database A beats main B", databaseA, databaseB, targetA),
+            ("key database B beats main A", databaseB, databaseA, targetB),
+            ("sheet on database B", databaseSheet, databaseA, targetB),
+            ("nested sheet on database B", nestedSheet, databaseA, targetB),
+            ("auxiliary key window uses main database A", settings, databaseA, targetA),
+            ("auxiliary key window with no main", settings, nil, nil),
+            ("auxiliary key window with launcher main", settings, launcher, nil),
+            ("no key window falls back to main database B", nil, databaseB, targetB),
+            ("launcher key window suppresses commands", launcher, databaseA, nil),
+            ("sheet on launcher suppresses commands", launcherSheet, databaseA, nil),
+            ("no key or main window", nil, nil, nil),
+        ]
 
-    func testAuxiliaryKeyWindowUsesTheMainDatabaseWindow() {
-        XCTAssertTrue(resolve(key: settings, main: databaseA) === targetA)
-        XCTAssertNil(resolve(key: settings, main: nil))
-        XCTAssertNil(resolve(key: settings, main: launcher))
-        XCTAssertTrue(resolve(key: nil, main: databaseB) === targetB)
-    }
-
-    func testDatabasesWindowDisablesDatabaseCommands() {
-        XCTAssertNil(resolve(key: launcher, main: databaseA))
-        let sheet = ResolverSheetWindow()
-        sheet.owner = launcher
-        XCTAssertNil(resolve(key: sheet, main: databaseA))
-        XCTAssertNil(resolve(key: nil, main: nil))
+        for (label, key, main, expected) in rows {
+            XCTAssertTrue(resolve(key: key, main: main) === expected, label)
+        }
     }
 
     private func resolve(key: NSWindow?, main: NSWindow?) -> Target? {

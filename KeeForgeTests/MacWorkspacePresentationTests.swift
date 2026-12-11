@@ -363,7 +363,14 @@ final class MacWorkspacePresentationTests: XCTestCase {
         let kept = KPEntry(title: "Kept")
         let group = KPGroup(name: "Work", entries: [first, second, kept])
         let bin = KPGroup(name: "Recycle Bin")
-        let database = try await makeDatabase(root: KPGroup(name: "Root", groups: [group, bin], recycleBinUUID: bin.id))
+        let saved = expectation(description: "Bulk deletion saved")
+        let database = try await makeDatabase(
+            root: KPGroup(name: "Root", groups: [group, bin], recycleBinUUID: bin.id),
+            save: { _, _, _, hash, _, _, _ in
+                saved.fulfill()
+                return .saved(newSHA512: hash)
+            }
+        )
         defer { database.lock() }
         let presentation = MacWorkspacePresentation()
         database.workspace.selectedGroupID = group.id
@@ -375,8 +382,8 @@ final class MacWorkspacePresentationTests: XCTestCase {
         presentation.beginSelectionDeletion(in: database)
         let deletion = try XCTUnwrap(presentation.pendingDeletion)
         XCTAssertEqual(deletion.confirmationTitle, String(localized: "Delete \(2) Entries?"))
-        XCTAssertEqual(deletion.confirmationTitle, "Delete 2 Entries?")
-        XCTAssertEqual(deletion.confirmationMessage, "The selected entries will be moved to the Recycle Bin.")
+        XCTAssertEqual(deletion.confirmationMessage,
+                       String(localized: "The selected entries will be moved to the Recycle Bin."))
         XCTAssertEqual(deletion.confirmActionTitle, String(localized: "Delete"))
 
         deletion.performDeletion(viewModel: database)
@@ -385,14 +392,27 @@ final class MacWorkspacePresentationTests: XCTestCase {
         XCTAssertFalse(database.isEntryInRecycleBin(entryID: kept.id))
         XCTAssertNil(database.workspace.entrySelection)
         XCTAssertNil(database.workspace.selectedEntryID, "The recycled entry no longer shows in the detail")
-        try await waitUntilSaved(database)
+        await fulfillment(of: [saved], timeout: 5)
+        await waitForCondition("Database settled clean") { !database.isDirty && !database.isSaving }
         XCTAssertFalse(database.isDirty)
     }
 
-    private func waitUntilSaved(_ database: DatabaseViewModel) async throws {
-        for _ in 0..<200 where database.isDirty || database.isSaving {
-            try await Task.sleep(for: .milliseconds(10))
+    private func waitForCondition(_ description: String, condition: @escaping @MainActor () -> Bool) async {
+        let settled = expectation(description: description)
+        @MainActor final class Observer {
+            func watch(_ condition: @escaping @MainActor () -> Bool, settled: XCTestExpectation) {
+                if condition() {
+                    settled.fulfill()
+                    return
+                }
+                withObservationTracking { _ = condition() } onChange: {
+                    Task { @MainActor in self.watch(condition, settled: settled) }
+                }
+            }
         }
+        let observer = Observer()
+        observer.watch(condition, settled: settled)
+        await fulfillment(of: [settled], timeout: 5)
     }
 
     func testNewGroupResetsItsTargetAndRetainsTheFormOnFailure() async throws {
@@ -635,8 +655,9 @@ final class MacWorkspacePresentationTests: XCTestCase {
     }
 
     func testReconnectFromTheCachedCopySyncsSoTheCardStopsAskingForIt() async throws {
+        await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
-        defer { DatabaseListStore.clearAll() }
+        await resetCredentialIdentityStoreState()
         let file = CloudFile(id: "/Vaults/cached.kdbx", name: "cached.kdbx", path: "/Vaults/cached.kdbx",
                              isFolder: false, modifiedDate: Date(timeIntervalSince1970: 100), size: 128)
         let reference = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue, accountId: "acct-1", file: file)
@@ -651,22 +672,31 @@ final class MacWorkspacePresentationTests: XCTestCase {
             cloudSyncOperation: { reference, _ in resolution(reference, .disconnectedCached) },
             cloudRefreshOperation: { reference, _ in resolution(reference, .current) }
         )
-        await database.unlock(password: fixture.password)
-        defer { database.lock() }
-        let presentation = MacWorkspacePresentation()
-        XCTAssertEqual(MacDatabaseStatus.State(session: database, presentation: presentation).cachedCopy, .disconnected)
+        do {
+            await database.unlock(password: fixture.password)
+            defer { database.lock() }
+            let presentation = MacWorkspacePresentation()
+            XCTAssertEqual(MacDatabaseStatus.State(session: database, presentation: presentation).cachedCopy, .disconnected)
 
-        let task = try XCTUnwrap(presentation.reconnectCloud(in: database) {})
-        await task.value
+            let task = try XCTUnwrap(presentation.reconnectCloud(in: database) {})
+            await task.value
 
-        XCTAssertNil(database.cloudSyncBannerText)
-        XCTAssertEqual(database.cloudSyncOutcome, .upToDate)
-        XCTAssertNil(MacDatabaseStatus.State(session: database, presentation: presentation).cachedCopy)
+            XCTAssertNil(database.cloudSyncBannerText)
+            XCTAssertEqual(database.cloudSyncOutcome, .upToDate)
+            XCTAssertNil(MacDatabaseStatus.State(session: database, presentation: presentation).cachedCopy)
+        } catch {
+            DatabaseListStore.clearAll()
+            await resetCredentialIdentityStoreState()
+            throw error
+        }
+        DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
     }
 
     func testASyncRefusedForTheSignInOffersReconnectAndReconnectSyncsAgain() async throws {
+        await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
-        defer { DatabaseListStore.clearAll() }
+        await resetCredentialIdentityStoreState()
         let file = CloudFile(id: "/Vaults/open.kdbx", name: "open.kdbx", path: "/Vaults/open.kdbx",
                              isFolder: false, modifiedDate: Date(timeIntervalSince1970: 100), size: 128)
         let reference = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue, accountId: "acct-1", file: file)
@@ -686,34 +716,56 @@ final class MacWorkspacePresentationTests: XCTestCase {
                 resolution(reference, await server.acceptsSignIn ? .current : refused)
             }
         )
-        await database.unlock(password: fixture.password)
-        defer { database.lock() }
-        let presentation = MacWorkspacePresentation()
+        do {
+            await database.unlock(password: fixture.password)
+            defer { database.lock() }
+            let presentation = MacWorkspacePresentation()
 
-        await database.syncCloudNow()
+            await database.syncCloudNow()
 
-        XCTAssertTrue(database.cloudSyncNeedsReconnect)
-        let status = MacDatabaseStatus(MacDatabaseStatus.State(session: database, presentation: presentation))
-        guard case .reconnect = status.action else { return XCTFail("A sync refused for the sign-in offers Reconnect") }
-        XCTAssertEqual(status.notices.map(\.text), [CloudSyncResolution.disconnectedCachedBannerMessage])
-        guard case .reconnect? = status.notices.first?.action else { return XCTFail("The notice offers Reconnect too") }
-        database.dismissCloudSyncOutcome()
-        let dismissed = MacDatabaseStatus(MacDatabaseStatus.State(session: database, presentation: presentation))
-        guard case .reconnect = dismissed.action else { return XCTFail("Closing the sync alert keeps Reconnect") }
+            XCTAssertTrue(database.cloudSyncNeedsReconnect)
+            let status = MacDatabaseStatus(MacDatabaseStatus.State(session: database, presentation: presentation))
+            guard case .reconnect = status.action else {
+                DatabaseListStore.clearAll()
+                await resetCredentialIdentityStoreState()
+                return XCTFail("A sync refused for the sign-in offers Reconnect")
+            }
+            XCTAssertEqual(status.notices.map(\.text), [CloudSyncResolution.disconnectedCachedBannerMessage])
+            guard case .reconnect? = status.notices.first?.action else {
+                DatabaseListStore.clearAll()
+                await resetCredentialIdentityStoreState()
+                return XCTFail("The notice offers Reconnect too")
+            }
+            database.dismissCloudSyncOutcome()
+            let dismissed = MacDatabaseStatus(MacDatabaseStatus.State(session: database, presentation: presentation))
+            guard case .reconnect = dismissed.action else {
+                DatabaseListStore.clearAll()
+                await resetCredentialIdentityStoreState()
+                return XCTFail("Closing the sync alert keeps Reconnect")
+            }
 
-        let task = try XCTUnwrap(presentation.reconnectCloud(in: database) { await server.accept() })
-        await task.value
+            let task = try XCTUnwrap(presentation.reconnectCloud(in: database) { await server.accept() })
+            await task.value
 
-        XCTAssertFalse(database.cloudSyncNeedsReconnect)
-        XCTAssertEqual(database.cloudSyncOutcome, .upToDate)
-        let recovered = MacDatabaseStatus(MacDatabaseStatus.State(session: database, presentation: presentation))
-        XCTAssertNil(recovered.action)
-        XCTAssertEqual(recovered.notices, [])
+            XCTAssertFalse(database.cloudSyncNeedsReconnect)
+            XCTAssertEqual(database.cloudSyncOutcome, .upToDate)
+            let recovered = MacDatabaseStatus(MacDatabaseStatus.State(session: database, presentation: presentation))
+            XCTAssertNil(recovered.action)
+            XCTAssertEqual(recovered.notices, [])
+        } catch {
+            DatabaseListStore.clearAll()
+            await resetCredentialIdentityStoreState()
+            throw error
+        }
+        DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
     }
 
     func testTheSyncAlertForARefusedSignInOpensTheServerFormForWebDAVAndFTP() async throws {
+        await resetCredentialIdentityStoreState()
         for kind in [CloudProviderKind.webDAV, .ftp] {
             DatabaseListStore.clearAll()
+            await resetCredentialIdentityStoreState()
             let file = CloudFile(id: "/Vaults/open.kdbx", name: "open.kdbx", path: "/Vaults/open.kdbx",
                                  isFolder: false, modifiedDate: Date(timeIntervalSince1970: 100), size: 128)
             let reference = try DatabaseListStore.addCloud(provider: kind.rawValue, accountId: "acct-reconnect", file: file)
@@ -730,41 +782,55 @@ final class MacWorkspacePresentationTests: XCTestCase {
                                         data: data, status: .cachedWithError(CloudSyncIssue.notAuthenticated.localizedDescription))
                 }
             )
-            await database.unlock(password: fixture.password)
             let presentation = MacWorkspacePresentation()
             var shown: [(alert: NSAlert, answer: @MainActor (NSApplication.ModalResponse) -> Void)] = []
+            let alertPresented = expectation(description: "Sync failure alert presented (\(kind))")
             let alerts = MacWorkspaceAlerts(session: database, presentation: presentation) { nil }
-            alerts.present = { alert, _, answer in shown.append((alert, answer)) }
+            alerts.present = { alert, _, answer in
+                shown.append((alert, answer))
+                alertPresented.fulfill()
+            }
             alerts.start()
+            do {
+                defer {
+                    presentation.serverCredentialPrompt.finish(connected: false)
+                    alerts.invalidate()
+                    database.lock()
+                }
+                await database.unlock(password: fixture.password)
+                await database.syncCloudNow()
+                await fulfillment(of: [alertPresented], timeout: 5)
 
-            await database.syncCloudNow()
-            for _ in 0..<3 { await Task { @MainActor in }.value }
+                XCTAssertEqual(alerts.presented?.kind, .syncFailure(reconnectProvider: kind.displayName), "\(kind)")
+                let alert = try XCTUnwrap(shown.last?.alert)
+                XCTAssertEqual(alert.buttons.map { $0.accessibilityIdentifier() },
+                               ["cloud-sync-failure.reconnect", "cloud-sync-failure.cancel"])
+                XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
 
-            XCTAssertEqual(alerts.presented?.kind, .syncFailure(reconnectProvider: kind.displayName), "\(kind)")
-            let alert = try XCTUnwrap(shown.last?.alert)
-            XCTAssertEqual(alert.buttons.map { $0.accessibilityIdentifier() },
-                           ["cloud-sync-failure.reconnect", "cloud-sync-failure.cancel"])
-            XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
+                try XCTUnwrap(shown.last).answer(.alertFirstButtonReturn)
+                await waitForCondition("Server credential prompt opened (\(kind))") {
+                    presentation.serverCredentialPrompt.request != nil
+                }
 
-            shown.last?.answer(.alertFirstButtonReturn)
-            for _ in 0..<200 where presentation.serverCredentialPrompt.request == nil {
-                try await Task.sleep(for: .milliseconds(10))
+                switch (kind, presentation.serverCredentialPrompt.request?.form) {
+                case (.webDAV, .webDAV?), (.ftp, .ftp?): break
+                default: XCTFail("Reconnect from the sync alert opens the \(kind) form")
+                }
+                XCTAssertTrue(presentation.isCloudReconnectInFlight)
+                presentation.serverCredentialPrompt.finish(connected: false)
+                await waitForCondition("Reconnect flow settled (\(kind))") { !presentation.isCloudReconnectInFlight }
+                XCTAssertTrue(database.cloudSyncNeedsReconnect, "Cancelling the form leaves Reconnect on the card")
+                alerts.invalidate()
+                database.lock()
+                XCTAssertFalse(database.cloudSyncNeedsReconnect, "A lock forgets the refusal")
+            } catch {
+                DatabaseListStore.clearAll()
+                await resetCredentialIdentityStoreState()
+                throw error
             }
-
-            switch (kind, presentation.serverCredentialPrompt.request?.form) {
-            case (.webDAV, .webDAV?), (.ftp, .ftp?): break
-            default: XCTFail("Reconnect from the sync alert opens the \(kind) form")
-            }
-            XCTAssertTrue(presentation.isCloudReconnectInFlight)
-            presentation.serverCredentialPrompt.finish(connected: false)
-            for _ in 0..<3 { await Task { @MainActor in }.value }
-            XCTAssertFalse(presentation.isCloudReconnectInFlight)
-            XCTAssertTrue(database.cloudSyncNeedsReconnect, "Cancelling the form leaves Reconnect on the card")
-            alerts.invalidate()
-            database.lock()
-            XCTAssertFalse(database.cloudSyncNeedsReconnect, "A lock forgets the refusal")
         }
         DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
     }
 
     private actor SignInGate {
@@ -774,9 +840,10 @@ final class MacWorkspacePresentationTests: XCTestCase {
 
     func testResetClosesAnOpenReconnectForm() async {
         let presentation = MacWorkspacePresentation()
+        defer { presentation.serverCredentialPrompt.finish(connected: false) }
         let form = MacServerCredentialForm.ftp(FTPConnectViewModel(connector: FTPCloudProvider()))
         let answer = Task { await presentation.serverCredentialPrompt.present(form) }
-        while presentation.serverCredentialPrompt.request == nil { await Task.yield() }
+        await waitForCondition("Reconnect prompt presented") { presentation.serverCredentialPrompt.request != nil }
 
         presentation.reset()
 

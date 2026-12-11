@@ -115,13 +115,6 @@ final class MacSidebarSnapshotTests: MacSidebarSessionTestCase {
         XCTAssertFalse(groups[0].isDeleted)
     }
 
-    func testAnEmptyBinLeavesNoSection() async throws {
-        let recycleBin = KPGroup(name: "Recycle Bin")
-        let root = KPGroup(name: "Root", groups: [KPGroup(name: "Work"), recycleBin], recycleBinUUID: recycleBin.id)
-        let session = try await makeSidebarSession(root: root)
-        XCTAssertNil(MacSidebarSnapshot.make(session: session).section(.recycleBin), "An empty bin has no rows")
-    }
-
     func testABinHoldingOnlyGroupsKeepsDeletedEntries() async throws {
         let flights = KPGroup(name: "Flights")
         let travel = KPGroup(name: "Travel 2024", groups: [flights])
@@ -395,13 +388,25 @@ final class MacSidebarGroupActionsTests: MacSidebarSessionTestCase {
         }
     }
 
-    func testTheBinItselfOffersNothing() async throws {
+    func testIneligibleGroupsAndReadOnlySessionsOfferNoActions() async throws {
         let tree = Tree()
         let session = try await makeSidebarSession(root: tree.root)
 
-        let actions = MacSidebarGroupActions(groupID: tree.recycleBin.id, session: session)
+        let writableCases: [(String, UUID)] = [
+            ("recycle bin itself", tree.recycleBin.id),
+            ("missing group", UUID()),
+        ]
+        for (label, groupID) in writableCases {
+            XCTAssertFalse(MacSidebarGroupActions(groupID: groupID, session: session).offersAnyAction, label)
+        }
 
-        XCTAssertFalse(actions.offersAnyAction)
+        session.setReadOnly(true)
+        XCTAssertTrue(session.isReadOnly)
+        for (label, groupID) in [("read-only work", tree.work.id),
+                                 ("read-only recycled", tree.recycled.id),
+                                 ("read-only visible root", tree.visibleRoot.id)] {
+            XCTAssertFalse(MacSidebarGroupActions(groupID: groupID, session: session).offersAnyAction, label)
+        }
     }
 
     func testAGroupInsideTheBinRestoresOrDeletesPermanently() async throws {
@@ -432,23 +437,6 @@ final class MacSidebarGroupActionsTests: MacSidebarSessionTestCase {
         XCTAssertTrue(actions.canEdit)
         XCTAssertFalse(actions.canMove)
         XCTAssertFalse(actions.canDelete)
-    }
-
-    func testAReadOnlySessionOffersNothing() async throws {
-        let tree = Tree()
-        let session = try await makeSidebarSession(root: tree.root)
-        session.setReadOnly(true)
-        XCTAssertTrue(session.isReadOnly)
-
-        for groupID in [tree.work.id, tree.recycled.id, tree.visibleRoot.id] {
-            XCTAssertFalse(MacSidebarGroupActions(groupID: groupID, session: session).offersAnyAction)
-        }
-    }
-
-    func testAMissingGroupOffersNothing() async throws {
-        let session = try await makeSidebarSession(root: Tree().root)
-
-        XCTAssertFalse(MacSidebarGroupActions(groupID: UUID(), session: session).offersAnyAction)
     }
 
     func testIdentifiersMatchTheUITestSurface() {

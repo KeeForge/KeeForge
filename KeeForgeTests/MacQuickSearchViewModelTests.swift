@@ -90,15 +90,15 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         XCTAssertNil(model.resultCountText(for: model.results))
 
         model.query = "Twitter"
-        XCTAssertEqual(model.resultCountText(for: model.results), "1 result")
+        XCTAssertEqual(model.resultCountText(for: model.results), String(localized: "\(1) results"))
 
         model.query = ".com"
         let results = model.results
         XCTAssertGreaterThan(results.count, 1)
-        XCTAssertEqual(model.resultCountText(for: results), "\(results.count) results")
+        XCTAssertEqual(model.resultCountText(for: results), String(localized: "\(results.count) results"))
 
         model.query = "no entry has this"
-        XCTAssertEqual(model.resultCountText(for: model.results), "0 results")
+        XCTAssertEqual(model.resultCountText(for: model.results), String(localized: "\(0) results"))
     }
 
     func testTheLockedStateAsksToUnlockTheFocusedDatabaseByName() throws {
@@ -107,7 +107,10 @@ final class MacQuickSearchViewModelTests: XCTestCase {
 
         guard case .locked(let name) = model.content else { return XCTFail("Expected the locked state") }
         XCTAssertEqual(name, session.databaseReference.displayName)
-        XCTAssertEqual(MacQuickSearchViewModel.lockedTitle(databaseName: name), "Unlock Work to search it")
+        XCTAssertEqual(
+            MacQuickSearchViewModel.lockedTitle(databaseName: name),
+            String(localized: "Unlock \("Work") to search it")
+        )
     }
 
     func testTheRowSubtitleJoinsTheUsernameAndTheWebsiteHost() async throws {
@@ -426,6 +429,7 @@ final class MacQuickSearchViewModelTests: XCTestCase {
     func testTheKeptSearchLeavesMemoryWhenTheRetentionEnds() async throws {
         open(try await makeUnlockedSession())
         let timer = RetentionTimer()
+        defer { timer.end() }
         let model = makeModel(retentionTimer: timer)
         model.query = ".com"
         model.perform(.moveDown)
@@ -444,14 +448,17 @@ final class MacQuickSearchViewModelTests: XCTestCase {
     func testReopeningEndsTheRetentionTimer() async throws {
         open(try await makeUnlockedSession())
         let timer = RetentionTimer()
+        defer { timer.end() }
         let model = makeModel(retentionTimer: timer)
         model.query = ".com"
 
         model.panelDidHide()
         await timer.waitUntilStarted()
         model.prepareForPresentation()
+        await timer.waitUntilCancelled()
+        XCTAssertEqual(timer.cancelledCount, 1, "Reopening must cancel the retention timer itself")
         timer.end()
-        await settle { false }
+        await Task.yield()
 
         XCTAssertEqual(model.query, ".com", "The search the panel reopened on stays while it is shown")
     }
@@ -480,34 +487,35 @@ final class MacQuickSearchViewModelTests: XCTestCase {
         XCTAssertEqual(abortedCopies, 0)
     }
 
-    func testTheDeviceOwnerGateSkipsThePromptInsideTheGracePeriod() async {
-        let harness = SecretAccessGateHarness(gracePeriod: .fiveMinutes)
-        harness.gate.noteSuccessfulAuthentication()
+    func testTheDeviceOwnerGateHonorsGracePeriodAlwaysAskAndDeclinedPrompts() async {
+        struct Row {
+            let name: String
+            let gracePeriod: SettingsService.AuthenticationGracePeriod
+            let preAuthenticated: Bool
+            let promptSucceeds: Bool
+            let expectedAuthorized: Bool
+            let expectedPrompts: Int
+        }
 
-        let isAuthorized = await MacQuickSearchViewModel.deviceOwnerGate(harness.gate)
+        let rows = [
+            Row(name: "warm grace period", gracePeriod: .fiveMinutes, preAuthenticated: true, promptSucceeds: true,
+                expectedAuthorized: true, expectedPrompts: 0),
+            Row(name: "always ask", gracePeriod: .alwaysAsk, preAuthenticated: true, promptSucceeds: true,
+                expectedAuthorized: true, expectedPrompts: 1),
+            Row(name: "declined prompt", gracePeriod: .fiveMinutes, preAuthenticated: false, promptSucceeds: false,
+                expectedAuthorized: false, expectedPrompts: 1),
+        ]
 
-        XCTAssertTrue(isAuthorized)
-        XCTAssertTrue(harness.promptReasons.isEmpty)
-    }
+        for row in rows {
+            let harness = SecretAccessGateHarness(gracePeriod: row.gracePeriod)
+            if row.preAuthenticated { harness.gate.noteSuccessfulAuthentication() }
+            harness.promptSucceeds = row.promptSucceeds
 
-    func testTheDeviceOwnerGatePromptsOutsideTheGracePeriod() async {
-        let harness = SecretAccessGateHarness(gracePeriod: .alwaysAsk)
-        harness.gate.noteSuccessfulAuthentication()
+            let isAuthorized = await MacQuickSearchViewModel.deviceOwnerGate(harness.gate)
 
-        let isAuthorized = await MacQuickSearchViewModel.deviceOwnerGate(harness.gate)
-
-        XCTAssertTrue(isAuthorized)
-        XCTAssertEqual(harness.promptReasons.count, 1)
-    }
-
-    func testTheDeviceOwnerGateRefusesADeclinedPrompt() async {
-        let harness = SecretAccessGateHarness(gracePeriod: .fiveMinutes)
-        harness.promptSucceeds = false
-
-        let isAuthorized = await MacQuickSearchViewModel.deviceOwnerGate(harness.gate)
-
-        XCTAssertFalse(isAuthorized)
-        XCTAssertEqual(harness.promptReasons.count, 1)
+            XCTAssertEqual(isAuthorized, row.expectedAuthorized, row.name)
+            XCTAssertEqual(harness.promptReasons.count, row.expectedPrompts, row.name)
+        }
     }
 
     func testDeclinedAuthenticationCopiesNothingAndHandsFocusBack() async throws {
@@ -1082,19 +1090,47 @@ final class MacQuickSearchViewModelTests: XCTestCase {
     }
 }
 
-/// Stands in for the retention sleep: it ends only when the test says so.
+/// Stands in for the retention sleep: it ends only when the test says so or when cancelled.
 @MainActor
 private final class RetentionTimer {
     private(set) var durations: [Duration] = []
+    private(set) var cancelledCount = 0
     private var sleepers: [CheckedContinuation<Void, Never>] = []
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var cancelWaiters: [CheckedContinuation<Void, Never>] = []
 
     func sleep(_ duration: Duration) async {
-        durations.append(duration)
-        await withCheckedContinuation { sleepers.append($0) }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                durations.append(duration)
+                sleepers.append(continuation)
+                let waiters = startWaiters
+                startWaiters = []
+                waiters.forEach { $0.resume() }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.recordCancellation()
+            }
+        }
+    }
+
+    private func recordCancellation() {
+        cancelledCount += 1
+        let waiters = cancelWaiters
+        cancelWaiters = []
+        waiters.forEach { $0.resume() }
+        end()
     }
 
     func waitUntilStarted() async {
-        for _ in 0..<50 where sleepers.isEmpty { await Task.yield() }
+        guard durations.isEmpty else { return }
+        await withCheckedContinuation { startWaiters.append($0) }
+    }
+
+    func waitUntilCancelled() async {
+        guard cancelledCount == 0 else { return }
+        await withCheckedContinuation { cancelWaiters.append($0) }
     }
 
     func end() {

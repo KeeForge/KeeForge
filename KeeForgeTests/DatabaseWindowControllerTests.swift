@@ -419,8 +419,22 @@ final class DatabaseWindowControllerTests: XCTestCase {
 
         editor.form.notes = "Saved with File ▸ Save"
         XCTAssertTrue(controller.validateMenuItem(item("saveDatabase:")))
+        let editorClosed = expectation(description: "Inline editor closed after File ▸ Save")
+        @MainActor final class ClosureObserver {
+            func watch(_ presentation: MacWorkspacePresentation, closed: XCTestExpectation) {
+                if presentation.entryEditor == nil {
+                    closed.fulfill()
+                    return
+                }
+                withObservationTracking { _ = presentation.entryEditor } onChange: {
+                    Task { @MainActor in self.watch(presentation, closed: closed) }
+                }
+            }
+        }
+        let observer = ClosureObserver()
+        observer.watch(presentation, closed: editorClosed)
         controller.saveDatabase(nil)
-        for _ in 0..<200 where presentation.entryEditor != nil { await Task.yield() }
+        await fulfillment(of: [editorClosed], timeout: 5)
         XCTAssertNil(presentation.entryEditor)
         XCTAssertEqual(session.entry(withID: entry.id)?.notes, "Saved with File ▸ Save")
         XCTAssertFalse(session.isDirty, "The editor's save writes the database")

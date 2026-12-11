@@ -10,6 +10,11 @@ final class MacPendingUploadDiscardTests: XCTestCase {
     private var shown: [(alert: NSAlert, answer: @MainActor (NSApplication.ModalResponse) -> Void)] = []
     private var reference: DatabaseReference?
 
+    override func setUp() async throws {
+        try await super.setUp()
+        await resetCredentialIdentityStoreState()
+    }
+
     override func tearDown() async throws {
         if let reference {
             for marker in PendingUploadQueue.listMarkers(for: reference.id) { _ = try? PendingUploadQueue.dropIfUnchanged(marker) }
@@ -17,12 +22,23 @@ final class MacPendingUploadDiscardTests: XCTestCase {
             try? FileManager.default.removeItem(at: DatabaseListStore.databaseBackupDirectoryURL(for: reference))
             DatabaseListStore.remove(id: reference.id)
         }
+        await resetCredentialIdentityStoreState()
         try await super.tearDown()
     }
 
     func testDiscardBacksUpDropsTheMarkerAndHoldsOffMergeAndASecondDiscardWhileItRuns() async throws {
         let payload = Data("autofill-payload".utf8)
         let (session, presentation, alerts) = try await open(cache: payload, status: .downloaded)
+        let gate = SaveGate()
+        defer { Task { await gate.open() } }
+        let finished = expectation(description: "Discard finished")
+        let realDiscard = presentation.pendingUploads.discardConflicts
+        presentation.pendingUploads.discardConflicts = { databaseID in
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+            await realDiscard(databaseID)
+            finished.fulfill()
+        }
         let commands = MacWorkspaceCommands(session: session, presentation: presentation)
         XCTAssertTrue(session.hasPendingUploadConflict)
         XCTAssertFalse(session.holdsPendingUploadPayload, "The window opened the cloud copy, not the AutoFill save")
@@ -32,14 +48,17 @@ final class MacPendingUploadDiscardTests: XCTestCase {
         alerts.requestDiscardPendingUpload()
         await settle()
         XCTAssertEqual(alerts.presented?.kind, .discardPendingUpload)
-        shown.last?.answer(.alertFirstButtonReturn)
+        try XCTUnwrap(shown.last).answer(.alertFirstButtonReturn)
+        await gate.waitUntilStarted()
         XCTAssertFalse(commands.canDiscardPendingUpload, "No second discard while one runs")
         XCTAssertEqual(mergeNotice(session, presentation)?.isActionEnabled, false, "Merge Changes waits for the discard")
         alerts.requestDiscardPendingUpload()
         await settle()
         XCTAssertNil(alerts.presented)
 
-        try await waitUntil { session.hasPendingUploadConflict == false }
+        await gate.open()
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertFalse(session.hasPendingUploadConflict)
         XCTAssertTrue(PendingUploadQueue.listMarkers(for: session.databaseReference.id).isEmpty)
         XCTAssertEqual(backups(for: session.databaseReference), [payload], "The AutoFill save is kept as a backup")
         XCTAssertNil(mergeNotice(session, presentation))
@@ -146,13 +165,6 @@ final class MacPendingUploadDiscardTests: XCTestCase {
 
     private func settle() async {
         for _ in 0..<3 { await Task { @MainActor in }.value }
-    }
-
-    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0..<300 where condition() == false {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertTrue(condition())
     }
 }
 #endif

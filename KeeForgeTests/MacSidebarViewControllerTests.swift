@@ -837,8 +837,10 @@ final class MacSidebarViewControllerTests: MacSidebarSessionTestCase {
     func testEntriesDropOnlyOntoGroupRowsAndMoveWithASave() async throws {
         let tree = Tree()
         let saves = SaveCallCounter()
+        let saveEntered = expectation(description: "Drop triggered a save")
         let (controller, session, presentation) = try await makeController(tree, save: { _, _, _, hash, _, _, _ in
             await saves.increment()
+            saveEntered.fulfill()
             return .saved(newSHA512: hash)
         })
         let outline = controller.outlineView
@@ -867,9 +869,25 @@ final class MacSidebarViewControllerTests: MacSidebarSessionTestCase {
         XCTAssertTrue(controller.outlineView(outline, acceptDrop: drag, item: controller.item(for: .group(tree.family.id)),
                                              childIndex: NSOutlineViewDropOnItemIndex))
         XCTAssertEqual(session.parentGroupID(forEntryID: tree.ssh.id), tree.family.id)
-        for _ in 0..<200 where session.isDirty || session.isSaving {
-            try await Task.sleep(for: .milliseconds(10))
+        await fulfillment(of: [saveEntered], timeout: 5)
+        let settledClean = expectation(description: "Session settled clean after drop save")
+        @MainActor final class CleanObserver {
+            func watch(_ session: DatabaseViewModel, clean: XCTestExpectation) {
+                if !session.isDirty && !session.isSaving {
+                    clean.fulfill()
+                    return
+                }
+                withObservationTracking {
+                    _ = session.isDirty
+                    _ = session.isSaving
+                } onChange: {
+                    Task { @MainActor in self.watch(session, clean: clean) }
+                }
+            }
         }
+        let observer = CleanObserver()
+        observer.watch(session, clean: settledClean)
+        await fulfillment(of: [settledClean], timeout: 5)
         let saveCount = await saves.value
         XCTAssertEqual(saveCount, 1)
         XCTAssertFalse(session.isDirty)
