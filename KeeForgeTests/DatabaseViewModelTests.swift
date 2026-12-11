@@ -7067,9 +7067,19 @@ final class DatabaseViewModelTests: XCTestCase {
             pending.forEach { $0.resume() }
         }
 
-        func waitUntilClosed() async {
+        /// Fails the test instead of hanging when the window never closes.
+        func waitUntilClosed(file: StaticString = #filePath, line: UInt = #line) async {
             guard value == 0 else { return }
+            let deadline = Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                guard value == 0, !waiters.isEmpty else { return }
+                XCTFail("The window never closed", file: file, line: line)
+                let pending = waiters
+                waiters.removeAll()
+                pending.forEach { $0.resume() }
+            }
             await withCheckedContinuation { waiters.append($0) }
+            deadline.cancel()
         }
     }
 
