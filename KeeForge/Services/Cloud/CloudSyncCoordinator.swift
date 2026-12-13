@@ -140,11 +140,9 @@ enum CloudSyncCoordinator {
         if !pending.isEmpty {
             let snapshot = try await CloudDatabaseSaver.downloadRemoteSnapshot(provider: provider, metadata: metadata, progress: progress)
             updatedReference.updateCloudSyncMetadata { learned in
-                if let observed = snapshot.metadata {
-                    learned.remoteContentHash = observed.contentHash
-                    learned.remoteModifiedAt = observed.modifiedDate
-                    learned.remoteRev = observed.rev
-                }
+                learned.remoteContentHash = snapshot.metadata?.contentHash
+                learned.remoteModifiedAt = snapshot.metadata?.modifiedDate
+                learned.remoteRev = snapshot.metadata?.rev
                 learned.lastSyncedAt = nil
             }
             return CloudSyncResolution(reference: updatedReference, localURL: cacheURL, data: snapshot.data,
@@ -169,11 +167,8 @@ enum CloudSyncCoordinator {
             )
             let needsDownload = remoteMetadata.requiresDownload(comparedTo: metadata, cacheExists: cacheExists)
 
-            // Prefer the metadata the download reported: it describes the
-            // bytes now in the cache, not the head from before the transfer
-            // (see `CloudProvider.download`). nil means the provider cannot
-            // say, so the pre-download reading stands.
-            var syncedMetadata = remoteMetadata
+            // Only download metadata can identify the bytes read during transfer.
+            var syncedMetadata: CloudFileMetadata? = remoteMetadata
             var downloadedData: Data?
             if needsDownload {
                 // Overlapping sync-downs would pin one inode and fail each other's publish.
@@ -199,16 +194,14 @@ enum CloudSyncCoordinator {
                     throw error
                 }
                 await cacheDownloadLock.release(cacheKey, publishedCacheID: copy.cacheID)
-                if let downloadedMetadata = copy.metadata {
-                    syncedMetadata = downloadedMetadata
-                }
+                syncedMetadata = copy.metadata
                 downloadedData = copy.data
             }
 
             updatedReference.updateCloudSyncMetadata { cloudMetadata in
-                cloudMetadata.remoteContentHash = syncedMetadata.contentHash
-                cloudMetadata.remoteModifiedAt = syncedMetadata.modifiedDate
-                cloudMetadata.remoteRev = syncedMetadata.rev
+                cloudMetadata.remoteContentHash = syncedMetadata?.contentHash
+                cloudMetadata.remoteModifiedAt = syncedMetadata?.modifiedDate
+                cloudMetadata.remoteRev = syncedMetadata?.rev
                 cloudMetadata.lastSyncedAt = PendingUploadQueue.listMarkers(for: reference.id).isEmpty ? .now : nil
                 cloudMetadata.lastSyncIssue = nil
             }

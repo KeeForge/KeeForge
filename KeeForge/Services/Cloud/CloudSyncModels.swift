@@ -130,11 +130,7 @@ struct CloudFileMetadata: Equatable, Sendable {
             return rev != cachedRev
         }
 
-        guard let cachedModifiedAt = cached.remoteModifiedAt else {
-            return true
-        }
-
-        return modifiedDate != cachedModifiedAt
+        return true
     }
 }
 
