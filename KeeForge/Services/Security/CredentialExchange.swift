@@ -22,17 +22,17 @@ enum CredentialExchange {
         batch(from: try await ASCredentialImportManager().importCredentials(token: token))
     }
 
-    /// Shows the system's export flow, then hands over what `passkeys` returns.
-    /// `passkeys` runs only after the user picked the destination app; when it
+    /// Shows the system's export flow, then hands over what `entries` returns.
+    /// `entries` runs only after the user picked the destination app; when it
     /// throws, nothing is handed over.
     @MainActor
     static func export(
         from anchor: ASPresentationAnchor,
-        passkeys: @MainActor () async throws -> [ExchangedPasskey]
+        entries: @MainActor () async throws -> [ExportedEntry]
     ) async throws {
         let manager = ASCredentialExportManager(presentationAnchor: anchor)
         let options = try await manager.requestExport()
-        let exported = try await passkeys()
+        let exported = try await entries()
         try await manager.exportCredentials(exportedData(exported, formatVersion: options.formatVersion))
     }
 
@@ -123,28 +123,24 @@ enum CredentialExchange {
         )
     }
 
-    /// One account holding one item per passkey. Account and item IDs are
+    /// One account holding one item per entry. Account and item IDs are
     /// random and every date is the export's, so an export says nothing about
     /// the database it came from.
     static func exportedData(
-        _ passkeys: [ExchangedPasskey],
+        _ entries: [ExportedEntry],
         formatVersion: ASExportedCredentialData.FormatVersion,
         timestamp: Date = .now
     ) -> ASExportedCredentialData {
-        let items = passkeys.map { passkey in
-            ASImportableItem(
+        let items = entries.map { entry in
+            let urls = entry.item.urls.compactMap { URL(string: $0, encodingInvalidCharacters: false) }
+            return ASImportableItem(
                 id: randomIdentifier(),
                 created: timestamp,
                 lastModified: timestamp,
-                title: passkey.itemTitle,
-                credentials: [.passkey(ASImportableCredential.Passkey(
-                    credentialID: passkey.credentialID,
-                    relyingPartyIdentifier: passkey.relyingPartyID,
-                    userName: passkey.userName,
-                    userDisplayName: passkey.userDisplayName,
-                    userHandle: passkey.userHandle,
-                    key: passkey.privateKey
-                ))]
+                title: entry.item.title,
+                scope: urls.isEmpty ? nil : ASImportableCredentialScope(urls: urls),
+                credentials: credentials(of: entry),
+                tags: entry.item.tags
             )
         }
         let account = ASImportableAccount(
@@ -161,6 +157,73 @@ enum CredentialExchange {
             exporterDisplayName: exporterDisplayName,
             timestamp: timestamp
         )
+    }
+
+    /// Field types follow the Credential Exchange Format; an empty value is left out.
+    private static func credentials(of entry: ExportedEntry) -> [ASImportableCredential] {
+        func field(_ value: String, _ type: ASImportableEditableField.FieldType = .string,
+                   label: String? = nil) -> ASImportableEditableField? {
+            value.isEmpty ? nil : ASImportableEditableField(id: nil, fieldType: type, value: value, label: label)
+        }
+        func yearMonth(_ value: String) -> ASImportableEditableField? {
+            field(value, value.wholeMatch(of: /[0-9]{4}-(0[1-9]|1[0-2])/) == nil ? .string : .yearMonth)
+        }
+
+        let item = entry.item
+        var credentials: [ASImportableCredential] = item.logins.map { login in
+            .basicAuthentication(.init(userName: field(login.userName), password: field(login.password, .concealedString)))
+        }
+        if let passkey = entry.passkey {
+            credentials.append(.passkey(ASImportableCredential.Passkey(
+                credentialID: passkey.credentialID,
+                relyingPartyIdentifier: passkey.relyingPartyID,
+                userName: passkey.userName,
+                userDisplayName: passkey.userDisplayName,
+                userHandle: passkey.userHandle,
+                key: passkey.privateKey
+            )))
+        }
+        for code in item.codes {
+            guard let algorithm = algorithm(of: code) else { continue }
+            credentials.append(.totp(.init(
+                secret: code.secret,
+                period: UInt16(clamping: code.period),
+                digits: UInt16(clamping: code.digits),
+                userName: code.userName.isEmpty ? nil : code.userName,
+                algorithm: algorithm,
+                issuer: code.issuer.isEmpty ? nil : code.issuer
+            )))
+        }
+        for card in item.cards {
+            credentials.append(.creditCard(.init(
+                number: field(card.number, .concealedString),
+                fullName: field(card.holderName),
+                cardType: field(card.cardType),
+                verificationNumber: field(card.verificationNumber, .concealedString),
+                pin: field(card.pin, .concealedString),
+                expiryDate: yearMonth(card.expiry),
+                validFrom: yearMonth(card.validFrom)
+            )))
+        }
+        for note in item.notes {
+            if let content = field(note) {
+                credentials.append(.note(.init(content: content)))
+            }
+        }
+        let fields = item.fields.compactMap { field($0.value, $0.isConcealed ? .concealedString : .string, label: $0.label) }
+        if fields.isEmpty == false {
+            credentials.append(.customFields(.init(fields: fields)))
+        }
+        return credentials
+    }
+
+    private static func algorithm(of code: ExchangedItem.VerificationCode) -> ASImportableCredential.TOTP.Algorithm? {
+        switch code.algorithm {
+        case .sha1: .sha1
+        case .sha256: .sha256
+        case .sha512: .sha512
+        case nil: nil
+        }
     }
 
     /// Compared with an empty value, so a kind of state a later system adds

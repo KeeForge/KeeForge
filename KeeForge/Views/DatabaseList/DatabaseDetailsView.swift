@@ -614,8 +614,8 @@ struct DatabaseDetailsView: View {
                 }
                 .disabled(isReadOnly)
                 .accessibilityIdentifier("database-details.import-passwords")
-                if PasskeyExportViewModel.isAvailable {
-                    PasskeyExportRow(session: sessionViewModel)
+                if CredentialExportViewModel.isAvailable {
+                    CredentialExportRow(session: sessionViewModel)
                 }
             }
         }

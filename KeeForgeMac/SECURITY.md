@@ -234,12 +234,19 @@ passwords are skipped and listed. Likely duplicates are skipped unless the user
 keeps them, and Wi-Fi networks, SSH keys and other kinds are only counted. The
 preview, with its private keys and passwords, is discarded on import, close,
 lock, or a change of database. File ▸
-Export Passkeys… is enabled only for an unlocked window with passkeys and no
-sheet or inline editor. It confirms in a window alert, then asks for Touch ID or
-the Mac password on every export, whatever the grace period, and decrypts the
+Export to Another App… is enabled only for an unlocked window with something to
+export and no sheet or inline editor. On macOS 26.4 it exports every entry
+outside the recycle bin, never history or attachments: user name, password,
+websites, verification code, notes, card and custom fields, concealed where
+KeeForge protects them, and its passkey; before 26.4 only passkeys. Entries
+with a field reference are skipped and counted rather than resolved, so nothing
+from another entry or the recycle bin leaves with them. It confirms in a window
+alert that names what leaves, then asks for Touch ID or the Mac password on
+every export, whatever the grace period, and decrypts passwords, codes and
 private keys only after the user picks the receiving app in the system sheet; a
-lock or database change before then hands nothing over. Apart from these
-passkeys, which leave for the app the user picks, there is no plaintext export.
+lock or database change before then hands nothing over. Apart from this export,
+whose plaintext the system hands to the app the user picks, there is no
+plaintext export.
 
 ## Lock and unlock lifecycle
 

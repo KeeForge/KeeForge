@@ -195,38 +195,24 @@ enum PasskeyImport {
 }
 
 enum PasskeyExport {
-    struct Payload: Sendable {
-        let passkeys: [ExchangedPasskey]
-        /// Passkey entries whose stored fields or key could not be read.
-        let unreadableCount: Int
-    }
-
-    /// Decrypts each entry's private key only to re-encode it as PKCS#8 DER,
-    /// the form the exchange format carries. Run off the main actor.
-    static func payload(from entries: [KPEntry], sessionKey: SymmetricKey) -> Payload {
-        var passkeys: [ExchangedPasskey] = []
-        var unreadableCount = 0
-        for entry in entries {
-            guard let passkey = entry.passkeyCredential,
-                  let credentialID = passkey.credentialIDData, credentialID.isEmpty == false,
-                  let userHandle = passkey.userHandleData, userHandle.isEmpty == false,
-                  let pem = try? passkey.privateKeyPEM(using: sessionKey),
-                  let privateKey = try? PasskeyCrypto.privateKey(fromPEM: pem)
-            else {
-                unreadableCount += 1
-                continue
-            }
-            let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            passkeys.append(ExchangedPasskey(
-                itemTitle: title.isEmpty ? passkey.relyingParty : title,
-                relyingPartyID: passkey.relyingParty,
-                userName: passkey.username,
-                userDisplayName: passkey.username,
-                credentialID: credentialID,
-                userHandle: userHandle,
-                privateKey: privateKey.derRepresentation
-            ))
-        }
-        return Payload(passkeys: passkeys, unreadableCount: unreadableCount)
+    /// The entry's passkey with its private key re-encoded as PKCS#8 DER, the
+    /// form the exchange format carries; nil when its fields or key cannot be read.
+    static func passkey(from entry: KPEntry, sessionKey: SymmetricKey) -> ExchangedPasskey? {
+        guard let passkey = entry.passkeyCredential,
+              let credentialID = passkey.credentialIDData, credentialID.isEmpty == false,
+              let userHandle = passkey.userHandleData, userHandle.isEmpty == false,
+              let pem = try? passkey.privateKeyPEM(using: sessionKey),
+              let privateKey = try? PasskeyCrypto.privateKey(fromPEM: pem)
+        else { return nil }
+        let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ExchangedPasskey(
+            itemTitle: title.isEmpty ? passkey.relyingParty : title,
+            relyingPartyID: passkey.relyingParty,
+            userName: passkey.username,
+            userDisplayName: passkey.username,
+            credentialID: credentialID,
+            userHandle: userHandle,
+            privateKey: privateKey.derRepresentation
+        )
     }
 }
