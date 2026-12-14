@@ -309,7 +309,7 @@ final class MacWorkspaceCommandsTests: XCTestCase {
             credentialID: Data([1, 2, 3]), userHandle: Data([4, 5]),
             privateKey: P256.Signing.PrivateKey().derRepresentation
         )
-        let batch = ExchangedPasskeyBatch(sourceName: "Other App", passkeys: [passkey], otherCredentialCount: 0)
+        let batch = ExchangedCredentialBatch(sourceName: "Other App", passkeys: [passkey], items: [], otherCredentialCount: 0)
         let drafts = PasskeyImport.preview(of: batch, existing: []).items.map(\.draft)
         session.draft = try XCTUnwrap(session.draft).creatingEntries(drafts, inGroup: tree.work.id)
         XCTAssertEqual(session.passkeyEntries.count, 1)

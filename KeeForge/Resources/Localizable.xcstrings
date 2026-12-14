@@ -20017,6 +20017,58 @@
         }
       }
     },
+    "Contains characters a database can’t store" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enthält Zeichen, die eine Datenbank nicht speichern kann"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contiene caracteres que una base de datos no puede guardar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contient des caractères qu'une base de données ne peut pas stocker"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contiene caratteri che un database non può memorizzare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースに保存できない文字が含まれています"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Содержит символы, которые нельзя сохранить в базе данных"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含数据库无法存储的字符"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含資料庫無法儲存的字元"
+          }
+        }
+      }
+    },
     "Contains extension data, such as PRF" : {
       "localizations" : {
         "de" : {
@@ -39254,6 +39306,58 @@
         }
       }
     },
+    "Holds more than one password, verification code or card" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enthält mehr als ein Passwort, einen Bestätigungscode oder eine Karte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contiene más de una contraseña, código de verificación o tarjeta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contient plusieurs mots de passe, codes de vérification ou cartes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contiene più di una password, un codice di verifica o una carta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワード、確認コード、カードのいずれかが複数含まれています"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Содержит больше одного пароля, кода проверки или карты"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含多个密码、验证码或卡片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含多個密碼、驗證碼或卡片"
+          }
+        }
+      }
+    },
     "HTTP sends your username, password and database unencrypted, so use it only on a local network you trust." : {
       "localizations" : {
         "de" : {
@@ -39890,6 +39994,58 @@
         }
       }
     },
+    "Import Expired" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import abgelaufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La importación caducó"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importation expirée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importazione scaduta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込みの有効期限が切れました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Срок импорта истёк"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入已过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入已過期"
+          }
+        }
+      }
+    },
     "Import Finished" : {
       "localizations" : {
         "de" : {
@@ -40046,54 +40202,54 @@
         }
       }
     },
-    "Import Passkeys" : {
+    "Import Items" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Passkeys importieren"
+            "value" : "Objekte importieren"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importar llaves de acceso"
+            "value" : "Importar elementos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer des clés d'accès"
+            "value" : "Importer des éléments"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importa passkey"
+            "value" : "Importa elementi"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスキーを読み込む"
+            "value" : "項目を読み込む"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Импорт ключей входа"
+            "value" : "Импорт элементов"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导入通行密钥"
+            "value" : "导入项目"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "匯入通行金鑰"
+            "value" : "匯入項目"
           }
         }
       }
@@ -40306,54 +40462,54 @@
         }
       }
     },
-    "Imported passkeys are added as new entries. Existing entries are not changed." : {
+    "Imported items are added as new entries. Existing entries are not changed." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importierte Passkeys werden als neue Einträge hinzugefügt. Bestehende Einträge werden nicht geändert."
+            "value" : "Importierte Objekte werden als neue Einträge hinzugefügt. Bestehende Einträge werden nicht geändert."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las llaves de acceso importadas se añaden como entradas nuevas. Las entradas existentes no se modifican."
+            "value" : "Los elementos importados se añaden como entradas nuevas. Las entradas existentes no se modifican."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les clés d'accès importées sont ajoutées comme nouvelles entrées. Les entrées existantes ne sont pas modifiées."
+            "value" : "Les éléments importés sont ajoutés comme nouvelles entrées. Les entrées existantes ne sont pas modifiées."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le passkey importate vengono aggiunte come nuove voci. Le voci esistenti non vengono modificate."
+            "value" : "Gli elementi importati vengono aggiunti come nuove voci. Le voci esistenti non vengono modificate."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "読み込んだパスキーは新しいエントリとして追加されます。既存のエントリは変更されません。"
+            "value" : "読み込んだ項目は新しいエントリとして追加されます。既存のエントリは変更されません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Импортированные ключи входа добавляются как новые записи. Существующие записи не изменяются."
+            "value" : "Импортированные элементы добавляются как новые записи. Существующие записи не изменяются."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导入的通行密钥会添加为新条目。现有条目不会被更改。"
+            "value" : "导入的项目会添加为新条目。现有条目不会被更改。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "匯入的通行金鑰會新增為新項目。現有項目不會被更改。"
+            "value" : "匯入的項目會新增為新項目。現有項目不會被更改。"
           }
         }
       }
@@ -40462,106 +40618,106 @@
         }
       }
     },
-    "Importing Passkeys" : {
+    "Importing Entries" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Passkeys werden importiert"
+            "value" : "Einträge werden importiert"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importando llaves de acceso"
+            "value" : "Importando entradas"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importation des clés d'accès"
+            "value" : "Importation des entrées"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importazione delle passkey in corso"
+            "value" : "Importazione delle voci in corso"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスキーを読み込み中"
+            "value" : "エントリを読み込み中"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Импорт ключей входа"
+            "value" : "Импорт записей"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在导入通行密钥"
+            "value" : "正在导入条目"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在匯入通行金鑰"
+            "value" : "正在匯入項目"
           }
         }
       }
     },
-    "Importing passkeys needs a newer system version. Update this device, then export the passkeys again." : {
+    "Importing from another app needs a newer system version. Update this device, then export the items again." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für den Import von Passkeys ist eine neuere Systemversion nötig. Aktualisiere dein Gerät und exportiere die Passkeys dann erneut."
+            "value" : "Für den Import aus einer anderen App ist eine neuere Systemversion nötig. Aktualisiere dein Gerät und exportiere die Objekte dann erneut."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para importar llaves de acceso se necesita una versión más reciente del sistema. Actualiza tu dispositivo y vuelve a exportar las llaves de acceso."
+            "value" : "Para importar desde otra app se necesita una versión más reciente del sistema. Actualiza tu dispositivo y vuelve a exportar los elementos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'importation de clés d'accès nécessite une version plus récente du système. Mettez à jour cet appareil, puis exportez de nouveau les clés d'accès."
+            "value" : "L'importation depuis une autre app nécessite une version plus récente du système. Mettez à jour cet appareil, puis exportez de nouveau les éléments."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per importare le passkey serve una versione più recente del sistema. Aggiorna il dispositivo, poi esporta di nuovo le passkey."
+            "value" : "Per importare da un'altra app serve una versione più recente del sistema. Aggiorna il dispositivo, poi esporta di nuovo gli elementi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスキーを読み込むには、より新しいバージョンのシステムが必要です。デバイスをアップデートしてから、もう一度パスキーを書き出してください。"
+            "value" : "ほかのアプリから読み込むには、より新しいバージョンのシステムが必要です。デバイスをアップデートしてから、もう一度項目を書き出してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для импорта ключей входа нужна более новая версия системы. Обновите устройство, затем снова экспортируйте ключи входа."
+            "value" : "Для импорта из другого приложения нужна более новая версия системы. Обновите устройство, затем снова экспортируйте элементы."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导入通行密钥需要更新版本的系统。请更新此设备，然后重新导出通行密钥。"
+            "value" : "从其他 App 导入需要更新版本的系统。请更新此设备，然后重新导出这些项目。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "匯入通行金鑰需要較新版本的系統。請更新此裝置，然後重新匯出通行金鑰。"
+            "value" : "從其他 App 匯入需要較新版本的系統。請更新此裝置，然後重新匯出這些項目。"
           }
         }
       }
@@ -41186,6 +41342,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無效的 PEM 編碼私鑰"
+          }
+        }
+      }
+    },
+    "Items That Can’t Be Imported" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht importierbare Objekte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elementos que no se pueden importar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éléments impossibles à importer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elementi che non possono essere importati"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込めない項目"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Элементы, которые нельзя импортировать"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法导入的项目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法匯入的項目"
           }
         }
       }
@@ -41994,54 +42202,54 @@
         }
       }
     },
-    "KeeForge could not read the passkeys from the other app. Export them again from that app." : {
+    "KeeForge could not read the items from the other app. Export them again from that app." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge konnte die Passkeys aus der anderen App nicht lesen. Exportiere sie erneut aus dieser App."
+            "value" : "KeeForge konnte die Objekte aus der anderen App nicht lesen. Exportiere sie erneut aus dieser App."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge no pudo leer las llaves de acceso de la otra app. Vuelve a exportarlas desde esa app."
+            "value" : "KeeForge no pudo leer los elementos de la otra app. Vuelve a exportarlos desde esa app."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge n'a pas pu lire les clés d'accès de l'autre app. Exportez-les de nouveau depuis cette app."
+            "value" : "KeeForge n'a pas pu lire les éléments de l'autre app. Exportez-les de nouveau depuis cette app."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge non è riuscito a leggere le passkey dall'altra app. Esportale di nuovo da quell'app."
+            "value" : "KeeForge non è riuscito a leggere gli elementi dall'altra app. Esportali di nuovo da quell'app."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge はもう一方のアプリからパスキーを読み取れませんでした。そのアプリからもう一度書き出してください。"
+            "value" : "KeeForge はもう一方のアプリから項目を読み取れませんでした。そのアプリからもう一度書き出してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge не удалось прочитать ключи входа из другого приложения. Экспортируйте их снова из этого приложения."
+            "value" : "KeeForge не удалось прочитать элементы из другого приложения. Экспортируйте их снова из этого приложения."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 无法读取来自其他 App 的通行密钥。请从该 App 重新导出。"
+            "value" : "KeeForge 无法读取来自其他 App 的项目。请从该 App 重新导出。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 無法讀取來自其他 App 的通行金鑰。請從該 App 重新匯出。"
+            "value" : "KeeForge 無法讀取來自其他 App 的項目。請從該 App 重新匯出。"
           }
         }
       }
@@ -43508,54 +43716,54 @@
         }
       }
     },
-    "KeeForge imports only passkeys. The export’s passwords, verification codes and other items are not imported." : {
+    "KeeForge imports passwords, verification codes, notes, custom fields, credit cards and passkeys. The export’s other items, such as Wi-Fi networks and SSH keys, are not imported." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge importiert nur Passkeys. Passwörter, Bestätigungscodes und andere Objekte aus dem Export werden nicht importiert."
+            "value" : "KeeForge importiert Passwörter, Bestätigungscodes, Notizen, benutzerdefinierte Felder, Kreditkarten und Passkeys. Andere Objekte aus dem Export, etwa WLAN-Netzwerke und SSH-Schlüssel, werden nicht importiert."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge solo importa llaves de acceso. Las contraseñas, los códigos de verificación y otros elementos de la exportación no se importan."
+            "value" : "KeeForge importa contraseñas, códigos de verificación, notas, campos personalizados, tarjetas de crédito y llaves de acceso. Los demás elementos de la exportación, como las redes Wi-Fi y las claves SSH, no se importan."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge importe uniquement les clés d'accès. Les mots de passe, codes de vérification et autres éléments de l'exportation ne sont pas importés."
+            "value" : "KeeForge importe les mots de passe, codes de vérification, notes, champs personnalisés, cartes de crédit et clés d'accès. Les autres éléments de l'exportation, comme les réseaux Wi-Fi et les clés SSH, ne sont pas importés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge importa solo le passkey. Le password, i codici di verifica e gli altri elementi dell'esportazione non vengono importati."
+            "value" : "KeeForge importa password, codici di verifica, note, campi personalizzati, carte di credito e passkey. Gli altri elementi dell'esportazione, come le reti Wi-Fi e le chiavi SSH, non vengono importati."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge が読み込むのはパスキーのみです。書き出されたデータに含まれるパスワード、確認コード、その他の項目は読み込まれません。"
+            "value" : "KeeForge が読み込むのは、パスワード、確認コード、メモ、カスタムフィールド、クレジットカード、パスキーです。書き出されたデータに含まれるその他の項目（Wi-Fi ネットワークや SSH 鍵など）は読み込まれません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge импортирует только ключи входа. Пароли, коды проверки и другие элементы из экспорта не импортируются."
+            "value" : "KeeForge импортирует пароли, коды проверки, заметки, пользовательские поля, кредитные карты и ключи входа. Другие элементы из экспорта, например сети Wi-Fi и ключи SSH, не импортируются."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 仅导入通行密钥。导出内容中的密码、验证码和其他项目不会被导入。"
+            "value" : "KeeForge 会导入密码、验证码、备注、自定义字段、信用卡和通行密钥。导出内容中的其他项目（如 Wi-Fi 网络和 SSH 密钥）不会被导入。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 僅匯入通行金鑰。匯出內容中的密碼、驗證碼和其他項目不會被匯入。"
+            "value" : "KeeForge 會匯入密碼、驗證碼、備註、自訂欄位、信用卡和通行金鑰。匯出內容中的其他項目（例如 Wi-Fi 網路和 SSH 金鑰）不會被匯入。"
           }
         }
       }
@@ -57213,58 +57421,6 @@
         }
       }
     },
-    "Passkey Import Expired" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passkey-Import abgelaufen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La importación de llaves de acceso caducó"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importation des clés d'accès expirée"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importazione delle passkey scaduta"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスキーの読み込みの有効期限が切れました"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Срок импорта ключей входа истёк"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通行密钥导入已过期"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通行金鑰匯入已過期"
-          }
-        }
-      }
-    },
     "Passkey Relying Party" : {
       "localizations" : {
         "de" : {
@@ -60896,6 +61052,58 @@
         }
       }
     },
+    "Reading Export" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export wird gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyendo la exportación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture de l'exportation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lettura dell'esportazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き出したデータを読み取り中"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение экспорта"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取导出内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在讀取匯出內容"
+          }
+        }
+      }
+    },
     "Reading File" : {
       "localizations" : {
         "de" : {
@@ -60944,58 +61152,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在讀取檔案"
-          }
-        }
-      }
-    },
-    "Reading Passkeys" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passkeys werden gelesen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leyendo llaves de acceso"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lecture des clés d'accès"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lettura delle passkey"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスキーを読み取り中"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтение ключей входа"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在读取通行密钥"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在讀取通行金鑰"
           }
         }
       }
@@ -78627,6 +78783,58 @@
         }
       }
     },
+    "The items were not imported because no database was unlocked in time. Export them again from the other app." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Objekte wurden nicht importiert, weil nicht rechtzeitig eine Datenbank entsperrt wurde. Exportiere sie erneut aus der anderen App."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los elementos no se importaron porque no se desbloqueó ninguna base de datos a tiempo. Vuelve a exportarlos desde la otra app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les éléments n'ont pas été importés, car aucune base de données n'a été déverrouillée à temps. Exportez-les de nouveau depuis l'autre app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli elementi non sono stati importati perché nessun database è stato sbloccato in tempo. Esportali di nuovo dall'altra app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時間内にデータベースのロックが解除されなかったため、項目は読み込まれませんでした。もう一方のアプリからもう一度書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Элементы не импортированы, так как ни одна база данных не была вовремя разблокирована. Экспортируйте их снова из другого приложения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由于没有及时解锁数据库，这些项目未导入。请从其他 App 重新导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由於沒有及時解鎖資料庫，這些項目未匯入。請從其他 App 重新匯出。"
+          }
+        }
+      }
+    },
     "The key-file preference was not changed. The database master key is unchanged. Review Database Details before trying again." : {
       "localizations" : {
         "de" : {
@@ -79156,58 +79364,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通行金鑰未匯出。請重試，或選擇其他 App。"
-          }
-        }
-      }
-    },
-    "The passkeys were not imported because no database was unlocked in time. Export them again from the other app." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Passkeys wurden nicht importiert, weil nicht rechtzeitig eine Datenbank entsperrt wurde. Exportiere sie erneut aus der anderen App."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las llaves de acceso no se importaron porque no se desbloqueó ninguna base de datos a tiempo. Vuelve a exportarlas desde la otra app."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les clés d'accès n'ont pas été importées, car aucune base de données n'a été déverrouillée à temps. Exportez-les de nouveau depuis l'autre app."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le passkey non sono state importate perché nessun database è stato sbloccato in tempo. Esportale di nuovo dall'altra app."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "時間内にデータベースのロックが解除されなかったため、パスキーは読み込まれませんでした。もう一方のアプリからもう一度書き出してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ключи входа не импортированы, так как ни одна база данных не была вовремя разблокирована. Экспортируйте их снова из другого приложения."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由于没有及时解锁数据库，通行密钥未导入。请从其他 App 重新导出。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由於沒有及時解鎖資料庫，通行金鑰未匯入。請從其他 App 重新匯出。"
           }
         }
       }
@@ -81154,54 +81310,54 @@
         }
       }
     },
-    "There are no new passkeys to import." : {
+    "There is nothing new to import." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es gibt keine neuen Passkeys zum Importieren."
+            "value" : "Es gibt nichts Neues zum Importieren."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay llaves de acceso nuevas para importar."
+            "value" : "No hay nada nuevo para importar."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il n'y a aucune nouvelle clé d'accès à importer."
+            "value" : "Il n'y a rien de nouveau à importer."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non ci sono nuove passkey da importare."
+            "value" : "Non c'è nulla di nuovo da importare."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "読み込む新しいパスキーはありません。"
+            "value" : "読み込む新しい項目はありません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Новых ключей входа для импорта нет."
+            "value" : "Нет ничего нового для импорта."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有可导入的新通行密钥。"
+            "value" : "没有可导入的新内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有可匯入的新通行金鑰。"
+            "value" : "沒有可匯入的新內容。"
           }
         }
       }
@@ -81254,6 +81410,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此雲端帳號的儲存空間不足。"
+          }
+        }
+      }
+    },
+    "These items have the same website and user name as an entry already in this database, or as an earlier item of the export." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Objekte haben dieselbe Website und denselben Benutzernamen wie ein Eintrag, der bereits in dieser Datenbank ist, oder wie ein früheres Objekt des Exports."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos elementos tienen el mismo sitio web y nombre de usuario que una entrada que ya está en esta base de datos, o que un elemento anterior de la exportación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces éléments ont le même site web et le même nom d’utilisateur qu’une entrée déjà présente dans cette base de données, ou qu’un élément précédent de l'exportation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questi elementi hanno lo stesso sito web e lo stesso nome utente di una voce già presente in questo database o di un elemento precedente dell'esportazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの項目は、このデータベースにすでにあるエントリ、または書き出されたデータ内の前の項目と同じWebサイトとユーザ名を持っています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У этих элементов те же сайт и имя пользователя, что и у записи, уже имеющейся в этой базе данных, или у одного из предыдущих элементов экспорта."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些项目的网站和用户名与此数据库中已有的条目或导出内容中较早的项目相同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些項目的網站和使用者名稱，與此資料庫中已有的項目或匯出內容中較早的項目相同。"
           }
         }
       }
@@ -88836,58 +89044,6 @@
         }
       }
     },
-    "Unlock the database to import passkeys." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entsperre die Datenbank, um Passkeys zu importieren."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desbloquea la base de datos para importar llaves de acceso."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déverrouillez la base de données pour importer des clés d'accès."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sblocca il database per importare le passkey."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスキーを読み込むには、データベースのロックを解除してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разблокируйте базу данных, чтобы импортировать ключи входа."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请解锁数据库以导入通行密钥。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請解鎖資料庫以匯入通行金鑰。"
-          }
-        }
-      }
-    },
     "Unlock the database to import passwords." : {
       "localizations" : {
         "de" : {
@@ -88940,54 +89096,106 @@
         }
       }
     },
-    "Unlock the database you want to add the passkeys to. The import opens once it is unlocked." : {
+    "Unlock the database to import the items." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entsperre die Datenbank, zu der du die Passkeys hinzufügen möchtest. Der Import wird geöffnet, sobald sie entsperrt ist."
+            "value" : "Entsperre die Datenbank, um die Objekte zu importieren."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquea la base de datos a la que quieres añadir las llaves de acceso. La importación se abrirá cuando esté desbloqueada."
+            "value" : "Desbloquea la base de datos para importar los elementos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déverrouillez la base de données à laquelle vous voulez ajouter les clés d'accès. L'importation s'ouvre une fois qu'elle est déverrouillée."
+            "value" : "Déverrouillez la base de données pour importer les éléments."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sblocca il database a cui vuoi aggiungere le passkey. L'importazione si apre quando è sbloccato."
+            "value" : "Sblocca il database per importare gli elementi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスキーを追加するデータベースのロックを解除してください。ロックが解除されると読み込み画面が開きます。"
+            "value" : "項目を読み込むには、データベースのロックを解除してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Разблокируйте базу данных, в которую нужно добавить ключи входа. Импорт откроется после разблокировки."
+            "value" : "Разблокируйте базу данных, чтобы импортировать элементы."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请解锁要添加通行密钥的数据库。解锁后即会打开导入。"
+            "value" : "请解锁数据库以导入这些项目。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請解鎖要加入通行金鑰的資料庫。解鎖後即會開啟匯入。"
+            "value" : "請解鎖資料庫以匯入這些項目。"
+          }
+        }
+      }
+    },
+    "Unlock the database you want to add the items to. The import opens once it is unlocked." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperre die Datenbank, zu der du die Objekte hinzufügen möchtest. Der Import wird geöffnet, sobald sie entsperrt ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquea la base de datos a la que quieres añadir los elementos. La importación se abrirá cuando esté desbloqueada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouillez la base de données à laquelle vous voulez ajouter les éléments. L'importation s'ouvre une fois qu'elle est déverrouillée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sblocca il database a cui vuoi aggiungere gli elementi. L'importazione si apre quando è sbloccato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "項目を追加するデータベースのロックを解除してください。ロックが解除されると読み込み画面が開きます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разблокируйте базу данных, в которую нужно добавить элементы. Импорт откроется после разблокировки."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请解锁要添加这些项目的数据库。解锁后即会打开导入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請解鎖要加入這些項目的資料庫。解鎖後即會開啟匯入。"
           }
         }
       }
@@ -89096,54 +89304,54 @@
         }
       }
     },
-    "Unlock to Import Passkeys" : {
+    "Unlock to Import" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zum Importieren der Passkeys entsperren"
+            "value" : "Zum Importieren entsperren"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear para importar llaves de acceso"
+            "value" : "Desbloquear para importar"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déverrouiller pour importer les clés d'accès"
+            "value" : "Déverrouiller pour importer"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sblocca per importare le passkey"
+            "value" : "Sblocca per importare"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスキーを読み込むにはロックを解除"
+            "value" : "読み込むにはロックを解除"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Разблокируйте для импорта ключей входа"
+            "value" : "Разблокируйте для импорта"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解锁以导入通行密钥"
+            "value" : "解锁以导入"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解鎖以匯入通行金鑰"
+            "value" : "解鎖以匯入"
           }
         }
       }
@@ -92191,6 +92399,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已拷貝驗證碼"
+          }
+        }
+      }
+    },
+    "Verification code KeeForge can’t generate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätigungscode, den KeeForge nicht erzeugen kann"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código de verificación que KeeForge no puede generar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code de vérification que KeeForge ne peut pas générer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice di verifica che KeeForge non può generare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge で生成できない確認コード"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код проверки, который KeeForge не может создать"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法生成的验证码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法產生的驗證碼"
           }
         }
       }
