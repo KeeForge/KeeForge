@@ -259,6 +259,39 @@ final class CredentialImportViewModelTests: XCTestCase {
         XCTAssertEqual(model.summary, .init(importedCount: 1, skippedCount: 1, outcome: .saved))
     }
 
+    func testImportThroughTheSessionAddsNewEntriesAndLeavesExistingOnesAlone() async throws {
+        let key = SymmetricKey(size: .bits256)
+        var stored = KPEntry(title: "Stored", username: "ada", password: try EncryptedValue.encrypt("old", using: key),
+                             url: "https://stored.example")
+        stored.lastModificationTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let database = KPGroup(name: "Database", entries: [stored])
+        let root = KPGroup(name: "Root", groups: [database])
+        let session = try await TestDatabaseSupport.makeUnlockedSession(root: root, key: key, bundle: Bundle(for: Self.self))
+        defer { session.lockRequest(force: true) }
+        let exported = batch([passkey()], items: [
+            login("Stored", url: "https://stored.example", userName: "ada"),
+            ExchangedItem(title: "Card", cards: [.init(number: "4111111111111111", verificationNumber: "123")]),
+        ])
+        let model = CredentialImportView.makeModel(session: session, loader: { exported })
+        await model.load()
+        XCTAssertEqual(model.destinationGroupID, database.id)
+
+        await model.performImport()
+
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.summary, .init(importedCount: 2, skippedCount: 1, outcome: .saved))
+        XCTAssertEqual(session.currentRootGroup?.entries.count, 0)
+        let entries = try XCTUnwrap(session.currentRootGroup?.groups.first?.entries)
+        XCTAssertEqual(entries.map(\.title).sorted(), ["Card", "Example", "Stored"])
+        let kept = try XCTUnwrap(entries.first { $0.title == "Stored" })
+        XCTAssertEqual(try kept.password.decrypt(using: key), "old")
+        XCTAssertEqual(kept.lastModificationTime, stored.lastModificationTime)
+        let card = try XCTUnwrap(entries.first { $0.title == "Card" })
+        XCTAssertEqual(card.customFields["CardNumber"], "4111111111111111")
+        XCTAssertTrue(card.protectedStringKeys.isSuperset(of: ["CardNumber", "CVV"]))
+        XCTAssertNotNil(entries.first { $0.title == "Example" }?.passkeyCredential)
+    }
+
     // MARK: - Helpers
 
     private func makeViewModel(
