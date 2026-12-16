@@ -4,7 +4,7 @@ import OneTimeCodes
 
 /// What another app handed over through the credential exchange: its
 /// passkeys, its other items KeeForge maps onto entries, and how many
-/// credentials of kinds it does not import, such as Wi-Fi networks.
+/// credentials of kinds it does not import, such as addresses.
 struct ExchangedCredentialBatch: Sendable {
     let sourceName: String
     let passkeys: [ExchangedPasskey]
@@ -47,6 +47,20 @@ struct ExchangedItem: Sendable, Equatable {
         var isConcealed: Bool
     }
 
+    struct WiFiNetwork: Sendable, Equatable {
+        var ssid = ""
+        /// The Credential Exchange Format's name, such as `wpa2-personal`.
+        var securityType = ""
+        var passphrase = ""
+        var isHidden = false
+    }
+
+    struct SSHKey: Sendable, Equatable {
+        /// Unencrypted PKCS #8, as the Credential Exchange Format carries it.
+        var privateKey: Data
+        var comment = ""
+    }
+
     var title: String
     var urls: [String] = []
     var tags: [String] = []
@@ -55,6 +69,8 @@ struct ExchangedItem: Sendable, Equatable {
     var notes: [String] = []
     var cards: [Card] = []
     var fields: [Field] = []
+    var wifiNetworks: [WiFiNetwork] = []
+    var sshKeys: [SSHKey] = []
 }
 
 /// Items received from another app, read into entries before anything
@@ -63,9 +79,20 @@ struct ExchangedItem: Sendable, Equatable {
 struct ItemImportPreview: Sendable {
     struct Item: Sendable, Equatable {
         let title: String
-        /// The website, or the user name when there is none, as the list shows it.
+        /// The website, network name or key fingerprint, or the user name when
+        /// there is none, as the list shows it.
         let detail: String
         let draft: EntryDraftPayload
+        let identity: Identity
+    }
+
+    /// What decides whether an item repeats an entry the database holds.
+    enum Identity: Sendable, Equatable {
+        /// Website and user name, as for a password import.
+        case login
+        /// The network name alone: a changed passphrase is still the same network.
+        case wifiNetwork(ssid: String)
+        case sshKey(publicKeyBlob: Data)
     }
 
     struct SkippedItem: Sendable, Equatable {
@@ -84,16 +111,46 @@ struct ItemImportPreview: Sendable {
         /// Fills resolve `{REF:…}` against the whole database, so values from
         /// another app never carry one.
         case fieldReference
+        /// An SSH key the Mac SSH agent cannot sign with, or no working key.
+        case unsupportedSSHKey
     }
 
     let items: [Item]
     let skippedItems: [SkippedItem]
 
-    /// Indices of `items` that look like a login the database already holds,
-    /// or one an earlier item of the same export already adds.
-    func likelyDuplicates(existing: [PasswordImport.LoginIdentity]) -> Set<Int> {
-        PasswordImport.likelyDuplicates(items.map { PasswordImport.LoginIdentity($0.draft) }, existing: existing)
+    /// Indices of `items` that look like an entry the database already holds,
+    /// or like one an earlier item of the same export already adds. A Wi-Fi
+    /// network matches by name and an SSH key by its public key; any other
+    /// item by website and user name.
+    func likelyDuplicates(existing: ItemImportDuplicateCandidates) -> Set<Int> {
+        var networks = Set(existing.wifiNetworkNames)
+        var keys = Set(existing.sshKeyFiles.compactMap(OpenSSHKeyFile.publicKeyBlob(of:)))
+        var logins: [(index: Int, identity: PasswordImport.LoginIdentity)] = []
+        var duplicates: Set<Int> = []
+        for (index, item) in items.enumerated() {
+            switch item.identity {
+            case .wifiNetwork(let ssid):
+                if networks.insert(ssid).inserted == false { duplicates.insert(index) }
+            case .sshKey(let publicKeyBlob):
+                if keys.insert(publicKeyBlob).inserted == false { duplicates.insert(index) }
+            case .login:
+                logins.append((index, PasswordImport.LoginIdentity(item.draft)))
+            }
+        }
+        let loginDuplicates = PasswordImport.likelyDuplicates(logins.map(\.identity), existing: existing.logins)
+        duplicates.formUnion(loginDuplicates.map { logins[$0].index })
+        return duplicates
     }
+}
+
+/// What the database already holds that an imported item may repeat, taken
+/// from every entry outside the recycle bin.
+struct ItemImportDuplicateCandidates: Sendable {
+    var logins: [PasswordImport.LoginIdentity] = []
+    var wifiNetworkNames: [String] = []
+    /// Attachments that may be OpenSSH key files. Only their public keys are
+    /// read, off the main actor.
+    var sshKeyFiles: [Data] = []
 }
 
 enum ItemImport {
@@ -102,6 +159,9 @@ enum ItemImport {
         number: "CardNumber", holderName: "CardHolderName", expiry: "Expiry",
         verificationNumber: "CVV", pin: "PIN", cardType: "CardType", validFrom: "ValidFrom"
     )
+    /// A Wi-Fi network's fields; its passphrase is the entry's password.
+    static let wifiFieldKeys = (ssid: "SSID", securityType: "SecurityType", hidden: "Hidden")
+    static let wifiHiddenValue = "true"
 
     /// Names a KeePass reader gives a meaning to, compared without case: a
     /// field from another app under one of them would turn into a password,
@@ -118,8 +178,8 @@ enum ItemImport {
         for item in items {
             let title = displayTitle(of: item)
             switch draft(for: item, title: title) {
-            case .success(let draft):
-                previewItems.append(.init(title: title, detail: draft.url.isEmpty ? draft.username : draft.url, draft: draft))
+            case .success(let prepared):
+                previewItems.append(prepared)
             case .failure(let reason):
                 skipped.append(.init(title: title, reason: reason.reason))
             }
@@ -131,17 +191,24 @@ enum ItemImport {
         let reason: ItemImportPreview.SkipReason
     }
 
-    private static func draft(for item: ExchangedItem, title: String) -> Result<EntryDraftPayload, Refusal> {
-        guard item.logins.count <= 1, item.codes.count <= 1, item.cards.count <= 1 else {
+    private static func draft(for item: ExchangedItem, title: String) -> Result<ItemImportPreview.Item, Refusal> {
+        guard item.logins.count <= 1, item.codes.count <= 1, item.cards.count <= 1,
+              item.wifiNetworks.count <= 1, item.sshKeys.count <= 1 else {
             return .failure(Refusal(reason: .severalOfAKind))
         }
         let login = item.logins.first ?? ExchangedItem.Login()
+        let network = item.wifiNetworks.first
+        let passphrase = network?.passphrase ?? ""
+        // The entry has one password: a network's passphrase or a login's.
+        guard passphrase.isEmpty || login.password.isEmpty || passphrase == login.password else {
+            return .failure(Refusal(reason: .severalOfAKind))
+        }
         let urls = trimmedURLs(of: item)
 
         var draft = EntryDraftPayload(
             title: title,
             username: login.userName.isEmpty ? (item.codes.first?.userName ?? "") : login.userName,
-            password: login.password,
+            password: login.password.isEmpty ? passphrase : login.password,
             url: urls.first ?? "",
             notes: item.notes.filter { $0.isEmpty == false }.joined(separator: "\n\n"),
             tags: TagNormalizer.tags(from: item.tags)
@@ -160,6 +227,12 @@ enum ItemImport {
             fields.append(key: keys.pin, value: card.pin, isProtected: true)
             fields.append(key: keys.cardType, value: card.cardType, isProtected: false)
             fields.append(key: keys.validFrom, value: card.validFrom, isProtected: false)
+        }
+        if let network {
+            let keys = wifiFieldKeys
+            fields.append(key: keys.ssid, value: network.ssid, isProtected: false)
+            fields.append(key: keys.securityType, value: network.securityType, isProtected: false)
+            fields.append(key: keys.hidden, value: network.isHidden ? wifiHiddenValue : "", isProtected: false)
         }
         for field in item.fields {
             fields.append(key: fields.availableKey(for: field.label, isReserved: isReservedFieldName),
@@ -183,9 +256,22 @@ enum ItemImport {
             )
         }
 
+        var identity = ItemImportPreview.Identity.login
+        var keyFingerprint = ""
+        if let key = item.sshKeys.first {
+            guard let imported = try? ImportedSSHKey(pkcs8: key.privateKey, comment: key.comment) else {
+                return .failure(Refusal(reason: .unsupportedSSHKey))
+            }
+            draft.attachments = [.new(name: imported.fileName, data: imported.privateKeyFile)]
+            identity = .sshKey(publicKeyBlob: imported.publicKeyBlob)
+            keyFingerprint = imported.fingerprint
+        } else if let network, network.ssid.isEmpty == false {
+            identity = .wifiNetwork(ssid: network.ssid)
+        }
+
         let texts = [draft.title, draft.username, draft.password, draft.url, draft.notes]
             + draft.tags + Array(draft.customFields.keys) + Array(draft.customFields.values)
-            + [draft.totpConfig?.otpauthURI ?? ""]
+            + [draft.totpConfig?.otpauthURI ?? "", item.sshKeys.first?.comment ?? ""]
         if texts.contains(where: FieldReferenceResolver.containsReference) {
             return .failure(Refusal(reason: .fieldReference))
         }
@@ -193,13 +279,15 @@ enum ItemImport {
             return .failure(Refusal(reason: .invalidText))
         }
         let hasLoginData = draft.totpConfig != nil || draft.customFields.isEmpty == false
+            || draft.attachments?.isEmpty == false
             || [draft.title, draft.username, draft.password, draft.url, draft.notes].contains {
                 $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             }
         guard hasLoginData else {
             return .failure(Refusal(reason: .noLoginData))
         }
-        return .success(draft)
+        let detail = [draft.url, draft.username, network?.ssid ?? "", keyFingerprint].first { $0.isEmpty == false } ?? ""
+        return .success(ItemImportPreview.Item(title: title, detail: detail, draft: draft, identity: identity))
     }
 
     /// Goes through the same `otpauth` parser as a scanned code, so an
@@ -229,11 +317,14 @@ enum ItemImport {
         return reservedFieldNames.contains(lowercased) || reservedFieldPrefixes.contains { lowercased.hasPrefix($0) }
     }
 
-    /// The item's title, or its first website or user name when it has none.
+    /// The item's title; when it has none, its first website, user name,
+    /// network name or key comment.
     private static func displayTitle(of item: ExchangedItem) -> String {
         let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if title.isEmpty == false { return title }
-        return trimmedURLs(of: item).first ?? item.logins.first?.userName ?? ""
+        let candidates = trimmedURLs(of: item) + item.logins.map(\.userName)
+            + item.wifiNetworks.map(\.ssid) + item.sshKeys.map(\.comment)
+        return candidates.first { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false } ?? ""
     }
 
     private static func trimmedURLs(of item: ExchangedItem) -> [String] {

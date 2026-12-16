@@ -17,7 +17,8 @@ enum CredentialExport {
     enum Scope: Sendable {
         /// Only each entry's passkey, for systems whose import reads nothing else.
         case passkeys
-        /// Passwords, websites, codes, notes, cards, custom fields and passkeys.
+        /// Passwords, websites, codes, notes, cards, Wi-Fi networks, custom
+        /// fields and passkeys. Never attachments, so never an SSH key.
         case everything
     }
 
@@ -97,14 +98,31 @@ enum CredentialExport {
             }
         }
 
+        let fields = entry.customFields
+
+        // An entry with a network name is a Wi-Fi network, its password the passphrase.
+        let wifiKeys = ItemImport.wifiFieldKeys
+        let networkName = fields[wifiKeys.ssid] ?? ""
+        var loginPassword = password
+        if networkName.isEmpty == false {
+            item.wifiNetworks = [.init(
+                ssid: networkName,
+                securityType: fields[wifiKeys.securityType] ?? "",
+                passphrase: password,
+                isHidden: fields[wifiKeys.hidden]?.lowercased() == ItemImport.wifiHiddenValue
+            )]
+            consumedKeys.formUnion([wifiKeys.ssid, wifiKeys.securityType, wifiKeys.hidden])
+            loginPassword = ""
+        }
+
         // A passkey entry's website, and a user name equal to its passkey's, travel with the passkey.
         let hasLogin = if let passkey {
-            password.isEmpty == false || (entry.username.isEmpty == false && entry.username != passkey.userName)
+            loginPassword.isEmpty == false || (entry.username.isEmpty == false && entry.username != passkey.userName)
         } else {
-            [entry.username, password].contains { $0.isEmpty == false } || item.urls.isEmpty == false
+            [entry.username, loginPassword].contains { $0.isEmpty == false } || item.urls.isEmpty == false
         }
         if hasLogin {
-            item.logins = [.init(userName: entry.username, password: password)]
+            item.logins = [.init(userName: entry.username, password: loginPassword)]
         }
 
         // An `otp` value the exchange format cannot describe, such as a Steam
@@ -133,7 +151,6 @@ enum CredentialExport {
             item.notes = [entry.notes]
         }
 
-        let fields = entry.customFields
         if cardOnlyKeys.contains(where: { fields[$0]?.isEmpty == false }) {
             let keys = cardFieldKeys
             item.cards = [.init(
@@ -162,6 +179,7 @@ enum CredentialExport {
         try refuseReferences(in: result)
         guard passkey != nil || item.logins.isEmpty == false || item.codes.isEmpty == false
             || item.notes.isEmpty == false || item.cards.isEmpty == false || item.fields.isEmpty == false
+            || item.wifiNetworks.isEmpty == false
         else { throw Skip.empty }
         return result
     }
@@ -177,6 +195,7 @@ enum CredentialExport {
             [$0.number, $0.holderName, $0.expiry, $0.verificationNumber, $0.pin, $0.cardType, $0.validFrom]
         }
         texts += item.fields.flatMap { [$0.label, $0.value] }
+        texts += item.wifiNetworks.flatMap { [$0.ssid, $0.securityType, $0.passphrase] }
         if let passkey = entry.passkey {
             texts += [passkey.relyingPartyID, passkey.userName, passkey.userDisplayName]
         }

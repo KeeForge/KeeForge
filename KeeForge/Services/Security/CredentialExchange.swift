@@ -106,6 +106,20 @@ enum CredentialExchange {
                             )
                         }
                         hasItemCredential = true
+                    case .wifi(let network):
+                        exchanged.wifiNetworks.append(ExchangedItem.WiFiNetwork(
+                            ssid: network.ssid?.value ?? "",
+                            securityType: network.networkSecurityType?.value ?? "",
+                            passphrase: network.passphrase?.value ?? "",
+                            isHidden: network.hidden?.value.lowercased() == "true"
+                        ))
+                        hasItemCredential = true
+                    case .sshKey(let key):
+                        exchanged.sshKeys.append(ExchangedItem.SSHKey(
+                            privateKey: key.privateKey,
+                            comment: key.keyComment ?? ""
+                        ))
+                        hasItemCredential = true
                     default:
                         otherCredentialCount += 1
                     }
@@ -159,7 +173,14 @@ enum CredentialExchange {
         )
     }
 
-    /// Field types follow the Credential Exchange Format; an empty value is left out.
+    /// The Credential Exchange Format's network security types.
+    private static let wifiSecurityTypes: Set<String> = [
+        "unsecured", "wpa-personal", "wpa2-personal", "wpa3-personal", "wep",
+    ]
+
+    /// Field types follow the Credential Exchange Format; an empty value is
+    /// left out. SSH keys are never exported: `ExchangedItem.sshKeys` stays
+    /// unread here.
     private static func credentials(of entry: ExportedEntry) -> [ASImportableCredential] {
         func field(_ value: String, _ type: ASImportableEditableField.FieldType = .string,
                    label: String? = nil) -> ASImportableEditableField? {
@@ -203,6 +224,15 @@ enum CredentialExchange {
                 pin: field(card.pin, .concealedString),
                 expiryDate: yearMonth(card.expiry),
                 validFrom: yearMonth(card.validFrom)
+            )))
+        }
+        for network in item.wifiNetworks {
+            let securityType = wifiSecurityTypes.contains(network.securityType) ? .wifiNetworkSecurityType : ASImportableEditableField.FieldType.string
+            credentials.append(.wifi(.init(
+                ssid: field(network.ssid),
+                networkSecurityType: field(network.securityType, securityType),
+                passphrase: field(network.passphrase, .concealedString),
+                hidden: network.isHidden ? field("true", .boolean) : nil
             )))
         }
         for note in item.notes {
