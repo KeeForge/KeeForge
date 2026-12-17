@@ -77,14 +77,20 @@ enum AppGroupContainer {
 
     private static let testSuiteName = identifier + ".unit-tests"
 
-    /// Emptied on first use so a previous run's leftovers cannot leak in.
+    /// Emptied on first use so a previous run's leftovers cannot leak in. Its parent is reached through
+    /// a symlink because a device's container (`/private/var/...`) also resolves to another spelling.
     private static let testContainerURL: URL = {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("KeeForgeUnitTestAppGroup", isDirectory: true)
-            .appendingPathComponent(identifier, isDirectory: true)
-        try? FileManager.default.removeItem(at: url)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+        let temporary = FileManager.default.temporaryDirectory
+        let root = temporary.appendingPathComponent("KeeForgeUnitTestAppGroup", isDirectory: true)
+        let link = temporary.appendingPathComponent("KeeForgeUnitTestAppGroupLink", isDirectory: true)
+        try? FileManager.default.removeItem(at: root.appendingPathComponent(identifier, isDirectory: true))
+        try? FileManager.default.createDirectory(at: root.appendingPathComponent(identifier, isDirectory: true),
+                                                 withIntermediateDirectories: true)
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != root.path {
+            try? FileManager.default.removeItem(at: link)
+            try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        }
+        return link.appendingPathComponent(identifier, isDirectory: true)
     }()
 
     private nonisolated(unsafe) static let testDefaults: UserDefaults = {

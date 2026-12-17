@@ -78,6 +78,7 @@
 - Removal (`DatabaseListStore.remove(observed:)`) checks for unresolved work under the flock before writing the tombstone; a registry write proven not to land withdraws the revocation (`withdrawRemoval`), so a still-listed database stays writable. Only confirmed registry removal permits cleanup.
 - Merge admission, master-key evidence, read-key and cache publication each recheck the captured reference, epoch, installed target identity and exact ciphertext under the owner lock before their effect; a timeout or closed permit never proves an effect did not happen.
 - Durable writes are bounded by an existing accessible anchor and never fsync the anchor's external parent. Payloads and owner files use mode 0600 and, on iOS, complete file protection. Durable helpers live in `CoordinatedFileReader.swift`.
+- Compare, bound or record a file path only through `resolvingSymlinks(_:)` (`CoordinatedFileReader.swift`), never `resolvingSymlinksInPath()`. A device's container is `/private/var/...`, and Foundation drops `/private` only from a path that exists, so a folder about to be created would not lie inside its own container. For an existing path both spell it the same, which recorded `TargetIdentity` paths rely on. The unit-test container is reached through a symlink so the suites see the same split.
 
 ## Tests
 

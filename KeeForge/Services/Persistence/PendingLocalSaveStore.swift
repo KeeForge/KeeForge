@@ -1246,7 +1246,7 @@ enum PendingLocalSaveStore {
     }
 
     static func targetIdentity(at url: URL) throws -> TargetIdentity {
-        TargetIdentity(canonicalPath: url.standardizedFileURL.resolvingSymlinksInPath().path,
+        TargetIdentity(canonicalPath: resolvingSymlinks(url).path,
             file: try identity(at: url).node, parent: try identity(at: url.deletingLastPathComponent()).node)
     }
 
@@ -1552,10 +1552,10 @@ enum PendingLocalSaveStore {
 
     private static func observe(_ url: URL) -> FileObservation {
         guard let container = ownerContainer else { return .unavailable }
-        let anchor = container.standardizedFileURL.resolvingSymlinksInPath()
+        let anchor = resolvingSymlinks(container)
         let lexicalAnchor = container.standardizedFileURL
         let lexicalTarget = url.standardizedFileURL
-        let target = lexicalTarget.resolvingSymlinksInPath()
+        let target = resolvingSymlinks(lexicalTarget)
         let relative: ArraySlice<String>
         if lexicalTarget.pathComponents.starts(with: lexicalAnchor.pathComponents) {
             relative = lexicalTarget.pathComponents.dropFirst(lexicalAnchor.pathComponents.count)
@@ -1570,11 +1570,11 @@ enum PendingLocalSaveStore {
             return .present(file, parent: parent.node)
         } catch let error as POSIXError where error.code == .ENOENT {
             var ancestor = url.deletingLastPathComponent()
-            while ancestor.standardizedFileURL.resolvingSymlinksInPath().pathComponents.starts(with: anchor.pathComponents) {
+            while resolvingSymlinks(ancestor).pathComponents.starts(with: anchor.pathComponents) {
                 do {
                     let parent = try identity(at: ancestor)
                     guard parent.mode & UInt32(S_IFMT) == UInt32(S_IFDIR) else { return .unavailable }
-                    let relative = Array(ancestor.standardizedFileURL.resolvingSymlinksInPath().pathComponents.dropFirst(anchor.pathComponents.count))
+                    let relative = Array(resolvingSymlinks(ancestor).pathComponents.dropFirst(anchor.pathComponents.count))
                     return .missing(ancestor: relative, identity: parent.node)
                 } catch let error as POSIXError where error.code == .ENOENT { ancestor.deleteLastPathComponent() }
                 catch { return .unavailable }

@@ -392,6 +392,37 @@ final class PendingLocalSaveTests: XCTestCase {
         #endif
     }
 
+    func testDurableWritesCreateMissingDirectoriesUnderAnAnchorReachedThroughASymlink() throws {
+        let layout = try makeSymlinkedAnchor()
+        let owner = "pending-local-save-owners/\(UUID().uuidString)"
+        try createDurableDirectory(at: layout.linked.appendingPathComponent(owner, isDirectory: true), anchor: layout.linked)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: layout.real.appendingPathComponent(owner).path, isDirectory: &isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+        let cache = layout.linked.appendingPathComponent("cloud-cache/webdav/\(UUID().uuidString)/Database.kdbx")
+        try writeAtomicallyAndDurably(Data("encrypted cache".utf8), to: cache, directoryAnchor: layout.linked)
+        XCTAssertEqual(try Data(contentsOf: cache), Data("encrypted cache".utf8))
+    }
+
+    func testSymlinkResolutionKeepsAMissingPathUnderItsResolvedAncestor() throws {
+        let layout = try makeSymlinkedAnchor()
+        let root = resolvingSymlinks(layout.linked)
+        XCTAssertEqual(root.path, layout.linked.resolvingSymlinksInPath().path)
+        let missing = resolvingSymlinks(layout.linked.appendingPathComponent("pending-local-save-owners/owner.json"))
+        XCTAssertEqual(missing.pathComponents, root.pathComponents + ["pending-local-save-owners", "owner.json"])
+    }
+
+    func testDurableDirectoryCreationStillRefusesPathsOutsideItsAnchor() throws {
+        let layout = try makeSymlinkedAnchor()
+        let outside = layout.base.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: layout.real.appendingPathComponent("escape"), withDestinationURL: outside)
+        XCTAssertThrowsError(try createDurableDirectory(at: outside.appendingPathComponent("sibling"), anchor: layout.linked))
+        XCTAssertThrowsError(try createDurableDirectory(at: layout.linked.appendingPathComponent("escape/new"), anchor: layout.linked))
+        XCTAssertThrowsError(try createDurableDirectory(at: layout.real.appendingPathComponent("escape/new"), anchor: layout.real))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), [])
+    }
+
     func testHealthyPendingSourcesAllowConflictReloadButAdmissionStillBlocksIt() throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
@@ -2084,6 +2115,17 @@ final class PendingLocalSaveTests: XCTestCase {
         return scratchURL
     }
 
+    /// An anchor whose spelling resolves elsewhere, as a device's `/private/var` group container does.
+    private func makeSymlinkedAnchor() throws -> (base: URL, real: URL, linked: URL) {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let real = base.appendingPathComponent("container", isDirectory: true)
+        let linked = base.appendingPathComponent("linked-container", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: real)
+        return (base, real, linked)
+    }
+
     #if os(macOS)
     private func makeCloudReference() -> DatabaseReference {
         DatabaseReference(
@@ -2118,11 +2160,8 @@ final class PendingLocalSaveTests: XCTestCase {
     #endif
 }
 
-/// On a device the group container lives under `/private/var`, and Foundation
-/// drops that prefix only for paths that already exist.
 private func normalizedPath(_ url: URL) -> String {
-    let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-    return path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    resolvingSymlinks(url).path
 }
 
 private final class PendingEffectCounter: @unchecked Sendable {
