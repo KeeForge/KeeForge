@@ -3132,7 +3132,7 @@ enum DatabaseListStore {
     }
 
     private static func normalizedFilePath(for url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
+        resolvingSymlinks(url).path
     }
 
     static func cacheInitialCopyIfPossible(from url: URL, for databaseID: UUID,

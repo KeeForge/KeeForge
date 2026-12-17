@@ -1246,7 +1246,7 @@ enum PendingLocalSaveStore {
     }
 
     static func targetIdentity(at url: URL) throws -> TargetIdentity {
-        TargetIdentity(canonicalPath: url.standardizedFileURL.resolvingSymlinksInPath().path,
+        TargetIdentity(canonicalPath: resolvingSymlinks(url).path,
             file: try identity(at: url).node, parent: try identity(at: url.deletingLastPathComponent()).node)
     }
 
@@ -1552,7 +1552,7 @@ enum PendingLocalSaveStore {
 
     private static func observe(_ url: URL) -> FileObservation {
         guard let container = ownerContainer else { return .unavailable }
-        let anchor = container.standardizedFileURL.resolvingSymlinksInPath()
+        let anchor = resolvingSymlinks(container)
         let lexicalAnchor = container.standardizedFileURL
         let lexicalTarget = url.standardizedFileURL
         let target = resolvingSymlinks(lexicalTarget)

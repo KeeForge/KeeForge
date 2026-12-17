@@ -2160,11 +2160,8 @@ final class PendingLocalSaveTests: XCTestCase {
     #endif
 }
 
-/// On a device the group container lives under `/private/var`, and Foundation
-/// drops that prefix only for paths that already exist.
 private func normalizedPath(_ url: URL) -> String {
-    let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-    return path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    resolvingSymlinks(url).path
 }
 
 private final class PendingEffectCounter: @unchecked Sendable {
