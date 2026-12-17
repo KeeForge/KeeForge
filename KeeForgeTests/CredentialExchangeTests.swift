@@ -148,16 +148,17 @@ final class CredentialExchangeTests: XCTestCase {
         XCTAssertEqual(batch.passkeys.map(\.carriesExtensionState), [true, true, false, false])
     }
 
-    func testExportedDataCarriesEachPasskeyWithRandomIdentifiersAndTheExportDate() throws {
+    func testExportedDataCarriesEachEntryWithRandomIdentifiersAndTheExportDate() throws {
         guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
         let first = ExchangedPasskey(itemTitle: "One", relyingPartyID: "one.example", userName: "a", userDisplayName: "A",
                                      credentialID: Data([1]), userHandle: Data([2]), privateKey: Data([3]))
         let second = ExchangedPasskey(itemTitle: "Two", relyingPartyID: "two.example", userName: "b", userDisplayName: "B",
                                       credentialID: Data([4]), userHandle: Data([5]), privateKey: Data([6]))
+        let entries = [first, second].map { ExportedEntry(item: ExchangedItem(title: $0.itemTitle), passkey: $0) }
         let timestamp = Date(timeIntervalSince1970: 1_800_000_000)
 
-        let data = CredentialExchange.exportedData([first, second], formatVersion: .v1, timestamp: timestamp)
-        let again = CredentialExchange.exportedData([first, second], formatVersion: .v1, timestamp: timestamp)
+        let data = CredentialExchange.exportedData(entries, formatVersion: .v1, timestamp: timestamp)
+        let again = CredentialExchange.exportedData(entries, formatVersion: .v1, timestamp: timestamp)
 
         XCTAssertEqual(data.formatVersion, .v1)
         XCTAssertEqual(data.exporterRelyingPartyIdentifier, CredentialExchange.exporterRelyingPartyIdentifier)
@@ -169,10 +170,83 @@ final class CredentialExchangeTests: XCTestCase {
         XCTAssertEqual(account.email, "")
         XCTAssertEqual(account.items.map(\.title), ["One", "Two"])
         XCTAssertTrue(account.items.allSatisfy { $0.created == timestamp && $0.lastModified == timestamp })
+        XCTAssertTrue(account.items.allSatisfy { $0.scope == nil && $0.tags.isEmpty })
         XCTAssertEqual(Set(account.items.map(\.id)).count, 2)
         XCTAssertNotEqual(account.id, again.accounts.first?.id)
         XCTAssertNotEqual(account.items.map(\.id), again.accounts.first?.items.map(\.id))
         XCTAssertEqual(CredentialExchange.batch(from: data).passkeys, [first, second])
         XCTAssertTrue(CredentialExchange.batch(from: data).items.isEmpty)
+    }
+
+    func testExportedDataCarriesEveryCredentialOfAnEntryAndReadsBackUnchanged() throws {
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
+        let passkey = ExchangedPasskey(itemTitle: "Everything", relyingPartyID: "example.com", userName: "ada",
+                                       userDisplayName: "ada", credentialID: Data([1]), userHandle: Data([2]),
+                                       privateKey: P256.Signing.PrivateKey().derRepresentation)
+        let item = ExchangedItem(
+            title: "Everything",
+            urls: ["https://example.com/login", "https://example.org"],
+            tags: ["Work", "Mail"],
+            logins: [.init(userName: "ada", password: "pw")],
+            codes: [.init(secret: Data("12345678901234567890".utf8), period: 60, digits: 8, algorithm: .sha256,
+                          userName: "ada", issuer: "Example")],
+            notes: ["A note"],
+            cards: [.init(number: "4111111111111111", holderName: "Ada Example", expiry: "2030-04",
+                          verificationNumber: "123", pin: "9876", cardType: "Visa", validFrom: "04/26")],
+            fields: [
+                .init(label: "Recovery Code", value: "abc", isConcealed: true),
+                .init(label: "Account", value: "42", isConcealed: false),
+            ]
+        )
+
+        let data = CredentialExchange.exportedData([ExportedEntry(item: item, passkey: passkey)], formatVersion: .v1)
+
+        let exported = try XCTUnwrap(data.accounts.first?.items.first)
+        XCTAssertEqual(exported.scope?.urls.map(\.absoluteString), item.urls)
+        XCTAssertEqual(exported.tags, item.tags)
+        var types: [String: ASImportableEditableField.FieldType] = [:]
+        for credential in exported.credentials {
+            switch credential {
+            case .basicAuthentication(let login):
+                types["user name"] = login.userName?.fieldType
+                types["password"] = login.password?.fieldType
+            case .creditCard(let card):
+                types["number"] = card.number?.fieldType
+                types["CVV"] = card.verificationNumber?.fieldType
+                types["PIN"] = card.pin?.fieldType
+                types["expiry"] = card.expiryDate?.fieldType
+                types["valid from"] = card.validFrom?.fieldType
+            case .customFields(let custom):
+                for field in custom.fields {
+                    types[field.label ?? ""] = field.fieldType
+                }
+            default:
+                break
+            }
+        }
+        XCTAssertEqual(types, [
+            "user name": .string, "password": .concealedString, "number": .concealedString, "CVV": .concealedString,
+            "PIN": .concealedString, "expiry": .yearMonth, "valid from": .string,
+            "Recovery Code": .concealedString, "Account": .string,
+        ])
+        let batch = CredentialExchange.batch(from: data)
+        XCTAssertEqual(batch.otherCredentialCount, 0)
+        XCTAssertEqual(batch.passkeys, [passkey])
+        XCTAssertEqual(batch.items, [item])
+    }
+
+    func testExportedDataLeavesEmptyValuesOut() throws {
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
+        let item = ExchangedItem(title: "Website only", urls: ["https://example.com"], logins: [.init()],
+                                 cards: [.init(number: "4111111111111111")], fields: [.init(label: "Blank", value: "", isConcealed: false)])
+
+        let exported = try XCTUnwrap(CredentialExchange.exportedData([ExportedEntry(item: item)], formatVersion: .v1)
+            .accounts.first?.items.first)
+
+        XCTAssertEqual(exported.credentials, [
+            .basicAuthentication(.init()),
+            .creditCard(.init(number: ASImportableEditableField(id: nil, fieldType: .concealedString, value: "4111111111111111"),
+                              fullName: nil, cardType: nil, verificationNumber: nil, pin: nil, expiryDate: nil, validFrom: nil)),
+        ])
     }
 }

@@ -2796,6 +2796,486 @@
         }
       }
     },
+    "%lld entries contain a field reference ({REF:…}) and were not exported." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 Eintrag enthält einen Feldverweis ({REF:…}) und wurde nicht exportiert."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Einträge enthalten einen Feldverweis ({REF:…}) und wurden nicht exportiert."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entry contains a field reference ({REF:…}) and was not exported."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entries contain a field reference ({REF:…}) and were not exported."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entrada contiene una referencia de campo ({REF:…}) y no se exportó."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entradas contienen una referencia de campo ({REF:…}) y no se exportaron."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entrée contient une référence de champ ({REF:…}) et n'a pas été exportée."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entrées contiennent une référence de champ ({REF:…}) et n'ont pas été exportées."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 voce contiene un riferimento a un campo ({REF:…}) e non è stata esportata."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld voci contengono un riferimento a un campo ({REF:…}) e non sono state esportate."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "エントリ %lld 件はフィールド参照（{REF:…}）を含むため、書き出されませんでした。"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld записи содержат ссылку на поле ({REF:…}) и не экспортированы."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld записей содержат ссылку на поле ({REF:…}) и не экспортированы."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запись содержит ссылку на поле ({REF:…}) и не экспортирована."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld записи содержат ссылку на поле ({REF:…}) и не экспортированы."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "有 %lld 个条目包含字段引用（{REF:…}），未导出。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "有 %lld 個項目包含欄位參照（{REF:…}），未匯出。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld entries could not be read and were not exported." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 Eintrag konnte nicht gelesen werden und wurde nicht exportiert."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Einträge konnten nicht gelesen werden und wurden nicht exportiert."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entry could not be read and was not exported."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entries could not be read and were not exported."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entrada no se pudo leer y no se exportó."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entradas no se pudieron leer y no se exportaron."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entrée n'a pas pu être lue et n'a pas été exportée."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entrées n'ont pas pu être lues et n'ont pas été exportées."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Non è stato possibile leggere 1 voce, che non è stata esportata."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Non è stato possibile leggere %lld voci, che non sono state esportate."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "エントリ %lld 件は読み取れなかったため、書き出されませんでした。"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не удалось прочитать %lld записи, они не экспортированы."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не удалось прочитать %lld записей, они не экспортированы."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не удалось прочитать %lld запись, она не экспортирована."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не удалось прочитать %lld записи, они не экспортированы."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "有 %lld 个条目无法读取，未导出。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "有 %lld 個項目無法讀取，未匯出。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld entries hold nothing another app can receive and were not exported." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 Eintrag enthält nichts, was eine andere App empfangen kann, und wurde nicht exportiert."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Einträge enthalten nichts, was eine andere App empfangen kann, und wurden nicht exportiert."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entry holds nothing another app can receive and was not exported."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entries hold nothing another app can receive and were not exported."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entrada no contiene nada que otra app pueda recibir y no se exportó."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entradas no contienen nada que otra app pueda recibir y no se exportaron."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entrée ne contient rien qu'une autre app puisse recevoir et n'a pas été exportée."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entrées ne contiennent rien qu'une autre app puisse recevoir et n'ont pas été exportées."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 voce non contiene nulla che un'altra app possa ricevere e non è stata esportata."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld voci non contengono nulla che un'altra app possa ricevere e non sono state esportate."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "エントリ %lld 件には別のアプリが受け取れるものがないため、書き出されませんでした。"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld записи не содержат данных, которые может принять другое приложение, и не экспортированы."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld записей не содержат данных, которые может принять другое приложение, и не экспортированы."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запись не содержит данных, которые может принять другое приложение, и не экспортирована."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld записи не содержат данных, которые может принять другое приложение, и не экспортированы."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "有 %lld 个条目没有其他 App 可以接收的内容，未导出。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "有 %lld 個項目沒有其他 App 可以接收的內容，未匯出。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld entries in %lld groups" : {
       "localizations" : {
         "de" : {
@@ -3373,6 +3853,166 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "已選取 %lld 個項目"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld entries were exported." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 Eintrag wurde exportiert."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Einträge wurden exportiert."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entry was exported."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entries were exported."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se exportó 1 entrada."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se exportaron %lld entradas."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 entrée a été exportée."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld entrées ont été exportées."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "È stata esportata 1 voce."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sono state esportate %lld voci."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "エントリ %lld 件を書き出しました。"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортировано %lld записи."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортировано %lld записей."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортирована %lld запись."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортировано %lld записи."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已导出 %lld 个条目。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已匯出 %lld 個項目。"
                 }
               }
             }
@@ -4012,326 +4652,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已選取 %lld 個，共 %lld 個"
-          }
-        }
-      }
-    },
-    "%lld passkeys could not be read and were not exported." : {
-      "localizations" : {
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 Passkey konnte nicht gelesen werden und wurde nicht exportiert."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Passkeys konnten nicht gelesen werden und wurden nicht exportiert."
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 passkey could not be read and was not exported."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld passkeys could not be read and were not exported."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 llave de acceso no se pudo leer y no se exportó."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld llaves de acceso no se pudieron leer y no se exportaron."
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 clé d'accès n'a pas pu être lue et n'a pas été exportée."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld clés d'accès n'ont pas pu être lues et n'ont pas été exportées."
-                }
-              }
-            }
-          }
-        },
-        "it" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Non è stato possibile leggere 1 passkey, che non è stata esportata."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Non è stato possibile leggere %lld passkey, che non sono state esportate."
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "パスキー %lld 件は読み取れなかったため、書き出されませんでした。"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не удалось прочитать %lld ключа входа, они не экспортированы."
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не удалось прочитать %lld ключей входа, они не экспортированы."
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не удалось прочитать %lld ключ входа, он не экспортирован."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не удалось прочитать %lld ключа входа, они не экспортированы."
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "有 %lld 个通行密钥无法读取，未导出。"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hant" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "有 %lld 個通行金鑰無法讀取，未匯出。"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld passkeys were exported." : {
-      "localizations" : {
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 Passkey wurde exportiert."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Passkeys wurden exportiert."
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 passkey was exported."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld passkeys were exported."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Se exportó 1 llave de acceso."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Se exportaron %lld llaves de acceso."
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 clé d'accès a été exportée."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld clés d'accès ont été exportées."
-                }
-              }
-            }
-          }
-        },
-        "it" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "È stata esportata 1 passkey."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Sono state esportate %lld passkey."
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "パスキー %lld 件を書き出しました。"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Экспортировано %lld ключа входа."
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Экспортировано %lld ключей входа."
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Экспортирован %lld ключ входа."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Экспортировано %lld ключа входа."
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "已导出 %lld 个通行密钥。"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hant" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "已匯出 %lld 個通行金鑰。"
-                }
-              }
-            }
           }
         }
       }
@@ -33590,6 +33910,166 @@
         }
       }
     },
+    "Export %lld Entries" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 Eintrag exportieren"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Einträge exportieren"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export 1 Entry"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export %lld Entries"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exportar 1 entrada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exportar %lld entradas"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exporter 1 entrée"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exporter %lld entrées"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Esporta 1 voce"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Esporta %lld voci"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "エントリ %lld 件を書き出す"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортировать %lld записи"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортировать %lld записей"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортировать %lld запись"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Экспортировать %lld записи"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "导出 %lld 个条目"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "匯出 %lld 個項目"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Export %lld Passkeys" : {
       "localizations" : {
         "de" : {
@@ -33970,6 +34450,58 @@
         }
       }
     },
+    "Export Complete" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export abgeschlossen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportación completada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportation terminée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esportazione completata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き出しが完了しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспорт завершён"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出完成"
+          }
+        }
+      }
+    },
     "Export Copy is now Share. Save a copy to Files, send it with AirDrop, or open it in another KeePass app." : {
       "localizations" : {
         "de" : {
@@ -34190,6 +34722,110 @@
         }
       }
     },
+    "Export Entries?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einträge exportieren?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Exportar entradas?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter les entrées ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esportare le voci?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エントリを書き出しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспортировать записи?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要导出条目吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要匯出項目嗎？"
+          }
+        }
+      }
+    },
+    "Export Failed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export fehlgeschlagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error al exportar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l'exportation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esportazione non riuscita"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き出しに失敗しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось экспортировать"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出失敗"
+          }
+        }
+      }
+    },
     "Export Passkeys?" : {
       "localizations" : {
         "de" : {
@@ -34238,58 +34874,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要匯出通行金鑰嗎？"
-          }
-        }
-      }
-    },
-    "Export Passkeys…" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passkeys exportieren …"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exportar llaves de acceso…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exporter les clés d'accès…"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esporta passkey…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスキーを書き出す…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспортировать ключи входа…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导出通行密钥…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "匯出通行金鑰…"
           }
         }
       }
@@ -34352,6 +34936,58 @@
         }
       }
     },
+    "Export the entries in “%@” to another app" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einträge in „%@“ in eine andere App exportieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar las entradas de «%@» a otra app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter les entrées de « %@ » vers une autre app"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esportare le voci di “%@” in un'altra app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」のエントリを別のアプリに書き出す"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспортировать записи из «%@» в другое приложение"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将“%@”中的条目导出到其他 App"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將「%@」中的項目匯出到其他 App"
+          }
+        }
+      }
+    },
     "Export the locally cached copy of the database via iOS Sharing." : {
       "localizations" : {
         "de" : {
@@ -34404,54 +35040,54 @@
         }
       }
     },
-    "Export the passkeys in “%@” to another app" : {
+    "Export to Another App…" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Passkeys in „%@“ in eine andere App exportieren"
+            "value" : "In andere App exportieren …"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exportar las llaves de acceso de «%@» a otra app"
+            "value" : "Exportar a otra app…"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exporter les clés d'accès de « %@ » vers une autre app"
+            "value" : "Exporter vers une autre app…"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esportare le passkey di “%@” in un'altra app"
+            "value" : "Esporta in un'altra app…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%@」のパスキーを別のアプリに書き出す"
+            "value" : "別のアプリに書き出す…"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Экспортировать ключи входа из «%@» в другое приложение"
+            "value" : "Экспортировать в другое приложение…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将“%@”中的通行密钥导出到其他 App"
+            "value" : "导出到其他 App…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將「%@」中的通行金鑰匯出到其他 App"
+            "value" : "匯出到其他 App…"
           }
         }
       }
@@ -54867,6 +55503,110 @@
         }
       }
     },
+    "Nothing was exported." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts exportiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se exportó nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n'a été exporté."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato esportato nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も書き出されませんでした。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не экспортировано."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未导出任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未匯出任何內容。"
+          }
+        }
+      }
+    },
+    "Nothing was exported. Try again, or choose another app." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts exportiert. Versuche es erneut oder wähle eine andere App."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se exportó nada. Vuelve a intentarlo o elige otra app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n'a été exporté. Réessayez ou choisissez une autre app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato esportato nulla. Riprova o scegli un'altra app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も書き出されませんでした。もう一度試すか、別のアプリを選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не экспортировано. Повторите попытку или выберите другое приложение."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未导出任何内容。请重试，或选择其他 App。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未匯出任何內容。請重試，或選擇其他 App。"
+          }
+        }
+      }
+    },
     "Now in %@" : {
       "localizations" : {
         "de" : {
@@ -57677,110 +58417,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通行金鑰"
-          }
-        }
-      }
-    },
-    "Passkeys Exported" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passkeys exportiert"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Llaves de acceso exportadas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clés d'accès exportées"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passkey esportate"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスキーを書き出しました"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ключи входа экспортированы"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已导出通行密钥"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已匯出通行金鑰"
-          }
-        }
-      }
-    },
-    "Passkeys Not Exported" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passkeys nicht exportiert"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Llaves de acceso no exportadas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clés d'accès non exportées"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passkey non esportate"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスキーを書き出せませんでした"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ключи входа не экспортированы"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未导出通行密钥"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未匯出通行金鑰"
           }
         }
       }
@@ -69758,54 +70394,54 @@
         }
       }
     },
-    "Set up a device passcode or login password to export passkeys. KeeForge asks for it before any private key leaves the app." : {
+    "Set up a device passcode or login password to export. KeeForge asks for it before any password or private key leaves the app." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Richte einen Code oder ein Anmeldepasswort für dein Gerät ein, um Passkeys zu exportieren. KeeForge fragt danach, bevor ein privater Schlüssel die App verlässt."
+            "value" : "Richte einen Code oder ein Anmeldepasswort für dein Gerät ein, um zu exportieren. KeeForge fragt danach, bevor ein Passwort oder privater Schlüssel die App verlässt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configura un código o una contraseña de inicio de sesión en tu dispositivo para exportar llaves de acceso. KeeForge lo pide antes de que una clave privada salga de la app."
+            "value" : "Configura un código o una contraseña de inicio de sesión en tu dispositivo para exportar. KeeForge lo pide antes de que una contraseña o una clave privada salga de la app."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configurez un code ou un mot de passe de session sur cet appareil pour exporter des clés d'accès. KeeForge le demande avant qu'une clé privée ne quitte l'app."
+            "value" : "Configurez un code ou un mot de passe de session sur cet appareil pour exporter. KeeForge le demande avant qu'un mot de passe ou une clé privée ne quitte l'app."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Imposta un codice o una password di login sul dispositivo per esportare le passkey. KeeForge lo richiede prima che una chiave privata lasci l'app."
+            "value" : "Imposta un codice o una password di login sul dispositivo per esportare. KeeForge lo richiede prima che una password o una chiave privata lasci l'app."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスキーを書き出すには、デバイスにパスコードまたはログインパスワードを設定してください。秘密鍵がアプリの外に出る前に、KeeForge がその入力を求めます。"
+            "value" : "書き出すには、デバイスにパスコードまたはログインパスワードを設定してください。パスワードや秘密鍵がアプリの外に出る前に、KeeForge がその入力を求めます。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Задайте код-пароль или пароль для входа на устройстве, чтобы экспортировать ключи входа. KeeForge запрашивает его, прежде чем закрытый ключ покинет приложение."
+            "value" : "Задайте код-пароль или пароль для входа на устройстве, чтобы экспортировать. KeeForge запрашивает его, прежде чем пароль или закрытый ключ покинет приложение."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请设置设备密码或登录密码以导出通行密钥。在任何私钥离开 App 之前，KeeForge 都会要求输入。"
+            "value" : "请设置设备密码或登录密码以导出。在任何密码或私钥离开 App 之前，KeeForge 都会要求输入。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請設定裝置密碼或登入密碼以匯出通行金鑰。在任何私密金鑰離開 App 之前，KeeForge 都會要求輸入。"
+            "value" : "請設定裝置密碼或登入密碼以匯出。在任何密碼或私密金鑰離開 App 之前，KeeForge 都會要求輸入。"
           }
         }
       }
@@ -74960,6 +75596,58 @@
         }
       }
     },
+    "The app you choose next receives the entries in “%@” with their passwords, verification codes, notes, custom fields, cards and passkeys. Attachments, history and the recycle bin are not included. Export only to an app you trust." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die App, die du als Nächstes auswählst, erhält die Einträge in „%@“ mit ihren Passwörtern, Bestätigungscodes, Notizen, benutzerdefinierten Feldern, Karten und Passkeys. Anhänge, Verlauf und Papierkorb sind nicht enthalten. Exportiere nur in eine App, der du vertraust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La app que elijas a continuación recibirá las entradas de «%@» con sus contraseñas, códigos de verificación, notas, campos personalizados, tarjetas y llaves de acceso. No se incluyen los archivos adjuntos, el historial ni la Papelera. Exporta solo a una app de confianza."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'app que vous choisirez ensuite recevra les entrées de « %@ » avec leurs mots de passe, codes de vérification, notes, champs personnalisés, cartes et clés d'accès. Les pièces jointes, l'historique et la Corbeille ne sont pas inclus. N'exportez que vers une app en laquelle vous avez confiance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'app che scegli ora riceverà le voci di “%@” con le relative password, codici di verifica, note, campi personalizzati, carte e passkey. Allegati, cronologia e Cestino non sono inclusi. Esporta solo verso un'app di cui ti fidi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次に選択するアプリが、「%@」のエントリをパスワード、確認コード、メモ、カスタムフィールド、カード、パスキーとともに受け取ります。添付ファイル、履歴、ごみ箱は含まれません。信頼できるアプリにのみ書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приложение, которое вы выберете далее, получит записи из «%@» с их паролями, кодами проверки, заметками, пользовательскими полями, картами и ключами входа. Вложения, история и Корзина не включаются. Экспортируйте только в приложение, которому доверяете."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你接下来选择的 App 将收到“%@”中的条目及其密码、验证码、备注、自定义字段、卡片和通行密钥。附件、历史记录和回收站不包括在内。请只导出到你信任的 App。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你接下來選擇的 App 將收到「%@」中的項目及其密碼、驗證碼、備註、自訂欄位、卡片和通行金鑰。附件、歷史記錄和資源回收筒不包括在內。請只匯出到你信任的 App。"
+          }
+        }
+      }
+    },
     "The app you choose next receives the passkeys in “%@”, including their private keys. Export only to an app you trust." : {
       "localizations" : {
         "de" : {
@@ -79312,58 +80000,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法開啟此資料庫的另一個副本。它可能使用了不同的主金鑰，或是較舊的 KDBX 3.1 檔案。請改為重新載入資料庫，或將變更儲存為衝突副本。"
-          }
-        }
-      }
-    },
-    "The passkeys were not exported. Try again, or choose another app." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Passkeys wurden nicht exportiert. Versuche es erneut oder wähle eine andere App."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las llaves de acceso no se exportaron. Vuelve a intentarlo o elige otra app."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les clés d'accès n'ont pas été exportées. Réessayez ou choisissez une autre app."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le passkey non sono state esportate. Riprova o scegli un'altra app."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスキーは書き出されませんでした。もう一度試すか、別のアプリを選択してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ключи входа не экспортированы. Повторите попытку или выберите другое приложение."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通行密钥未导出。请重试，或选择其他 App。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通行金鑰未匯出。請重試，或選擇其他 App。"
           }
         }
       }

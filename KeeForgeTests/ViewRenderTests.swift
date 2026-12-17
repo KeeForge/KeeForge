@@ -479,7 +479,7 @@ final class ViewRenderTests: XCTestCase {
         await importModel.load()
         try renderScreens([
             ("Import preview", AnyView(CredentialImportView(session: session, model: importModel, onFinished: {}))),
-            ("Export row", AnyView(NavigationStack { Form { Section { PasskeyExportRow(session: session) } } })),
+            ("Export row", AnyView(NavigationStack { Form { Section { CredentialExportRow(session: session) } } })),
         ], named: "passkey-exchange")
     }
 

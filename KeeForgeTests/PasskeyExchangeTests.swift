@@ -173,10 +173,8 @@ final class PasskeyExchangeTests: XCTestCase {
         let imported = makePasskey(key: key)
         let entries = try makeEntries(from: [imported])
 
-        let payload = PasskeyExport.payload(from: entries, sessionKey: sessionKey)
+        let exported = try XCTUnwrap(PasskeyExport.passkey(from: try XCTUnwrap(entries.first), sessionKey: sessionKey))
 
-        XCTAssertEqual(payload.unreadableCount, 0)
-        let exported = try XCTUnwrap(payload.passkeys.first)
         XCTAssertEqual(exported.privateKey, key.derRepresentation)
         XCTAssertEqual(exported.credentialID, imported.credentialID)
         XCTAssertEqual(exported.userHandle, imported.userHandle)
@@ -186,7 +184,7 @@ final class PasskeyExchangeTests: XCTestCase {
         XCTAssertEqual(exported.itemTitle, "Example")
     }
 
-    func testExportPayloadCountsEntriesWhoseKeyCannotBeRead() throws {
+    func testAPasskeyExportCountsEntriesWhoseKeyCannotBeReadAndSkipsEntriesWithout() throws {
         let readable = try makeEntries(from: [makePasskey()])
         let otherSession = try makeEntries(from: [makePasskey()], sessionKey: SymmetricKey(size: .bits256))
         var badPEM = try XCTUnwrap(makeEntries(from: [makePasskey()]).first)
@@ -194,16 +192,20 @@ final class PasskeyExchangeTests: XCTestCase {
                                                               using: sessionKey)
         let plain = KPEntry(title: "Login", username: "bob", password: try EncryptedValue.encrypt("pw", using: sessionKey))
 
-        let payload = PasskeyExport.payload(from: readable + otherSession + [badPEM, plain], sessionKey: sessionKey)
+        let payload = CredentialExport.payload(from: readable + otherSession + [badPEM, plain], scope: .passkeys,
+                                               sessionKey: sessionKey)
 
-        XCTAssertEqual(payload.passkeys.count, 1)
-        XCTAssertEqual(payload.unreadableCount, 3)
+        XCTAssertEqual(payload.entries.compactMap(\.passkey).count, 1)
+        XCTAssertEqual(payload.entries.map(\.item), [ExchangedItem(title: "Example")], "the passkey and its title only")
+        XCTAssertEqual(payload.unreadableCount, 2)
+        XCTAssertEqual(payload.emptyCount, 1)
     }
 
     func testExportedPasskeysImportIntoEntriesThatSignWithTheSameKey() throws {
         let key = P256.Signing.PrivateKey()
         let original = try makeEntries(from: [makePasskey(key: key)])
-        let exported = PasskeyExport.payload(from: original, sessionKey: sessionKey).passkeys
+        let exported = CredentialExport.payload(from: original, scope: .everything, sessionKey: sessionKey)
+            .entries.compactMap(\.passkey)
 
         let preview = PasskeyImport.preview(of: batch(exported), existing: [])
         let imported = try makeEntries(drafts: preview.items.map(\.draft))
@@ -222,7 +224,8 @@ final class PasskeyExchangeTests: XCTestCase {
 
     func testImportingAnExportOfTheSameDatabaseSkipsEveryPasskey() throws {
         let entries = try makeEntries(from: [makePasskey(), makePasskey()])
-        let exported = PasskeyExport.payload(from: entries, sessionKey: sessionKey).passkeys
+        let exported = CredentialExport.payload(from: entries, scope: .passkeys, sessionKey: sessionKey)
+            .entries.compactMap(\.passkey)
 
         let preview = PasskeyImport.preview(of: batch(exported), existing: PasskeyImport.identities(of: entries))
 
