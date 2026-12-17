@@ -238,7 +238,9 @@ Export to Another App… is enabled only for an unlocked window with something t
 export and no sheet or inline editor. On macOS 26.4 it exports every entry
 outside the recycle bin, never history or attachments: user name, password,
 websites, verification code, notes, card and custom fields, concealed where
-KeeForge protects them, and its passkey; before 26.4 only passkeys. Entries
+KeeForge protects them, and its passkey; before 26.4 only passkeys. A protected
+URL leaves as a concealed field, never as a website; a protected user name or
+notes leave as plain values. Entries
 with a field reference are skipped and counted rather than resolved, so nothing
 from another entry or the recycle bin leaves with them. It confirms in a window
 alert that names what leaves, then asks for Touch ID or the Mac password on

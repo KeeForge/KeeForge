@@ -193,6 +193,21 @@ final class CredentialExportTests: XCTestCase {
         ])
     }
 
+    func testAProtectedURLTravelsConcealedAndNeverAsAWebsite() throws {
+        let entry = KPEntry(title: "Hidden", username: "ada", password: try seal("pw"), url: "https://hidden.example",
+                            customFields: ["KP2A_URL_1": "https://shown.example"], customFieldOrder: ["KP2A_URL_1"],
+                            protectedStringKeys: ["URL"])
+
+        let item = try XCTUnwrap(CredentialExport.payload(from: [entry], scope: .everything, sessionKey: sessionKey).entries.first?.item)
+
+        XCTAssertEqual(item.urls, ["https://shown.example"])
+        XCTAssertEqual(item.fields, [.init(label: "URL", value: "https://hidden.example", isConcealed: true)])
+        let reimported = try XCTUnwrap(ItemImport.preview(of: try throughTheSystemTypes([.init(item: item)]).items).items.first?.draft)
+        XCTAssertEqual(reimported.url, "https://shown.example")
+        XCTAssertEqual(reimported.customFields["Field URL"], "https://hidden.example")
+        XCTAssertEqual(reimported.protectedCustomFieldKeys?.contains("Field URL"), true)
+    }
+
     func testNothingInAnExportedEntrySaysWhichDatabaseItCameFrom() throws {
         let entry = KPEntry(title: "Login", username: "ada", password: try seal("pw"), iconID: 12,
                             creationTime: Date(timeIntervalSince1970: 1), lastModificationTime: Date(timeIntervalSince1970: 2),

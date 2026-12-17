@@ -83,11 +83,14 @@ enum CredentialExport {
         var consumedKeys = PasskeyCredential.allFieldKeys
 
         // A website `URL` cannot carry goes to a custom field instead, so the value survives.
+        // A protected URL is never a website to match, so it travels concealed like a protected `KP2A_URL_*`.
         var websiteFields: [ExchangedItem.Field] = []
         let websites = [(key: "URL", value: entry.url)] + entry.additionalURLFields
         for website in websites where website.value.isEmpty == false {
             consumedKeys.insert(website.key)
-            if URL(string: website.value, encodingInvalidCharacters: false) != nil {
+            if website.key == ProtectedStandardField.url.key, entry.isProtected(.url) {
+                websiteFields.append(.init(label: website.key, value: website.value, isConcealed: true))
+            } else if URL(string: website.value, encodingInvalidCharacters: false) != nil {
                 item.urls.append(website.value)
             } else {
                 websiteFields.append(.init(label: website.key, value: website.value, isConcealed: false))

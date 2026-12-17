@@ -133,6 +133,30 @@ final class CredentialExportViewModelTests: XCTestCase {
         XCTAssertTrue(message.hasSuffix(String(localized: "\(1) entries could not be read and were not exported.")))
     }
 
+    func testAnExportWhoseEveryEntryIsSkippedHandsNothingOverAndSaysWhy() async throws {
+        let fixture = try await makeFixture(prompts: PromptRecorder(), readable: 0, unreadable: 1)
+        let model = CredentialExportViewModel(session: fixture.session, scope: .passkeys)
+        XCTAssertTrue(model.canExport)
+        var handedOver: [ExportedEntry]?
+        var readError: Error?
+
+        await model.export { entries in
+            do {
+                handedOver = try await entries()
+            } catch {
+                readError = error
+                throw error
+            }
+        }
+
+        XCTAssertNil(handedOver)
+        XCTAssertNotNil(readError)
+        guard case .failed(let message) = model.result else { return XCTFail("expected a failure, got \(String(describing: model.result))") }
+        XCTAssertEqual(message, String(localized: "Nothing was exported.") + " "
+            + String(localized: "\(1) entries could not be read and were not exported."))
+        XCTAssertFalse(model.isExporting)
+    }
+
     func testAFullExportHandsOverEveryEntryOutsideTheRecycleBinWithItsSecrets() async throws {
         let prompts = PromptRecorder()
         let fixture = try await makeFixture(prompts: prompts, withReference: true)
@@ -173,13 +197,13 @@ final class CredentialExportViewModelTests: XCTestCase {
         let recycled: ExchangedPasskey
     }
 
-    /// Root holds two readable passkeys, a plain login, `unreadable` passkeys
+    /// Root holds `readable` passkeys, a plain login, `unreadable` passkeys
     /// sealed with another key and, `withReference`, a login whose password is a
     /// field reference; the recycle bin holds one more passkey and a login.
     private func makeFixture(prompts: PromptRecorder, isAuthenticationAvailable: Bool = true,
-                             unreadable: Int = 0, withReference: Bool = false) async throws -> Fixture {
+                             readable: Int = 2, unreadable: Int = 0, withReference: Bool = false) async throws -> Fixture {
         let key = SymmetricKey(size: .bits256)
-        let active = [makePasskey(), makePasskey()]
+        let active = (0..<readable).map { _ in makePasskey() }
         let recycled = makePasskey()
         let unreadableEntries = try makeEntries(from: (0..<unreadable).map { _ in makePasskey() },
                                                 sessionKey: SymmetricKey(size: .bits256))

@@ -35,6 +35,9 @@ final class CredentialExportViewModel {
         var emptyCount = 0
     }
 
+    /// Every candidate was skipped, so nothing is handed over; the summary says why.
+    private struct NothingToExport: Error {}
+
     private(set) var isExporting = false
     var result: Result?
     let scope: CredentialExport.Scope
@@ -139,8 +142,7 @@ final class CredentialExportViewModel {
                     CredentialExport.payload(from: entries, scope: scope, sessionKey: sessionKey)
                 }.value
                 // The session may have locked while the secrets were being read.
-                guard self.currentSession(databaseID: databaseID, lockCycleID: lockCycleID) != nil,
-                      payload.entries.isEmpty == false else {
+                guard self.currentSession(databaseID: databaseID, lockCycleID: lockCycleID) != nil else {
                     throw CancellationError()
                 }
                 summary = Summary(
@@ -149,8 +151,13 @@ final class CredentialExportViewModel {
                     unreadableCount: payload.unreadableCount,
                     emptyCount: payload.emptyCount
                 )
+                guard payload.entries.isEmpty == false else { throw NothingToExport() }
                 return payload.entries
             }
+        } catch is NothingToExport {
+            guard currentSession(databaseID: databaseID, lockCycleID: lockCycleID) != nil else { return }
+            result = .failed(([String(localized: "Nothing was exported.")] + summary.skippedLines).joined(separator: " "))
+            return
         } catch {
             if Self.isCancellation(error) { return }
             result = .failed(String(localized: "Nothing was exported. Try again, or choose another app."))
@@ -188,19 +195,27 @@ extension CredentialExportViewModel.Result {
     var message: String {
         switch self {
         case .exported(let summary):
-            var lines = [String(localized: "\(summary.exportedCount) entries were exported.")]
-            if summary.fieldReferenceCount > 0 {
-                lines.append(String(localized: "\(summary.fieldReferenceCount) entries contain a field reference ({REF:…}) and were not exported."))
-            }
-            if summary.unreadableCount > 0 {
-                lines.append(String(localized: "\(summary.unreadableCount) entries could not be read and were not exported."))
-            }
-            if summary.emptyCount > 0 {
-                lines.append(String(localized: "\(summary.emptyCount) entries hold nothing another app can receive and were not exported."))
-            }
-            return lines.joined(separator: " ")
+            return ([String(localized: "\(summary.exportedCount) entries were exported.")] + summary.skippedLines)
+                .joined(separator: " ")
         case .failed(let message):
             return message
         }
+    }
+}
+
+extension CredentialExportViewModel.Summary {
+    /// One sentence per reason entries were left out.
+    var skippedLines: [String] {
+        var lines: [String] = []
+        if fieldReferenceCount > 0 {
+            lines.append(String(localized: "\(fieldReferenceCount) entries contain a field reference ({REF:…}) and were not exported."))
+        }
+        if unreadableCount > 0 {
+            lines.append(String(localized: "\(unreadableCount) entries could not be read and were not exported."))
+        }
+        if emptyCount > 0 {
+            lines.append(String(localized: "\(emptyCount) entries hold nothing another app can receive and were not exported."))
+        }
+        return lines
     }
 }
