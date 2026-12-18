@@ -544,7 +544,7 @@ final class PendingLocalRecoveryViewModel {
             else { targetMismatch = false }
             guard request == refreshID, !Task.isCancelled else { return }
             targetNeedsRecovery = targetMismatch
-            loadError = loaded.ownerUnavailable ? PendingLocalSaveStore.OwnershipError.recoveryRequired.localizedDescription : nil
+            loadError = nil
         } catch { if request == refreshID { loadError = error.localizedDescription } }
     }
 
