@@ -54,6 +54,11 @@ final class MacWorkspaceToolbar: NSObject, NSToolbarDelegate, NSSearchFieldDeleg
         self.session = session
         self.presentation = presentation
         super.init()
+        // One toolbar per unlock; its field lands in the window some time after the toolbar is installed.
+        let searchField = MacToolbarSearchField()
+        let initialFocus = MacInitialFocus(isEnabled: true)
+        searchField.onMoveToWindow = { initialFocus.fieldDidMoveToWindow($0) }
+        searchItem.searchField = searchField
         makeItems(splitView: splitView)
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -327,6 +332,16 @@ final class MacWorkspaceToolbar: NSObject, NSToolbarDelegate, NSSearchFieldDeleg
         item.toolTip = label
         item.menuFormRepresentation = menuForm
         items[identifier] = item
+    }
+}
+
+/// Reports landing in a window, so the toolbar can focus it once after unlock.
+final class MacToolbarSearchField: NSSearchField {
+    var onMoveToWindow: ((NSTextField) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        onMoveToWindow?(self)
     }
 }
 

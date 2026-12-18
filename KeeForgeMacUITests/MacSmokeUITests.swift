@@ -527,6 +527,17 @@ final class MacSmokeUITests: MacUITestCase {
                       "The list header does not show the search")
     }
 
+    /// The offscreen focus is `DatabaseWindowControllerTests`; only the running app shows it in the key window.
+    func testUnlockingFocusesSearchSoTypingSearches() {
+        unlockSuccessfully()
+
+        XCTAssertTrue(waitForKeyboardFocus(databaseWindow.searchFields.firstMatch),
+                      "Unlocking did not put keyboard focus in the search field")
+        app.typeText("GitHub")
+        XCTAssertTrue(waitForDisplayText("GitHub", identifier: "search.entry.navlink"),
+                      "Typing right after unlocking did not search")
+    }
+
     // MARK: - Edit + save
 
     /// Protect Field swaps the value for a secure field, the save writes the protection, and the
