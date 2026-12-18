@@ -1201,7 +1201,7 @@ enum DatabaseListStore {
                             existing.lastOpenedAt = reference.lastOpenedAt
                             guard existing == reference else { return }
                         }
-                        guard !rows.contains(where: { $0.id != reference.id && cacheLocation(for: $0).standardizedFileURL == cache.standardizedFileURL }) else { return }
+                        guard !rows.contains(where: { $0.id != reference.id && resolvingSymlinks(cacheLocation(for: $0)).path == resolvingSymlinks(cache).path }) else { return }
                         if existing == nil { try validateCreatedCloud(reference, in: rows) }
                         outcome = try PendingLocalSaveStore.withCachePublicationAuthorization(for: reference.id, sha512: snapshot.intent.payloadSHA512, lease: lease, nonBlocking: true) {
                             guard try Data(contentsOf: stage) == bytes else { return .rejected }
@@ -1358,8 +1358,8 @@ enum DatabaseListStore {
                         return .rejected(SaveError.saveContextUnavailable)
                     }
                     let current = rows[index]
-                    guard cache.standardizedFileURL == cacheLocation(for: current).standardizedFileURL,
-                          !rows.contains(where: { $0.id != current.id && cacheLocation(for: $0).standardizedFileURL == cache.standardizedFileURL }) else {
+                    guard resolvingSymlinks(cache).path == resolvingSymlinks(cacheLocation(for: current)).path,
+                          !rows.contains(where: { $0.id != current.id && resolvingSymlinks(cacheLocation(for: $0)).path == resolvingSymlinks(cache).path }) else {
                         return .rejected(SaveError.saveContextUnavailable)
                     }
                     let initial = binding.matchesOriginal(reference: current, operationID: snapshot.id)
@@ -2690,7 +2690,7 @@ enum DatabaseListStore {
         /// be read records nothing and does not block the removal.
         func isCurrent(for reference: DatabaseReference) -> Bool {
             let currentURL = DatabaseListStore.currentDocumentsFileURL(for: reference)
-            guard currentURL?.standardizedFileURL == url?.standardizedFileURL else { return false }
+            guard currentURL.map({ resolvingSymlinks($0).path }) == url.map({ resolvingSymlinks($0).path }) else { return false }
             guard let currentURL, let file else { return true }
             return DatabaseListStore.documentsFileSnapshot(for: currentURL).map(file.matches) == true
         }
