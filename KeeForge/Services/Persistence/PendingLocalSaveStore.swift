@@ -1552,16 +1552,14 @@ enum PendingLocalSaveStore {
 
     private static func observe(_ url: URL) -> FileObservation {
         guard let container = ownerContainer else { return .unavailable }
-        let anchor = container.standardizedFileURL.resolvingSymlinksInPath()
-        let lexicalAnchor = container.standardizedFileURL
-        let lexicalTarget = url.standardizedFileURL
+        let anchor = resolvingSymlinks(container)
+        // `standardizedFileURL` drops `/private` only from a path that exists, so it would spell a
+        // device's existing container and a missing file inside it differently; `standardized` keeps both.
+        let lexicalTarget = url.standardized
         let target = resolvingSymlinks(lexicalTarget)
-        let relative: ArraySlice<String>
-        if lexicalTarget.pathComponents.starts(with: lexicalAnchor.pathComponents) {
-            relative = lexicalTarget.pathComponents.dropFirst(lexicalAnchor.pathComponents.count)
-        } else if lexicalTarget.pathComponents.starts(with: anchor.pathComponents) {
-            relative = lexicalTarget.pathComponents.dropFirst(anchor.pathComponents.count)
-        } else { return .unavailable }
+        let prefixes = [container.standardized, container.standardizedFileURL, anchor].map(\.pathComponents)
+        guard let prefix = prefixes.first(where: { lexicalTarget.pathComponents.starts(with: $0) }) else { return .unavailable }
+        let relative = lexicalTarget.pathComponents.dropFirst(prefix.count)
         guard target.pathComponents == anchor.pathComponents + relative else { return .unavailable }
         do {
             let file = try identity(at: url)
