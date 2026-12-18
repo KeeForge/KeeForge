@@ -4,6 +4,10 @@
 
 > **Release notice (remove before release):** Google Drive on iPhone and iPad (#329) is merged behind `GOOGLE_DRIVE_ENABLED`, which is off by default. Before enabling it, find out why Drive's revision-history request returns HTTP 500 for files uploaded outside KeeForge (KeeForge refuses those files when you choose them), and reword the missing-history message so a temporary Drive outage doesn't read as permanent. Production OAuth is tracked in #330. When Drive is enabled, add its entry under New Features.
 
+### New Features
+
+- On iPhone, iPad and Mac with iOS 26.4 or macOS 26.4, importing from another password manager through the system's credential exchange now brings in passwords with their websites, verification codes, notes, custom fields and credit cards as well as passkeys (#407). Each item becomes a new entry in the group you pick, with card numbers, CVVs, PINs and hidden fields protected; passkeys still get their own entries. The preview lists items it can't import and why, and skips items with the same website and user name as an entry you already have unless you turn off Skip Likely Duplicates. Wi-Fi networks, SSH keys and other kinds of items aren't imported. Exporting these items to another app isn't available yet.
+
 ### Changes
 
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.

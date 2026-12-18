@@ -20,7 +20,7 @@ final class CredentialExchangeTests: XCTestCase {
         XCTAssertNil(CredentialExchange.importToken(from: otherActivity))
     }
 
-    func testBatchReadsPasskeysFromEveryAccountAndCountsTheOtherCredentials() throws {
+    func testBatchReadsPasskeysAndLoginsFromEveryAccount() throws {
         guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
         let key = P256.Signing.PrivateKey()
         let passkey = ASImportableCredential.Passkey(
@@ -49,12 +49,71 @@ final class CredentialExchangeTests: XCTestCase {
         let batch = CredentialExchange.batch(from: data)
 
         XCTAssertEqual(batch.sourceName, "Other App")
-        XCTAssertEqual(batch.otherCredentialCount, 2)
+        XCTAssertEqual(batch.otherCredentialCount, 0)
         XCTAssertEqual(batch.passkeys.map(\.itemTitle), ["Example", "Second"])
+        XCTAssertEqual(batch.items, [
+            ExchangedItem(title: "Example", logins: [.init(userName: "bob", password: "secret")]),
+            ExchangedItem(title: "Login", logins: [.init(userName: "bob", password: "secret")]),
+        ])
         XCTAssertEqual(batch.passkeys.first, ExchangedPasskey(
             itemTitle: "Example", relyingPartyID: "example.com", userName: "alice", userDisplayName: "Alice",
             credentialID: Data([1, 2, 3]), userHandle: Data([4, 5]), privateKey: key.derRepresentation
         ))
+    }
+
+    func testBatchReadsEachSupportedCredentialOfAnItemAndCountsTheRest() throws {
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
+        func field(_ value: String, _ type: ASImportableEditableField.FieldType = .string, label: String? = nil) -> ASImportableEditableField {
+            ASImportableEditableField(id: nil, fieldType: type, value: value, label: label)
+        }
+        let secret = Data("12345678901234567890".utf8)
+        let credentials: [ASImportableCredential] = [
+            .basicAuthentication(.init(userName: field("ada"), password: field("pw", .concealedString))),
+            .totp(.init(secret: secret, period: 30, digits: 6, userName: "ada", algorithm: .sha512, issuer: "Example")),
+            .note(.init(content: field("A note"))),
+            .creditCard(.init(number: field("4111111111111111", .concealedString), fullName: field("Ada Example"),
+                              cardType: field("Visa"), verificationNumber: field("123", .concealedString),
+                              pin: field("9876", .concealedString), expiryDate: field("2030-04", .yearMonth),
+                              validFrom: nil)),
+            .customFields(.init(id: nil, label: "Extra", fields: [
+                field("abc", .concealedString, label: "Recovery Code"), field("42", .number, label: "Account"),
+            ])),
+            .wifi(.init(ssid: field("Home"), networkSecurityType: nil, passphrase: field("wifi-pass", .concealedString))),
+            .sshKey(.init(keyType: "ssh-ed25519", privateKey: Data([1, 2, 3]), keyComment: nil, creationDate: nil,
+                         expiryDate: nil, keyGenerationSource: nil)),
+        ]
+        let item = ASImportableItem(
+            id: Data([1]), title: "Everything",
+            scope: ASImportableCredentialScope(urls: [try XCTUnwrap(URL(string: "https://example.com/login"))]),
+            credentials: credentials, tags: ["Work"]
+        )
+        let wifiOnly = ASImportableItem(id: Data([2]), title: "Wi-Fi", credentials: [
+            .wifi(.init(ssid: field("Office"), networkSecurityType: nil, passphrase: nil)),
+        ])
+        let data = ASExportedCredentialData(
+            accounts: [ASImportableAccount(id: Data([9]), userName: "", email: "", collections: [], items: [item, wifiOnly])],
+            formatVersion: .v1, exporterRelyingPartyIdentifier: "other.example", exporterDisplayName: "Other App",
+            timestamp: Date()
+        )
+
+        let batch = CredentialExchange.batch(from: data)
+
+        XCTAssertEqual(batch.otherCredentialCount, 3)
+        XCTAssertTrue(batch.passkeys.isEmpty)
+        XCTAssertEqual(batch.items, [ExchangedItem(
+            title: "Everything",
+            urls: ["https://example.com/login"],
+            tags: ["Work"],
+            logins: [.init(userName: "ada", password: "pw")],
+            codes: [.init(secret: secret, period: 30, digits: 6, algorithm: .sha512, userName: "ada", issuer: "Example")],
+            notes: ["A note"],
+            cards: [.init(number: "4111111111111111", holderName: "Ada Example", expiry: "2030-04",
+                          verificationNumber: "123", pin: "9876", cardType: "Visa")],
+            fields: [
+                .init(label: "Recovery Code", value: "abc", isConcealed: true),
+                .init(label: "Account", value: "42", isConcealed: false),
+            ]
+        )])
     }
 
     func testBatchMarksPasskeysThatCarryExtensionState() throws {
@@ -114,5 +173,6 @@ final class CredentialExchangeTests: XCTestCase {
         XCTAssertNotEqual(account.id, again.accounts.first?.id)
         XCTAssertNotEqual(account.items.map(\.id), again.accounts.first?.items.map(\.id))
         XCTAssertEqual(CredentialExchange.batch(from: data).passkeys, [first, second])
+        XCTAssertTrue(CredentialExchange.batch(from: data).items.isEmpty)
     }
 }

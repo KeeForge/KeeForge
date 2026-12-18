@@ -143,14 +143,13 @@ final class PasskeyExchangeTests: XCTestCase {
         XCTAssertEqual(preview.skippedPasskeys.map(\.reason), Array(repeating: .fieldReference, count: 3))
     }
 
-    func testPreviewKeepsTheOtherCredentialCountAndBoundsTheSourceName() {
+    func testPreviewBoundsTheSourceName() {
         let longName = String(repeating: "N", count: PasskeyImport.maximumSourceNameLength + 20)
         let preview = PasskeyImport.preview(
-            of: ExchangedPasskeyBatch(sourceName: longName, passkeys: [], otherCredentialCount: 4),
+            of: ExchangedCredentialBatch(sourceName: longName, passkeys: [], items: [], otherCredentialCount: 4),
             existing: []
         )
 
-        XCTAssertEqual(preview.otherCredentialCount, 4)
         XCTAssertEqual(preview.sourceName.count, PasskeyImport.maximumSourceNameLength)
         XCTAssertTrue(preview.items.isEmpty)
     }
@@ -245,8 +244,8 @@ final class PasskeyExchangeTests: XCTestCase {
         )
     }
 
-    private func batch(_ passkeys: [ExchangedPasskey]) -> ExchangedPasskeyBatch {
-        ExchangedPasskeyBatch(sourceName: "Other App", passkeys: passkeys, otherCredentialCount: 0)
+    private func batch(_ passkeys: [ExchangedPasskey]) -> ExchangedCredentialBatch {
+        ExchangedCredentialBatch(sourceName: "Other App", passkeys: passkeys, items: [], otherCredentialCount: 0)
     }
 
     private func makeEntries(from passkeys: [ExchangedPasskey], sessionKey: SymmetricKey? = nil) throws -> [KPEntry] {
