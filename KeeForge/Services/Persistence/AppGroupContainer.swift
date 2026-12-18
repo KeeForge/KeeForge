@@ -44,6 +44,8 @@ enum AppGroupContainer {
     #if DEBUG
     /// Unit tests only: behave as when the system denies the App Group (both Mac builds installed).
     nonisolated(unsafe) static var deniesForTesting = false
+    /// Unit tests only: a container spelled as a device reports it (`/private/var/...`).
+    nonisolated(unsafe) static var containerOverrideForTesting: URL?
     private static let testDeniedFallbackURL: URL = {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("KeeForgeUnitTestAppGroup", isDirectory: true)
@@ -61,6 +63,7 @@ enum AppGroupContainer {
     static var resolvedURL: URL? {
         #if DEBUG
         if isRedirectedForTesting && deniesForTesting { return nil }
+        if isRedirectedForTesting, let containerOverrideForTesting { return containerOverrideForTesting }
         #endif
         return isRedirectedForTesting
             ? testContainerURL

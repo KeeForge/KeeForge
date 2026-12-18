@@ -412,6 +412,40 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertEqual(missing.pathComponents, root.pathComponents + ["pending-local-save-owners", "owner.json"])
     }
 
+    /// 1.24 b93 on an iPhone upgraded from 1.23: a database with no owner record yet opened into
+    /// "Couldn't Merge Changes" and an owner-unavailable recovery that Discard could not clear.
+    func testDatabaseWithoutAnOwnerRecordOpensWithoutRecoveryInADeviceSpelledContainer() async throws {
+        let container = try makePrivateSpelledContainer()
+        AppGroupContainer.containerOverrideForTesting = container
+        DatabaseListStore.clearAll()
+        defer {
+            DatabaseListStore.clearAll()
+            AppGroupContainer.containerOverrideForTesting = nil
+        }
+        let reference = try DatabaseListStore.add(url: makeScratchDatabaseCopy())
+        // 1.23 kept no owner records, so an upgraded database has none.
+        try? FileManager.default.removeItem(at: ownerRecordURL(for: reference.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ownerRecordURL(for: reference.id).path))
+
+        let recovery = try PendingLocalSaveStore.recovery(for: reference.id)
+        XCTAssertFalse(recovery.ownerUnavailable, "\(recovery.ownerObservation)")
+        XCTAssertFalse(recovery.needsRecovery)
+
+        let vm = DatabaseViewModel(databaseReference: reference)
+        await vm.unlock(password: fixturePassword)
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertNil(vm.pendingUploadMergeFailure)
+        _ = await vm.mergePendingLocalSaves()
+        XCTAssertNil(vm.pendingUploadMergeFailure)
+
+        try vm.applyEntryEdit(.createEntry(parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: XCTUnwrap(vm.rootGroup)),
+            draft: EntryDraftPayload(title: "First Save After Upgrade", password: "secret")))
+        try await vm.save()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ownerRecordURL(for: reference.id).path))
+        XCTAssertFalse(try PendingLocalSaveStore.recovery(for: reference.id).needsRecovery)
+        vm.lock()
+    }
+
     func testDurableDirectoryCreationStillRefusesPathsOutsideItsAnchor() throws {
         let layout = try makeSymlinkedAnchor()
         let outside = layout.base.appendingPathComponent("outside", isDirectory: true)
@@ -2113,6 +2147,27 @@ final class PendingLocalSaveTests: XCTestCase {
         let scratchURL = scratchDirectory.appendingPathComponent("pending-local-save.kdbx", isDirectory: false)
         try Data(contentsOf: fixtureURL).write(to: scratchURL, options: .atomic)
         return scratchURL
+    }
+
+    /// A container spelled `/private/...` as a device's group container is: Foundation drops `/private`
+    /// from such a path only while it exists, so the container and a missing file inside it differ.
+    private func makePrivateSpelledContainer() throws -> URL {
+        // The sandboxed Mac host can still write its own folders under the per-user `/var/folders` directories.
+        let darwinDirectories = [_CS_DARWIN_USER_TEMP_DIR, _CS_DARWIN_USER_CACHE_DIR].compactMap { name -> String? in
+            var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+            guard confstr(name, &buffer, buffer.count) > 0 else { return nil }
+            return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+        }
+        let candidates = [FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path] + darwinDirectories
+        let bases = candidates.filter { $0.hasPrefix("/var/") }.map { "/private" + $0 } + ["/private/tmp"]
+        for base in bases {
+            let container = URL(fileURLWithPath: base, isDirectory: true)
+                .appendingPathComponent("KeeForgeDeviceSpelling-\(UUID().uuidString)", isDirectory: true)
+            guard (try? FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)) != nil else { continue }
+            addTeardownBlock { try? FileManager.default.removeItem(at: container) }
+            if container.standardizedFileURL.path != container.path { return container }
+        }
+        throw XCTSkip("This host has no writable /private-spelled directory")
     }
 
     /// An anchor whose spelling resolves elsewhere, as a device's `/private/var` group container does.
