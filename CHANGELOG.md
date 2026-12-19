@@ -4,6 +4,10 @@
 
 > **Release notice (remove before release):** Google Drive on iPhone and iPad (#329) is merged behind `GOOGLE_DRIVE_ENABLED`, which is off by default. Before enabling it, find out why Drive's revision-history request returns HTTP 500 for files uploaded outside KeeForge (KeeForge refuses those files when you choose them), and reword the missing-history message so a temporary Drive outage doesn't read as permanent. Production OAuth is tracked in #330. When Drive is enabled, add its entry under New Features.
 
+### New Features
+
+- Connect to WebDAV and Nextcloud servers that require a client certificate (mutual TLS) (#409). Choose a PKCS #12 file (.p12 or .pfx) and its passphrase in the connect form, or later with Client Certificate… next to the account in Settings, where you can also see when it expires, replace it, or remove it. KeeForge keeps it in the Keychain on your device and presents it only to that server. The messages for a server that asks for a certificate no longer call the connection offline or its TLS outdated.
+
 ### Changes
 
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.

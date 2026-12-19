@@ -69,7 +69,9 @@ same account-ID check. Server passwords live only in the shared connect models;
 end and late results clear them, and Cancel/Escape are blocked while connecting.
 The launcher prefills the latest connected account's address and username, never
 its password; only the account ID is remembered outside the existing account and
-token stores. WebDAV requires HTTPS unless Allow Unencrypted HTTP is enabled.
+token stores. WebDAV requires HTTPS unless Allow Unencrypted HTTP is enabled,
+and always with a client certificate, whose file and passphrase are cleared like the
+password.
 Both FTP plaintext and concurrent-save warnings appear while unencrypted FTP is
 allowed. The browser binds listings and selections to its account and drops stale
 loads on account replacement or end; it has no account menu. Provider credentials

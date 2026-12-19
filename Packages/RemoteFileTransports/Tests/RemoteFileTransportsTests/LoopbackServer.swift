@@ -15,8 +15,8 @@ final class LoopbackServer: @unchecked Sendable {
     private static let queue = DispatchQueue(label: "loopback-server")
     let port: UInt16
 
-    init(onConnection: @escaping @Sendable (NWConnection) -> Void) async throws {
-        let parameters = NWParameters.tcp
+    init(tls: NWProtocolTLS.Options? = nil, onConnection: @escaping @Sendable (NWConnection) -> Void) async throws {
+        let parameters = NWParameters(tls: tls)
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { connection in
@@ -111,10 +111,13 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         heads.withLock { $0 }
     }
 
-    init(respond: @escaping @Sendable (_ head: String, _ port: UInt16) -> Data) async throws {
+    init(
+        tls: NWProtocolTLS.Options? = nil,
+        respond: @escaping @Sendable (_ head: String, _ port: UInt16) -> Data
+    ) async throws {
         let heads = heads
         let portBox = OSAllocatedUnfairLock<UInt16>(initialState: 0)
-        server = try await LoopbackServer { connection in
+        server = try await LoopbackServer(tls: tls) { connection in
             connection.receiveUntil(isDone: { $0.range(of: Data("\r\n\r\n".utf8)) != nil }) { data in
                 let head = String(decoding: data, as: UTF8.self)
                 heads.withLock { $0.append(head) }

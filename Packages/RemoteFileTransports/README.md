@@ -2,7 +2,7 @@
 
 WebDAV and plain-FTP clients in Swift, for reading and writing one file on a user's server. They speak the protocols and report failures as plain enums; storing credentials and wording errors is up to you.
 
-Swift 6, iOS 18+ / macOS 15+. Depends only on Foundation, Network, and os.
+Swift 6, iOS 18+ / macOS 15+. Depends only on Foundation, Network, Security, and os.
 
 ## WebDAV
 
@@ -24,6 +24,15 @@ Operations return any status in a `Response` (with `eTag`, `ocETag`, `lastModifi
 
 The live transport uses an ephemeral session that stores nothing, sends Basic authorization on every request, follows same-origin redirects only, and stops a PROPFIND body over 64 MiB or any other body over 512 MiB. Inject your own `Transport` closure to test without a network.
 
+For a server that requires a client certificate, open a PKCS #12 file and name the origin it belongs to:
+
+```swift
+let identity = try WebDAVClientIdentity(pkcs12: fileData, passphrase: passphrase)
+let client = WebDAVClient(transport: WebDAVClient.liveTransport(presenting: identity, to: base))
+```
+
+The identity is imported to memory only and presented to that https host and port alone. A server that asks for one and gets none, or refuses the one it gets, fails with `clientCertificateRequired` or `clientCertificateRejected`.
+
 ## FTP
 
 ```swift
@@ -42,7 +51,7 @@ A session prefers EPSV and MLSD/MLST, falling back to PASV, LIST, and SIZE/MDTM.
 
 ## Errors
 
-`WebDAVError` (HTTP status classes with their code, and classified `URLError`s with theirs), `WebDAVURLError`, `WebDAVPropfindParseError`, `FTPClientError` (the server's `FTPReply` where there is one), and `FTPURLError`. None carries user-facing text.
+`WebDAVError` (HTTP status classes with their code, and classified `URLError`s with theirs), `WebDAVURLError`, `WebDAVPropfindParseError`, `WebDAVClientIdentityError`, `FTPClientError` (the server's `FTPReply` where there is one), and `FTPURLError`. None carries user-facing text.
 
 ## Tests and coverage
 

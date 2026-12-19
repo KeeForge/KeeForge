@@ -78,6 +78,7 @@
 - Drive callers can stop waiting independently of the shared token refresh. Refresh results remain bound to the credential generation and account lifetime.
 - OneDrive tokens live in MSAL's own cache: keychain group `com.microsoft.adalcache` on iOS (second in `KeeForge.entitlements`), `com.microsoft.identity.universalstorage` on macOS (not declared today).
 - WebDAV requires `https` unless the user set `allowsUnencryptedHTTP`; FTP always requires `allowsUnencryptedFTP`, because the password travels in the clear. Keep both opt-ins explicit. ATS allows arbitrary loads for user-entered hosts, so this code is the only enforcement.
+- A WebDAV account's client certificate lives in the same `CloudTokenStore` item as its password, as the PKCS #12 file and passphrase, so sign-out removes both. `WebDAVCloudProvider` opens it off the main actor for each operation and reaches the server only through that operation's client; no operation may fall back to the plain client for an account that has one. It requires `https`. `connect` without a certificate keeps the stored one, and a replacement is stored only after the server accepted it, never for an account signed out meanwhile.
 - WebDAV refuses cross-origin redirects and never forwards credentials.
 - FTP command arguments containing CR, LF, or NUL are rejected (checked per Unicode scalar), and passive data connections go to the control host, never an address the server advertises.
 - Both rules above, and the response size caps, are enforced inside `RemoteFileTransports`; keep them there.
@@ -90,7 +91,7 @@
 
 - `CloudDatabaseSaverTests`, `CloudSyncCoordinatorTests`, `CloudSyncModelsTests`, `CloudProviderRegistryTests`, `CloudTokenStoreTests`, `CloudAccountStoreTests`.
 - Markers: `PendingUploadQueueTests` (also attempt leases and their `LiveUploads` lifetime), `PendingUploadDrainerTests` (also the rekey cutoff), `PendingUploadRecoveryTests`; the AutoFill side in `CredentialProviderSaveTests`.
-- Providers: `WebDAVCloudProviderTests`, `WebDAVErrorMessageTests`, `FTPCloudProviderTests`. The WebDAV and FTP clients, their parsers, and the address rules are tested in `../../../Packages/RemoteFileTransports`. `DropboxCloudProviderTests` and `OneDriveCloudProviderTests` import the SDKs and are excluded from `KeeForgeMacTests`; run them on iOS.
+- Providers: `WebDAVCloudProviderTests`, `WebDAVClientCertificateProviderTests` (in `WebDAVClientCertificateTests.swift`), `WebDAVErrorMessageTests`, `FTPCloudProviderTests`. The WebDAV and FTP clients, their parsers, and the address rules are tested in `../../../Packages/RemoteFileTransports`. `DropboxCloudProviderTests` and `OneDriveCloudProviderTests` import the SDKs and are excluded from `KeeForgeMacTests`; run them on iOS.
 - Session-side sync and merge: `DatabaseViewModelCloudSyncTests`.
 - Google Drive authorization/transport and durable delivery: `GoogleDrivePickerSelectionTests`, `GoogleDriveCloudProviderTests`, and the Google Drive AutoFill case in `CloudSaveReopenTests`.
 

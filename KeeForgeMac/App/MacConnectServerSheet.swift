@@ -13,6 +13,7 @@ struct MacConnectServerSheet: View {
     @Bindable var model: MacConnectServerModel
     var showsTypePicker = true
     @State private var passwordVisible = false
+    @State private var passphraseVisible = false
 
     var body: some View {
         ScrollView {
@@ -35,6 +36,7 @@ struct MacConnectServerSheet: View {
             .padding(.vertical, 4)
         }
         .disabled(model.isConnecting)
+        .webDAVClientCertificateImporter(model.webDAV.clientCertificate)
     }
 
     private var webDAVForm: some View {
@@ -56,6 +58,8 @@ struct MacConnectServerSheet: View {
                              fieldAccessibilityIdentifier: "webdav.connect.password-field",
                              visibilityAccessibilityIdentifier: "webdav.connect.password-visibility-button", usesPasswordAutoFill: false).labelsHidden() }
             Divider()
+            certificateRows(form.clientCertificate)
+            Divider()
             LabeledContent("Advanced:") {
                 Toggle("Allow Unencrypted HTTP", isOn: $form.allowsUnencryptedHTTP)
                     .accessibilityIdentifier("webdav.connect.allow-http-toggle")
@@ -67,6 +71,37 @@ struct MacConnectServerSheet: View {
             }
         }.formStyle(.columns).frame(width: MacSheetFormMetrics.width)
     }
+
+    @ViewBuilder
+    private func certificateRows(_ input: WebDAVClientCertificateInput) -> some View {
+        @Bindable var input = input
+        LabeledContent("Certificate:") {
+            if let fileName = input.fileName {
+                HStack {
+                    Text(verbatim: fileName).lineLimit(1).truncationMode(.middle)
+                    Button("Remove") { input.clear() }
+                        .accessibilityIdentifier("webdav.certificate.clear")
+                }
+            } else {
+                WebDAVClientCertificateChooseButton(input: input)
+            }
+        }
+        if input.fileName != nil {
+            LabeledContent("Passphrase:") {
+                PasswordInputRow(title: String(localized: "Passphrase"), text: $input.passphrase, isVisible: $passphraseVisible,
+                                 fieldAccessibilityIdentifier: "webdav.certificate.passphrase-field",
+                                 visibilityAccessibilityIdentifier: "webdav.certificate.passphrase-visibility-button",
+                                 usesPasswordAutoFill: false).labelsHidden()
+            }
+        }
+        if let error = input.errorMessage {
+            LabeledContent("") {
+                Text(error).foregroundStyle(.red).accessibilityIdentifier("webdav.certificate.error")
+            }
+        }
+        caption("Only for servers that ask for a client certificate (mutual TLS). KeeForge keeps it in the Keychain on this device and presents it only to this server.")
+    }
+
     private var ftpForm: some View {
         @Bindable var form = model.ftp
         return Form {
