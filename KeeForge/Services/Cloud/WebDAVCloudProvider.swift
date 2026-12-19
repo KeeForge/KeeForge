@@ -1,5 +1,6 @@
 import AuthenticationServices
 import Foundation
+import os
 import RemoteFileTransports
 
 /// WebDAV cloud provider. Stateless: the per-account `WebDAVCredential` is
@@ -20,6 +21,8 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCe
     /// Builds the client for one account's certificate and server, so no other account can use its connections.
     private let identityClient: @Sendable (WebDAVClientIdentity, URL) -> WebDAVClient
     private let credentialLoader: @Sendable (String) -> WebDAVCredential?
+    /// Held while stored credentials change, so a write based on what was read cannot undo a sign-out.
+    private let storageLock = OSAllocatedUnfairLock()
 
     init(client: WebDAVClient = WebDAVClient(transport: WebDAVClient.liveTransport()),
          identityClient: @escaping @Sendable (WebDAVClientIdentity, URL) -> WebDAVClient = {
@@ -48,8 +51,10 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCe
     }
 
     func signOut(accountId: String) {
-        _ = CloudTokenStore.deleteToken(provider: id, accountId: accountId)
-        CloudAccountStore.remove(provider: id, accountId: accountId)
+        storageLock.withLock {
+            _ = CloudTokenStore.deleteToken(provider: id, accountId: accountId)
+            CloudAccountStore.remove(provider: id, accountId: accountId)
+        }
     }
 
     /// Manual connect: normalize the URL, probe with credentials, persist the
@@ -70,14 +75,16 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCe
         )
 
         try await probeRoot(credential)
-        try store(credential, accountId: accountId)
 
         let account = CloudAccount(
             id: accountId,
             displayName: WebDAVURL.displayName(normalizedBaseURL: baseURL, username: username),
             provider: id
         )
-        CloudAccountStore.upsert(account)
+        try storageLock.withLock {
+            try store(credential, accountId: accountId)
+            CloudAccountStore.upsert(account)
+        }
         return account
     }
 
@@ -118,9 +125,11 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCe
 
     private func updateClientCertificate(_ certificate: WebDAVClientCertificate?, accountId: String) throws {
         try Task.checkCancellation()
-        guard var credential = credential(for: accountId) else { throw CloudProviderError.notAuthenticated }
-        credential.clientCertificate = certificate
-        try store(credential, accountId: accountId)
+        try storageLock.withLock {
+            guard var credential = credential(for: accountId) else { throw CloudProviderError.notAuthenticated }
+            credential.clientCertificate = certificate
+            try store(credential, accountId: accountId)
+        }
     }
 
     // MARK: - Listing

@@ -185,6 +185,32 @@ final class WebDAVClientCertificateProviderTests: XCTestCase {
         XCTAssertNil(CloudTokenStore.tokenData(provider: providerID, accountId: account.id))
     }
 
+    func testSignOutBetweenReadingAndWritingLeavesNoCredential() async throws {
+        let server = StubServer()
+        let account = try await connect(server.provider(), password: "secret", certificate: certificate)
+        let credential = try stored(account.id)
+        let signedOut = DispatchSemaphore(value: 0)
+        let finished = expectation(description: "signed out")
+        let provider = OSAllocatedUnfairLock<WebDAVCloudProvider?>(initialState: nil)
+        let racing = WebDAVCloudProvider(client: WebDAVClient { _ in throw URLError(.notConnectedToInternet) }, credentialLoader: { id in
+            let current = provider.withLock { $0 }
+            DispatchQueue.global().async {
+                current?.signOut(accountId: id)
+                signedOut.signal()
+                finished.fulfill()
+            }
+            // Long enough for an unguarded sign-out to finish before the write.
+            _ = signedOut.wait(timeout: .now() + 0.5)
+            return credential
+        })
+        provider.withLock { $0 = racing }
+
+        try? await racing.removeClientCertificate(accountId: account.id)
+
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertNil(CloudTokenStore.tokenData(provider: providerID, accountId: account.id))
+    }
+
     func testCredentialStoredByAnEarlierVersionStillDecodes() throws {
         let json = Data(#"{"serverURL":"https://dav.example.com/","username":"alex","password":"x"}"#.utf8)
         XCTAssertNil(try JSONDecoder().decode(WebDAVCredential.self, from: json).clientCertificate)
