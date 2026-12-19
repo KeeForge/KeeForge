@@ -4,6 +4,10 @@
 
 > **Release notice (remove before release):** Google Drive on iPhone and iPad (#329) is merged behind `GOOGLE_DRIVE_ENABLED`, which is off by default. Before enabling it, find out why Drive's revision-history request returns HTTP 500 for files uploaded outside KeeForge (KeeForge refuses those files when you choose them), and reword the missing-history message so a temporary Drive outage doesn't read as permanent. Production OAuth is tracked in #330. When Drive is enabled, add its entry under New Features.
 
+### New Features
+
+- When you create a passkey with AutoFill, you can add it to an entry you already have instead of creating a new one (#432). Choose Add to Existing Entry…: entries for the website come first, and you can search all the others. Only the passkey is added; the entry's other fields stay as they are. Entries that already have a passkey aren't listed.
+
 ### Changes
 
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.

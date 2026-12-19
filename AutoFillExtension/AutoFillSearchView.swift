@@ -54,6 +54,7 @@ struct AutoFillSearchView: View {
     let urlAddition: AutoFillURLAddition?
     let onCancel: () -> Void
     let initialSearchText: String
+    let title: LocalizedStringKey
     /// When the entries come from KeeForge's shared copy of the database
     /// rather than the file itself, when that copy was last brought up to date.
     let sharedCopyDate: Date?
@@ -86,6 +87,7 @@ struct AutoFillSearchView: View {
         possibleEntries: [KPEntry] = [],
         customIcons: [UUID: Data] = [:],
         initialSearchText: String = "",
+        title: LocalizedStringKey = "Choose Credential",
         sharedCopyDate: Date? = nil,
         databaseSwitcher: CredentialProviderDatabaseSwitcherContext? = nil,
         onCreateEntry: (() -> Void)? = nil,
@@ -98,6 +100,7 @@ struct AutoFillSearchView: View {
         self.possibleEntries = possibleEntries
         self.customIcons = customIcons
         self.initialSearchText = initialSearchText
+        self.title = title
         self.sharedCopyDate = sharedCopyDate
         self.databaseSwitcher = databaseSwitcher
         self.onCreateEntry = onCreateEntry
@@ -154,7 +157,7 @@ struct AutoFillSearchView: View {
             #else
             entryList
                 .searchable(text: $searchText, prompt: "Search entries")
-                .navigationTitle("Choose Credential")
+                .navigationTitle(title)
                 .modifier(AutoFillPickerTitleStyle(service: initialSearchText))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -215,7 +218,7 @@ struct AutoFillSearchView: View {
         AutoFillMacHeader {
             VStack(spacing: 9) {
                 HStack(spacing: 10) {
-                    Text("Choose Credential")
+                    Text(title)
                         .font(.system(size: 13, weight: .semibold))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let databaseSwitcher {

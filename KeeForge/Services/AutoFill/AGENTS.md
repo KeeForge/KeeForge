@@ -4,7 +4,7 @@
 
 ## Ownership
 
-- `AutoFillSaveCoordinator.saveNewEntry`: the extension-safe new-entry write path, delegating cache and pending-upload journal ownership to `LocalDatabaseSaver` (`../Cloud/AGENTS.md`).
+- `AutoFillSaveCoordinator.saveNewEntry`: the extension-safe write path for a new entry, or for an `edit` of an existing one (add website, add passkey), delegating cache and pending-upload journal ownership to `LocalDatabaseSaver` (`../Cloud/AGENTS.md`).
 - `AutoFillSaveCoordinator.destinationGroup(in:preferredGroupID:)`: the one decision of which group a new AutoFill entry goes into. Database Details and the creators display the same resolution; do not resolve it anywhere else.
 - `CredentialIdentityStoreManager`: every mutation of the system credential identity store. `CredentialRecordIdentifier` is the sole encoder and parser of the database-tagged record identifier.
 - `Packages/SiteMatching` (`../../../Packages/SiteMatching/AGENTS.md`): what a request matches, host normalization, registrable domains, and which hosts may be published. `CredentialMatcher` is the app's bridge to it: it accepts `SiteRequest`s directly, converts service identifiers into those same entry points, builds `SiteCandidate`s from non-expired entries, and maps matched IDs back to entries. Published identities and the pickers both read URLs through it.
