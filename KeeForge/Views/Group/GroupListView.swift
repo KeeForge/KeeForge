@@ -34,6 +34,7 @@ struct GroupListView: View {
     @State private var pendingMove: PendingMove?
     @State private var pendingEntryIconChange: PendingEntryIconChange?
     @State private var isShowingQRScanner = false
+    @State private var isShowingAddDialog = false
     /// A scanned code waits here until the scanner has dismissed, then opens
     /// the enrollment, which offers the entry to add it to.
     @State private var scannedCode: ScannedCode?
@@ -360,18 +361,11 @@ struct GroupListView: View {
     private func addMenu(in group: KPGroup) -> some View {
         Menu {
             Button("New Entry", systemImage: "doc.badge.plus") {
-                let editor = EntryEditViewModel(
-                    createIn: group.id,
-                    knownTags: viewModel.tagsInDisplayOrder,
-                    inheritedTags: viewModel.inheritedTags(forGroupID: group.id),
-                    offersTemplates: true
-                )
-                viewModel.workspace.present(.entry(editor))
+                createEntry(in: group)
             }
 
             Button("New Group", systemImage: "folder.badge.plus") {
-                newGroupName = ""
-                isShowingNewGroupSheet = true
+                createGroup()
             }
 
             Divider()
@@ -385,6 +379,48 @@ struct GroupListView: View {
         }
         .accessibilityLabel("Add")
         .accessibilityIdentifier("entry-list.add-entry")
+    }
+
+    /// New in the bottom bar. iOS 27.3 lays a bottom-bar menu's last row over
+    /// the search field and drops taps on it, so the same actions open in a
+    /// dialog, listed in the order the menu showed them.
+    private func addDialogButton(in group: KPGroup) -> some View {
+        Button {
+            isShowingAddDialog = true
+        } label: {
+            Image(systemName: "plus")
+        }
+        .accessibilityLabel("Add")
+        .accessibilityIdentifier("entry-list.add-entry")
+        .confirmationDialog("Add", isPresented: $isShowingAddDialog) {
+            Button("Scan QR Code") {
+                isShowingQRScanner = true
+            }
+            .accessibilityIdentifier("entry-list.scan-qr")
+
+            Button("New Group") {
+                createGroup()
+            }
+
+            Button("New Entry") {
+                createEntry(in: group)
+            }
+        }
+    }
+
+    private func createEntry(in group: KPGroup) {
+        let editor = EntryEditViewModel(
+            createIn: group.id,
+            knownTags: viewModel.tagsInDisplayOrder,
+            inheritedTags: viewModel.inheritedTags(forGroupID: group.id),
+            offersTemplates: true
+        )
+        viewModel.workspace.present(.entry(editor))
+    }
+
+    private func createGroup() {
+        newGroupName = ""
+        isShowingNewGroupSheet = true
     }
 
     /// The root's sync status and read-only state in words, then its tiles.
@@ -508,7 +544,7 @@ struct GroupListView: View {
                         if view.canCreateHere, view.viewModel.searchText.isEmpty, let group = view.resolvedGroup {
                             ToolbarSpacer(.fixed, placement: .bottomBar)
                             ToolbarItem(placement: .bottomBar) {
-                                view.addMenu(in: group)
+                                view.addDialogButton(in: group)
                             }
                         }
                     }
