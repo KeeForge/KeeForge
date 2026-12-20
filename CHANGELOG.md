@@ -6,6 +6,7 @@
 
 ### Changes
 
+- On iPhone with iOS 26 or later, + next to the search field at the bottom of a group opens a dialog with Scan QR Code, New Group and New Entry instead of a menu. On iOS 27.3, New Entry in that menu ignored taps.
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
 
