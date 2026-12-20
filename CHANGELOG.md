@@ -5,6 +5,7 @@
 ### Fixes
 
 - Opening a cloud or WebDAV database no longer fails with the error `cloud.unexpected` when the database list refreshes at the same moment (#449).
+- Fix a Mac App Group path comparison that could block database saves or recovery.
 
 ## v1.24.0 (2026-12-22)
 
