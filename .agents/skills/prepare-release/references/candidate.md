@@ -365,6 +365,9 @@ Turn the version's manual test list into automated runs before asking anyone to 
    ci_scripts/build_mac_direct.sh --finalize --rc-tag rc/{version}-b{repoBuild} \
      > "$CANDIDATE/evidence/direct-finalize.log" 2>&1
    ```
+   Run `--finalize` directly in a session that can reach the login keychain, not under `timeout`
+   or another wrapper that detaches it: notarization and Sparkle signing read keychain items, and a
+   detached or locked keychain fails the notary profile check.
    Both phases write to `$CANDIDATE/direct/` by default, in the main checkout even when the build
    runs from a release worktree. The finalize phase captures the validated checkpoint's tag/SHA/tree before notarizing, so its
    final metadata stays bound to that RC through Apple and Keychain waits. It also verifies canonical
