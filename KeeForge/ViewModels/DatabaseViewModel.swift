@@ -5951,13 +5951,15 @@ final class DatabaseViewModel {
                     if pendingBookmarkRead?.actionID == actionID { pendingBookmarkRead = nil }
                 } catch {
                     localPublicationFailure("read-bookmark-for-merge", error)
-                    if expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, state == .unlocked {
-                        pendingUploadMergeFailure = .localSourceRecovery
+                    guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, state == .unlocked else { return false }
+                    pendingUploadMergeFailure = .localSourceRecovery
+                    if !(error is CoordinatedFileReader.TimeoutError || error is CancellationError) {
+                        _ = await recordDatabaseOpened(reference, actionID: actionID, expectedCycle: expectedCycle)
                     }
                     return false
                 }
             }
-            return true
+            return await recordDatabaseOpened(reference, actionID: actionID, expectedCycle: expectedCycle)
         }
         guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID,
               databaseReference == reference, case .unlocked = state else { return false }
@@ -5966,6 +5968,13 @@ final class DatabaseViewModel {
             if pendingBookmarkRead?.actionID == actionID { pendingBookmarkRead = nil }
         }
         quickUnlockItemHoldsSessionKey = stored && !sessionUsesHardwareKey
+        guard await recordDatabaseOpened(reference, actionID: actionID, expectedCycle: expectedCycle) else { return false }
+        if let rootGroup { populateCredentialStoreIfNeeded(root: rootGroup) }
+        return true
+    }
+
+    /// Only after the publication worker has finished: a registry write during it invalidates the read it publishes against.
+    private func recordDatabaseOpened(_ reference: DatabaseReference, actionID: UUID, expectedCycle: Int) async -> Bool {
         let opened = databaseReference
         let current = await Task.detached(priority: .userInitiated) {
             DatabaseListStore.markDatabaseOpened(id: reference.id, observed: opened)
@@ -5978,7 +5987,6 @@ final class DatabaseViewModel {
            current.cloudSyncMetadata?.keyEpoch == reference.cloudSyncMetadata?.keyEpoch {
             databaseReference = current
         }
-        if let rootGroup { populateCredentialStoreIfNeeded(root: rootGroup) }
         return true
     }
 

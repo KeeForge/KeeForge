@@ -31,7 +31,7 @@ struct LocalSaveBeforeReplacementFailure: Error, LocalizedError {
     var errorDescription: String? { underlying.localizedDescription }
 }
 
-/// Refused only by upload attempts this saver cannot tell live from uncertain; nothing was written.
+/// Refused only by upload attempts the app is not known to be still sending; the shared copy and journal are unchanged.
 struct CloudUploadInProgress: Error, LocalizedError, Sendable {
     var errorDescription: String? {
         String(localized: "KeeForge is still uploading an earlier change to this database. Try again in a moment. If this message keeps appearing, open KeeForge.")
@@ -256,10 +256,10 @@ enum LocalDatabaseSaver {
 
         static let live = Environment(
             beginBackgroundTask: { name in
-                AppBackgroundTaskManager.begin(named: name)
+                AppBackgroundTaskManager.shared.begin(named: name)
             },
             endBackgroundTask: { handle in
-                AppBackgroundTaskManager.end(handle)
+                AppBackgroundTaskManager.shared.end(handle)
             },
             resolveLocation: { reference in
                 LocalDatabaseSaver.resolveLocation(for: reference, renewBookmark: false)
@@ -439,9 +439,12 @@ enum LocalDatabaseSaver {
             isMasterKeyChange: authorization.isMasterKeyChange, preparesSource: location.awaitsWriteBack)
 
         if reference.isCloudBacked {
-            let markers = try PendingUploadQueue.readJournal(for: reference.id).map(\.marker)
-            guard CloudJournalDecision.permitsMutation(markers, changingKey: false) else {
-                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers) { throw CloudUploadInProgress() }
+            let (journal, live) = try PendingUploadQueue.readWithLiveAttempts({
+                try PendingUploadQueue.readJournal(for: reference.id)
+            }, liveAttempts: leasedAttempts)
+            let markers = journal.map(\.marker)
+            guard CloudJournalDecision.permitsMutation(markers, changingKey: false, chainingOnto: live) else {
+                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers, chainingOnto: live) { throw CloudUploadInProgress() }
                 throw CloudJournalDecision.mutationAwaitsResolution(markers) ? CloudUploadUnresolved() : SaveError.saveContextUnavailable
             }
         }
@@ -547,8 +550,15 @@ enum LocalDatabaseSaver {
                     replaceOutcome = try PendingUploadQueue.withCommitLock(for: reference.id) {
                         guard let latest = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
                               PendingUploadQueue.LocalCommitBaseline(reference: reference).hasCompatibleEpoch(latest) else { throw SaveError.saveContextUnavailable }
-                        var intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
-                            intendedData: newData, cacheURL: location.url)
+                        var intent: PendingUploadQueue.StoredMarker
+                        do {
+                            intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
+                                intendedData: newData, cacheURL: location.url, liveAttempts: leasedAttempts)
+                        } catch is PendingUploadQueue.AwaitsUploadAttempts {
+                            throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
+                        } catch is PendingUploadQueue.AwaitsResolution {
+                            throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadUnresolved())
+                        }
                         let outcome: ReplaceOutcome
                         do { outcome = try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization) }
                         catch let failure as LocalSaveBeforeReplacementFailure {
@@ -1114,7 +1124,7 @@ enum LocalDatabaseSaver {
     }
 
     private static func canonicalPath(of url: URL) -> String {
-        url.standardizedFileURL.resolvingSymlinksInPath().path
+        resolvingSymlinks(url).path
     }
 
     static func backupFilename(for date: Date) -> String {
@@ -1407,6 +1417,11 @@ enum LocalDatabaseSaver {
 
     @TaskLocal static var savedDigests: SavedDigests?
 
+    /// This saver sees the app's uploads only through the leases the app holds while sending them.
+    private static func leasedAttempts(_ candidates: Set<UUID>) -> Set<UUID> {
+        PendingUploadQueue.leasedAttempts(candidates)
+    }
+
     static func rememberSHA512(of data: Data) -> Data {
         savedDigests?.remember(data) ?? FileDigest.sha512(data)
     }
@@ -1418,42 +1433,95 @@ enum LocalDatabaseSaver {
 
 }
 
-private enum AppBackgroundTaskManager {
-    @MainActor
-    static func begin(named name: String) -> LocalDatabaseSaver.BackgroundTaskHandle {
-        guard Bundle.main.bundleURL.pathExtension != "appex",
-              let application = sharedApplication() else {
+/// Keeps saves, uploads and database creation running for a while after the app leaves the foreground.
+/// iOS terminates an app whose task outlives its time, so expiry ends the task the way `end` does and the caller's
+/// later `end` does nothing. The work is not cancelled: it is suspended with the app and carries on when it resumes.
+@MainActor
+final class AppBackgroundTaskManager {
+    struct System: Sendable {
+        /// Starts a task, or returns nil where none can run; `expire` runs on the main thread shortly before its time ends.
+        var begin: @MainActor @Sendable (_ name: String, _ expire: @escaping @MainActor @Sendable () -> Void) -> UInt?
+        var end: @MainActor @Sendable (UInt) -> Void
+    }
+
+    @MainActor private final class StartedTask {
+        var identifier: UInt?
+        var expired = false
+    }
+
+    static let shared = AppBackgroundTaskManager(system: .uiApplication)
+
+    private let system: System
+    private var running: Set<UInt> = []
+
+    init(system: System) {
+        self.system = system
+    }
+
+    func begin(named name: String) -> LocalDatabaseSaver.BackgroundTaskHandle {
+        let started = StartedTask()
+        guard let identifier = system.begin(name, { [weak self] in
+            guard let identifier = started.identifier else {
+                started.expired = true
+                return
+            }
+            self?.end(.init(identifier: identifier))
+        }) else {
             return .invalid
         }
-
-        let selector = NSSelectorFromString("beginBackgroundTaskWithName:expirationHandler:")
-        guard application.responds(to: selector) else {
+        started.identifier = identifier
+        running.insert(identifier)
+        guard !started.expired else {
+            end(.init(identifier: identifier))
             return .invalid
         }
-
-        typealias BeginMethod = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> UInt
-        let method = unsafeBitCast(application.method(for: selector), to: BeginMethod.self)
-        let expirationHandler: @convention(block) () -> Void = {}
-        let identifier = method(application, selector, name as NSString, expirationHandler as AnyObject)
         return .init(identifier: identifier)
     }
 
-    @MainActor
-    static func end(_ handle: LocalDatabaseSaver.BackgroundTaskHandle) {
-        guard handle != .invalid,
-              let application = sharedApplication() else {
-            return
-        }
-
-        let selector = NSSelectorFromString("endBackgroundTask:")
-        guard application.responds(to: selector) else {
-            return
-        }
-
-        typealias EndMethod = @convention(c) (AnyObject, Selector, UInt) -> Void
-        let method = unsafeBitCast(application.method(for: selector), to: EndMethod.self)
-        method(application, selector, handle.identifier)
+    func end(_ handle: LocalDatabaseSaver.BackgroundTaskHandle) {
+        guard running.remove(handle.identifier) != nil else { return }
+        system.end(handle.identifier)
     }
+}
+
+extension AppBackgroundTaskManager.System {
+    /// `UIApplication`, reached by selector so this file also compiles for the extensions, which start no task.
+    static let uiApplication = Self(
+        begin: { name, expire in
+            guard Bundle.main.bundleURL.pathExtension != "appex",
+                  let application = sharedApplication() else {
+                return nil
+            }
+
+            let selector = NSSelectorFromString("beginBackgroundTaskWithName:expirationHandler:")
+            guard application.responds(to: selector) else {
+                return nil
+            }
+
+            typealias BeginMethod = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> UInt
+            let method = unsafeBitCast(application.method(for: selector), to: BeginMethod.self)
+            let expirationHandler: @convention(block) () -> Void = {
+                MainActor.assumeIsolated { expire() }
+            }
+            let identifier = method(application, selector, name as NSString, expirationHandler as AnyObject)
+            // 0 is UIBackgroundTaskIdentifier.invalid.
+            return identifier == 0 ? nil : identifier
+        },
+        end: { identifier in
+            guard let application = sharedApplication() else {
+                return
+            }
+
+            let selector = NSSelectorFromString("endBackgroundTask:")
+            guard application.responds(to: selector) else {
+                return
+            }
+
+            typealias EndMethod = @convention(c) (AnyObject, Selector, UInt) -> Void
+            let method = unsafeBitCast(application.method(for: selector), to: EndMethod.self)
+            method(application, selector, identifier)
+        }
+    )
 
     @MainActor
     private static func sharedApplication() -> NSObject? {

@@ -249,6 +249,38 @@ final class LocalSocketServerTests: XCTestCase {
             XCTAssertEqual(try Client.exchange(Data([5]), on: first), Data([5]))
         }
     }
+
+    func testClientDisconnectingMidRequestFreesItsPlaceWithoutEvictingIdlePeer() throws {
+        try withPath { path in
+            let leavingClosed = expectation(description: "leaving client closed")
+            let connectionCount = OSAllocatedUnfairLock(initialState: 0)
+            let server = server(path, cap: 2) { connection in
+                let index = connectionCount.withLock { count -> Int in
+                    count += 1
+                    return count
+                }
+                return Handler(connection: connection, onClose: {
+                    if index == 2 { leavingClosed.fulfill() }
+                })
+            }
+            try server.start()
+            defer { server.stop() }
+
+            let idle = try Client.connect(at: path)
+            defer { close(idle) }
+            XCTAssertEqual(try Client.exchange(Data([1]), on: idle), Data([1]))
+
+            let leaving = try Client.connect(at: path)
+            try Client.write(Data([5, 0, 0, 0, 11]), to: leaving)
+            close(leaving)
+            wait(for: [leavingClosed], timeout: 5)
+
+            let replacement = try Client.connect(at: path)
+            defer { close(replacement) }
+            XCTAssertEqual(try Client.exchange(Data([2]), on: replacement), Data([2]))
+            XCTAssertEqual(try Client.exchange(Data([3]), on: idle), Data([3]))
+        }
+    }
 }
 
 private enum Client {

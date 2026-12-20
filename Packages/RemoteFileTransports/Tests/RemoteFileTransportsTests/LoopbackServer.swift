@@ -5,7 +5,13 @@ import os
 /// A TCP listener on 127.0.0.1 for exercising the live transports without
 /// leaving the machine. Each accepted connection is handed to `onConnection`.
 final class LoopbackServer: @unchecked Sendable {
+    private struct CancelState {
+        var cancelled = false
+        var continuation: CheckedContinuation<Void, Never>?
+    }
+
     private let listener: NWListener
+    private let cancelState = OSAllocatedUnfairLock(initialState: CancelState())
     private static let queue = DispatchQueue(label: "loopback-server")
     let port: UInt16
 
@@ -18,8 +24,18 @@ final class LoopbackServer: @unchecked Sendable {
             onConnection(connection)
         }
         let resumed = OSAllocatedUnfairLock(initialState: false)
+        let cancelState = cancelState
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             listener.stateUpdateHandler = { state in
+                if case .cancelled = state {
+                    let waiter = cancelState.withLock { box -> CheckedContinuation<Void, Never>? in
+                        box.cancelled = true
+                        defer { box.continuation = nil }
+                        return box.continuation
+                    }
+                    waiter?.resume()
+                    return
+                }
                 let result: Result<Void, Error>?
                 switch state {
                 case .ready: result = .success(())
@@ -37,6 +53,20 @@ final class LoopbackServer: @unchecked Sendable {
 
     func stop() {
         listener.cancel()
+    }
+
+    func stopAndWait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let alreadyCancelled = cancelState.withLock { box -> Bool in
+                if box.cancelled { return true }
+                box.continuation = continuation
+                return false
+            }
+            listener.cancel()
+            if alreadyCancelled {
+                continuation.resume()
+            }
+        }
     }
 
     deinit {
@@ -98,17 +128,20 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         server.stop()
     }
 
+    func stopAndWait() async {
+        await server.stopAndWait()
+    }
+
     static func response(
         status: String,
         headers: [(String, String)] = [],
-        body: Data = Data(),
-        contentLength: Int? = nil
+        body: Data = Data()
     ) -> Data {
         var text = "HTTP/1.1 \(status)\r\nConnection: close\r\n"
         for (name, value) in headers {
             text += "\(name): \(value)\r\n"
         }
-        text += "Content-Length: \(contentLength ?? body.count)\r\n"
+        text += "Content-Length: \(body.count)\r\n"
         return Data((text + "\r\n").utf8) + body
     }
 

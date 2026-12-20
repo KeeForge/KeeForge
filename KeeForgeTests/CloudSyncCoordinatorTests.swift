@@ -88,6 +88,28 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(resolution.data, Data("fresh-cloud-copy".utf8))
     }
 
+    func testSyncDownloadsWhenMatchingRevisionDoesNotIdentifyContent() async throws {
+        let weakETag = #"W/"shared""#
+        var reference = makeCloudReference(remoteContentHash: nil, remoteModifiedAt: nil)
+        reference.updateCloudSyncMetadata { $0.remoteRev = weakETag }
+        try DatabaseListStore.cacheDatabaseCopy(Data("stale-cache".utf8), for: reference)
+        let provider = MockCloudProvider()
+        provider.revisionIsContentIdentity = false
+        let observed = CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 11, rev: weakETag)
+        provider.metadataResult = .success(observed)
+        provider.downloadedMetadata = observed
+        provider.downloadedData = Data("fresh-cache".utf8)
+
+        let resolution = try await CloudSyncCoordinator.syncIfNeededForOpen(
+            reference: reference,
+            providerResolver: { _ in provider }
+        )
+
+        XCTAssertEqual(resolution.status, .downloaded)
+        XCTAssertEqual(provider.downloadCallCount, 1)
+        XCTAssertEqual(try Data(contentsOf: resolution.localURL), provider.downloadedData)
+    }
+
     // MARK: - Cache replacement (M12)
 
     /// The coordinated replace stages the bytes beside the cache and pins the
@@ -123,6 +145,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
             atPath: cacheURL.deletingLastPathComponent().path
         )
         XCTAssertEqual(strays, [cacheURL.lastPathComponent], "The pin and the staged download must both be cleaned up.")
+        XCTAssertEqual(backupContents(for: reference), [])
     }
 
     /// A save can land in the cache while the download is in flight (an app
@@ -164,6 +187,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
             atPath: cacheURL.deletingLastPathComponent().path
         )
         XCTAssertEqual(strays, [cacheURL.lastPathComponent], "The pin and the staged download must both be cleaned up.")
+        XCTAssertEqual(backupContents(for: reference), [])
     }
 
     /// Same window on a first download: a cache that appears while the
@@ -655,31 +679,6 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(backupContents(for: reference).isEmpty)
     }
 
-    func testSyncDownloadWithoutPendingMarkerWritesNoBackup() async throws {
-        let reference = makeCloudReference(
-            remoteContentHash: "old-hash",
-            remoteModifiedAt: Date(timeIntervalSince1970: 100)
-        )
-        try DatabaseListStore.cacheDatabaseCopy(Data("already-synced-bytes".utf8), for: reference)
-
-        let provider = MockCloudProvider()
-        provider.metadataResult = .success(
-            CloudFileMetadata(
-                modifiedDate: Date(timeIntervalSince1970: 200),
-                contentHash: "new-hash",
-                size: 128
-            )
-        )
-        provider.downloadedData = Data("fresh-cloud-copy".utf8)
-
-        _ = try await CloudSyncCoordinator.syncIfNeededForOpen(
-            reference: reference,
-            providerResolver: { _ in provider }
-        )
-
-        XCTAssertEqual(backupContents(for: reference), [])
-    }
-
     func testConfirmedDeliveryRetainsDivergentCacheAndExportableIntendedPayload() async throws {
         let context = try makeDeliveryContext()
         let divergent = Data("interleaved-autofill-ciphertext".utf8)
@@ -887,15 +886,11 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         let healthyMarker = try PendingUploadQueue.enqueue(
             makeMarker(databaseId: reference.id, openTimeSHA512: Data("other-sha".utf8)), notifying: false
         )
-        func describe(_ markers: [PendingUploadQueue.StoredMarker]) -> String {
-            markers.map { "id=\($0.id) generation=\($0.marker.generation) phase=\(String(describing: $0.marker.isPayloadFinalized)) bindingVersion=\(String(describing: $0.marker.binding?.version)) bindingDatabase=\(String(describing: $0.marker.binding?.databaseID)) bindingOperation=\(String(describing: $0.marker.binding?.operationID)) bindingRecognized=\($0.marker.binding?.isRecognized == true) intendedPath=\(String(describing: $0.marker.intendedPayloadPath)) confirmed=\($0.marker.confirmedAt != nil)" }.joined(separator: "; ")
-        }
         let registryBefore = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
         let before = try PendingUploadQueue.readJournal(for: reference.id)
         let discardedCount = await CloudSyncCoordinator.discardConflictedPendingUploads(for: reference)
         let remaining = try PendingUploadQueue.readJournal(for: reference.id)
         let registryAfter = DatabaseListStore.databases.first { $0.id == reference.id }
-        print("isolated discard result=\(discardedCount) before=[\(describe(before))] after=[\(describe(remaining))] registryUnchanged=\(registryAfter == registryBefore) cacheUnchanged=\((try? Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))) == strandedBytes)")
         XCTAssertEqual(Set(before.map(\.id)), [conflicted.id, healthyMarker.id])
         XCTAssertEqual(discardedCount, 1)
         XCTAssertEqual(backupContents(for: reference), [strandedBytes])
@@ -1428,9 +1423,12 @@ private final class MockCloudProvider: CloudProvider, @unchecked Sendable {
     /// the window a concurrent save can land in.
     var duringDownload: (() throws -> Void)?
     var downloadedData = Data()
-    /// What `download` reports about the bytes it wrote. Nil models a
-    /// transport that cannot say (OneDrive), where the caller must keep the
-    /// pre-download reading.
+    /// Metadata reported by the download. OneDrive returns nil.
+    var revisionIsContentIdentity = true
+
+    func revisionIdentifiesContent(_ revision: String?) -> Bool {
+        revisionIsContentIdentity && revision?.isEmpty == false
+    }
     var downloadedMetadata: CloudFileMetadata?
     private(set) var metadataCallCount = 0
     private(set) var metadataProbeCancelled = false
@@ -1507,19 +1505,32 @@ private final class MockCloudProvider: CloudProvider, @unchecked Sendable {
 actor SaveGate {
     private var hasStarted = false
     private var isOpen = false
-    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var startWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var openWaiters: [CheckedContinuation<Void, Never>] = []
 
     func signalStarted() {
         hasStarted = true
-        let waiters = startWaiters
+        let waiters = startWaiters.values
         startWaiters.removeAll()
         waiters.forEach { $0.resume() }
     }
 
-    func waitUntilStarted() async {
+    /// Fails the test instead of hanging when the gated operation never starts.
+    func waitUntilStarted(timeout: Duration = .seconds(15), file: StaticString = #filePath, line: UInt = #line) async {
         guard hasStarted == false else { return }
-        await withCheckedContinuation { startWaiters.append($0) }
+        let id = UUID()
+        let deadline = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            expireStartWaiter(id, file: file, line: line)
+        }
+        await withCheckedContinuation { startWaiters[id] = $0 }
+        deadline.cancel()
+    }
+
+    private func expireStartWaiter(_ id: UUID, file: StaticString, line: UInt) {
+        guard let waiter = startWaiters.removeValue(forKey: id) else { return }
+        XCTFail("The gated operation never started", file: file, line: line)
+        waiter.resume()
     }
 
     func open() {

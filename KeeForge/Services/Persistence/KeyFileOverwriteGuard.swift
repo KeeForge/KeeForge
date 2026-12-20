@@ -33,7 +33,7 @@ enum KeyFileOverwriteGuard {
     }
 
     private static func canonicalPath(_ url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
+        resolvingSymlinks(url).path
     }
 
     private static func identifier(_ url: URL) -> (any NSObjectProtocol)? {

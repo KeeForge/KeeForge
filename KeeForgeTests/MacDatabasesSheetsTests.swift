@@ -101,6 +101,10 @@ final class MacDatabasesSheetsTests: XCTestCase {
                               backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         let presenter = MacDatabasesSheets(window: window, launcher: launcher, list: DatabaseListViewModel())
+        defer {
+            presenter.end()
+            window.close()
+        }
         launcher.requestNewDatabase()
         await settle()
         let creationShell = try XCTUnwrap(presenter.shell)
@@ -118,8 +122,6 @@ final class MacDatabasesSheetsTests: XCTestCase {
         XCTAssertNil(creationShell.window?.sheetParent)
         XCTAssertTrue(window.attachedSheet === connectShell.window, "The next sheet attaches to the window, not the outgoing sheet")
         XCTAssertEqual(launcher.sheet, .newDatabase)
-        presenter.end()
-        window.close()
     }
 
     func testReconnectNativeSheetBlocksCancelWhileConnectingAndDropsLateResultOnClose() async throws {
@@ -131,13 +133,19 @@ final class MacDatabasesSheetsTests: XCTestCase {
         let prompt = MacServerCredentialPrompt()
         let window = NSWindow()
         let presenter = MacServerReconnectSheet(prompt: prompt, window: { window })
+        let presented = expectation(description: "Reconnect sheet presented")
         presenter.present = { shell, parent, completion in
             shell.presentWindow = { _, _, _ in }
             shell.begin(on: parent, completion: completion)
+            presented.fulfill()
         }
         presenter.start()
+        defer {
+            presenter.invalidate()
+            Task { await connector.finish(fails: false) }
+        }
         let result = Task { await prompt.present(.webDAV(form)) }
-        await settle()
+        await fulfillment(of: [presented], timeout: 5)
         let sheet = try XCTUnwrap(presenter.sheet)
         sheet.performDefault()
         sheet.performCancel()

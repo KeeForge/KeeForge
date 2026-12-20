@@ -392,6 +392,71 @@ final class PendingLocalSaveTests: XCTestCase {
         #endif
     }
 
+    func testDurableWritesCreateMissingDirectoriesUnderAnAnchorReachedThroughASymlink() throws {
+        let layout = try makeSymlinkedAnchor()
+        let owner = "pending-local-save-owners/\(UUID().uuidString)"
+        try createDurableDirectory(at: layout.linked.appendingPathComponent(owner, isDirectory: true), anchor: layout.linked)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: layout.real.appendingPathComponent(owner).path, isDirectory: &isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+        let cache = layout.linked.appendingPathComponent("cloud-cache/webdav/\(UUID().uuidString)/Database.kdbx")
+        try writeAtomicallyAndDurably(Data("encrypted cache".utf8), to: cache, directoryAnchor: layout.linked)
+        XCTAssertEqual(try Data(contentsOf: cache), Data("encrypted cache".utf8))
+    }
+
+    func testSymlinkResolutionKeepsAMissingPathUnderItsResolvedAncestor() throws {
+        let layout = try makeSymlinkedAnchor()
+        let root = resolvingSymlinks(layout.linked)
+        XCTAssertEqual(root.path, layout.linked.resolvingSymlinksInPath().path)
+        let missing = resolvingSymlinks(layout.linked.appendingPathComponent("pending-local-save-owners/owner.json"))
+        XCTAssertEqual(missing.pathComponents, root.pathComponents + ["pending-local-save-owners", "owner.json"])
+    }
+
+    /// 1.24 b93 on an iPhone upgraded from 1.23: a database with no owner record yet opened into
+    /// "Couldn't Merge Changes" and an owner-unavailable recovery that Discard could not clear.
+    func testDatabaseWithoutAnOwnerRecordOpensWithoutRecoveryInADeviceSpelledContainer() async throws {
+        let container = try makePrivateSpelledContainer()
+        AppGroupContainer.containerOverrideForTesting = container
+        DatabaseListStore.clearAll()
+        defer {
+            DatabaseListStore.clearAll()
+            AppGroupContainer.containerOverrideForTesting = nil
+        }
+        let reference = try DatabaseListStore.add(url: makeScratchDatabaseCopy())
+        // 1.23 kept no owner records, so an upgraded database has none.
+        try? FileManager.default.removeItem(at: ownerRecordURL(for: reference.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ownerRecordURL(for: reference.id).path))
+
+        let recovery = try PendingLocalSaveStore.recovery(for: reference.id)
+        XCTAssertFalse(recovery.ownerUnavailable, "\(recovery.ownerObservation)")
+        XCTAssertFalse(recovery.needsRecovery)
+
+        let vm = DatabaseViewModel(databaseReference: reference)
+        await vm.unlock(password: fixturePassword)
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertNil(vm.pendingUploadMergeFailure)
+        _ = await vm.mergePendingLocalSaves()
+        XCTAssertNil(vm.pendingUploadMergeFailure)
+
+        try vm.applyEntryEdit(.createEntry(parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: XCTUnwrap(vm.rootGroup)),
+            draft: EntryDraftPayload(title: "First Save After Upgrade", password: "secret")))
+        try await vm.save()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ownerRecordURL(for: reference.id).path))
+        XCTAssertFalse(try PendingLocalSaveStore.recovery(for: reference.id).needsRecovery)
+        vm.lock()
+    }
+
+    func testDurableDirectoryCreationStillRefusesPathsOutsideItsAnchor() throws {
+        let layout = try makeSymlinkedAnchor()
+        let outside = layout.base.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: layout.real.appendingPathComponent("escape"), withDestinationURL: outside)
+        XCTAssertThrowsError(try createDurableDirectory(at: outside.appendingPathComponent("sibling"), anchor: layout.linked))
+        XCTAssertThrowsError(try createDurableDirectory(at: layout.linked.appendingPathComponent("escape/new"), anchor: layout.linked))
+        XCTAssertThrowsError(try createDurableDirectory(at: layout.real.appendingPathComponent("escape/new"), anchor: layout.real))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), [])
+    }
+
     func testHealthyPendingSourcesAllowConflictReloadButAdmissionStillBlocksIt() throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
@@ -415,12 +480,17 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertEqual(PendingLocalSaveStore.saves(for: id).count, 1)
     }
 
-    func testReceiptExportAndDiscardRefuseAReplacedSource() throws {
+    func testReceiptExportAndDiscardRefuseAnInPlaceMutatedSource() throws {
         let id = UUID()
         let first = try seedAcceptedSource(Data("A".utf8), for: id)
+        let originalIdentity = try PendingLocalSaveStore.targetIdentity(at: first.fileURL)
         let snapshot = try PendingLocalSaveStore.recovery(for: id)
         let receipt = try XCTUnwrap(snapshot.receipts.first)
-        try Data("B".utf8).write(to: first.fileURL, options: .atomic)
+        let handle = try FileHandle(forWritingTo: first.fileURL)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: Data("B".utf8))
+        try handle.close()
+        XCTAssertEqual(try PendingLocalSaveStore.targetIdentity(at: first.fileURL), originalIdentity)
         XCTAssertThrowsError(try PendingLocalSaveStore.export(receipt, for: id))
         XCTAssertThrowsError(try PendingLocalSaveStore.discard(snapshot))
         XCTAssertEqual(try Data(contentsOf: first.fileURL), Data("B".utf8))
@@ -443,12 +513,18 @@ final class PendingLocalSaveTests: XCTestCase {
         let source = try seedAcceptedSource(Data("A".utf8), for: reference.id)
         let original = try Data(contentsOf: url)
         XCTAssertFalse(DatabaseListStore.remove(id: reference.id), "Ordinary removal is not consent to lose AutoFill changes")
+        XCTAssertTrue(DatabaseListStore.databases.contains { $0.id == reference.id })
         XCTAssertEqual(try Data(contentsOf: url), original)
         XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id))
+        let rejectedSnapshot = try PendingLocalSaveStore.recovery(for: reference.id)
+        XCTAssertEqual(try PendingLocalSaveStore.export(XCTUnwrap(rejectedSnapshot.receipts.first), for: reference.id), Data("A".utf8))
         _ = try seedAcceptedSource(Data("late add".utf8), for: reference.id)
         XCTAssertEqual(try Data(contentsOf: source.fileURL), Data("A".utf8))
         try PendingLocalSaveStore.discard(PendingLocalSaveStore.recovery(for: reference.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.fileURL.path))
+        XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id))
         XCTAssertTrue(DatabaseListStore.remove(id: reference.id))
+        XCTAssertTrue(PendingLocalSaveStore.isRevoked(reference.id))
         XCTAssertThrowsError(try LocalDatabaseSaver.replaceFileAtomically(
             Data("late replacement".utf8), at: url, expectedSHA512: FileDigest.sha512(original),
             authorization: .init(databaseID: reference.id)
@@ -457,24 +533,6 @@ final class PendingLocalSaveTests: XCTestCase {
         DatabaseListStore.testUpsert(reference)
         XCTAssertFalse(DatabaseListStore.databases.contains { $0.id == reference.id })
         XCTAssertThrowsError(try seedAcceptedSource(Data("stale add".utf8), for: reference.id))
-    }
-
-    func testRejectedRemovalLeavesPendingChangesRecoverableAndDoesNotRevokeOwner() throws {
-        let url = try makeScratchDatabaseCopy()
-        let reference = try DatabaseListStore.add(url: url)
-        let source = try seedAcceptedSource(Data("pending ciphertext".utf8), for: reference.id)
-
-        XCTAssertFalse(DatabaseListStore.remove(id: reference.id))
-        XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id))
-        XCTAssertTrue(DatabaseListStore.databases.contains { $0.id == reference.id })
-        let snapshot = try PendingLocalSaveStore.recovery(for: reference.id)
-        XCTAssertEqual(try PendingLocalSaveStore.export(XCTUnwrap(snapshot.receipts.first), for: reference.id),
-                       Data("pending ciphertext".utf8))
-        try PendingLocalSaveStore.discard(snapshot)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: source.fileURL.path))
-        XCTAssertFalse(PendingLocalSaveStore.isRevoked(reference.id))
-        XCTAssertTrue(DatabaseListStore.remove(id: reference.id))
-        XCTAssertTrue(PendingLocalSaveStore.isRevoked(reference.id))
     }
 
     func testUnknownOwnerVersionBlocksWritesButExactEncryptedExportAndExplicitDiscardRemainAvailable() throws {
@@ -1882,7 +1940,6 @@ final class PendingLocalSaveTests: XCTestCase {
         let owner = try PendingLocalSaveStore.recovery(for: reference.id)
         let saved = try Data(contentsOf: databaseURL)
         let cached = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
-        print("foreground merge joined: state=\(vm.state) saving=\(vm.isSaving) mergeFailure=\(String(describing: vm.pendingUploadMergeFailure)) receipts=\(owner.receipts.count) entries=\(owner.entries.count) admission=\(owner.admission != nil) needsRecovery=\(owner.needsRecovery) cacheMatchesFile=\(cached == saved) trace=\(trace.summary)")
         XCTAssertEqual(vm.state, .unlocked, trace.summary)
         XCTAssertFalse(vm.isSaving, trace.summary)
         XCTAssertNil(vm.pendingUploadMergeFailure, trace.summary)
@@ -1902,8 +1959,8 @@ final class PendingLocalSaveTests: XCTestCase {
         try seedPendingSave(pending, for: reference)
         let vm = DatabaseViewModel(databaseReference: reference)
 
-        vm.refreshSharedDatabaseCacheIfPossible()
-        try await Task.sleep(for: .milliseconds(300))
+        let worker = try XCTUnwrap(vm.refreshSharedDatabaseCacheIfPossible())
+        await worker.value
 
         XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference)), pending)
         XCTAssertEqual(PendingLocalSaveStore.saves(for: reference.id).count, 1)
@@ -2084,9 +2141,44 @@ final class PendingLocalSaveTests: XCTestCase {
         let scratchDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: scratchDirectory, withIntermediateDirectories: true, attributes: nil)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: scratchDirectory)
+        }
         let scratchURL = scratchDirectory.appendingPathComponent("pending-local-save.kdbx", isDirectory: false)
         try Data(contentsOf: fixtureURL).write(to: scratchURL, options: .atomic)
         return scratchURL
+    }
+
+    /// A container spelled `/private/...` as a device's group container is: Foundation drops `/private`
+    /// from such a path only while it exists, so the container and a missing file inside it differ.
+    private func makePrivateSpelledContainer() throws -> URL {
+        // The sandboxed Mac host can still write its own folders under the per-user `/var/folders` directories.
+        let darwinDirectories = [_CS_DARWIN_USER_TEMP_DIR, _CS_DARWIN_USER_CACHE_DIR].compactMap { name -> String? in
+            var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+            guard confstr(name, &buffer, buffer.count) > 0 else { return nil }
+            return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+        }
+        let candidates = [FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path] + darwinDirectories
+        let bases = candidates.filter { $0.hasPrefix("/var/") }.map { "/private" + $0 } + ["/private/tmp"]
+        for base in bases {
+            let container = URL(fileURLWithPath: base, isDirectory: true)
+                .appendingPathComponent("KeeForgeDeviceSpelling-\(UUID().uuidString)", isDirectory: true)
+            guard (try? FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)) != nil else { continue }
+            addTeardownBlock { try? FileManager.default.removeItem(at: container) }
+            if container.standardizedFileURL.path != container.path { return container }
+        }
+        throw XCTSkip("This host has no writable /private-spelled directory")
+    }
+
+    /// An anchor whose spelling resolves elsewhere, as a device's `/private/var` group container does.
+    private func makeSymlinkedAnchor() throws -> (base: URL, real: URL, linked: URL) {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let real = base.appendingPathComponent("container", isDirectory: true)
+        let linked = base.appendingPathComponent("linked-container", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: real)
+        return (base, real, linked)
     }
 
     #if os(macOS)
@@ -2121,28 +2213,10 @@ final class PendingLocalSaveTests: XCTestCase {
         )
     }
     #endif
-
-    private func waitUntil(
-        _ description: String,
-        // A merge is several KDF runs; shared CI simulators take 2-3x a local run.
-        timeout: Duration = .seconds(60),
-        _ condition: () -> Bool
-    ) async throws {
-        let deadline = ContinuousClock.now.advanced(by: timeout)
-        while condition() == false {
-            guard ContinuousClock.now < deadline else {
-                return XCTFail("Timed out waiting until \(description)")
-            }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-    }
 }
 
-/// On a device the group container lives under `/private/var`, and Foundation
-/// drops that prefix only for paths that already exist.
 private func normalizedPath(_ url: URL) -> String {
-    let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-    return path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    resolvingSymlinks(url).path
 }
 
 private final class PendingEffectCounter: @unchecked Sendable {

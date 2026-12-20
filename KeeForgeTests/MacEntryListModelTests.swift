@@ -218,18 +218,25 @@ final class MacEntryListModelTests: XCTestCase {
         XCTAssertEqual(MacEntryListSnapshot.make(session: session).emptyState, .recycleBinEmpty)
 
         let expected: [(MacEntryListSnapshot.EmptyState, String, String, String, String?)] = [
-            (.searchPrompt, "Search Entries", "Type to search by title, username, URL, notes, or tags.",
-             "magnifyingglass", nil),
-            (.noResults(query: "x"), "No Results", "No entries matched \"x\".", "magnifyingglass",
-             "search.no-results"),
-            (.noTagEntries, "No Entries", "No entries carry this tag anymore.", "tray", nil),
-            (.noVerificationCodes, "No Verification Codes", "Entries with a verification code appear here.",
+            (.searchPrompt, String(localized: "Search Entries"),
+             String(localized: "Type to search by title, username, URL, notes, or tags."), "magnifyingglass", nil),
+            (.noResults(query: "x"), String(localized: "No Results"),
+             String(localized: "No entries matched \"\("x")\"."), "magnifyingglass", "search.no-results"),
+            (.noTagEntries, String(localized: "No Entries"),
+             String(localized: "No entries carry this tag anymore."), "tray", nil),
+            (.noVerificationCodes, String(localized: "No Verification Codes"),
+             String(localized: "Entries with a verification code appear here."),
              DatabaseCollection.verificationCodes.systemImage, nil),
-            (.noPasskeys, "No Passkeys", "Passkeys saved through AutoFill appear here.", "person.badge.key", nil),
-            (.noDatabaseEntries, "No Entries", "This database has no entries.", "tray", nil),
-            (.noGroupEntries, "No Entries", "This group has no entries.", "tray", nil),
-            (.recycleBinEmpty, "Recycle Bin Is Empty", "Deleted entries and groups appear here.", "trash", nil),
-            (.noGroupSelected, "Select a Group", "Choose a group to view its entries.", "folder", nil),
+            (.noPasskeys, String(localized: "No Passkeys"),
+             String(localized: "Passkeys saved through AutoFill appear here."), "person.badge.key", nil),
+            (.noDatabaseEntries, String(localized: "No Entries"),
+             String(localized: "This database has no entries."), "tray", nil),
+            (.noGroupEntries, String(localized: "No Entries"),
+             String(localized: "This group has no entries."), "tray", nil),
+            (.recycleBinEmpty, String(localized: "Recycle Bin Is Empty"),
+             String(localized: "Deleted entries and groups appear here."), "trash", nil),
+            (.noGroupSelected, String(localized: "Select a Group"),
+             String(localized: "Choose a group to view its entries."), "folder", nil),
         ]
         for (state, title, message, symbol, identifier) in expected {
             XCTAssertEqual(state.title, title)
@@ -244,29 +251,36 @@ final class MacEntryListModelTests: XCTestCase {
         let session = fixture.session
         let workspace = session.workspace
         func header() -> MacEntryListSnapshot.Header? { MacEntryListSnapshot.make(session: session).header }
+        let sep = MacEntryListSnapshot.headerSeparator
+        let tagPrefix = String(localized: "Tag")
         XCTAssertEqual(session.databaseDisplayName, "Entry List")
 
         workspace.selectedGroupID = fixture.work.id
-        XCTAssertEqual(header(), .init(title: "Work", isTag: false, subtitle: "Entry List · 3 entries"))
+        XCTAssertEqual(header(), .init(title: "Work", isTag: false, subtitle: "Entry List\(sep)\(String(localized: "\(3) entries"))"))
         workspace.selectedGroupID = fixture.home.id
-        XCTAssertEqual(header()?.subtitle, "Entry List · 1 entry")
+        XCTAssertEqual(header()?.subtitle, "Entry List\(sep)\(String(localized: "\(1) entries"))")
         workspace.selectedCollection = .allEntries
-        XCTAssertEqual(header(), .init(title: "All Entries", isTag: false, subtitle: "Entry List · 4 entries"))
+        XCTAssertEqual(header(), .init(title: DatabaseCollection.allEntries.title, isTag: false,
+                                       subtitle: "Entry List\(sep)\(String(localized: "\(4) entries"))"))
         workspace.selectedCollection = .verificationCodes
-        XCTAssertEqual(header()?.subtitle, "Entry List · 2 entries")
+        XCTAssertEqual(header()?.subtitle, "Entry List\(sep)\(String(localized: "\(2) entries"))")
         workspace.selectedCollection = .passkeys
-        XCTAssertEqual(header(), .init(title: "Passkeys", isTag: false, subtitle: "Entry List · 0 entries"))
+        XCTAssertEqual(header(), .init(title: DatabaseCollection.passkeys.title, isTag: false,
+                                       subtitle: "Entry List\(sep)\(String(localized: "\(0) entries"))"))
         workspace.selectedTag = "Shared"
-        XCTAssertEqual(header(), .init(title: "Shared", isTag: true, subtitle: "Tag · 2 entries in 2 groups"))
+        XCTAssertEqual(header(), .init(title: "Shared", isTag: true,
+                                       subtitle: "\(tagPrefix)\(sep)\(String(localized: "\(2) entries in \(2) groups"))"))
         workspace.selectedTag = "Solo"
-        XCTAssertEqual(header()?.subtitle, "Tag · 0 entries")
+        XCTAssertEqual(header()?.subtitle, "\(tagPrefix)\(sep)\(String(localized: "\(0) entries"))")
         session.searchText = "account"
-        XCTAssertEqual(header(), .init(title: "Search", isTag: false, subtitle: "Results: 4 · All of Entry List"))
+        XCTAssertEqual(header(), .init(title: String(localized: "Search"), isTag: false,
+                                       subtitle: String(localized: "Results: \(4) · All of \("Entry List")")))
         session.searchText = ""
 
         workspace.selectedGroupID = fixture.work.id
         workspace.setEntrySelection([fixture.work.entries[0].id, fixture.work.entries[1].id, fixture.home.entries[0].id])
-        XCTAssertEqual(header()?.subtitle, "Entry List · 2 of 3 selected", "Only the picks this list shows")
+        XCTAssertEqual(header()?.subtitle, "Entry List\(sep)\(String(localized: "\(2) of \(3) selected"))",
+                       "Only the picks this list shows")
         workspace.endEntrySelection()
 
         workspace.selectedGroupID = UUID()
@@ -281,14 +295,18 @@ final class MacEntryListModelTests: XCTestCase {
         let work = KPGroup(name: "Work", entries: [solo])
         let session = try await makeSession(root: KPGroup(name: "Root", groups: [work, recycleBin],
                                                           recycleBinUUID: recycleBin.id))
+        let sep = MacEntryListSnapshot.headerSeparator
         session.workspace.selectedTag = "One"
-        XCTAssertEqual(MacEntryListSnapshot.make(session: session).header?.subtitle, "Tag · 1 entry in 1 group")
+        XCTAssertEqual(MacEntryListSnapshot.make(session: session).header?.subtitle,
+                       "\(String(localized: "Tag"))\(sep)\(String(localized: "\(1) entries in \(1) groups"))")
         session.workspace.selectedGroupID = recycleBin.id
         XCTAssertEqual(MacEntryListSnapshot.make(session: session).header,
-                       .init(title: "Deleted Entries", isTag: false, subtitle: "Recycle Bin · 1 entry"))
+                       .init(title: String(localized: "Deleted Entries"), isTag: false,
+                             subtitle: "\(String(localized: "Recycle Bin"))\(sep)\(String(localized: "\(1) entries"))"))
         session.workspace.selectedGroupID = oldProjects.id
         XCTAssertEqual(MacEntryListSnapshot.make(session: session, isSidebarCollapsed: true).header,
-                       .init(title: "Old Projects", isTag: false, subtitle: "Recycle Bin · 2 entries"))
+                       .init(title: "Old Projects", isTag: false,
+                             subtitle: "\(String(localized: "Recycle Bin"))\(sep)\(String(localized: "\(2) entries"))"))
     }
 
     func testAHiddenSidebarPutsTheGroupsParentsInItsCountLine() async throws {
@@ -296,19 +314,20 @@ final class MacEntryListModelTests: XCTestCase {
         let work = KPGroup(name: "Work", groups: [development])
         let root = KPGroup(name: "Personal", groups: [work, KPGroup(name: "Email")])
         let session = try await makeSession(root: root)
+        let sep = MacEntryListSnapshot.headerSeparator
         func subtitle(_ collapsed: Bool) -> String? {
             MacEntryListSnapshot.make(session: session, isSidebarCollapsed: collapsed).header?.subtitle
         }
 
         session.workspace.selectedGroupID = development.id
-        XCTAssertEqual(subtitle(false), "Entry List · 1 entry")
-        XCTAssertEqual(subtitle(true), "Personal › Work · 1 entry")
+        XCTAssertEqual(subtitle(false), "Entry List\(sep)\(String(localized: "\(1) entries"))")
+        XCTAssertEqual(subtitle(true), "Personal › Work\(sep)\(String(localized: "\(1) entries"))")
         session.workspace.selectedGroupID = work.id
-        XCTAssertEqual(subtitle(true), "Personal · 0 entries", "Work's own entries")
+        XCTAssertEqual(subtitle(true), "Personal\(sep)\(String(localized: "\(0) entries"))", "Work's own entries")
         session.workspace.selectedGroupID = root.id
-        XCTAssertEqual(subtitle(true), "Entry List · 0 entries", "The root has no parents")
+        XCTAssertEqual(subtitle(true), "Entry List\(sep)\(String(localized: "\(0) entries"))", "The root has no parents")
         session.workspace.selectedCollection = .allEntries
-        XCTAssertEqual(subtitle(true), "Entry List · 1 entry")
+        XCTAssertEqual(subtitle(true), "Entry List\(sep)\(String(localized: "\(1) entries"))")
     }
 
     func testRowsFlagSSHKeysByAttachmentNameAndEmptyGroupsOfferNewEntry() async throws {
@@ -359,9 +378,9 @@ final class MacEntryListModelTests: XCTestCase {
         XCTAssertEqual(footer(), .multipleSelection)
 
         XCTAssertEqual(MacEntryListSnapshot.Footer.search.text,
-                       "Search covers titles, usernames, URLs, notes and tags in every group.")
+                       String(localized: "Search covers titles, usernames, URLs, notes and tags in every group."))
         XCTAssertEqual(MacEntryListSnapshot.Footer.multipleSelection.text,
-                       "Command-click or Shift-click to select several entries.")
+                       String(localized: "Command-click or Shift-click to select several entries."))
         XCTAssertEqual([MacEntryListSnapshot.Footer.verificationCodes, .search, .multipleSelection].map(\.accessibilityIdentifier),
                        ["verification-codes.hint", "search.hint", "entry-selection.hint"])
     }
@@ -435,22 +454,23 @@ final class MacEntryListModelTests: XCTestCase {
 
         workspace.setEntrySelection([fixture.work.entries[0].id, fixture.work.entries[1].id])
         let summary = try XCTUnwrap(MacEntrySelectionSummary.make(session: session))
-        XCTAssertEqual(summary.title, "2 Entries Selected")
-        XCTAssertEqual(summary.subtitle, "Account A and Account b · Work")
+        let sep = MacEntryListSnapshot.headerSeparator
+        XCTAssertEqual(summary.title, String(localized: "\(2) Entries Selected"))
+        XCTAssertEqual(summary.subtitle, "\(ListFormatter.localizedString(byJoining: ["Account A", "Account b"]))\(sep)Work")
         XCTAssertEqual(summary.iconEntryIDs, [fixture.work.entries[1].id, fixture.work.entries[0].id])
         XCTAssertTrue(summary.canMove)
         XCTAssertTrue(summary.canDelete)
 
         session.sortOrder = .databaseOrder
         let fileOrder = try XCTUnwrap(MacEntrySelectionSummary.make(session: session))
-        XCTAssertEqual(fileOrder.subtitle, "Account b and Account A · Work")
+        XCTAssertEqual(fileOrder.subtitle, "\(ListFormatter.localizedString(byJoining: ["Account b", "Account A"]))\(sep)Work")
         XCTAssertEqual(fileOrder.iconEntryIDs, [fixture.work.entries[0].id, fixture.work.entries[1].id])
         session.sortOrder = .title
 
         let all = Set(fixture.work.entries.map(\.id) + fixture.home.entries.map(\.id))
         workspace.setEntrySelection(all)
         let spanning = try XCTUnwrap(MacEntrySelectionSummary.make(session: session))
-        XCTAssertEqual(spanning.title, "4 Entries Selected")
+        XCTAssertEqual(spanning.title, String(localized: "\(4) Entries Selected"))
         XCTAssertEqual(spanning.subtitle, ListFormatter.localizedString(byJoining: [
             "Account A", "Account b", "Account c", "Home Account",
         ]), "No path across groups")

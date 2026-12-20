@@ -137,27 +137,25 @@ final class MacBrowserBridgePromptsTests: XCTestCase {
 
     func testPairingEndedElsewhereDismissesWithoutAnswering() async {
         // The controller clears `pendingPairing` on timeout, when the browser goes away, and when the bridge is switched off.
-        for ending in ["timeout", "browser closed", "bridge switched off"] {
-            let source = Source()
-            let shell = Shell()
-            let prompts = MacBrowserBridgePrompts(source: source, shell: shell)
-            source.pendingPairing = pending()
-            await settle()
-            source.pendingPairing = nil
-            await settle()
-            XCTAssertEqual(shell.calls.last, .dismissPairing, ending)
-            XCTAssertEqual(shell.visiblePairingAlerts, 0, ending)
-            shell.answers[0](true)
-            XCTAssertTrue(source.answers.isEmpty, "\(ending): a late answer does nothing")
+        let source = Source()
+        let shell = Shell()
+        let prompts = MacBrowserBridgePrompts(source: source, shell: shell)
+        source.pendingPairing = pending()
+        await settle()
+        source.pendingPairing = nil
+        await settle()
+        XCTAssertEqual(shell.calls.last, .dismissPairing)
+        XCTAssertEqual(shell.visiblePairingAlerts, 0)
+        shell.answers[0](true)
+        XCTAssertTrue(source.answers.isEmpty, "A late answer does nothing")
 
-            source.pendingPairing = pending()
-            await settle()
-            shell.answers[0](true)
-            XCTAssertTrue(source.answers.isEmpty, "\(ending): the old alert's answer never reaches a new pairing")
-            shell.click(1, allow: false)
-            XCTAssertEqual(source.answers, [false], ending)
-            withExtendedLifetime(prompts) {}
-        }
+        source.pendingPairing = pending()
+        await settle()
+        shell.answers[0](true)
+        XCTAssertTrue(source.answers.isEmpty, "The old alert's answer never reaches a new pairing")
+        shell.click(1, allow: false)
+        XCTAssertEqual(source.answers, [false])
+        withExtendedLifetime(prompts) {}
     }
 
     func testFailureIsShownOnceAndCleared() async {

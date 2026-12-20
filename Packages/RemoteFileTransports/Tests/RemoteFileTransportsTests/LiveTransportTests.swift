@@ -129,8 +129,7 @@ final class WebDAVLiveTransportTests: XCTestCase {
     func testRefusedConnectionIsOffline() async throws {
         let server = try await LoopbackHTTPServer { _, _ in Data() }
         let port = server.port
-        server.stop()
-        try await Task.sleep(for: .milliseconds(100))
+        await server.stopAndWait()
         let client = WebDAVClient(transport: WebDAVClient.liveTransport())
 
         do {
@@ -197,8 +196,7 @@ final class FTPNetworkStreamTests: XCTestCase {
     func testRefusedConnectionThrows() async throws {
         let server = try await echoServer()
         let port = server.port
-        server.stop()
-        try await Task.sleep(for: .milliseconds(100))
+        await server.stopAndWait()
 
         do {
             _ = try await FTPNetworkStream.connect(host: "127.0.0.1", port: port)

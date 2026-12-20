@@ -249,25 +249,14 @@ func protectDurableFile(at url: URL, descriptor: Int32) throws {
     #endif
 }
 
-func sandboxPathComponents(of url: URL) -> [String] {
-    let components = url.pathComponents
-    #if os(iOS)
-    // An existing sandbox directory and its missing child can resolve to different /var spellings.
-    if components.starts(with: ["/", "private", "var"]) {
-        return ["/"] + components.dropFirst(2)
-    }
-    #endif
-    return components
-}
-
 func createDurableDirectory(
     at directory: URL, anchor: URL,
     synchronize: @Sendable (URL) throws -> Void = synchronizeDirectory
 ) throws {
-    let root = anchor.standardizedFileURL.resolvingSymlinksInPath()
-    let target = directory.standardizedFileURL.resolvingSymlinksInPath()
-    let rootParts = sandboxPathComponents(of: root)
-    let parts = sandboxPathComponents(of: target)
+    let root = resolvingSymlinks(anchor)
+    let target = resolvingSymlinks(directory)
+    let rootParts = root.pathComponents
+    let parts = target.pathComponents
     guard parts.starts(with: rootParts),
           try FileManager.default.attributesOfItem(atPath: root.path)[.type] as? FileAttributeType == .typeDirectory else {
         throw CocoaError(.fileWriteNoPermission)
@@ -287,6 +276,19 @@ func createDurableDirectory(
         try synchronize(parent)
         parent = child
     }
+}
+
+/// `resolvingSymlinksInPath()` leaves a missing path as spelled (and drops `/private` only from an
+/// existing one), so resolve the deepest existing ancestor and append the missing components to it.
+func resolvingSymlinks(_ url: URL) -> URL {
+    var existing = url.standardizedFileURL
+    var missing: [String] = []
+    var status = stat()
+    while existing.path != "/", Darwin.lstat(existing.path, &status) != 0, errno == ENOENT {
+        missing.insert(existing.lastPathComponent, at: 0)
+        existing.deleteLastPathComponent()
+    }
+    return missing.reduce(existing.resolvingSymlinksInPath()) { $0.appendingPathComponent($1) }
 }
 
 private func synchronizeDescriptor(_ descriptor: Int32) throws {

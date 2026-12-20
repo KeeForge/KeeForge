@@ -31,6 +31,7 @@ final class DatabaseReferenceMigrationTests: XCTestCase {
         XCTAssertEqual(migratedReference.filename, "legacy.kdbx")
         XCTAssertTrue(migratedReference.isQuickLaunch)
         XCTAssertEqual(migratedReference.legacyKeychainFilename, "legacy.kdbx")
+        XCTAssertEqual(migratedReference.bookmarkData, SharedVaultStore.legacyBookmarkData)
         XCTAssertEqual(try Data(contentsOf: migratedCacheURL), sourceData)
     }
 
@@ -65,49 +66,6 @@ final class DatabaseReferenceMigrationTests: XCTestCase {
         DatabaseListStore.activeAutoFillDatabaseID = nil
         XCTAssertNil(DatabaseListStore.activeAutoFillDatabaseID)
         XCTAssertEqual(DatabaseListStore.activeAutoFillDatabase?.id, migratedReference.id)
-    }
-
-    func testCloudDatabaseReferenceRoundTripsThroughCodable() throws {
-        let reference = DatabaseReference(
-            id: UUID(),
-            nickname: "Dropbox Vault",
-            filename: "vault.kdbx",
-            bookmarkData: nil,
-            keyFileBookmarkData: nil,
-            keyFileFilename: "device.keyx",
-            isQuickLaunch: false,
-            lastOpenedAt: Date(timeIntervalSince1970: 200),
-            addedAt: Date(timeIntervalSince1970: 100),
-            colorTag: "blue",
-            legacyKeychainFilename: nil,
-            source: .cloud(
-                CloudSyncMetadata(
-                    provider: CloudProviderKind.dropbox.rawValue,
-                    accountId: "acct-1",
-                    fileId: "/Vaults/vault.kdbx",
-                    displayPath: "/Vaults/vault.kdbx",
-                    remoteContentHash: "abc123",
-                    remoteModifiedAt: Date(timeIntervalSince1970: 300),
-                    remoteRev: "rev-123",
-                    lastSyncedAt: Date(timeIntervalSince1970: 400),
-                    lastSyncIssue: .unknown("Offline")
-                )
-            )
-        )
-
-        let data = try JSONEncoder().encode(reference)
-        let decoded = try JSONDecoder().decode(DatabaseReference.self, from: data)
-        let metadata = try XCTUnwrap(decoded.cloudSyncMetadata)
-
-        XCTAssertEqual(decoded.id, reference.id)
-        XCTAssertEqual(decoded.nickname, "Dropbox Vault")
-        XCTAssertEqual(decoded.keyFileFilename, "device.keyx")
-        XCTAssertEqual(metadata.provider, CloudProviderKind.dropbox.rawValue)
-        XCTAssertEqual(metadata.accountId, "acct-1")
-        XCTAssertEqual(metadata.fileId, "/Vaults/vault.kdbx")
-        XCTAssertEqual(metadata.remoteContentHash, "abc123")
-        XCTAssertEqual(metadata.remoteRev, "rev-123")
-        XCTAssertEqual(metadata.lastSyncIssue, .unknown("Offline"))
     }
 
     func testDecodingLegacyReferenceWithoutSourceDefaultsToLocal() throws {
@@ -149,14 +107,17 @@ final class DatabaseReferenceMigrationTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String, contents: Data = Data("fixture".utf8)) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try contents.write(to: url)
         return url
     }

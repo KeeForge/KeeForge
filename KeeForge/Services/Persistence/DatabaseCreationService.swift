@@ -186,17 +186,11 @@ enum DatabaseCreationService {
         }
     }
 
-    struct BackgroundTaskHandle: Sendable, Equatable {
-        let identifier: UInt
-
-        static let invalid = BackgroundTaskHandle(identifier: UInt.max)
-    }
-
     struct Environment: Sendable {
         var now: @Sendable () -> Date
         var id: @Sendable () -> UUID
-        var beginBackgroundTask: @MainActor @Sendable (String) -> BackgroundTaskHandle
-        var endBackgroundTask: @MainActor @Sendable (BackgroundTaskHandle) -> Void
+        var beginBackgroundTask: @MainActor @Sendable (String) -> LocalDatabaseSaver.BackgroundTaskHandle
+        var endBackgroundTask: @MainActor @Sendable (LocalDatabaseSaver.BackgroundTaskHandle) -> Void
         var writePrimaryFile: @Sendable (Data, URL, Bool) throws -> Void
         var createCloudFile: @Sendable (String, String, String, Data, @escaping CloudProgressHandler) async throws -> CloudCreatedFile
         var cacheDatabaseCopy: @Sendable (Data, DatabaseReference) throws -> Void
@@ -209,12 +203,8 @@ enum DatabaseCreationService {
         static let live = Environment(
             now: { .now },
             id: { UUID() },
-            beginBackgroundTask: { name in
-                DatabaseCreationService.beginBackgroundTask(named: name)
-            },
-            endBackgroundTask: { handle in
-                DatabaseCreationService.endBackgroundTask(handle)
-            },
+            beginBackgroundTask: LocalDatabaseSaver.Environment.live.beginBackgroundTask,
+            endBackgroundTask: LocalDatabaseSaver.Environment.live.endBackgroundTask,
             writePrimaryFile: { data, url, usesSecurityScope in
                 try DatabaseCreationService.writePrimaryFile(
                     data,
@@ -551,52 +541,5 @@ enum DatabaseCreationService {
             to: url,
             options: .atomicProtected
         )
-    }
-
-    @MainActor
-    private static func beginBackgroundTask(named name: String) -> BackgroundTaskHandle {
-        guard let application = sharedApplication() else {
-            return .invalid
-        }
-
-        let selector = NSSelectorFromString("beginBackgroundTaskWithName:expirationHandler:")
-        guard application.responds(to: selector) else {
-            return .invalid
-        }
-
-        typealias BeginMethod = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> UInt
-        let method = unsafeBitCast(application.method(for: selector), to: BeginMethod.self)
-        let expirationHandler: @convention(block) () -> Void = {}
-        let identifier = method(application, selector, name as NSString, expirationHandler as AnyObject)
-        return .init(identifier: identifier)
-    }
-
-    @MainActor
-    private static func endBackgroundTask(_ handle: BackgroundTaskHandle) {
-        guard handle != .invalid,
-              let application = sharedApplication() else {
-            return
-        }
-
-        let selector = NSSelectorFromString("endBackgroundTask:")
-        guard application.responds(to: selector) else { return }
-
-        typealias EndMethod = @convention(c) (AnyObject, Selector, UInt) -> Void
-        let method = unsafeBitCast(application.method(for: selector), to: EndMethod.self)
-        method(application, selector, handle.identifier)
-    }
-
-    @MainActor
-    private static func sharedApplication() -> NSObject? {
-        guard let applicationClass = NSClassFromString("UIApplication") as? NSObject.Type else {
-            return nil
-        }
-
-        let selector = NSSelectorFromString("sharedApplication")
-        guard applicationClass.responds(to: selector) else { return nil }
-
-        typealias SharedApplicationMethod = @convention(c) (AnyClass, Selector) -> NSObject?
-        let method = unsafeBitCast(applicationClass.method(for: selector), to: SharedApplicationMethod.self)
-        return method(applicationClass, selector)
     }
 }

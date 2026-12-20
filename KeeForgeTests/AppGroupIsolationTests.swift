@@ -53,9 +53,7 @@ final class AppGroupIsolationTests: XCTestCase {
 
     func testEveryGroupContainerWriterResolvesInsideTheRedirectedContainer() throws {
         func normalizedComponents(of url: URL) -> [String] {
-            let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-            let normalized = path.hasPrefix("/private/var/") ? String(path.dropFirst("/private".count)) : path
-            return URL(fileURLWithPath: normalized).pathComponents
+            resolvingSymlinks(url).pathComponents
         }
 
         let container = normalizedComponents(of: AppGroupContainer.url)
@@ -111,10 +109,13 @@ final class AppGroupIsolationTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try Data("fixture".utf8).write(to: url)
         return url
     }

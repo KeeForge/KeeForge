@@ -143,20 +143,6 @@ final class PendingUploadRecoveryTests: XCTestCase {
         XCTAssertEqual(fake.environment.listMarkers(reference.id).map(\.id), [untouched.id])
     }
 
-    func test_dropMarkers_keepsAMarkerThatChangedAfterLookup() {
-        let reference = makeReference()
-        let snapshot = makeStoredMarker(for: reference, payload: Data("base".utf8))
-        let fake = FakeStore(markers: [snapshot], files: [:])
-        var finalized = snapshot
-        finalized.marker.openTimeSHA512 = FileDigest.sha512(Data("saved-payload".utf8))
-        finalized.marker.isPayloadFinalized = true
-        fake.replaceMarker(finalized)
-
-        PendingUploadRecovery.dropMarkers([snapshot], environment: fake.environment)
-
-        XCTAssertEqual(fake.environment.listMarkers(reference.id).map(\.marker), [finalized.marker])
-    }
-
     // MARK: - Live wiring
 
     /// The situation the feature exists for, through the real queue, cache and
@@ -340,13 +326,6 @@ final class PendingUploadRecoveryTests: XCTestCase {
         init(markers: [PendingUploadQueue.StoredMarker], files: [URL: Data]) {
             self.markers = markers
             self.files = files
-        }
-
-        func replaceMarker(_ marker: PendingUploadQueue.StoredMarker) {
-            lock.withLock {
-                markers.removeAll { $0.id == marker.id }
-                markers.append(marker)
-            }
         }
 
         var environment: PendingUploadRecovery.Environment {

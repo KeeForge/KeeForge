@@ -14,16 +14,6 @@ final class KeychainMigrationTests: XCTestCase {
         super.tearDown()
     }
 
-    func testMigratedReferenceKeepsLegacyKeychainFilenameUntilLazyMigrationCompletes() throws {
-        let url = try makeTemporaryFileURL(name: "legacy-keychain.kdbx")
-        try SharedVaultStore.saveBookmark(for: url)
-        guard case .initialized = DatabaseListStore.initializeRegistry() else { return XCTFail("Expected migration") }
-
-        let migratedReference = try XCTUnwrap(DatabaseListStore.databases.first)
-
-        XCTAssertEqual(migratedReference.legacyKeychainFilename, "legacy-keychain.kdbx")
-    }
-
     func testClearLegacyKeychainFilenamePreservesDatabaseIdentity() throws {
         let url = try makeTemporaryFileURL(name: "clear-legacy.kdbx")
         try SharedVaultStore.saveBookmark(for: url)
@@ -49,14 +39,17 @@ final class KeychainMigrationTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String, contents: Data = Data("fixture".utf8)) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,
             attributes: nil
         )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try contents.write(to: url)
         return url
     }

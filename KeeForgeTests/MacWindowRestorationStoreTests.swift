@@ -174,10 +174,10 @@ final class MacWindowRestorationStoreTests: XCTestCase {
         XCTAssertEqual(result.frontmostDatabaseID, a.id)
     }
 
-    func testTerminationPreservesSnapshot() {
+    func testTerminationPreservesSnapshot() throws {
         let a = reference(), b = reference()
         store.recordTopology(topology([a.id, b.id], launcher: true, front: b.id))
-        let snapshot = defaults.data(forKey: MacWindowRestorationStore.storageKey)
+        let snapshot = try XCTUnwrap(defaults.data(forKey: MacWindowRestorationStore.storageKey))
         store.beginTermination()
         store.recordTopology(topology([a.id]))
         store.recordTopology(topology([]))

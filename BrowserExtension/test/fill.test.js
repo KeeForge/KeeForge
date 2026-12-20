@@ -95,10 +95,16 @@ test('password target is rechecked after username handlers; no further writes on
 });
 test('username and code also recheck type, visibility, connection and owner before write', () => {
   for (const codeOnly of [false, true]) for (const mutate of [p => { p.type = 'password'; }, p => { p.hidden = true; }, p => { p.isConnected = false; }, p => { p.ownerDocument = {}; }]) {
-    const input = new Input(), password = new Input({ type: 'password' });
+    const input = new Input({ autocomplete: codeOnly ? 'one-time-code' : 'username' }), password = new Input({ type: 'password' });
     page([input, password], input);
-    Object.defineProperty(input, 'autocomplete', { get() { mutate(input); return codeOnly ? 'one-time-code' : 'username'; } });
-    const result = fill(codeOnly);
+    let mutated = false;
+    const cred = {
+      ...credential,
+      get username() { if (!codeOnly) { mutated = true; mutate(input); } return credential.username; },
+      get totp() { if (codeOnly) { mutated = true; mutate(input); } return credential.totp; }
+    };
+    const result = fillDocument('https://example.com', cred, codeOnly, globalThis.__keeforgeDocumentPin);
+    assert.equal(mutated, true);
     assert.equal(input.value, undefined); assert.equal(password.value, undefined);
     assert.equal(result[codeOnly ? 'totp' : 'username'], false);
   }

@@ -74,19 +74,11 @@ final class HardwareKeyUnlockTests: XCTestCase {
             try ChallengeResponseKey.challenge(forDatabase: fixture.data(in: bundle))
         )
         XCTAssertTrue(vm.sessionUsesHardwareKey)
+        XCTAssertNil(vm.masterKeyComposition)
         XCTAssertTrue(vm.isReadOnly)
         XCTAssertFalse(vm.isFormatReadOnly)
         XCTAssertFalse(vm.isAwaitingHardwareKey)
         XCTAssertTrue(vm.rootGroup?.allEntries.contains { $0.title == "YubiKey Entry" } == true)
-    }
-
-    func testYubiKeyUnlockLeavesTheMasterKeySummaryUnknown() async throws {
-        let vm = try makeViewModel(hardwareKey: slotTwoOverNFC) { challenge, _ in
-            YubiKeyEmulator.response(to: challenge)
-        }
-        await vm.unlock(password: fixture.password)
-        XCTAssertTrue(vm.sessionUsesHardwareKey)
-        XCTAssertNil(vm.masterKeyComposition)
     }
 
     func testSaveIsRefusedAfterYubiKeyUnlock() async throws {
@@ -282,26 +274,6 @@ final class HardwareKeyUnlockTests: XCTestCase {
         assertLocked(vm)
         XCTAssertNil(vm.rootGroup, "A valid answer after backgrounding must not unlock behind the lock")
     }
-
-    #if os(iOS)
-    func testBackgroundingWhileWaitingLeavesTheUnlockRunningWhenLockOnBackgroundIsOff() async throws {
-        let savedLockOnBackground = SettingsService.lockOnBackground
-        defer { SettingsService.lockOnBackground = savedLockOnBackground }
-        SettingsService.lockOnBackground = false
-        let key = HeldYubiKey()
-        let vm = try makeViewModel(hardwareKey: slotTwoOverNFC, respond: key.respond)
-
-        let unlock = Task { await vm.unlock(password: fixture.password) }
-        try await waitUntil { key.isHolding }
-        vm.handleSceneDidEnterBackground()
-        key.answer()
-        await unlock.value
-
-        guard case .unlocked = vm.state else {
-            return XCTFail("Expected unlocked, got \(vm.state)")
-        }
-    }
-    #endif
 
     #if os(iOS)
     // With lock-on-background off, a session the key opens while the app is

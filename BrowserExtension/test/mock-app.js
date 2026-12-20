@@ -1,13 +1,12 @@
 import { envelope, validateEnvelope, validateRequest, requireThat } from '../src/protocol.js';
-import { Cipher, keyPair, publicBytes, random, fromBase64, toBase64, commitment, pairingCode, clientId, concat, dh, schedule } from '../src/crypto.js';
+import { Cipher, keyPair, publicBytes, fromBase64, toBase64, commitment, pairingCode, clientId, concat, dh, schedule } from '../src/crypto.js';
 
 export const ENTRY = '11111111-1111-4111-8111-111111111111';
 export const DB = '22222222-2222-4222-8222-222222222222';
 export class MockApp {
   constructor({ decision = 'allow', dropReplies = false, scenario = 'default', holdCredential = false, features = ['generate', 'save'] } = {}) {
     this.decision = decision; this.dropReplies = dropReplies; this.holdCredential = holdCredential; this.scenario = scenario;
-    // Like the app: a `save` reply means the user confirmed; `saveAnswer` is an error code to answer instead.
-    this.features = features; this.saved = []; this.saveAnswer = null;
+    this.features = features; this.saved = [];
     const first = { entry: ENTRY, db: DB, dbName: 'Development', title: 'Example', username: 'demo', hasTotp: true, exact: true };
     this.demoEntry = first;
     this.mixed = [
@@ -85,7 +84,6 @@ export class MockSession {
         break;
       case 'save':
         if (this.app.scenario === 'locked') reply = { id: request.id, ok: false, error: 'locked' };
-        else if (this.app.saveAnswer) reply = { id: request.id, ok: false, error: this.app.saveAnswer };
         else this.app.saved.push({ origin: request.origin, username: request.username, passwordLength: request.password.length });
         break;
     }

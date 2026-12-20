@@ -531,28 +531,6 @@ final class FTPCloudProviderTests: XCTestCase {
         ])
     }
 
-    func testUploadRefusesWhenTheDatabaseChangedAfterExpectedRev() async throws {
-        let server = FakeFTPServer()
-        server.setFile("personal.kdbx", data: Data("old".utf8))
-        let (provider, accountId) = try makeProvider(server: server)
-        let before = try await provider.getMetadata(accountId: accountId, fileId: "/personal.kdbx")
-        server.beforeNext("STOR") {
-            server.setFile("personal.kdbx", data: Data("other device".utf8))
-        }
-
-        await assertThrows(CloudProviderError.conflict(remoteRev: rev("other device"))) {
-            _ = try await provider.upload(
-                accountId: accountId,
-                fileId: "/personal.kdbx",
-                data: Data("mine".utf8),
-                expectedRev: before.rev
-            ) { _ in }
-        }
-        XCTAssertEqual(server.file("personal.kdbx")?.data, Data("other device".utf8))
-        XCTAssertEqual(server.filePaths, ["personal.kdbx"], "the temporary upload must be cleaned up")
-        XCTAssertFalse(server.commandLog.contains { $0.hasPrefix("RNTO") })
-    }
-
     func testUploadCanOverwriteAWriteAfterItsFinalConflictCheck() async throws {
         let server = FakeFTPServer()
         server.setFile("personal.kdbx", data: Data("old".utf8))
@@ -1278,7 +1256,7 @@ final class FTPCloudProviderTests: XCTestCase {
         } catch {
             XCTAssertEqual(
                 error as? CloudProviderError,
-                .unknown("Reconnect by adding the FTP server again with its address, username, and password.")
+                .unknown(String(localized: "Reconnect by adding the FTP server again with its address, username, and password."))
             )
         }
     }

@@ -1246,7 +1246,7 @@ enum PendingLocalSaveStore {
     }
 
     static func targetIdentity(at url: URL) throws -> TargetIdentity {
-        TargetIdentity(canonicalPath: url.standardizedFileURL.resolvingSymlinksInPath().path,
+        TargetIdentity(canonicalPath: resolvingSymlinks(url).path,
             file: try identity(at: url).node, parent: try identity(at: url.deletingLastPathComponent()).node)
     }
 
@@ -1552,19 +1552,15 @@ enum PendingLocalSaveStore {
 
     private static func observe(_ url: URL) -> FileObservation {
         guard let container = ownerContainer else { return .unavailable }
-        let lexicalAnchor = container.standardizedFileURL
-        let lexicalTarget = url.standardizedFileURL
-        let anchor = sandboxPathComponents(of: lexicalAnchor.resolvingSymlinksInPath())
-        let lexicalRoot = sandboxPathComponents(of: lexicalAnchor)
-        let lexicalPath = sandboxPathComponents(of: lexicalTarget)
-        let resolvedPath = sandboxPathComponents(of: lexicalTarget.resolvingSymlinksInPath())
-        let relative: ArraySlice<String>
-        if lexicalPath.starts(with: lexicalRoot) {
-            relative = lexicalPath.dropFirst(lexicalRoot.count)
-        } else if lexicalPath.starts(with: anchor) {
-            relative = lexicalPath.dropFirst(anchor.count)
-        } else { return .unavailable }
-        guard resolvedPath == anchor + relative else { return .unavailable }
+        let anchor = resolvingSymlinks(container)
+        // `standardizedFileURL` drops `/private` only from a path that exists, so it would spell a
+        // device's existing container and a missing file inside it differently; `standardized` keeps both.
+        let lexicalTarget = url.standardized
+        let target = resolvingSymlinks(lexicalTarget)
+        let prefixes = [container.standardized, container.standardizedFileURL, anchor].map(\.pathComponents)
+        guard let prefix = prefixes.first(where: { lexicalTarget.pathComponents.starts(with: $0) }) else { return .unavailable }
+        let relative = lexicalTarget.pathComponents.dropFirst(prefix.count)
+        guard target.pathComponents == anchor.pathComponents + relative else { return .unavailable }
         do {
             let file = try identity(at: url)
             let parent = try identity(at: url.deletingLastPathComponent())
@@ -1572,16 +1568,16 @@ enum PendingLocalSaveStore {
             return .present(file, parent: parent.node)
         } catch let error as POSIXError where error.code == .ENOENT {
             var ancestor = url.deletingLastPathComponent()
-            while true {
-                let ancestorPath = sandboxPathComponents(of: ancestor.standardizedFileURL.resolvingSymlinksInPath())
-                guard ancestorPath.starts(with: anchor) else { return .unavailable }
+            while resolvingSymlinks(ancestor).pathComponents.starts(with: anchor.pathComponents) {
                 do {
                     let parent = try identity(at: ancestor)
                     guard parent.mode & UInt32(S_IFMT) == UInt32(S_IFDIR) else { return .unavailable }
-                    return .missing(ancestor: Array(ancestorPath.dropFirst(anchor.count)), identity: parent.node)
+                    let relative = Array(resolvingSymlinks(ancestor).pathComponents.dropFirst(anchor.pathComponents.count))
+                    return .missing(ancestor: relative, identity: parent.node)
                 } catch let error as POSIXError where error.code == .ENOENT { ancestor.deleteLastPathComponent() }
                 catch { return .unavailable }
             }
+            return .unavailable
         } catch { return .unavailable }
     }
 

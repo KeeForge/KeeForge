@@ -21,6 +21,7 @@ final class QuickUnlockPasswordIntervalTests: XCTestCase {
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
         AppGroupContainer.defaults.removeObject(forKey: "KeeForge.quickUnlockPasswordInterval")
+        QuickUnlockKeychain.removeMasterKeyEntry(for: databaseID)
         KeychainService.deleteCompositeKey(for: databaseID)
         super.tearDown()
     }

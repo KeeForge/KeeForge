@@ -183,23 +183,23 @@ enum DatabaseListStore {
 
     @discardableResult
     static func setNickname(_ nickname: String?, for id: UUID) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return .missing }
             guard rows[index].nickname != nickname else { return .noop(()) }
             rows[index].nickname = nickname
             return .write(())
-        })
+        }) }
     }
 
     @discardableResult
     static func setQuickLaunch(_ enabled: Bool, for id: UUID, observed: Bool) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return .missing }
             guard rows[index].isQuickLaunch == observed else { return .rejected }
             if !enabled && !observed { return .noop(()) }
             for i in rows.indices { rows[i].isQuickLaunch = enabled && i == index }
             return .write(())
-        })
+        }) }
     }
 
     #if DEBUG
@@ -1201,7 +1201,7 @@ enum DatabaseListStore {
                             existing.lastOpenedAt = reference.lastOpenedAt
                             guard existing == reference else { return }
                         }
-                        guard !rows.contains(where: { $0.id != reference.id && cacheLocation(for: $0).standardizedFileURL == cache.standardizedFileURL }) else { return }
+                        guard !rows.contains(where: { $0.id != reference.id && resolvingSymlinks(cacheLocation(for: $0)).path == resolvingSymlinks(cache).path }) else { return }
                         if existing == nil { try validateCreatedCloud(reference, in: rows) }
                         outcome = try PendingLocalSaveStore.withCachePublicationAuthorization(for: reference.id, sha512: snapshot.intent.payloadSHA512, lease: lease, nonBlocking: true) {
                             guard try Data(contentsOf: stage) == bytes else { return .rejected }
@@ -1358,8 +1358,8 @@ enum DatabaseListStore {
                         return .rejected(SaveError.saveContextUnavailable)
                     }
                     let current = rows[index]
-                    guard cache.standardizedFileURL == cacheLocation(for: current).standardizedFileURL,
-                          !rows.contains(where: { $0.id != current.id && cacheLocation(for: $0).standardizedFileURL == cache.standardizedFileURL }) else {
+                    guard resolvingSymlinks(cache).path == resolvingSymlinks(cacheLocation(for: current)).path,
+                          !rows.contains(where: { $0.id != current.id && resolvingSymlinks(cacheLocation(for: $0)).path == resolvingSymlinks(cache).path }) else {
                         return .rejected(SaveError.saveContextUnavailable)
                     }
                     let initial = binding.matchesOriginal(reference: current, operationID: snapshot.id)
@@ -1463,34 +1463,34 @@ enum DatabaseListStore {
 
     @discardableResult
     static func setReadOnly(_ isReadOnly: Bool, for reference: DatabaseReference) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == reference.id }) else { return .missing }
             guard PendingLocalSaveStore.PreferenceObservation(reference).matches(rows[index]),
                   rows[index].hardwareKey == reference.hardwareKey else { return .rejected }
             guard rows[index].isReadOnly != isReadOnly else { return .noop(()) }
             rows[index].isReadOnly = isReadOnly
             return .write(())
-        })
+        }) }
     }
 
     @discardableResult
     static func setCloudSyncPolicy(_ policy: CloudSyncPolicy, for reference: DatabaseReference) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == reference.id }) else { return .missing }
             guard rows[index].cloudSyncPolicy != policy else { return .noop(()) }
             rows[index].cloudSyncPolicy = policy
             return .write(())
-        })
+        }) }
     }
 
     @discardableResult
     static func setAutoFillDestinationGroupID(_ groupID: UUID, for reference: DatabaseReference) -> Bool {
-        succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
+        withStateLock { succeeded(mutateRegistry { rows -> RegistryDecision<Void> in
             guard let index = rows.firstIndex(where: { $0.id == reference.id }) else { return .missing }
             guard rows[index].autoFillDestinationGroupID != groupID else { return .noop(()) }
             rows[index].autoFillDestinationGroupID = groupID
             return .write(())
-        })
+        }) }
     }
 
     /// Adding or removing the hardware key changes what the stored Quick
@@ -1607,7 +1607,7 @@ enum DatabaseListStore {
     static func move(from source: IndexSet, to destination: Int, observedIDs: [UUID]? = nil) -> Bool {
         let observed = observedIDs ?? loadDatabases().map(\.id)
         guard source.allSatisfy({ observed.indices.contains($0) }), (0...observed.count).contains(destination) else { return false }
-        return succeeded(mutateRegistry { currentDatabases -> RegistryDecision<Void> in
+        return withStateLock { succeeded(mutateRegistry { currentDatabases -> RegistryDecision<Void> in
             guard currentDatabases.map(\.id) == observed else { return .rejected }
             let movingItems = source.map { currentDatabases[$0] }
             let liftedAbove = source.count { $0 < destination }
@@ -1619,7 +1619,7 @@ enum DatabaseListStore {
             let insertionIndex = min(max(destination - liftedAbove, 0), currentDatabases.count)
             currentDatabases.insert(contentsOf: movingItems, at: insertionIndex)
             return .write(())
-        })
+        }) }
     }
 
     static func markDatabaseOpened(id: UUID, observed: DatabaseReference? = nil, at date: Date = .now) {
@@ -2690,7 +2690,7 @@ enum DatabaseListStore {
         /// be read records nothing and does not block the removal.
         func isCurrent(for reference: DatabaseReference) -> Bool {
             let currentURL = DatabaseListStore.currentDocumentsFileURL(for: reference)
-            guard currentURL?.standardizedFileURL == url?.standardizedFileURL else { return false }
+            guard currentURL.map({ resolvingSymlinks($0).path }) == url.map({ resolvingSymlinks($0).path }) else { return false }
             guard let currentURL, let file else { return true }
             return DatabaseListStore.documentsFileSnapshot(for: currentURL).map(file.matches) == true
         }
@@ -3132,7 +3132,7 @@ enum DatabaseListStore {
     }
 
     private static func normalizedFilePath(for url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
+        resolvingSymlinks(url).path
     }
 
     static func cacheInitialCopyIfPossible(from url: URL, for databaseID: UUID,

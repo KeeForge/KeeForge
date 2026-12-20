@@ -165,14 +165,18 @@ enum CloudSyncCoordinator {
                 fileId: metadata.fileId,
                 deadline: boundProbe ? probeDeadline : nil
             )
-            let needsDownload = remoteMetadata.requiresDownload(comparedTo: metadata, cacheExists: cacheExists)
+            let needsDownload = remoteMetadata.requiresDownload(
+                comparedTo: metadata,
+                cacheExists: cacheExists,
+                revisionIdentifiesContent: provider.revisionIdentifiesContent(remoteMetadata.rev)
+            )
 
             // Only download metadata can identify the bytes read during transfer.
             var syncedMetadata: CloudFileMetadata? = remoteMetadata
             var downloadedData: Data?
             if needsDownload {
                 // Overlapping sync-downs would pin one inode and fail each other's publish.
-                let cacheKey = cacheURL.standardizedFileURL.path
+                let cacheKey = resolvingSymlinks(cacheURL).path
                 let acceptedCacheIDs = try await cacheDownloadLock.acquire(
                     cacheKey,
                     cacheIDBeforeWait: fileID(at: cacheURL)

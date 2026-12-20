@@ -71,6 +71,19 @@ final class WebDAVURLTests: XCTestCase {
         }
     }
 
+    func testNormalizedBaseURLEncodesSpacesAndNonASCIIInsteadOfFailing() throws {
+        // A pasted address with a space and an umlaut must normalize (percent-
+        // encoding the invalid characters) rather than throw .malformed.
+        let url = try WebDAVURL.normalizedBaseURL(from: "https://cloud.example.com/Pässwörter/My Vaults")
+        XCTAssertEqual(url.scheme, "https")
+        XCTAssertEqual(url.host, "cloud.example.com")
+        // ä→%C3%A4, ö→%C3%B6, space→%20, and exactly one trailing slash is added.
+        XCTAssertEqual(
+            url.absoluteString,
+            "https://cloud.example.com/P%C3%A4ssw%C3%B6rter/My%20Vaults/"
+        )
+    }
+
     func testDisplayNameIsUserAtHostAndPath() throws {
         let nested = try WebDAVURL.normalizedBaseURL(from: "https://cloud.example.com/remote.php/dav/files/alice")
         XCTAssertEqual(

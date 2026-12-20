@@ -33,39 +33,83 @@ final class MacIconPickerModelTests: XCTestCase {
         let second = DatabaseViewModel.CustomIcon(id: UUID(), data: Data([2]))
         let model = MacIconPickerModel(purpose: .entry, selection: .custom(uuid: first.id),
                                        customIcons: [first, second], websiteURL: "https://example.com")
+        defer { model.end() }
         XCTAssertFalse(model.canUse)
         model.selection = .custom(uuid: second.id)
         XCTAssertTrue(model.canUse)
         model.refreshCustomIcons([first])
         XCTAssertFalse(model.canUse)
         model.selection = .standard(iconID: 1)
+
+        let gate = SaveGate()
+        defer { Task { await gate.open() } }
+        let completed = expectation(description: "Download completed")
         var completions = 0
-        model.download({ await Task.yield() }) { completions += 1 }
+        model.download({
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+        }) {
+            completions += 1
+            completed.fulfill()
+        }
+        await gate.waitUntilStarted()
+        XCTAssertTrue(model.isDownloading)
         XCTAssertFalse(model.canUse)
-        for _ in 0..<16 { await Task.yield() }
+
+        await gate.open()
+        await fulfillment(of: [completed], timeout: 5)
         XCTAssertEqual(completions, 1)
         XCTAssertFalse(model.isDownloading)
         XCTAssertNil(model.errorMessage)
-        model.end()
     }
 
     func testEntryHostDownloadFailureAndEndRejectLateCompletion() async {
         let model = MacIconPickerModel(purpose: .entry, selection: .standard(iconID: 0), websiteURL: "https://example.com/private?q=secret")
         XCTAssertEqual(model.websiteHost, "example.com")
         var completed = false
+        let failed = expectation(description: "Download failure settled")
+        @MainActor final class DownloadObserver {
+            func watch(_ model: MacIconPickerModel, settled: XCTestExpectation) {
+                if !model.isDownloading {
+                    settled.fulfill()
+                    return
+                }
+                withObservationTracking { _ = model.isDownloading } onChange: {
+                    Task { @MainActor in self.watch(model, settled: settled) }
+                }
+            }
+        }
+        let observer = DownloadObserver()
         model.download({ throw SaveError.saveContextUnavailable }) { completed = true }
-        for _ in 0..<8 { await Task.yield() }
+        observer.watch(model, settled: failed)
+        await fulfillment(of: [failed], timeout: 5)
         XCTAssertFalse(model.isDownloading)
         XCTAssertNotNil(model.errorMessage)
         XCTAssertFalse(completed)
-        model.download({ await Task.yield() }) { completed = true }
-        XCTAssertTrue(model.isDownloading)
-        model.end()
-        for _ in 0..<8 { await Task.yield() }
-        XCTAssertFalse(completed)
-        XCTAssertNil(model.errorMessage)
-        model.selection = .standard(iconID: 1)
-        XCTAssertFalse(model.canUse)
+
+        // End while a download is in flight: both a late return and a late throw must be dropped.
+        for throwsLateError in [false, true] {
+            let lateModel = MacIconPickerModel(purpose: .entry, selection: .standard(iconID: 0), websiteURL: "https://example.com")
+            let gate = SaveGate()
+            let finished = expectation(description: "Late download finished (\(throwsLateError))")
+            var lateCompleted = false
+            lateModel.download({
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
+                defer { finished.fulfill() }
+                if throwsLateError { throw SaveError.saveContextUnavailable }
+            }) { lateCompleted = true }
+            await gate.waitUntilStarted()
+            XCTAssertTrue(lateModel.isDownloading)
+            lateModel.end()
+            await gate.open()
+            await fulfillment(of: [finished], timeout: 5)
+            await Task.yield()
+            XCTAssertFalse(lateCompleted)
+            XCTAssertNil(lateModel.errorMessage)
+            lateModel.selection = .standard(iconID: 1)
+            XCTAssertFalse(lateModel.canUse)
+        }
     }
 }
 #endif

@@ -28,21 +28,21 @@ final class CloudSyncModelsTests: XCTestCase {
         let remote = makeRemoteMetadata(contentHash: "remote-hash", modifiedDate: Date(timeIntervalSince1970: 200))
         let cached = makeCloudSyncMetadata(remoteContentHash: "remote-hash", remoteModifiedAt: Date(timeIntervalSince1970: 200))
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: false))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: false, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenContentHashDiffers() {
         let remote = makeRemoteMetadata(contentHash: "new-hash", modifiedDate: Date(timeIntervalSince1970: 300))
         let cached = makeCloudSyncMetadata(remoteContentHash: "old-hash", remoteModifiedAt: Date(timeIntervalSince1970: 200))
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testDoesNotRequireDownloadWhenContentHashMatches() {
         let remote = makeRemoteMetadata(contentHash: "same-hash", modifiedDate: Date(timeIntervalSince1970: 300))
         let cached = makeCloudSyncMetadata(remoteContentHash: "same-hash", remoteModifiedAt: Date(timeIntervalSince1970: 100))
 
-        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenRevisionDiffersWithoutHash() {
@@ -55,7 +55,7 @@ final class CloudSyncModelsTests: XCTestCase {
         var cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: Date(timeIntervalSince1970: 300))
         cached.remoteRev = "rev-A"
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadFallsBackToRevWhenCachedHashMissing() {
@@ -70,10 +70,10 @@ final class CloudSyncModelsTests: XCTestCase {
         var cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: Date(timeIntervalSince1970: 100))
         cached.remoteRev = "rev-A"
 
-        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
 
         cached.remoteRev = "rev-B"
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenHashesUseDifferentTaggedAlgorithms() {
@@ -92,14 +92,14 @@ final class CloudSyncModelsTests: XCTestCase {
         )
         cached.remoteRev = "rev-A"
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenCachedModifiedDateMissingAndNoHash() {
         let remote = makeRemoteMetadata(contentHash: nil, modifiedDate: Date(timeIntervalSince1970: 300))
         let cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: nil)
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenOnlyModifiedDateMatches() {
@@ -107,7 +107,7 @@ final class CloudSyncModelsTests: XCTestCase {
         let remote = makeRemoteMetadata(contentHash: nil, modifiedDate: modifiedDate)
         let cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: modifiedDate)
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testWarningTextPrefersDisconnectedState() {
@@ -149,9 +149,11 @@ final class CloudSyncModelsTests: XCTestCase {
     func testCloudSyncIssueRendersEveryCaseFromTheCatalog() {
         let cases: [CloudSyncIssue] = [
             .invalidConfiguration, .authenticationCancelled, .notAuthenticated,
-            .networkUnavailable, .fileNotFound, .conflict, .writeScopeRequired,
-            .rateLimited, .serviceUnavailable, .insufficientSpace,
-            .permissionDenied, .invalidName,
+            .networkUnavailable, .fileNotFound, .conflict,
+            .postUploadConflict, .uploadResponseLost, .uploadVerificationIncomplete,
+            .writeScopeRequired, .rateLimited, .serviceUnavailable,
+            .driveRevisionHistoryUnavailable,
+            .insufficientSpace, .permissionDenied, .invalidName,
         ]
 
         for issue in cases {
@@ -161,21 +163,6 @@ final class CloudSyncModelsTests: XCTestCase {
             )
         }
         XCTAssertEqual(CloudSyncIssue.unknown("boom").localizedDescription, "boom")
-    }
-
-    func testCloudSyncIssueRoundTripsThroughCoding() throws {
-        let cases: [CloudSyncIssue] = [
-            .invalidConfiguration, .authenticationCancelled, .notAuthenticated,
-            .networkUnavailable, .fileNotFound, .conflict, .writeScopeRequired,
-            .rateLimited, .serviceUnavailable, .insufficientSpace,
-            .permissionDenied, .invalidName, .unknown("server said no"),
-        ]
-
-        for issue in cases {
-            let encoded = try JSONEncoder().encode(issue)
-            let decoded = try JSONDecoder().decode(CloudSyncIssue.self, from: encoded)
-            XCTAssertEqual(decoded, issue)
-        }
     }
 
     /// The discriminators are on disk in every user's database list. Pinning
@@ -189,9 +176,13 @@ final class CloudSyncModelsTests: XCTestCase {
             (.networkUnavailable, "networkUnavailable"),
             (.fileNotFound, "fileNotFound"),
             (.conflict, "conflict"),
+            (.postUploadConflict, "postUploadConflict"),
+            (.uploadResponseLost, "uploadResponseLost"),
+            (.uploadVerificationIncomplete, "uploadVerificationIncomplete"),
             (.writeScopeRequired, "writeScopeRequired"),
             (.rateLimited, "rateLimited"),
             (.serviceUnavailable, "serviceUnavailable"),
+            (.driveRevisionHistoryUnavailable, "driveRevisionHistoryUnavailable"),
             (.insufficientSpace, "insufficientSpace"),
             (.permissionDenied, "permissionDenied"),
             (.invalidName, "invalidName"),
@@ -204,6 +195,7 @@ final class CloudSyncModelsTests: XCTestCase {
             XCTAssertEqual(json["code"] as? String, code, "\(issue)")
             if case .unknown(let message) = issue {
                 XCTAssertEqual(json["message"] as? String, message)
+                XCTAssertEqual(try JSONDecoder().decode(CloudSyncIssue.self, from: encoded), issue)
             } else {
                 XCTAssertNil(json["message"], "\(issue)")
                 let persisted = Data("{\"code\":\"\(code)\"}".utf8)
@@ -242,19 +234,6 @@ final class CloudSyncModelsTests: XCTestCase {
         XCTAssertEqual(decoded.fileId, "/Vaults/test.kdbx")
         XCTAssertNil(decoded.lastSyncIssue)
         XCTAssertFalse(decoded.isStale)
-    }
-
-    /// The point of storing a code: the warning is rendered when it is read,
-    /// so it follows the reader's language instead of the one in force when
-    /// the sync failed.
-    func testWarningTextRendersTheIssueRatherThanAStoredSentence() {
-        var metadata = makeCloudSyncMetadata(remoteContentHash: "hash", remoteModifiedAt: Date())
-        metadata.lastSyncIssue = .conflict
-
-        XCTAssertEqual(
-            metadata.warningText(isAuthenticated: true),
-            CloudSyncIssue.conflict.localizedDescription
-        )
     }
 
     private func makeRemoteMetadata(contentHash: String?, modifiedDate: Date) -> CloudFileMetadata {

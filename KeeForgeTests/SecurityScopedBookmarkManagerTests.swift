@@ -101,10 +101,11 @@ final class SecurityScopedBookmarkManagerTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: resolved), Data("fixture".utf8))
     }
+    #endif
 
-    func testMacResolutionFallsBackForPlainBookmarks() throws {
-        // Older (plain) bookmark data must still resolve on macOS via the
-        // documented fallback instead of returning nil.
+    func testResolutionSupportsPlainBookmarks() throws {
+        // Older (plain) bookmark data must still resolve on both platforms
+        // (including via the macOS fallback) instead of returning nil.
         let url = try makeTemporaryFileURL(name: "plain-fallback.kdbx")
         let plainBookmarkData = try url.bookmarkData(
             options: [],
@@ -115,7 +116,6 @@ final class SecurityScopedBookmarkManagerTests: XCTestCase {
         let resolved = try XCTUnwrap(SecurityScopedBookmarkManager.resolveURL(from: plainBookmarkData))
         XCTAssertEqualFilePaths(resolved.url, url)
     }
-    #endif
 
     func testIsInTrashDirectoryMatchesExactTrashPathComponent() throws {
         let trashedURL = try makeTemporaryFileURL(name: ".Trash/trashed.kdbx")
@@ -144,10 +144,13 @@ final class SecurityScopedBookmarkManagerTests: XCTestCase {
     }
 
     private func makeTemporaryFileURL(name: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(name)
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = rootDirectory.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: rootDirectory)
+        }
         try Data("fixture".utf8).write(to: url)
         return url
     }

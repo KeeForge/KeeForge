@@ -4,6 +4,17 @@
 
 > **Release notice (remove before release):** Google Drive on iPhone and iPad (#329) is merged behind `GOOGLE_DRIVE_ENABLED`, which is off by default. Before enabling it, find out why Drive's revision-history request returns HTTP 500 for files uploaded outside KeeForge (KeeForge refuses those files when you choose them), and reword the missing-history message so a temporary Drive outage doesn't read as permanent. Production OAuth is tracked in #330. When Drive is enabled, add its entry under New Features.
 
+### Changes
+
+- On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
+- A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
+
+### Fixes
+
+- The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
+- On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
+- On iPhone and iPad, iOS no longer quits KeeForge when a save, an upload or a new database is still being written after you leave the app and runs past the time iOS allows in the background. The work pauses instead and continues when you return; an upload cut off while it was being sent is kept for recovery as before.
+
 ## v1.24.0 (2026-12-08)
 
 ### New Features
@@ -34,7 +45,6 @@
 
 ### Fixes
 
-- Fix iPhone and iPad storage path errors that could prevent database saves, cloud cache creation, or recovery after a cloud sync conflict.
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 - A cloud database with an AutoFill change that KeeForge 1.23 was interrupted while saving can be merged, exported or discarded again. Before, the leftover upload record blocked saving, merging and removing that database. A change whose upload KeeForge couldn't confirm is never sent again on its own; open the database to merge it, or discard it from the database list.
 - On Mac, a key file you choose on a database's unlock screen is now remembered for that database once it unlocks it, so you no longer pick it again after quitting KeeForge (#374). A key file that didn't unlock the database is never saved. Clear Key File in the Databases window still removes it.
