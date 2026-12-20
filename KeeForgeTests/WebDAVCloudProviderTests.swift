@@ -331,29 +331,63 @@ final class WebDAVCloudProviderTests: XCTestCase {
         }
     }
 
-    func testUploadPutWithoutETagTriggersFollowupHead() async throws {
-        let accountId = try seedCredential(username: "alice")
-        let recorder = MethodRecorder()
+    @MainActor
+    func testSaveConflictsWhenAnotherClientEditsAfterAnUnidentifiedWebDAVPut() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll() }
+        let credential = WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "alice", password: "fixture")
+        let accountId = "journal-post-commit"
+        let fileId = "/journal.kdbx"
+        let originalRev = "\"base\""
+        let concurrentRev = "\"concurrent\""
+        let concurrentBytes = Data("other client's ciphertext".utf8)
+        let puts = CloudJournalEffectCounter()
+        let heads = CloudJournalEffectCounter()
+        let downloads = CloudJournalEffectCounter()
+        let uploaded = WebDAVCommitRecorder()
         let responder = TransportResponder { request in
-            await recorder.record(request)
             if request.httpMethod == "PUT" {
-                return StubResponse(status: 204, headers: [:]) // no ETag
+                puts.record()
+                uploaded.record(request.httpBody ?? Data())
+                return StubResponse(status: 204, headers: [:])
             }
-            return StubResponse(status: 200, headers: ["ETag": "\"head-etag\""])
+            heads.record()
+            return StubResponse(status: 200, headers: ["ETag": concurrentRev])
         }
-        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport))
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport), credentialLoader: { _ in credential })
+        var reference = try DatabaseListStore.addCloud(provider: provider.id, accountId: accountId,
+            file: .init(id: fileId, name: "journal.kdbx", path: fileId, isFolder: false, modifiedDate: nil, size: nil))
+        reference.updateCloudSyncMetadata { $0.remoteRev = originalRev }
+        DatabaseListStore.testUpsert(reference)
+        let first = try CloudJournalTestContext(reference: reference)
+        var environment = first.environment()
+        environment.revisionIdentifiesContent = { _, revision in provider.revisionIdentifiesContent(revision) }
+        environment.getMetadata = { _ in
+            CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 0, rev: puts.value == 0 ? originalRev : concurrentRev)
+        }
+        environment.downloadRemoteData = { _ in
+            downloads.record()
+            return concurrentBytes
+        }
+        environment.upload = { _, bytes, revision, progress in
+            try await provider.upload(accountId: accountId, fileId: fileId, data: bytes, expectedRev: revision, progress: progress)
+        }
 
-        let metadata = try await provider.upload(
-            accountId: accountId,
-            fileId: "/vault.kdbx",
-            data: Data(),
-            expectedRev: nil,
-            progress: { _ in }
-        )
+        guard case .saved(let updated)? = try await CloudDatabaseSaver.deliver(first.stored,
+            reference: reference, environment: environment) else { return XCTFail("Expected first save to be confirmed") }
+        XCTAssertNil(updated.cloudSyncMetadata?.remoteRev)
+        XCTAssertEqual(uploaded.bytes, first.payload)
+        XCTAssertEqual(heads.value, 0)
+        XCTAssertEqual(downloads.value, 0)
 
-        XCTAssertEqual(metadata.rev, "\"head-etag\"")
-        let capturedHead = await recorder.firstMatching(method: "HEAD")
-        XCTAssertNotNil(capturedHead)
+        let second = try CloudJournalTestContext(reference: updated, base: first.payload, payload: Data("second local edit".utf8))
+        guard case .conflict(let revision)? = try await CloudDatabaseSaver.deliver(second.stored,
+            reference: updated, environment: environment) else { return XCTFail("The concurrent edit must block the second upload") }
+        XCTAssertEqual(revision, concurrentRev)
+        XCTAssertEqual(downloads.value, 1)
+        XCTAssertEqual(puts.value, 1)
+        XCTAssertEqual(uploaded.bytes, first.payload)
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(second.stored), second.payload)
     }
 
     // MARK: - Provider: createFile

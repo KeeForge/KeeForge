@@ -150,6 +150,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
         defer { probe.close() }
         let created = try await probe.provider().createFile(accountId: "probe", path: "/probe.kdbx", data: Data([1, 2, 3]), progress: { _ in })
         XCTAssertEqual(created.file.id, "/probe.kdbx")
+        XCTAssertEqual(created.metadata.rev, "next-rev")
         XCTAssertEqual(probe.puts.count, 2)
         XCTAssertEqual(probe.sessionStatusReads, 1)
         XCTAssertEqual(probe.conflictBehavior, "fail")
@@ -290,70 +291,29 @@ final class OneDriveCloudProviderTests: XCTestCase {
         XCTAssertEqual(url.absoluteString, "\(graphBase)/me/drive/root/children")
     }
 
-    // MARK: - Post-upload metadata re-read
+    func testUploadAndCreationIgnoreValidatorsFromAPostCommitEdit() async throws {
+        for createsFile in [false, true] {
+            let probe = OneDriveHTTPProbe(firstFailure: nil, editedAfterCommit: true)
+            defer { probe.close() }
+            let provider = probe.provider()
+            let bytes = Data([1, 2, 3])
+            let receipt: CloudFileMetadata
+            if createsFile {
+                receipt = try await provider.createFile(accountId: "probe", path: "/probe.kdbx",
+                    data: bytes, progress: { _ in }).metadata
+            } else {
+                receipt = try await provider.upload(accountId: "probe", fileId: "/probe.kdbx",
+                    data: bytes, expectedRev: "base-rev", progress: { _ in })
+            }
 
-    // Upload responses come in a different shape than the `$select`ed metadata
-    // GET and can omit cTag/eTag/hashes, so `upload`/`createFile` re-read the
-    // committed item and only fall back to the upload response when the
-    // re-read fails (the upload has already committed by then).
-
-    func testItemIdURLCarriesTheSharedMetadataSelectList() throws {
-        let url = try OneDriveCloudProvider.graphURL(
-            path: OneDriveCloudProvider.itemIdPath(for: "01BYE5RZ6QN3ZWBTUFOFD3GSPGOHDJD36K"),
-            queryItems: [URLQueryItem(name: "$select", value: OneDriveCloudProvider.metadataSelectList)]
-        )
-
-        XCTAssertEqual(
-            url.absoluteString,
-            "\(graphBase)/me/drive/items/01BYE5RZ6QN3ZWBTUFOFD3GSPGOHDJD36K"
-                + "?$select=id,name,size,eTag,cTag,lastModifiedDateTime,folder,file,parentReference"
-        )
-    }
-
-    func testItemIdURLAcceptsPersonalDriveIdsContainingBang() throws {
-        let url = try OneDriveCloudProvider.graphURL(
-            path: OneDriveCloudProvider.itemIdPath(for: "F5E2A6C4D1B3!114")
-        )
-
-        XCTAssertEqual(url.absoluteString, "\(graphBase)/me/drive/items/F5E2A6C4D1B3!114")
-    }
-
-    func testResolveUploadMetadataReturnsTheAuthoritativeReRead() async {
-        let fallback = CloudFileMetadata(
-            modifiedDate: Date(timeIntervalSince1970: 100),
-            contentHash: nil,
-            size: 64,
-            rev: nil
-        )
-        let authoritative = CloudFileMetadata(
-            modifiedDate: Date(timeIntervalSince1970: 200),
-            contentHash: "quickXor:full-hash",
-            size: 64,
-            rev: "cTag-full"
-        )
-
-        let resolved = await OneDriveCloudProvider.resolveUploadMetadata(fallback: fallback) {
-            authoritative
+            XCTAssertNil(receipt.rev)
+            XCTAssertNil(receipt.contentHash)
+            XCTAssertEqual(probe.acceptedBytes, bytes)
+            XCTAssertEqual(probe.metadataReads, 0)
+            let remote = try await provider.getMetadata(accountId: "probe", fileId: "/probe.kdbx")
+            XCTAssertEqual(remote.rev, "concurrent-rev")
+            XCTAssertEqual(remote.contentHash, "quickXor:QX==")
         }
-
-        XCTAssertEqual(resolved, authoritative)
-    }
-
-    func testResolveUploadMetadataFallsBackWhenTheReReadFails() async {
-        // The upload already committed, so a failed re-read must not fail the
-        // save; the upload response's metadata is returned instead.
-        let fallback = CloudFileMetadata(
-            modifiedDate: Date(timeIntervalSince1970: 100),
-            contentHash: nil,
-            size: 64,
-            rev: "cTag-upload"
-        )
-
-        let resolved = await OneDriveCloudProvider.resolveUploadMetadata(fallback: fallback) {
-            throw CloudProviderError.serviceUnavailable
-        }
-
-        XCTAssertEqual(resolved, fallback)
     }
 
     // MARK: - Content-hash tagging
@@ -734,22 +694,27 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
     private let dropsResponse: Bool
     private let commitBeforeFailure: Bool
     private let sessionConflict: Bool
+    private let editedAfterCommit: Bool
     private var failed = false
     private var requests: [URLRequest] = []
     private var accepted = Data()
     private var statusReads = 0
+    private var itemReads = 0
     private var behavior: String?
     private var session: URLSession?
     var puts: [URLRequest] { lock.withLock { requests.filter { $0.httpMethod == "PUT" } } }
     var acceptedBytes: Data { lock.withLock { accepted } }
     var sessionStatusReads: Int { lock.withLock { statusReads } }
     var conflictBehavior: String? { lock.withLock { behavior } }
+    var metadataReads: Int { lock.withLock { itemReads } }
 
-    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false, sessionConflict: Bool = false) {
+    init(firstFailure: Int?, dropsResponse: Bool = false, commitBeforeFailure: Bool = false,
+         sessionConflict: Bool = false, editedAfterCommit: Bool = false) {
         self.firstFailure = firstFailure
         self.dropsResponse = dropsResponse
         self.commitBeforeFailure = commitBeforeFailure
         self.sessionConflict = sessionConflict
+        self.editedAfterCommit = editedAfterCommit
         OneDriveProbeURLProtocol.install(self)
     }
 
@@ -806,6 +771,15 @@ private final class OneDriveHTTPProbe: @unchecked Sendable {
             if request.httpMethod == "GET", request.url?.host == host {
                 statusReads += 1
                 return (200, Data(#"{"nextExpectedRanges":["0-"]}"#.utf8))
+            }
+            if request.httpMethod == "GET" {
+                itemReads += 1
+                if editedAfterCommit {
+                    return (200, Data(#"{"id":"item-id","name":"probe.kdbx","cTag":"concurrent-rev","file":{"hashes":{"quickXorHash":"QX=="}}}"#.utf8))
+                }
+            }
+            if editedAfterCommit {
+                return (200, Data(#"{"id":"item-id","name":"probe.kdbx","file":{}}"#.utf8))
             }
             return (200, Data(#"{"id":"item-id","name":"probe.kdbx","cTag":"next-rev","file":{}}"#.utf8))
         }

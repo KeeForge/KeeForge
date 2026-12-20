@@ -90,6 +90,7 @@ protocol CloudProvider: AnyObject, Sendable {
     var metadataProbeTransfersContent: Bool { get }
     func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee
     func revisionIdentifiesContent(_ revision: String?) -> Bool
+    /// Returns validators tied to the uploaded bytes. Leave unverified validators absent.
     func upload(
         accountId: String,
         fileId: String,
