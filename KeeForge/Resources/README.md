@@ -26,4 +26,4 @@ Static app resources live here.
 - Four catalogs: `Localizable.xcstrings` + `InfoPlist.xcstrings` here, mirrored under `../../AutoFillExtension/`; the same four also serve the macOS targets.
 - The browser extension keeps its own messages in `../../BrowserExtension/_locales/`, outside these catalogs and `LocalizationTests`.
 - Term translations and per-locale style live in `../../docs/i18n/glossary.md`.
-- Adding a locale follows the checklist in `../../AGENTS.md` (Localization). Translated docs link back to root paths with `../../`; folder-local READMEs and the rest of the developer docs stay English-only.
+- Adding a locale follows the `add-locale` skill (`../../.agents/skills/add-locale/SKILL.md`). Translated docs link back to root paths with `../../`; folder-local READMEs and the rest of the developer docs stay English-only.

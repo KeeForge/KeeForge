@@ -1,0 +1,4 @@
+interface:
+  display_name: "Add KeeForge Locale"
+  short_description: "Add a shipped language across the app and website"
+  default_prompt: "Use $add-locale to add a new shipped language to KeeForge."
