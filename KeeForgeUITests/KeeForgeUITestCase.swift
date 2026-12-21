@@ -49,6 +49,11 @@ class KeeForgeUITestCase: XCTestCase {
         case down
     }
 
+    static let defaultSortArguments = [
+        "-KeeForge.sortOrder", "Title",
+        "-KeeForge.sortAscending", "YES",
+    ]
+
     var app: XCUIApplication!
 
     /// Override in subclasses to use a different database fixture (e.g. "demo-keyfile").
@@ -90,7 +95,8 @@ class KeeForgeUITestCase: XCTestCase {
             return payload
         }
 
-        app.launchArguments += ["-ui-testing"]
+        // The app saves the last sort choice, so without this one class's sort leaks into the next.
+        app.launchArguments += Self.defaultSortArguments + ["-ui-testing"]
         let payloadData = try JSONSerialization.data(withJSONObject: payloads, options: [])
         app.launchEnvironment[Self.uiTestDatabasesJSONEnv] = String(decoding: payloadData, as: UTF8.self)
 
@@ -672,10 +678,26 @@ class KeeForgeUITestCase: XCTestCase {
 
     /// The system back button that can take a tap. The closed iPhone Duo's
     /// outer display moves it out of the navigation bar into a toolbar rail
-    /// down the right edge, so it is found by identifier anywhere.
+    /// down the right edge, so it is found by identifier anywhere. On iOS 18
+    /// built with Xcode 27.3 it has no identifier, only the previous screen's
+    /// title: there it is the unnamed button at the bar's leading edge.
     func visibleBackButton() -> XCUIElement? {
-        app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex
-            .first { isSafeToHitTest($0) }
+        if let identified = app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex
+            .first(where: { isSafeToHitTest($0) }) {
+            return identified
+        }
+        let otherLeadingLabels = Set(["Edit", "Cancel", "Save", "Done", "Close", "Show Sidebar", "Hide Sidebar"])
+        for bar in app.navigationBars.allElementsBoundByIndex where hasUsableFrame(bar) {
+            let leadingEdge = bar.frame.minX
+            if let unnamed = bar.buttons.matching(NSPredicate(format: "identifier == ''")).allElementsBoundByIndex.first(where: {
+                isSafeToHitTest($0)
+                    && $0.frame.minX - leadingEdge < 24
+                    && otherLeadingLabels.contains($0.label) == false
+            }) {
+                return unnamed
+            }
+        }
+        return nil
     }
 
     func tapBackButton(file: StaticString = #filePath, line: UInt = #line) {
@@ -1279,7 +1301,8 @@ class KeeForgeUITestCase: XCTestCase {
             if waitForDatabaseView(.groups, timeout: 1) {
                 return
             }
-            guard let backButton = visibleBackButton() else { break }
+            // At a scrolled root the back button would leave the vault.
+            guard let backButton = visibleBackButton(), backButton.label != "Databases" else { break }
             backButton.tap()
         }
         XCTAssertTrue(

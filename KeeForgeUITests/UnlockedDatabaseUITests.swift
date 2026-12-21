@@ -289,9 +289,9 @@ final class UnlockedDatabaseSearchAndSortUITests: UnlockedDatabaseUITestCase {
         XCTAssertTrue(folderCaption.waitForExistence(timeout: 5), "Search result did not show its folder caption")
         XCTAssertEqual(folderCaption.label, "Social")
 
-        tapElement(searchField)
+        // Clearing the query drops keyboard focus on iPad.
         clearSearchField(searchField)
-        searchField.typeText("___unlikely_query___")
+        activateSearchField().typeText("___unlikely_query___")
 
         XCTAssertTrue(app.staticTexts["search.no-results"].waitForExistence(timeout: 5), "Expected no-results state for an unlikely query")
     }
