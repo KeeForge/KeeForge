@@ -716,7 +716,11 @@ class KeeForgeUITestCase: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         repeat {
             if let backButton = visibleBackButton() {
-                backButton.tap()
+                // By position: on iOS 18.6 the button can lose its identifier before a tap finds it again.
+                let frame = backButton.frame
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+                    .tap()
                 return
             }
             for navigationBar in app.navigationBars.allElementsBoundByIndex
