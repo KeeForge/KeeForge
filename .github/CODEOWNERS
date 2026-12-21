@@ -1,3 +1,13 @@
-# The `main` ruleset requires code-owner review, so PRs touching CI or build scripts need owner approval.
+# The `main` ruleset requires code-owner review, so PRs touching CI, build scripts, the project definition, or the
+# instructions and skills coding agents follow need owner approval.
 /.github/ @crazytan
 /ci_scripts/ @crazytan
+/scripts/ @crazytan
+/project.yml @crazytan
+/Packages/*/scripts/ @crazytan
+/BrowserExtension/tools/ @crazytan
+/.agents/ @crazytan
+/.claude/ @crazytan
+AGENTS.md @crazytan
+CLAUDE.md @crazytan
+/REVIEW.md @crazytan
