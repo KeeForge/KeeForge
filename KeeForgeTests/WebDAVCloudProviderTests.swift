@@ -131,7 +131,7 @@ final class WebDAVCloudProviderTests: XCTestCase {
         XCTAssertEqual(WebDAVCloudProvider.rev(from: strong), "\"strong\"")
 
         let oc = makeResponse(eTag: nil, ocETag: "\"oc-value\"", lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
-        XCTAssertEqual(WebDAVCloudProvider.rev(from: oc), "\"oc-value\"")
+        XCTAssertEqual(WebDAVCloudProvider.rev(from: oc), "lastmod:Tue, 01 Jul 2025 10:20:30 GMT")
 
         let lastmod = makeResponse(eTag: nil, ocETag: nil, lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
         XCTAssertEqual(WebDAVCloudProvider.rev(from: lastmod), "lastmod:Tue, 01 Jul 2025 10:20:30 GMT")
@@ -146,6 +146,27 @@ final class WebDAVCloudProviderTests: XCTestCase {
         XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: "lastmod:Tue, 01 Jul 2025 10:20:30 GMT"))
         XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: nil))
         XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: ""))
+    }
+
+    func testOnlySingleStrongETagsIdentifyContentAndAuthorizeConditionalWrites() {
+        let provider = WebDAVCloudProvider()
+        for tag in ["\"\"", "\"a,b\"", "\"strong\""] {
+            XCTAssertTrue(provider.revisionIdentifiesContent(tag))
+            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .serverConditional)
+        }
+        for tag in ["", "*", "bare", "\"a\", \"b\"", "\"a b\"", "\"a\u{7f}\"", "W/bad", "w/\"tag\""] {
+            XCTAssertFalse(provider.revisionIdentifiesContent(tag))
+            XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: tag))
+            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .disabled)
+        }
+        for tag in [nil, "W/\"weak\"", "lastmod:Tue, 01 Jul 2025 10:20:30 GMT"] {
+            XCTAssertFalse(provider.revisionIdentifiesContent(tag))
+            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .preflightOnly)
+        }
+        for raw in ["", "lastmod:fake"] {
+            let revision = WebDAVCloudProvider.rev(eTag: raw, lastModified: nil)
+            XCTAssertEqual(provider.writeGuarantee(expectedRev: revision, byteCount: 1), .disabled)
+        }
     }
 
     // MARK: - Provider: getMetadata
@@ -226,6 +247,47 @@ final class WebDAVCloudProviderTests: XCTestCase {
         let put = try XCTUnwrap(capturedPut)
         XCTAssertEqual(put.value(forHTTPHeaderField: "If-Match"), "\"strong-old\"")
         XCTAssertEqual(metadata.rev, "\"new-etag\"")
+    }
+
+    func testUploadRejectsMalformedETagBeforeSending() async throws {
+        let accountId = "invalid-tag"
+        let credential = WebDAVCredential(serverURL: "https://host.example.com/dav/", username: accountId, password: "test")
+        let recorder = MethodRecorder()
+        let responder = TransportResponder { request in
+            await recorder.record(request)
+            return StubResponse(status: 204, headers: [:])
+        }
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport), credentialLoader: { _ in credential })
+        do {
+            _ = try await provider.upload(accountId: accountId, fileId: "/vault.kdbx", data: Data("bytes".utf8),
+                expectedRev: "\"A\", \"B\"", progress: { _ in })
+            XCTFail("A malformed entity-tag must not dispatch an unconditional write")
+        } catch let failure as CloudUploadFailure {
+            XCTAssertEqual(failure.underlying, .invalidConfiguration)
+            XCTAssertEqual(failure.outcome, .notDispatched)
+        }
+        let put = await recorder.firstMatching(method: "PUT")
+        XCTAssertNil(put)
+    }
+
+    func testUploadAndCreationIgnoreOCETagAndDoNotFetchALaterRevision() async throws {
+        let credential = WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "alice", password: "test")
+        let recorder = MethodRecorder()
+        let responder = TransportResponder { request in
+            await recorder.record(request)
+            if request.httpMethod == "PROPFIND" { return StubResponse(status: 404, headers: [:]) }
+            return StubResponse(status: 201, headers: ["OC-ETag": "\"oc-only\""])
+        }
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport), credentialLoader: { _ in credential })
+        let upload = try await provider.upload(accountId: "alice", fileId: "/vault.kdbx", data: Data([1]),
+            expectedRev: "W/\"weak\"", progress: { _ in })
+        let created = try await provider.createFile(accountId: "alice", path: "/new.kdbx", data: Data([2]), progress: { _ in })
+        XCTAssertNil(upload.rev)
+        XCTAssertNil(created.metadata.rev)
+        let put = await recorder.firstMatching(method: "PUT")
+        XCTAssertNil(try XCTUnwrap(put).value(forHTTPHeaderField: "If-Match"))
+        let head = await recorder.firstMatching(method: "HEAD")
+        XCTAssertNil(head)
     }
 
     func testUploadOmitsIfMatchForLastmodRev() async throws {
