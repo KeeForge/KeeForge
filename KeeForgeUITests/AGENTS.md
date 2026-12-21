@@ -12,6 +12,7 @@ Base commands and repo-wide policy (`-only-testing:` always, no full UI suite un
 - Run one class per invocation. `-only-testing:KeeForgeUITests/<Class>` takes the class name, not the file name, and several files hold many classes, so grep for the class.
 - Pass `-test-timeouts-enabled YES` locally. `KeeForgeUITestCase` sets a 300 s per-test allowance that is enforced only with it; `ios-rc-tests` already enables it.
 - The RC lanes split this target into `KeeForgeCloudUIA` (a class list in `project.yml`) and `KeeForgeCloudUIB` (its complement, so a new class lands in B). Renaming or deleting a class in A needs the list updated; see `../ci_scripts/AGENTS.md`.
+- The release tour (`../TourUITests/AGENTS.md`) has its own target, which shares `KeeForgeUITestCase` and `EntryEditUITestCase`. Keep tour classes out of this folder: `KeeForgeCloudUIB` runs every class here that is not in A.
 - Layout-gated classes skip on the wrong destination: `DatabaseCreationRegularWidthUITests` and `RegularWidthWorkspaceUITests` need an iPad, `DatabaseCreationCompactUITests` an iPhone. A skip is not coverage. Branch on layout with `usesRegularWidthLayout` (window at least 600pt: the open iPhone Duo is 669pt, the closed one 466pt), never on device idiom.
 - `LayoutSwitchUITests` covers iPhone Duo open/close and iPad resizing through the app's `-ui-testing-layout-switch` control; no simulator can open or close a Duo from a test, and the Duo simulator boots closed. Its passing on the simulator is not device coverage of the hinge.
 - The closed Duo's outer display keeps the title bar on top but moves Back and the toolbar into a rail down the right edge, outside `app.navigationBars`, and collapses `.searchable` into a Search button there. Go back with `tapBackButton()` / `visibleBackButton()` and search through `activateSearchField()` (or `XCUIApplication.expandCollapsedSearch()`), never `app.navigationBars.buttons`. The Duo lane in `.github/workflows/ios-rc-tests.yml` runs the classes that pass there; add a class once it passes on Studio plan `ios-duo`.
@@ -57,6 +58,8 @@ xcrun xcresulttool export attachments --path <xcresult> --output-path <fresh-dir
 ### Shape
 
 - One behavior per method, each from a clean launch. The database list is reseeded, but app defaults persist between tests: set what the test depends on (sort order, Quick Launch).
+- Never assert in an `async` tearDown. With `continueAfterFailure = false`, XCTest unwinds the main thread to end the test, which deadlocks the runner there.
+- The database list sort is stored in the app's defaults, so `KeeForgeUITestCase` passes the default sort at each launch. A test that changes a sort must not expect it to survive a relaunch.
 - Assert on known fixture data through accessibility identifiers, and add an identifier with the feature rather than matching a label (`../KeeForge/Views/AGENTS.md`).
 - For a save path, reopen the group or lock and unlock before asserting persisted content.
 - Return to a known screen after search, sort, a sheet, or a menu; each replaces the toolbar and navigation controls the next step expects.

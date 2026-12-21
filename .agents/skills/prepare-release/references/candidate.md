@@ -302,8 +302,22 @@ never a personal one) and check the paths simulators cannot reach:
 3. Save a change, and fill once with AutoFill.
 4. Exercise each user-visible fix in this candidate.
 
-Drive it with device UI tests where possible (with a hard deadline); otherwise ask the owner for
-these few taps. Check the installed `CFBundleVersion` and the commit you built: a development build
+Steps 1 to 3, except the AutoFill fill, are scripted. With the device awake, unlocked and
+UI Automation enabled, run from the RC tag's checkout:
+
+```bash
+scripts/release-tour/upgrade.sh --from v{previous} \
+  --destination 'platform=iOS,name=<test device>' --out "$CANDIDATE/evidence/upgrade-check"
+```
+
+It builds both versions, saves a database in the shipped one, installs the candidate over it without
+deleting the app, then opens, saves and relaunches. It prints the version and build it installed
+each time and a pass/fail table (`summary.md`). It resets KeeForge's database list on the device and
+deletes the databases in its Documents folder, so copy off anything the owner still needs, and
+remove the test runner (`com.keevault.app.uitests.xctrunner`) afterwards. System AutoFill needs Face ID or a passcode, so ask
+the owner for that fill, and for any fix no device UI test reaches.
+
+Check the installed `CFBundleVersion` and the commit you built: a development build
 keeps whatever build number its tree has, so a fix-only build can look like an older candidate.
 Record the result in the manifest under `deviceChecks`.
 
@@ -313,6 +327,16 @@ Turn the version's manual test list into automated runs before asking anyone to 
 
 - Keep the list (features, changed behaviour, late changes, regressions) in a tracker for the owner,
   for example `$CANDIDATE/notes/manual-test-checklist.html`.
+- Update `TourUITests/checklist.json` for this version's items and write the missing tour tests
+  (`TourUITests/AGENTS.md`), then run the tour on the designated test machine, from the RC tag's
+  checkout. Each command prints a pass/fail table by checklist item to paste into the tracker, and
+  lists what stays manual:
+
+```bash
+scripts/release-tour/run.sh ios --out "$CANDIDATE/evidence/tour-ios"
+scripts/release-tour/run.sh mac --out "$CANDIDATE/evidence/tour-mac"   # needs an unlocked screen
+```
+
 - Drive each item that a UI test can reach: Mac items on the designated test machine, iPhone and
   iPad items on simulators of each supported OS, device-only items on the test device. Use real
   servers where the item needs one (a local WebDAV server) and an independent reader
