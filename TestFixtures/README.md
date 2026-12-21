@@ -12,6 +12,7 @@ Sample databases and key files used by unit tests, UI tests, the KDBX compatibil
 | `autofill-union.kdbx` | `testpassword123` | KDBX 4.0, AES-256 | none |
 | `autofill-store-alpha.kdbx`, `autofill-store-bravo.kdbx` | `testpassword123` | KDBX 4 | `autofill_store.py` |
 | `kitchen-sink.kdbx` | `testpassword123` | KDBX 4.1, AES-256-CBC, Argon2d | `kitchen_sink.py` |
+| `release-tour.kdbx` | `testpassword123` | KDBX 4, AES-256-CBC | `release_tour.py` |
 | `challenge-response.kdbx` | `challenge-response` + YubiKey response | KDBX 4.0, AES-256-CBC, Argon2d (2 iterations, 1 MiB) | `challenge_response.py` |
 | `challenge-response-aeskdf.kdbx` | `challenge-response` + YubiKey response | KDBX 4, AES-KDF (1000 rounds) | `challenge_response.py` |
 | `compatibility/legacy-kdbx31.kdbx` | `testpassword123` | KDBX 3.1 | none |
@@ -35,6 +36,16 @@ Default fixture for most tests and the stable source for common entries. Also ba
 
 - `demo.kdbx` is the richer demo database used by `KeeForgeUITests/AppStoreScreenshots.swift` and `KeeForgeMacUITests/MacAppStoreScreenshots.swift`.
 - `demo-keyfile.kdbx` needs password `demo` plus `demo-keyfile.key`. The UI tests, `KeeForgeTests/KDBXWriterTests.swift`, and `KeeForgeTests/KDBXRoundTripTests.swift` hardcode those credentials. It backs the `password-keyfile` compatibility ID; its entry `KeyFile Test Entry` has password `keyfilepass123`.
+
+### `release-tour.kdbx`
+
+Used only by the release tour (`TourUITests/`), which hardcodes these values.
+
+- `Protected`: `Hidden Bits` keeps its user name, URL and notes protected, with one earlier version; `Plain Bits` protects only its password.
+- `Logins`: `Zulu Login`, `Mike Login`, `Alpha Login` in that file order. `Alpha Login` has a TOTP and the site `alpha.example.com`, which the browser drivers serve.
+- `SSH`: `Deploy Key` with an unencrypted Ed25519 key attachment.
+- `Passkeys`: `Passkey Site` with a KeePassXC-style passkey.
+- Both keys are generated for the fixture and used nowhere else.
 
 ### `autofill-union.kdbx`
 
@@ -227,7 +238,7 @@ python3 TestFixtures/generate_fixtures.py --all --check   # verify every generat
 python3 TestFixtures/generate_fixtures.py kitchen-sink    # rebuild one, then verify it
 ```
 
-Registered names: `autofill-store-alpha`, `autofill-store-bravo`, `kitchen-sink`, `argon2-high-iterations`, `challenge-response`, `challenge-response-aeskdf`, `foreign-chacha20`, `foreign-twofish`, `keepassxc-recycled`, `unknown-inner-header`. Several names can be passed in one run, for example `foreign-chacha20 foreign-twofish`.
+Registered names: `autofill-store-alpha`, `autofill-store-bravo`, `kitchen-sink`, `argon2-high-iterations`, `challenge-response`, `challenge-response-aeskdf`, `foreign-chacha20`, `foreign-twofish`, `keepassxc-recycled`, `release-tour`, `unknown-inner-header`. Several names can be passed in one run, for example `foreign-chacha20 foreign-twofish`.
 
 - `--check` verifies only and never writes. Without it, each selected fixture is rebuilt and then verified with the same assertions.
 - `--keepassxc-cli /Applications/KeePassXC.app/Contents/MacOS/keepassxc-cli` adds an optional external-reader check: KeePassXC opens the file and lists its group. `kitchen-sink` and `unknown-inner-header` also read back entry passwords and export every attachment for a SHA-256 comparison.

@@ -16,6 +16,7 @@ from . import (
     foreign_ciphers,
     keepassxc_recycled,
     kitchen_sink,
+    release_tour,
     unknown_inner_header,
 )
 from ._common import Generator, banner, build_parser
@@ -28,6 +29,7 @@ MODULES = (
     foreign_ciphers,
     unknown_inner_header,
     keepassxc_recycled,
+    release_tour,
 )
 
 REGISTRY: dict[str, Generator] = {
