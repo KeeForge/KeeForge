@@ -42884,6 +42884,65 @@
         }
       }
     },
+    "KeeForge couldn't read this database's local save record. Nothing has been changed. Try again, or restart KeeForge if this keeps happening." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge konnte den Datensatz für lokale Speicherungen dieser Datenbank nicht lesen. Es wurde nichts geändert. Versuche es erneut oder starte KeeForge neu, falls das weiterhin passiert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge couldn't read this database's local save record. Nothing has been changed. Try again, or restart KeeForge if this keeps happening."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no pudo leer el registro de guardado local de esta base de datos. No se ha cambiado nada. Vuelve a intentarlo o reinicia KeeForge si sigue ocurriendo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge n'a pas pu lire le registre d'enregistrement local de cette base de données. Rien n'a été modifié. Réessayez, ou redémarrez KeeForge si le problème persiste."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non è riuscito a leggere la registrazione del salvataggio locale di questo database. Non è stato modificato nulla. Riprova, oppure riavvia KeeForge se continua a succedere."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForgeはこのデータベースのローカル保存の記録を読み取れませんでした。何も変更されていません。もう一度試すか、繰り返し発生する場合はKeeForgeを再起動してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не удалось прочитать запись локального сохранения этой базы данных. Ничего не изменено. Повторите попытку или перезапустите KeeForge, если это повторяется."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法读取此数据库的本地存储记录。未做任何更改。请重试；如果问题仍然存在，请重新启动 KeeForge。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法讀取此資料庫的本機儲存記錄。未做任何變更。請再試一次；如果問題仍然存在，請重新啟動 KeeForge。"
+          }
+        }
+      }
+    },
     "KeeForge couldn't recognize this file as a valid KDBX database." : {
       "localizations" : {
         "de" : {

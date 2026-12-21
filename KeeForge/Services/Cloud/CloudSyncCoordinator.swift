@@ -177,7 +177,7 @@ enum CloudSyncCoordinator {
             var downloadedData: Data?
             if needsDownload {
                 // Overlapping sync-downs would pin one inode and fail each other's publish.
-                let cacheKey = cacheURL.standardizedFileURL.path
+                let cacheKey = resolvingSymlinks(cacheURL).path
                 let acceptedCacheIDs = try await cacheDownloadLock.acquire(
                     cacheKey,
                     cacheIDBeforeWait: fileID(at: cacheURL)

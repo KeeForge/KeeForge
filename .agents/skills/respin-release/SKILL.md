@@ -13,7 +13,12 @@ leave the replaced candidate's directory untouched.
 A fix to a shipped version needs [prepare-release](../prepare-release/SKILL.md).
 
 Use when a fix must land on a live release branch. Every respin produces a new build and restarts
-the soak clock.
+the soak clock, so respin for problems users can hit, and batch every fix that is ready into one
+respin. A fix that only matters to tests or CI rides with the next candidate built anyway.
+
+Before respinning for a device or OS bug, find its cause on the affected device or OS (see the
+[release principles](../prepare-release/references/shared.md#release-principles)); a toolchain or
+configuration change that does not address the cause costs a whole candidate.
 
 ## Land the fix on the release branch
 
@@ -46,6 +51,9 @@ reviews. Reuse the previous copy approval and screenshot confirmation when that 
 Run [KDBX gates](../prepare-release/references/candidate.md#regenerate-and-run-the-kdbx-gates) (regenerate + KDBX gate) and the [performance gate](../prepare-release/references/candidate.md#run-the-performance-gate), then [RC tag and manifest](../prepare-release/references/candidate.md#commit-push-and-tag-the-candidate) with the new build number, then [candidate gates](../prepare-release/references/candidate.md#wait-for-all-cloud-gates-and-local-mac-smoke) and [artifact verification and beta distribution](../prepare-release/references/candidate.md#verify-all-three-artifacts-assign-the-app-store-builds-and-distribute-when-approved).
 
 Both KDBX gates and the performance gate run again for this build. They are not inherited from the previous candidate.
+Run the [real-device check](../prepare-release/references/candidate.md#real-device-check) on the new build,
+and carry forward [release tour](../prepare-release/references/candidate.md#automated-release-tour) results
+only for items the fix cannot affect; rerun the rest.
 
 ## Restart the soak
 

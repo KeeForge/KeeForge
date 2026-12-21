@@ -104,9 +104,9 @@ struct SaveConflictAlertModifier: ViewModifier {
                 Text(viewModel.mergeFailure?.message ?? "")
             }
             // `PendingUploadConflictBanner` starts this merge; its result
-            // reuses the "Changes Merged" alert above.
+            // reuses the "Changes Merged" alert above. Recovery found while opening is not a merge.
             .alert(
-                "Couldn't Merge Changes",
+                viewModel.pendingUploadMergeFailure == .localSourceRecovery ? "Local Save Recovery" : "Couldn't Merge Changes",
                 isPresented: Binding(
                     get: { viewModel.pendingUploadMergeFailure != nil },
                     set: { _ in }

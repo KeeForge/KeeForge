@@ -5,15 +5,44 @@ artifacts from one commit: an iOS App Store/TestFlight build, a Mac App Store/Te
 and a notarized direct-download Mac build. Archives/uploads may be automatic, but the two App Store
 builds are moved manually to the shared **KeeForge Test** external TestFlight group only after every required
 gate is accepted; the direct build is staged and soaked separately. Ship only those exact artifacts.
-This is a sequential, high-stakes workflow: each step depends on the previous one succeeding. Do not
-skip steps or proceed past a failure.
 
-Test execution model: the full unit suites and hosted UI suites run on **GitHub Actions**;
-**Xcode Cloud** only archives and uploads the two App Store builds. `KeeForgeMacUITests/MacSmokeUITests` is the required local UI smoke because it
-needs an unlocked active login session. Do not run the full hosted suites locally up front. The
-focused What's New preview capture below is allowed before committing release content. Run other
-focused local
-XCTest reproductions only when a cloud test fails — see [gate-adjudication.md](gate-adjudication.md).
+## Release principles
+
+The goal is a stable release in users' hands, not a completed procedure. The steps in these skills
+are the tools for that goal; when one does not fit the situation, say why and do what serves the
+goal, recording the evidence in the manifest.
+
+- **Judge every failure by user impact.** A red gate matters because it may reach users. Classify it
+  (regression from this candidate, pre-existing, environment-only, flaky) with evidence, as
+  [gate-adjudication.md](gate-adjudication.md) describes, and block only on what can harm users or
+  their data. Never accept a failure you have not explained.
+- **Real devices find what simulators miss.** Simulators, the Mac and CI share none of a device's
+  container paths, file protection or entitlements. Every candidate gets the
+  [real-device check](candidate.md#real-device-check) before external distribution.
+- **Automate the manual test list.** Testers and the owner should only check what cannot be driven:
+  run the [release tour](candidate.md#automated-release-tour) and hand over only the remainder.
+- **Find the cause before changing the toolchain.** When a bug appears with a new Xcode or OS,
+  check whether the shipped build shows it on the same OS before pinning a toolchain or adding a
+  workaround; an OS runtime bug needs a code change, not an older Xcode.
+- **Batch fixes; respin for users, not for tests.** Each respin costs hours of gates and restarts
+  the soak. A fix that only affects test environments rides with the next candidate that is built
+  anyway.
+- **Check what others already found.** Before fixing a failure, look for open issues and pull
+  requests that touch the same code; a contributor may have the fix.
+- **Owner time is the scarcest resource.** Prepare decisions with evidence and a recommendation,
+  ask once, and keep going on everything the decision does not block.
+
+## Test execution model
+
+The full unit suites and hosted UI suites run on **GitHub Actions**; **Xcode Cloud** archives and
+uploads the iOS App Store build, and the Mac App Store build where its archive succeeds (otherwise
+see [the local Mac App Store upload](candidate.md#mac-app-store-build-when-the-xcode-cloud-archive-fails)).
+`KeeForgeMacUITests/MacSmokeUITests` runs in a disposable macOS VM on the designated test machine,
+or locally on an unlocked login session as a fallback. Do not run the full hosted suites locally up
+front. The focused What's New preview capture below is allowed before committing release content.
+Run other focused XCTest reproductions only when a cloud test fails — see
+[gate-adjudication.md](gate-adjudication.md). Every UI test run outside the designated test
+machine's runner gets a hard command deadline (`timeout`) so an unanswered prompt cannot hang it.
 
 ## Release-content preview before commit
 

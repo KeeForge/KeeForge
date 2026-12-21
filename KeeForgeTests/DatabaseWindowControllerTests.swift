@@ -259,6 +259,42 @@ final class DatabaseWindowControllerTests: XCTestCase {
         XCTAssertEqual(window.titleVisibility, .visible)
     }
 
+    func testUnlockingFocusesSearchOnceWithoutFrontingTheWindow() async throws {
+        let session = try makeSession()
+        let controller = try load(DatabaseWindowController(session: session, windowRegistry: registry(),
+            enrollment: TOTPEnrollmentCoordinator(), persistsLayout: false))
+        let window = try XCTUnwrap(controller.window)
+        addTeardownBlock { @MainActor in session.lockRequest(force: true) }
+
+        await session.unlock(password: "testpassword123")
+        await waitUntil { controller.workspaceToolbar.map { MacInitialFocus.hasFocus($0.searchItem.searchField) } ?? false }
+        let search = try XCTUnwrap(controller.workspaceToolbar?.searchItem.searchField)
+        XCTAssertTrue(MacInitialFocus.hasFocus(search), "Unlocking did not put focus in the search field")
+        XCTAssertFalse(window.isVisible, "Focusing search must not order the window front")
+        XCTAssertFalse(window.isKeyWindow, "Focusing search must not make the window key")
+        for name in ["lockDatabase:", "newEntry:", "copyPassword:", "findEntry:"] {
+            let target = Self.actionTarget(for: NSSelectorFromString(name), in: window)
+            XCTAssertTrue(target === controller, "\(name) does not reach the window controller from the focused search")
+        }
+
+        await waitUntil { controller.workspaceSplitViewController?.entryList.tableView.window === window }
+        let table = try XCTUnwrap(controller.workspaceSplitViewController?.entryList.tableView)
+        XCTAssertTrue(window.makeFirstResponder(table))
+        session.searchText = "e"
+        await settle()
+        XCTAssertTrue(window.firstResponder === table, "Later content updates must not take focus back to search")
+
+        session.lockRequest(force: true)
+        await settle()
+        XCTAssertFalse(MacInitialFocus.hasFocus(search), "A locked window keeps no focus in the old search field")
+        await session.unlock(password: "testpassword123")
+        await waitUntil { controller.workspaceToolbar.map { MacInitialFocus.hasFocus($0.searchItem.searchField) } ?? false }
+        let next = try XCTUnwrap(controller.workspaceToolbar?.searchItem.searchField)
+        XCTAssertFalse(next === search, "Each unlock builds a new toolbar")
+        XCTAssertTrue(MacInitialFocus.hasFocus(next), "Unlocking again did not focus the new search field")
+        XCTAssertEqual(next.stringValue, "", "A new unlock starts with an empty search")
+    }
+
     func testTheFormSurvivesAWrongAttemptAndIsClearedOnUnlockLockAndClose() async throws {
         let session = try makeSession()
         let controller = try load(DatabaseWindowController(session: session, windowRegistry: registry(),

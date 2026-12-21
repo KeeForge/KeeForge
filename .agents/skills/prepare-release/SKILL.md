@@ -23,9 +23,11 @@ confirmation of the rendered What's New screenshots. Follow the shared
 an approved feature outline alone is insufficient.
 
 Both preparation paths use the same [candidate procedure](references/candidate.md): build-number
-preflight, both KDBX gates, the performance gate, immutable RC tag/manifest, hosted gates and local Mac smoke,
-exact artifact verification, and authorized beta distribution. Follow those steps in order;
-patches do not skip gates. Read [soak.md](references/soak.md) for the handoff and measurements:
+preflight, both KDBX gates, the performance gate, immutable RC tag/manifest, hosted gates and Mac smoke,
+the real-device check, the automated release tour, exact artifact verification, and authorized
+beta distribution. Patches do not skip gates. Apply the
+[release principles](references/shared.md#release-principles) throughout: the goal is a stable
+release, and every failure is judged by its impact on users. Read [soak.md](references/soak.md) for the handoff and measurements:
 48 hours for a minor/major release, 24 hours for a patch. A respin resets that version's clock.
 
 Merge release-branch changes back using [merge-back.md](references/merge-back.md).

@@ -392,6 +392,71 @@ final class PendingLocalSaveTests: XCTestCase {
         #endif
     }
 
+    func testDurableWritesCreateMissingDirectoriesUnderAnAnchorReachedThroughASymlink() throws {
+        let layout = try makeSymlinkedAnchor()
+        let owner = "pending-local-save-owners/\(UUID().uuidString)"
+        try createDurableDirectory(at: layout.linked.appendingPathComponent(owner, isDirectory: true), anchor: layout.linked)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: layout.real.appendingPathComponent(owner).path, isDirectory: &isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+        let cache = layout.linked.appendingPathComponent("cloud-cache/webdav/\(UUID().uuidString)/Database.kdbx")
+        try writeAtomicallyAndDurably(Data("encrypted cache".utf8), to: cache, directoryAnchor: layout.linked)
+        XCTAssertEqual(try Data(contentsOf: cache), Data("encrypted cache".utf8))
+    }
+
+    func testSymlinkResolutionKeepsAMissingPathUnderItsResolvedAncestor() throws {
+        let layout = try makeSymlinkedAnchor()
+        let root = resolvingSymlinks(layout.linked)
+        XCTAssertEqual(root.path, layout.linked.resolvingSymlinksInPath().path)
+        let missing = resolvingSymlinks(layout.linked.appendingPathComponent("pending-local-save-owners/owner.json"))
+        XCTAssertEqual(missing.pathComponents, root.pathComponents + ["pending-local-save-owners", "owner.json"])
+    }
+
+    /// 1.24 b93 on an iPhone upgraded from 1.23: a database with no owner record yet opened into
+    /// "Couldn't Merge Changes" and an owner-unavailable recovery that Discard could not clear.
+    func testDatabaseWithoutAnOwnerRecordOpensWithoutRecoveryInADeviceSpelledContainer() async throws {
+        let container = try makePrivateSpelledContainer()
+        AppGroupContainer.containerOverrideForTesting = container
+        DatabaseListStore.clearAll()
+        defer {
+            DatabaseListStore.clearAll()
+            AppGroupContainer.containerOverrideForTesting = nil
+        }
+        let reference = try DatabaseListStore.add(url: makeScratchDatabaseCopy())
+        // 1.23 kept no owner records, so an upgraded database has none.
+        try? FileManager.default.removeItem(at: ownerRecordURL(for: reference.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ownerRecordURL(for: reference.id).path))
+
+        let recovery = try PendingLocalSaveStore.recovery(for: reference.id)
+        XCTAssertFalse(recovery.ownerUnavailable, "\(recovery.ownerObservation)")
+        XCTAssertFalse(recovery.needsRecovery)
+
+        let vm = DatabaseViewModel(databaseReference: reference)
+        await vm.unlock(password: fixturePassword)
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertNil(vm.pendingUploadMergeFailure)
+        _ = await vm.mergePendingLocalSaves()
+        XCTAssertNil(vm.pendingUploadMergeFailure)
+
+        try vm.applyEntryEdit(.createEntry(parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: XCTUnwrap(vm.rootGroup)),
+            draft: EntryDraftPayload(title: "First Save After Upgrade", password: "secret")))
+        try await vm.save()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ownerRecordURL(for: reference.id).path))
+        XCTAssertFalse(try PendingLocalSaveStore.recovery(for: reference.id).needsRecovery)
+        vm.lock()
+    }
+
+    func testDurableDirectoryCreationStillRefusesPathsOutsideItsAnchor() throws {
+        let layout = try makeSymlinkedAnchor()
+        let outside = layout.base.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: layout.real.appendingPathComponent("escape"), withDestinationURL: outside)
+        XCTAssertThrowsError(try createDurableDirectory(at: outside.appendingPathComponent("sibling"), anchor: layout.linked))
+        XCTAssertThrowsError(try createDurableDirectory(at: layout.linked.appendingPathComponent("escape/new"), anchor: layout.linked))
+        XCTAssertThrowsError(try createDurableDirectory(at: layout.real.appendingPathComponent("escape/new"), anchor: layout.real))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), [])
+    }
+
     func testHealthyPendingSourcesAllowConflictReloadButAdmissionStillBlocksIt() throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
@@ -836,18 +901,24 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertFalse(DatabaseListStore.databases.contains { $0.id == reference.id })
     }
 
+    /// False where the test host has no usable Keychain: no entitlement for the access group, or
+    /// an authorization failure, which a development-signed Mac host gets from macOS 27.3.
+    private func storeCompositeKeyIfKeychainAllows(for databaseID: UUID) throws -> Bool {
+        do {
+            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: databaseID)
+            return true
+        } catch KeychainService.KeychainError.storeFailed(let status)
+            where [errSecMissingEntitlement, errSecAuthFailed].contains(status) {
+            return false
+        }
+    }
+
     func testRemovalRegistryFailureRetainsDataAndSameIDRetryCompletes() async throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
         let cache = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
         let cached = try Data(contentsOf: cache)
-        let hasKeychain: Bool
-        do {
-            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: reference.id)
-            hasKeychain = true
-        } catch KeychainService.KeychainError.storeFailed(let status) where status == -34018 {
-            hasKeychain = false
-        }
+        let hasKeychain = try storeCompositeKeyIfKeychainAllows(for: reference.id)
         defer { KeychainService.deleteCompositeKey(for: reference.id) }
         let noRemoval = expectation(description: "No identity removal before registry publication")
         noRemoval.isInverted = true
@@ -882,13 +953,7 @@ final class PendingLocalSaveTests: XCTestCase {
         let reference = try DatabaseListStore.add(url: url)
         let cache = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
         let bytes = try Data(contentsOf: cache)
-        let hasKeychain: Bool
-        do {
-            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: reference.id)
-            hasKeychain = true
-        } catch KeychainService.KeychainError.storeFailed(let status) where status == -34018 {
-            hasKeychain = false
-        }
+        let hasKeychain = try storeCompositeKeyIfKeychainAllows(for: reference.id)
         defer { KeychainService.deleteCompositeKey(for: reference.id); try? FileManager.default.removeItem(at: cache) }
         let noRemoval = expectation(description: "No identity removal after unconfirmed registry publication")
         noRemoval.isInverted = true
@@ -2084,6 +2149,38 @@ final class PendingLocalSaveTests: XCTestCase {
         return scratchURL
     }
 
+    /// A container spelled `/private/...` as a device's group container is: Foundation drops `/private`
+    /// from such a path only while it exists, so the container and a missing file inside it differ.
+    private func makePrivateSpelledContainer() throws -> URL {
+        // The sandboxed Mac host can still write its own folders under the per-user `/var/folders` directories.
+        let darwinDirectories = [_CS_DARWIN_USER_TEMP_DIR, _CS_DARWIN_USER_CACHE_DIR].compactMap { name -> String? in
+            var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+            guard confstr(name, &buffer, buffer.count) > 0 else { return nil }
+            return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+        }
+        let candidates = [FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path] + darwinDirectories
+        let bases = candidates.filter { $0.hasPrefix("/var/") }.map { "/private" + $0 } + ["/private/tmp"]
+        for base in bases {
+            let container = URL(fileURLWithPath: base, isDirectory: true)
+                .appendingPathComponent("KeeForgeDeviceSpelling-\(UUID().uuidString)", isDirectory: true)
+            guard (try? FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)) != nil else { continue }
+            addTeardownBlock { try? FileManager.default.removeItem(at: container) }
+            if container.standardizedFileURL.path != container.path { return container }
+        }
+        throw XCTSkip("This host has no writable /private-spelled directory")
+    }
+
+    /// An anchor whose spelling resolves elsewhere, as a device's `/private/var` group container does.
+    private func makeSymlinkedAnchor() throws -> (base: URL, real: URL, linked: URL) {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let real = base.appendingPathComponent("container", isDirectory: true)
+        let linked = base.appendingPathComponent("linked-container", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: real)
+        return (base, real, linked)
+    }
+
     #if os(macOS)
     private func makeCloudReference() -> DatabaseReference {
         DatabaseReference(
@@ -2118,11 +2215,8 @@ final class PendingLocalSaveTests: XCTestCase {
     #endif
 }
 
-/// On a device the group container lives under `/private/var`, and Foundation
-/// drops that prefix only for paths that already exist.
 private func normalizedPath(_ url: URL) -> String {
-    let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-    return path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    resolvingSymlinks(url).path
 }
 
 private final class PendingEffectCounter: @unchecked Sendable {

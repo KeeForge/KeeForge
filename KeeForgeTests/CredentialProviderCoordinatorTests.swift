@@ -44,8 +44,11 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
     }
 
     #if os(iOS)
-    @available(iOS 26.2, *)
     func testGeneratePassphraseUsesSavedOptionsForSilentAndInteractiveRequests() throws {
+        // XCTest runs a test method whatever its `@available`, so gate at run time.
+        guard #available(iOS 26.2, *) else {
+            throw XCTSkip("Generate-password requests require iOS 26.2")
+        }
         SettingsService.passwordGeneratorOptions = .init(mode: .passphrase, wordCount: 7, separator: "::")
         let request = ASGeneratePasswordsRequest(
             serviceIdentifier: githubServiceIdentifier(),

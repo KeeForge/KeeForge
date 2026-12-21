@@ -26,6 +26,11 @@ struct LocalSaveRecoveryContents: View {
                 if !localRecovery.entries.isEmpty {
                     Text("Each source is a full encrypted database snapshot. Open exported files with their original master key. Exporting does not discard the source.")
                 }
+                if localRecovery.ownerUnavailable {
+                    Text("KeeForge couldn't read this database's local save record. Nothing has been changed. Try again, or restart KeeForge if this keeps happening.")
+                    Button("Try Again") { Task { await recovery.retry() } }
+                        .accessibilityIdentifier("database-details.local-recovery.retry")
+                }
                 if localRecovery.isRevoked {
                     Text("Local writes are disabled. Export any snapshots you want to keep, then separately discard pending changes and remove the database. Add it again with the correct master key if you want to keep using it.")
                 }
@@ -71,7 +76,7 @@ struct LocalSaveRecoveryContents: View {
                     }
                     .accessibilityIdentifier("database-details.local-recovery.confirm-key")
                 }
-                if !localRecovery.entries.isEmpty || localRecovery.admission != nil || localRecovery.ownerUnavailable || localRecovery.retirementID != nil || (localRecovery.keyEvidence != nil && recovery.targetNeedsRecovery) || localRecovery.preferenceIntent != nil {
+                if !localRecovery.entries.isEmpty || localRecovery.admission != nil || (localRecovery.ownerUnavailable && localRecovery.ownerObservation != .unavailable) || localRecovery.retirementID != nil || (localRecovery.keyEvidence != nil && recovery.targetNeedsRecovery) || localRecovery.preferenceIntent != nil {
                     Button("Discard Local Recovery…", role: .destructive) {
                         requestDiscard(localRecovery, localRecovery.keyEvidence != nil && recovery.targetNeedsRecovery)
                     }

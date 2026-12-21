@@ -12,7 +12,8 @@ final class CredentialMatcherTests: XCTestCase {
     func testServiceIdentifiersBecomeRequests() throws {
         XCTAssertEqual(SiteRequest(ASCredentialServiceIdentifier(identifier: "github.com", type: .domain)), .domain("github.com"))
         XCTAssertEqual(SiteRequest(ASCredentialServiceIdentifier(identifier: "https://github.com/login", type: .URL)), .url("https://github.com/login"))
-        XCTAssertEqual(SiteRequest(try makeAppIdentifier()), .app("A1B2C3D4E5.com.mybank.app"))
+        let app = try makeAppIdentifier()
+        XCTAssertEqual(SiteRequest(app), .app("A1B2C3D4E5.com.mybank.app"))
     }
 
     func testCandidateCarriesEveryURLField() {
