@@ -141,20 +141,21 @@ final class MacServerReconnectTests: XCTestCase {
         XCTAssertNil(MacServerReconnect(reference: reference(.webDAV, accountID: "a"), provider: { _ in nil }))
     }
 
-    func testThePromptAnswersOnceAndLockOrCloseCancelsIt() async throws {
+    func testThePromptAnswersOnceAndIgnoresLaterAnswers() async throws {
         let prompt = MacServerCredentialPrompt()
+        defer { prompt.finish(connected: false) }
         let form = MacServerCredentialForm.webDAV(WebDAVConnectViewModel(
             connector: WebDAVCloudProvider(client: WebDAVClient(transport: Self.refusingTransport))))
 
         let connected = Task { await prompt.present(form) }
-        while prompt.request == nil { await Task.yield() }
+        await waitForRequest(on: prompt)
         prompt.finish(connected: true)
         let first = await connected.value
         XCTAssertTrue(first)
         XCTAssertNil(prompt.request)
 
         let cancelled = Task { await prompt.present(form) }
-        while prompt.request == nil { await Task.yield() }
+        await waitForRequest(on: prompt)
         prompt.finish(connected: false)
         prompt.finish(connected: true)
         let second = await cancelled.value
@@ -163,10 +164,11 @@ final class MacServerReconnectTests: XCTestCase {
 
     func testFinishingThePromptClearsThePasswordBeforeTheViewDisappears() async {
         let prompt = MacServerCredentialPrompt()
+        defer { prompt.finish(connected: false) }
         let form = WebDAVConnectViewModel(connector: WebDAVCloudProvider(
             client: WebDAVClient(transport: Self.refusingTransport)))
         let waiting = Task { await prompt.present(.webDAV(form)) }
-        while prompt.request == nil { await Task.yield() }
+        await waitForRequest(on: prompt)
         form.password = "typed server password"
 
         prompt.finish(connected: false)
@@ -176,6 +178,24 @@ final class MacServerReconnectTests: XCTestCase {
         XCTAssertFalse(connected)
         let lateConnection = await form.connect()
         XCTAssertNil(lateConnection)
+    }
+
+    private func waitForRequest(on prompt: MacServerCredentialPrompt) async {
+        let presented = expectation(description: "Credential prompt request presented")
+        @MainActor final class RequestObserver {
+            func watch(_ prompt: MacServerCredentialPrompt, presented: XCTestExpectation) {
+                if prompt.request != nil {
+                    presented.fulfill()
+                    return
+                }
+                withObservationTracking { _ = prompt.request } onChange: {
+                    Task { @MainActor in self.watch(prompt, presented: presented) }
+                }
+            }
+        }
+        let observer = RequestObserver()
+        observer.watch(prompt, presented: presented)
+        await fulfillment(of: [presented], timeout: 5)
     }
 
     // MARK: - Helpers

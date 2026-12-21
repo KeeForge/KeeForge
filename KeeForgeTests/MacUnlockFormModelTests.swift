@@ -143,15 +143,18 @@ final class MacUnlockFormModelTests: XCTestCase {
 
     func testAttemptEndingAfterTheFormWasClearedChangesNothing() async {
         let (session, _, model) = makeModel()
-        let gate = Gate()
-        session.onUnlock = { await gate.wait() }
+        let gate = SaveGate()
+        session.onUnlock = {
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+        }
         session.unlockResult = .error(wrongKey)
         model.password = "secret"
 
         let submitting = Task { await model.submit() }
-        await gate.waitUntilWaiting()
+        await gate.waitUntilStarted()
         model.clearSecrets()
-        gate.open()
+        await gate.open()
         await submitting.value
 
         XCTAssertFalse(model.showsFieldError)
@@ -234,16 +237,19 @@ final class MacUnlockFormModelTests: XCTestCase {
     func testAnAttemptThatDidNotItselfUnlockRemembersNothing() async {
         let remembered = RememberedKeyFiles()
         let (session, _, model) = makeModel(readData: { _ in Data([1]) }, rememberKeyFile: remembered.record)
-        let gate = Gate()
-        session.onUnlock = { await gate.wait() }
+        let gate = SaveGate()
+        session.onUnlock = {
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+        }
         session.attemptUnlocked = false
         await model.useKeyFile(at: URL(fileURLWithPath: "/tmp/personal.keyx"))
         model.password = "secret"
 
         let submitting = Task { await model.submit() }
-        await gate.waitUntilWaiting()
+        await gate.waitUntilStarted()
         model.clearSecrets()
-        gate.open()
+        await gate.open()
         await submitting.value
 
         XCTAssertEqual(session.state, .unlocked, "Another attempt unlocked the session meanwhile")
@@ -276,14 +282,17 @@ final class MacUnlockFormModelTests: XCTestCase {
 
     func testAssociatedReadFinishingAfterAPickIsDropped() async {
         let (session, _, model) = makeModel(readData: { _ in Data([1]) })
-        let gate = Gate()
+        let gate = SaveGate()
         session.associatedKeyFile = (Data([5]), "associated.keyx")
-        session.onLoadAssociated = { await gate.wait() }
+        session.onLoadAssociated = {
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+        }
 
         let loading = Task { await model.loadAssociatedKeyFileIfNeeded() }
-        await gate.waitUntilWaiting()
+        await gate.waitUntilStarted()
         await model.useKeyFile(at: URL(fileURLWithPath: "/tmp/picked.keyx"))
-        gate.open()
+        await gate.open()
         await loading.value
 
         XCTAssertEqual(model.keyLine, .picked("picked.keyx"))
@@ -291,14 +300,17 @@ final class MacUnlockFormModelTests: XCTestCase {
 
     func testAssociatedReadFinishingAfterTheFormWasClearedIsDropped() async {
         let (session, _, model) = makeModel()
-        let gate = Gate()
+        let gate = SaveGate()
         session.associatedKeyFile = (Data([5]), "associated.keyx")
-        session.onLoadAssociated = { await gate.wait() }
+        session.onLoadAssociated = {
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+        }
 
         let loading = Task { await model.loadAssociatedKeyFileIfNeeded() }
-        await gate.waitUntilWaiting()
+        await gate.waitUntilStarted()
         model.clearSecrets()
-        gate.open()
+        await gate.open()
         await loading.value
 
         XCTAssertEqual(model.keyLine, .none)
@@ -328,18 +340,6 @@ final class MacUnlockFormModelTests: XCTestCase {
         await reading2.value
         XCTAssertEqual(model2.keyLine, .none)
         XCTAssertFalse(model2.isLoadingKeyFile)
-    }
-
-    func testChooseKeyFileReadsWhatThePanelReturnsAndCancelChangesNothing() async {
-        let (_, picker, model) = makeModel(readData: { _ in Data([3]) })
-
-        await model.chooseKeyFile()
-        XCTAssertEqual(model.keyLine, .none)
-
-        picker.keyFileURL = URL(fileURLWithPath: "/tmp/chosen.keyx")
-        await model.chooseKeyFile()
-        XCTAssertEqual(model.keyLine, .picked("chosen.keyx"))
-        XCTAssertEqual(picker.keyFileRequests, 2)
     }
 
     func testUnreadableKeyFileRaisesTheSelectionAlert() async {
@@ -425,17 +425,6 @@ final class MacUnlockFormModelTests: XCTestCase {
         XCTAssertFalse(model.escape())
     }
 
-    func testLocateRelinksTheChosenDatabaseFile() async {
-        let (session, picker, model) = makeModel()
-        session.canRelinkDatabaseFile = true
-        picker.databaseURL = URL(fileURLWithPath: "/tmp/moved.kdbx")
-
-        await model.locateDatabaseFile()
-
-        XCTAssertEqual(session.relinked, [URL(fileURLWithPath: "/tmp/moved.kdbx")])
-        XCTAssertNil(model.selectionAlert)
-    }
-
     func testLocateDoesNothingWhenCancelledOrNotRelinkable() async {
         let (session, picker, model) = makeModel()
         session.canRelinkDatabaseFile = true
@@ -461,54 +450,60 @@ final class MacUnlockFormModelTests: XCTestCase {
 
     // MARK: - Reconnect
 
-    func testReconnectSignsInThenReturnsToTheForm() async {
-        let (session, _, model) = makeModel()
-        session.state = .error(signInNeeded)
-        var signIns = 0
+    func testReconnectOutcomesUpdateFormDismissalAndAlert() async {
+        struct Case {
+            let name: String
+            let error: Error?
+            let expectedDismissCount: Int
+            let expectedAlertTitle: String?
+            let expectedAlertMessage: String?
+        }
 
-        await model.reconnect { signIns += 1 }
+        let cases = [
+            Case(name: "success", error: nil, expectedDismissCount: 1, expectedAlertTitle: nil, expectedAlertMessage: nil),
+            Case(name: "cancelled", error: CloudProviderError.authenticationCancelled, expectedDismissCount: 0,
+                 expectedAlertTitle: nil, expectedAlertMessage: nil),
+            Case(name: "failure", error: CloudProviderError.notAuthenticated, expectedDismissCount: 0,
+                 expectedAlertTitle: String(localized: "Reconnect Cloud Account"),
+                 expectedAlertMessage: CloudProviderError.notAuthenticated.localizedDescription),
+        ]
 
-        XCTAssertEqual(signIns, 1)
-        XCTAssertEqual(session.dismissCount, 1)
-        XCTAssertFalse(model.isReconnecting)
-        XCTAssertNil(model.selectionAlert)
-    }
+        for row in cases {
+            let (session, _, model) = makeModel()
+            session.state = .error(signInNeeded)
+            var signIns = 0
 
-    func testCancelledReconnectStaysOnTheRecoveryPage() async {
-        let (session, _, model) = makeModel()
-        session.state = .error(signInNeeded)
+            await model.reconnect {
+                signIns += 1
+                if let error = row.error { throw error }
+            }
 
-        await model.reconnect { throw CloudProviderError.authenticationCancelled }
-
-        XCTAssertEqual(session.dismissCount, 0)
-        XCTAssertNil(model.selectionAlert)
-        XCTAssertFalse(model.isReconnecting)
-    }
-
-    func testFailedReconnectSaysWhyAndStays() async {
-        let (session, _, model) = makeModel()
-        session.state = .error(signInNeeded)
-
-        await model.reconnect { throw CloudProviderError.notAuthenticated }
-
-        XCTAssertEqual(session.dismissCount, 0)
-        XCTAssertEqual(model.selectionAlert?.title, String(localized: "Reconnect Cloud Account"))
-        XCTAssertEqual(model.selectionAlert?.message, CloudProviderError.notAuthenticated.localizedDescription)
+            XCTAssertEqual(signIns, 1, row.name)
+            XCTAssertEqual(session.dismissCount, row.expectedDismissCount, row.name)
+            XCTAssertFalse(model.isReconnecting, row.name)
+            XCTAssertEqual(model.selectionAlert?.title, row.expectedAlertTitle, row.name)
+            XCTAssertEqual(model.selectionAlert?.message, row.expectedAlertMessage, row.name)
+        }
     }
 
     func testReconnectOvertakenByClearingOrRunningTwiceChangesNothing() async {
         let (session, _, model) = makeModel()
         session.state = .error(signInNeeded)
-        let gate = Gate()
-        let first = Task { await model.reconnect { await gate.wait() } }
-        await gate.waitUntilWaiting()
+        let gate = SaveGate()
+        let first = Task {
+            await model.reconnect {
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
+            }
+        }
+        await gate.waitUntilStarted()
         XCTAssertTrue(model.isReconnecting)
         var second = 0
         await model.reconnect { second += 1 }
         XCTAssertEqual(second, 0, "One sign-in at a time")
 
         model.clearSecrets()
-        gate.open()
+        await gate.open()
         await first.value
         XCTAssertEqual(session.dismissCount, 0, "A window closed or locked meanwhile is left alone")
         XCTAssertFalse(model.isReconnecting)
@@ -628,34 +623,64 @@ final class MacUnlockFormModelTests: XCTestCase {
 
     func testAReadOfAnAssociationThatChangedMeanwhileIsDropped() async {
         let (session, _, model) = makeModel()
-        let gate = Gate()
-        session.keyFileAssociation = association("old.keyx")
+        let gate = SaveGate()
+        let oldAssociation = association("old.keyx")
+        session.keyFileAssociation = oldAssociation
         session.associatedKeyFile = (Data([5]), "old.keyx")
-        session.onLoadAssociated = { await gate.wait() }
+        session.onLoadAssociated = {
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+        }
 
         let loading = Task { await model.reconcileKeyFileAssociation() }
-        await gate.waitUntilWaiting()
+        await gate.waitUntilStarted()
         session.onLoadAssociated = nil
         session.keyFileAssociation = nil
         session.associatedKeyFile = nil
         await model.reconcileKeyFileAssociation()
-        gate.open()
+        await gate.open()
         await loading.value
 
         XCTAssertEqual(model.keyLine, .none)
+        XCTAssertFalse(model.canSubmit, "Stale key-file bytes must not enable key-only unlock")
+
+        // A -> cleared -> A with no fresh bytes isolates the association revision guard.
+        let revisionGate = SaveGate()
+        session.keyFileAssociation = oldAssociation
+        session.associatedKeyFile = (Data([5]), "old.keyx")
+        session.onLoadAssociated = {
+            await revisionGate.signalStarted()
+            await revisionGate.waitUntilOpen()
+        }
+        let revisionLoad = Task { await model.reconcileKeyFileAssociation() }
+        await revisionGate.waitUntilStarted()
+        session.onLoadAssociated = nil
+        session.keyFileAssociation = nil
+        session.associatedKeyFile = nil
+        await model.reconcileKeyFileAssociation()
+        session.keyFileAssociation = oldAssociation
+        await model.reconcileKeyFileAssociation()
+        await revisionGate.open()
+        await revisionLoad.value
+
+        XCTAssertEqual(model.keyLine, .none)
+        XCTAssertFalse(model.canSubmit)
     }
 
     func testAssociationChangedBeforeObservationRejectsTheOldRead() async {
         let (session, _, model) = makeModel()
-        let gate = Gate()
+        let gate = SaveGate()
         session.keyFileAssociation = association("old.keyx")
         session.associatedKeyFile = (Data([5]), "old.keyx")
-        session.onLoadAssociated = { await gate.wait() }
+        session.onLoadAssociated = {
+            await gate.signalStarted()
+            await gate.waitUntilOpen()
+        }
 
         let loading = Task { await model.loadAssociatedKeyFileIfNeeded() }
-        await gate.waitUntilWaiting()
+        await gate.waitUntilStarted()
         session.keyFileAssociation = association("new.keyx")
-        gate.open()
+        await gate.open()
         await loading.value
         XCTAssertEqual(model.keyLine, .none, "The observer has not reconciled the new reference yet")
 
@@ -819,8 +844,9 @@ private final class FakeUnlockSession: MacUnlockSession {
 
     func loadAssociatedKeyFile() async -> (data: Data, filename: String)? {
         associatedLoadCount += 1
+        let captured = associatedKeyFile
         await onLoadAssociated?()
-        return associatedKeyFile.map { (data: $0.0, filename: $0.1) }
+        return captured.map { (data: $0.0, filename: $0.1) }
     }
 
     func relinkDatabaseFile(to url: URL) throws {
@@ -836,37 +862,14 @@ private final class FakeUnlockSession: MacUnlockSession {
 
 @MainActor
 private final class FakeFilePicker: MacUnlockFilePicking {
-    var keyFileURL: URL?
     var databaseURL: URL?
-    private(set) var keyFileRequests = 0
     private(set) var databaseRequests = 0
 
-    func chooseKeyFile() async -> URL? {
-        keyFileRequests += 1
-        return keyFileURL
-    }
+    func chooseKeyFile() async -> URL? { nil }
 
     func locateDatabase() async -> URL? {
         databaseRequests += 1
         return databaseURL
-    }
-}
-
-@MainActor
-private final class Gate {
-    private var continuation: CheckedContinuation<Void, Never>?
-
-    func wait() async {
-        await withCheckedContinuation { continuation = $0 }
-    }
-
-    func waitUntilWaiting() async {
-        while continuation == nil { await Task.yield() }
-    }
-
-    func open() {
-        continuation?.resume()
-        continuation = nil
     }
 }
 

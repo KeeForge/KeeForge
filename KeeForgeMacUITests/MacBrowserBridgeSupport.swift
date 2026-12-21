@@ -8,8 +8,7 @@ extension MacUITestCase {
 
     /// System agents whose alerts float above every app and take its clicks.
     private static var alertAgents: [String] {
-        ["com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent",
-         "com.apple.accessibility.universalAccessAuthWarn", "com.apple.SecurityAgent"]
+        ["com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent", "com.apple.SecurityAgent"]
     }
 
     /// A system alert left on screen (a consent or privacy prompt) makes every later step fail

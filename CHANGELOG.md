@@ -6,10 +6,13 @@
 
 ### Changes
 
+- On iPhone with iOS 26 or later, + next to the search field at the bottom of a group opens a dialog with Scan QR Code, New Group and New Entry instead of a menu. On iOS 27.3, New Entry in that menu ignored taps.
+- On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
 
 ### Fixes
 
+- Fix a Mac App Group path comparison that could block database saves or recovery.
 - On iPhone and iPad, remove a cloud database with an unconfirmed upload while keeping its verified encrypted copies in Cloud Recovery.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.

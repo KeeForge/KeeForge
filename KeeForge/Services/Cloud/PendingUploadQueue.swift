@@ -662,8 +662,8 @@ enum PendingUploadQueue {
     }
 
     static func makeRelativeAppGroupPath(for url: URL, environment: Environment) throws -> String {
-        let standardizedURL = url.standardizedFileURL
-        let containerURL = environment.appGroupContainerURL().standardizedFileURL
+        let standardizedURL = resolvingSymlinks(url)
+        let containerURL = resolvingSymlinks(environment.appGroupContainerURL())
         let containerPath = containerURL.path.hasSuffix("/") ? containerURL.path : "\(containerURL.path)/"
         let candidatePath = standardizedURL.path
 

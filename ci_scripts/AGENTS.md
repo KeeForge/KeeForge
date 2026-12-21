@@ -27,6 +27,7 @@
 
 - `validate_architecture.py` rejects a SwiftUI import under `KeeForge/ViewModels/`, a direct `SettingsService` preference write in `SettingsView.swift`, and any reference to cloud-upload machinery (the upload queue, drainer, cloud saver or sync coordinator, live uploads, a cloud provider, or adding a cloud database) in `KDBXCompatibilityTests.swift`, which keeps the compatibility gate about the KDBX format (`../KeeForgeTests/AGENTS.md`, Compatibility matrix). It is a narrow regression guard, not a review of workflow ownership.
 - `validate_cloud_test_schemes.py` enforces the partition below.
+- `xcodegen generate` also runs `../scripts/release-tour/tour.py check`, which compares the release tour's checklist with its tests. The tour's own targets and schemes stay out of every `KeeForgeCloud*` scheme.
 
 ## RC test partition
 

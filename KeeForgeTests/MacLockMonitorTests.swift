@@ -135,47 +135,70 @@ final class MacLockMonitorTests: XCTestCase {
         XCTAssertEqual(receivedTriggers.count, 1)
     }
 
-    func testEverySystemTriggerLocksImmediatelyAndCancelsBackgroundDeadline() {
-        policy = .appDeactivates
-        backgroundDelay = .fifteenMinutes
+    func testEverySystemTriggerLocksImmediatelyAndCancelsBackgroundDeadline() throws {
         let notifications: [(NotificationCenter, Notification.Name, MacLockMonitor.Trigger)] = [
             (distributedCenter, MacLockMonitor.screenIsLockedNotification, .screenLocked),
             (distributedCenter, MacLockMonitor.screensaverDidStartNotification, .screensaverStarted),
             (workspaceCenter, NSWorkspace.willSleepNotification, .systemWillSleep),
             (workspaceCenter, NSWorkspace.sessionDidResignActiveNotification, .sessionResignedActive),
         ]
+
+        // Deterministic triggers fire under the default policy without any app deactivation.
+        policy = .screenLockOrSleep
         for (center, name, trigger) in notifications {
             receivedTriggers = []
+            center.post(name: name, object: nil)
+            XCTAssertEqual(receivedTriggers, [trigger], "\(trigger) under default policy")
+        }
+
+        // Under appDeactivates with a background delay, each trigger locks immediately and cancels the deadline.
+        policy = .appDeactivates
+        backgroundDelay = .fifteenMinutes
+        for (center, name, trigger) in notifications {
+            receivedTriggers = []
+            let countBefore = scheduledDeadlines.count
             appCenter.post(name: NSApplication.didResignActiveNotification, object: nil)
+            XCTAssertEqual(scheduledDeadlines.count, countBefore + 1, "Expected a new background deadline for \(trigger)")
+            let deadline = try XCTUnwrap(scheduledDeadlines.last)
             center.post(name: name, object: nil)
             XCTAssertEqual(receivedTriggers, [trigger])
-            scheduledDeadlines.last?.work()
+            deadline.work()
             XCTAssertEqual(receivedTriggers, [trigger])
         }
     }
 
-    func testSessionLockAndSettingChangeCancelBackgroundDeadline() {
+    func testSessionLockAndSettingChangeCancelBackgroundDeadline() throws {
         policy = .appDeactivates
         backgroundDelay = .oneMinute
         for name in [MacLockMonitor.sessionDidLockNotification, MacLockMonitor.backgroundDelayDidChangeNotification] {
+            let countBefore = scheduledDeadlines.count
             appCenter.post(name: NSApplication.didResignActiveNotification, object: nil)
+            XCTAssertEqual(scheduledDeadlines.count, countBefore + 1, "Expected a new background deadline for \(name.rawValue)")
+            let deadline = try XCTUnwrap(scheduledDeadlines.last)
             appCenter.post(name: name, object: nil)
-            scheduledDeadlines.last?.work()
+            deadline.work()
             XCTAssertTrue(receivedTriggers.isEmpty)
         }
     }
 
-    func testStoppedMonitorAndDisabledPolicyRejectQueuedBackgroundDeadline() {
+    func testStoppedMonitorAndDisabledPolicyRejectQueuedBackgroundDeadline() throws {
         policy = .appDeactivates
         backgroundDelay = .oneMinute
+        let firstCount = scheduledDeadlines.count
         appCenter.post(name: NSApplication.didResignActiveNotification, object: nil)
+        XCTAssertEqual(scheduledDeadlines.count, firstCount + 1)
+        let firstDeadline = try XCTUnwrap(scheduledDeadlines.last)
         policy = .screenLockOrSleep
-        scheduledDeadlines.last?.work()
+        firstDeadline.work()
         XCTAssertTrue(receivedTriggers.isEmpty)
+
         policy = .appDeactivates
+        let secondCount = scheduledDeadlines.count
         appCenter.post(name: NSApplication.didResignActiveNotification, object: nil)
+        XCTAssertEqual(scheduledDeadlines.count, secondCount + 1)
+        let secondDeadline = try XCTUnwrap(scheduledDeadlines.last)
         monitor.stop()
-        scheduledDeadlines.last?.work()
+        secondDeadline.work()
         XCTAssertTrue(receivedTriggers.isEmpty)
     }
 
@@ -201,41 +224,7 @@ final class MacLockMonitorTests: XCTestCase {
         XCTAssertTrue(scheduledDeadlines.isEmpty)
     }
 
-    // MARK: - Deterministic lock triggers (fire under every policy)
-
-    func testScreenLockNotificationFiresLock() {
-        distributedCenter.post(name: MacLockMonitor.screenIsLockedNotification, object: nil)
-        XCTAssertEqual(receivedTriggers, [.screenLocked])
-    }
-
-    func testScreensaverStartNotificationFiresLock() {
-        distributedCenter.post(name: MacLockMonitor.screensaverDidStartNotification, object: nil)
-        XCTAssertEqual(receivedTriggers, [.screensaverStarted])
-    }
-
-    func testWillSleepNotificationFiresLock() {
-        workspaceCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
-        XCTAssertEqual(receivedTriggers, [.systemWillSleep])
-    }
-
-    func testSessionResignNotificationFiresLock() {
-        workspaceCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
-        XCTAssertEqual(receivedTriggers, [.sessionResignedActive])
-    }
-
     // MARK: - App deactivation obeys the lock policy
-
-    func testAppResignActiveDoesNotFireLockUnderDefaultPolicy() {
-        policy = .screenLockOrSleep
-        appCenter.post(name: NSApplication.didResignActiveNotification, object: nil)
-        XCTAssertTrue(receivedTriggers.isEmpty)
-    }
-
-    func testAppResignActiveFiresLockUnderStrictPolicy() {
-        policy = .appDeactivates
-        appCenter.post(name: NSApplication.didResignActiveNotification, object: nil)
-        XCTAssertEqual(receivedTriggers, [.appResignedActive])
-    }
 
     func testPolicyIsReadPerEventNotCaptured() {
         policy = .screenLockOrSleep
@@ -539,7 +528,9 @@ final class MacLockMonitorTests: XCTestCase {
     func testReactivationBeforeTheDeadlineDoesNotFireLock() {
         resignActiveBehindAuthenticationPrompt()
 
+        let countBefore = scheduledDeadlines.count
         endAuthenticationPrompt()
+        XCTAssertEqual(scheduledDeadlines.count, countBefore + 1, "Ending the prompt should schedule a settlement deadline")
         becomeActive()
         letScheduledDeadlinesPass()
 

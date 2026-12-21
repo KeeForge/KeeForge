@@ -254,6 +254,7 @@ final class MacEntryDetailModelTests: XCTestCase {
 
         harness.promptSucceeds = true
         await model.copy(.custom("Deploy Token"))?.value
+        XCTAssertTrue(model.isShowingCopied(.custom("Deploy Token")))
         await model.copy(.password)?.value
         XCTAssertEqual(Array(copied.suffix(2)), ["tok-123", "hunter2"])
         XCTAssertTrue(model.isShowingCopied(.password))

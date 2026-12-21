@@ -127,54 +127,8 @@ final class MacEntryEditorSessionTests: XCTestCase {
         XCTAssertEqual(editor.form.attachments.map(\.name), ["report.txt"], "Nothing lands after a lock")
     }
 
-    /// The Mac editor shows no passkey or unknown-XML rows; saving through it must still keep both exactly.
-    func testSavingThroughTheInlineEditorKeepsPasskeyDataAndUnknownXMLExactly() async throws {
-        let key = SymmetricKey(size: .bits256)
-        var unknownXML = OpaqueXMLNodes()
-        unknownXML.append(xml: "<CustomData><Item><Key>Plugin</Key><Value>kept</Value></Item></CustomData>", insertionIndex: 2)
-        let passkeyFields = [
-            PasskeyCredential.credentialIDKey: "Y3JlZA",
-            PasskeyCredential.relyingPartyKey: "github.com",
-            PasskeyCredential.usernameKey: "alexrivers",
-            PasskeyCredential.userHandleKey: "dXNlcg",
-        ]
-        let entry = KPEntry(
-            title: "GitHub", username: "alice", password: try EncryptedValue.encrypt("secret", using: key),
-            customFields: passkeyFields.merging(["Note": "visible"]) { $1 }, customFieldOrder: ["Note"],
-            passkeyPrivateKey: try EncryptedValue.encrypt("-----BEGIN PRIVATE KEY-----", using: key),
-            unknownXML: unknownXML
-        )
-        let session = try await TestDatabaseSupport.makeUnlockedSession(
-            root: KPGroup(name: "Root", entries: [entry]), key: key, bundle: Bundle(for: Self.self)
-        )
-        defer { session.lockRequest(force: true) }
-        let before = try XCTUnwrap(session.entry(withID: entry.id))
-        let presentation = MacWorkspacePresentation()
-        session.workspace.selectedEntryID = entry.id
-        presentation.beginEntryEdit(entryID: entry.id, in: session)
-        let editor = try XCTUnwrap(presentation.entryEditor)
-
-        editor.form.title = "GitHub (work)"
-        editor.form.username = "alice-work"
-        await editor.save().value
-
-        XCTAssertNil(presentation.entryEditor, "The save completed")
-        let saved = try XCTUnwrap(session.entry(withID: entry.id))
-        XCTAssertEqual(saved.title, "GitHub (work)")
-        XCTAssertEqual(saved.unknownXML, before.unknownXML)
-        XCTAssertEqual(saved.customFields.filter { PasskeyCredential.allFieldKeys.contains($0.key) },
-                       before.customFields.filter { PasskeyCredential.allFieldKeys.contains($0.key) })
-        XCTAssertEqual(saved.customFields["Note"], "visible")
-        XCTAssertEqual(try saved.passkeyPrivateKey?.decryptData(using: key),
-                       try before.passkeyPrivateKey?.decryptData(using: key))
-        XCTAssertEqual(saved.protectedStringKeys, before.protectedStringKeys)
-        XCTAssertEqual(saved.passkeyCredential?.relyingParty, "github.com")
-        XCTAssertEqual(saved.passkeyCredential?.username, "alexrivers")
-        XCTAssertEqual(saved.history.first?.unknownXML, before.unknownXML, "The replaced version keeps it too")
-    }
-
-    /// The same edit saved through the real saver to a KDBX file and parsed back: the writer keeps
-    /// the passkey fields, the private key and the unknown XML, in the entry and its new version.
+    /// The Mac editor shows no passkey or unknown-XML rows; saving through it must keep both
+    /// in the live session and on disk (in the entry and its new history version).
     func testAnInlineEditorSaveWritesPasskeyDataAndUnknownXMLToTheFile() async throws {
         let bundle = Bundle(for: Self.self)
         let writeKey = SymmetricKey(size: .bits256)
@@ -189,7 +143,8 @@ final class MacEntryEditorSessionTests: XCTestCase {
         ]
         let entry = KPEntry(
             title: "GitHub", username: "alice", password: try EncryptedValue.encrypt("secret", using: writeKey),
-            customFields: passkeyFields, passkeyPrivateKey: try EncryptedValue.encrypt("-----BEGIN PRIVATE KEY-----", using: writeKey),
+            customFields: passkeyFields.merging(["Note": "visible"]) { $1 }, customFieldOrder: ["Note"],
+            passkeyPrivateKey: try EncryptedValue.encrypt("-----BEGIN PRIVATE KEY-----", using: writeKey),
             unknownXML: unknownXML
         )
         let root = loaded.rootGroup
@@ -225,19 +180,37 @@ final class MacEntryEditorSessionTests: XCTestCase {
         )
         defer { database.lock() }
         await database.unlock(password: loaded.fixture.password)
+        let liveSessionKey = try XCTUnwrap(database.sessionKey)
+        let before = try XCTUnwrap(database.entry(withID: entry.id))
         let presentation = MacWorkspacePresentation()
         database.workspace.selectedEntryID = entry.id
         presentation.beginEntryEdit(entryID: entry.id, in: database)
         let editor = try XCTUnwrap(presentation.entryEditor)
 
         editor.form.title = "GitHub (work)"
+        editor.form.username = "alice-work"
         await editor.save().value
 
         XCTAssertNil(presentation.entryEditor, "The save completed")
+        let liveSaved = try XCTUnwrap(database.entry(withID: entry.id))
+        XCTAssertEqual(liveSaved.title, "GitHub (work)")
+        XCTAssertEqual(liveSaved.username, "alice-work")
+        XCTAssertEqual(liveSaved.customFields["Note"], "visible")
+        XCTAssertEqual(liveSaved.passkeyCredential?.relyingParty, "github.com")
+        XCTAssertEqual(liveSaved.passkeyCredential?.username, "alexrivers")
+        XCTAssertEqual(liveSaved.protectedStringKeys.subtracting(["Password"]),
+                       before.protectedStringKeys.subtracting(["Password"]))
+        XCTAssertEqual(liveSaved.unknownXML, before.unknownXML)
+        XCTAssertEqual(try liveSaved.passkeyPrivateKey?.decryptData(using: liveSessionKey),
+                       try before.passkeyPrivateKey?.decryptData(using: liveSessionKey))
+        XCTAssertEqual(liveSaved.history.first?.unknownXML, before.unknownXML)
+
         let readKey = SymmetricKey(size: .bits256)
         let saved = try XCTUnwrap(KDBXParser.parse(data: Data(contentsOf: databaseURL), compositeKey: loaded.compositeKey,
                                                    sessionKey: readKey).allEntries.first { $0.id == entry.id })
         XCTAssertEqual(saved.title, "GitHub (work)")
+        XCTAssertEqual(saved.username, "alice-work")
+        XCTAssertEqual(saved.customFields["Note"], "visible")
         XCTAssertEqual(saved.unknownXML, original.unknownXML)
         XCTAssertEqual(saved.customFields.filter { PasskeyCredential.allFieldKeys.contains($0.key) },
                        original.customFields.filter { PasskeyCredential.allFieldKeys.contains($0.key) })
@@ -245,6 +218,7 @@ final class MacEntryEditorSessionTests: XCTestCase {
                        try original.passkeyPrivateKey?.decryptData(using: originalKey))
         XCTAssertEqual(saved.protectedStringKeys, original.protectedStringKeys)
         XCTAssertEqual(saved.passkeyCredential?.relyingParty, "github.com")
+        XCTAssertEqual(saved.passkeyCredential?.username, "alexrivers")
         XCTAssertEqual(saved.history.first?.title, "GitHub")
         XCTAssertEqual(saved.history.first?.unknownXML, original.unknownXML, "The replaced version keeps it too")
         XCTAssertEqual(try saved.history.first?.passkeyPrivateKey?.decryptData(using: readKey),

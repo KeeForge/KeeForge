@@ -13,14 +13,17 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
         CloudAccountStore.clearAll()
         SharedVaultStore.clearBookmark()
     }
 
     override func tearDown() async throws {
-        CredentialIdentityStoreManager.populateObserver = nil
+        await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
         CloudAccountStore.clearAll()
         SharedVaultStore.clearBookmark()
         try await super.tearDown()
@@ -585,14 +588,6 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertFalse(setup.vm.hasPendingUploadConflict)
     }
 
-    func testPendingUploadConflictIsNotReportedWithoutAConflict() async throws {
-        let setup = try await pendingMergeSetup(conflicted: false)
-        defer { setup.vm.lock() }
-        XCTAssertFalse(setup.vm.hasPendingUploadConflict)
-        XCTAssertEqual(try PendingUploadQueue.readJournal(for: setup.reference.id).count, 1)
-        XCTAssertTrue(CloudSyncControls.showsPendingUploadNote(for: setup.vm))
-    }
-
     func testSyncStatusBannerLeavesAConflictedUploadToTheConflictBanner() async throws {
         let conflicted = try await pendingMergeSetup()
         defer { conflicted.vm.lock() }
@@ -601,6 +596,8 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertFalse(CloudSyncControls.showsPendingUploadNote(for: conflicted.vm))
         let waiting = try await pendingMergeSetup(conflicted: false)
         defer { waiting.vm.lock() }
+        XCTAssertTrue(waiting.vm.hasPendingCloudUploads)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: waiting.reference.id).count, 1)
         XCTAssertFalse(waiting.vm.hasPendingUploadConflict)
         XCTAssertTrue(CloudSyncControls.showsPendingUploadNote(for: waiting.vm))
     }
@@ -2568,15 +2565,16 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertEqual(vm.state, .unlocked)
     }
 
-    /// A sync that finished during a prompt the user then left must not
-    /// reach the session or the stored reference.
+    /// A sync (including any progress it reported) that finished during a prompt
+    /// the user then left must not reach the session or the stored reference.
     func testLeftBiometricPromptDropsTheOverlappingSync() async throws {
         let openedData = try fixtureData()
         let reference = try makeStoredManualReference()
         let syncFinished = PendingFlag(false)
         let vm = DatabaseViewModel(
             databaseReference: reference,
-            cloudSyncOperation: { reference, _ in
+            cloudSyncOperation: { reference, progress in
+                progress(0.5)
                 var offline = reference
                 offline.updateCloudSyncMetadata { $0.lastSyncIssue = .networkUnavailable }
                 syncFinished.value = true
@@ -2589,38 +2587,15 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         )
 
         let outcome = await vm.unlockWithBiometrics()
+        await Task.yield()
 
         XCTAssertEqual(outcome, .passwordFallback)
         XCTAssertEqual(vm.state, .locked)
+        XCTAssertNil(vm.cloudSyncProgress)
         XCTAssertNil(vm.cloudSyncBannerText)
         XCTAssertNil(vm.databaseReference.cloudSyncMetadata?.lastSyncIssue)
         let stored = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
         XCTAssertNil(stored.cloudSyncMetadata?.lastSyncIssue)
-    }
-
-    /// Progress the sync reports behind the prompt is session state too, so
-    /// a prompt the user left must not leave a progress bar behind.
-    func testLeftBiometricPromptShowsNoProgressFromTheOverlappingSync() async throws {
-        let openedData = try fixtureData()
-        let syncFinished = PendingFlag(false)
-        let vm = DatabaseViewModel(
-            databaseReference: try makeStoredManualReference(),
-            cloudSyncOperation: { reference, progress in
-                progress(0.5)
-                syncFinished.value = true
-                return Self.resolution(reference, data: openedData, status: .current)
-            },
-            biometricCompositeKeyOperation: { _, _ in
-                try await Self.waitUntil { syncFinished.value }
-                throw LAError(.userFallback)
-            }
-        )
-
-        let outcome = await vm.unlockWithBiometrics()
-        try await Task.sleep(for: .milliseconds(100))
-
-        XCTAssertEqual(outcome, .passwordFallback)
-        XCTAssertNil(vm.cloudSyncProgress)
     }
 
     /// An offline provider can take its full timeout to give up, and some
@@ -2628,17 +2603,18 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
     /// right away instead of waiting for it.
     func testFailedBiometricPromptDoesNotWaitForTheOverlappingSync() async throws {
         let openedData = try fixtureData()
-        let providerAnswers = PendingFlag(false)
-        defer { providerAnswers.value = true }
+        let syncGate = SaveGate()
+        let syncDone = SaveGate()
         let vm = DatabaseViewModel(
             databaseReference: try makeStoredManualReference(),
             cloudSyncOperation: { reference, _ in
-                while providerAnswers.value == false {
-                    try? await Task.sleep(for: .milliseconds(10))
-                }
+                await syncGate.signalStarted()
+                await syncGate.waitUntilOpen()
+                await syncDone.signalStarted()
                 return Self.resolution(reference, data: openedData, status: .current)
             },
             biometricCompositeKeyOperation: { _, _ in
+                await syncGate.waitUntilStarted()
                 throw LAError(.userFallback)
             }
         )
@@ -2650,7 +2626,8 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
             return outcome
         }
         await fulfillment(of: [returned], timeout: 5)
-        providerAnswers.value = true
+        await syncGate.open()
+        await syncDone.waitUntilStarted()
 
         let outcome = await unlock.value
         XCTAssertEqual(outcome, .passwordFallback)
@@ -2875,10 +2852,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
 
         store.refreshPendingUploads(for: [reference.id])
 
-        for _ in 0..<300 where !entryTitles(in: vm).contains("Created in AutoFill") {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        XCTAssertTrue(entryTitles(in: vm).contains("Created in AutoFill"))
+        try await waitUntil { self.entryTitles(in: vm).contains("Created in AutoFill") }
         XCTAssertEqual(vm.state, .unlocked)
         XCTAssertTrue(vm.hasPendingCloudUploads, "The change is open here but still queued for upload")
     }
@@ -3090,22 +3064,18 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
 
         var populateCount = 0
         let unlockPopulate = expectation(description: "Unlock populates the credential store")
-        let refreshPopulate = expectation(description: "Foreground refresh populates again")
-        refreshPopulate.isInverted = true
         CredentialIdentityStoreManager.populateObserver = { _, _ in
             populateCount += 1
             if populateCount == 1 {
                 unlockPopulate.fulfill()
-            } else {
-                refreshPopulate.fulfill()
             }
         }
 
         await vm.unlock(password: fixturePassword)
         await fulfillment(of: [unlockPopulate], timeout: 30)
-        vm.refreshSharedDatabaseCacheIfPossible()
+        XCTAssertNil(vm.refreshSharedDatabaseCacheIfPossible())
+        await CredentialIdentityStoreManager.waitForPendingMutations()
 
-        await fulfillment(of: [refreshPopulate], timeout: 2)
         XCTAssertEqual(populateCount, 1)
     }
 
@@ -3257,7 +3227,6 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         cloudSaveOperation: @escaping DatabaseViewModel.CloudSaveOperation = { _, _, _, _, _, _, _, _ in
             throw CloudProviderError.networkUnavailable
         },
-        localPublicationFailure: @escaping @Sendable (String, Error) -> Void = { _, _ in },
         pendingUploadMarkerCheck: @escaping DatabaseViewModel.PendingUploadMarkerCheck = { _ in false },
         importStagingOperation: @escaping DatabaseViewModel.ImportStagingOperation = DatabaseViewModel.stageImportedEntries
     ) -> DatabaseViewModel {
@@ -3267,7 +3236,6 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
                 Self.resolution(reference, data: openedData, status: .refreshSkipped)
             },
             cloudRefreshOperation: cloudRefreshOperation,
-            localPublicationFailure: localPublicationFailure,
             cloudSaveOperation: cloudSaveOperation,
             pendingUploadMarkerCheck: pendingUploadMarkerCheck,
             importStagingOperation: importStagingOperation

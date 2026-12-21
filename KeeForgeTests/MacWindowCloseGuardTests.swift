@@ -68,17 +68,11 @@ final class MacWindowCloseGuardTests: XCTestCase {
 
     // MARK: - An open editor answers for its own fields
 
-    func testEditorDeferralHoldsTheCloseWithoutPromptingHere() {
+    func testEditorDeferralHoldsWithoutPromptingAndClosesOnceTheVaultLocks() {
         vault.decision = .waitForEditorPrompt
-
         XCTAssertFalse(closeGuard.windowShouldClose(primaryWindow))
         XCTAssertTrue(promptedOffersSave.isEmpty, "the editor owns this prompt")
         XCTAssertEqual(closedWindowCount, 0)
-    }
-
-    func testEditorDeferralClosesTheWindowOnceTheVaultLocks() {
-        vault.decision = .waitForEditorPrompt
-        XCTAssertFalse(closeGuard.windowShouldClose(primaryWindow))
 
         vault.grantClose()
 
@@ -87,60 +81,58 @@ final class MacWindowCloseGuardTests: XCTestCase {
 
     // MARK: - A dirty draft is answered here
 
-    func testDirtyDraftPromptSaveDrivesTheRetry() async {
-        vault.decision = .promptForUnsavedDraft
-        promptChoice = .save
-        vault.resolved = expectation(description: "prompt resolved")
+    func testDirtyDraftPromptDispatchesSaveDiscardCancelAndReadOnly() async {
+        struct Row {
+            let name: String
+            let isReadOnly: Bool
+            let choice: MacWindowCloseGuard.Choice
+            let grantAfterResolve: Bool
+            let expectedOffersSave: Bool
+            let expectedSaves: Int
+            let expectedDiscards: Int
+            let expectedCancels: Int
+            let expectedCloses: Int
+            let expectsNilGrantAfterResolve: Bool
+        }
 
-        XCTAssertFalse(closeGuard.windowShouldClose(primaryWindow))
-        await fulfillment(of: [vault.resolved!], timeout: 1)
+        let rows = [
+            Row(name: "save", isReadOnly: false, choice: .save, grantAfterResolve: false,
+                expectedOffersSave: true, expectedSaves: 1, expectedDiscards: 0, expectedCancels: 0,
+                expectedCloses: 0, expectsNilGrantAfterResolve: false),
+            Row(name: "discard", isReadOnly: false, choice: .discard, grantAfterResolve: true,
+                expectedOffersSave: true, expectedSaves: 0, expectedDiscards: 1, expectedCancels: 0,
+                expectedCloses: 1, expectsNilGrantAfterResolve: false),
+            Row(name: "cancel", isReadOnly: false, choice: .cancel, grantAfterResolve: false,
+                expectedOffersSave: true, expectedSaves: 0, expectedDiscards: 0, expectedCancels: 1,
+                expectedCloses: 0, expectsNilGrantAfterResolve: true),
+            Row(name: "read-only discard", isReadOnly: true, choice: .discard, grantAfterResolve: true,
+                expectedOffersSave: false, expectedSaves: 0, expectedDiscards: 1, expectedCancels: 0,
+                expectedCloses: 1, expectsNilGrantAfterResolve: false),
+        ]
 
-        XCTAssertEqual(promptedOffersSave, [true])
-        XCTAssertEqual(vault.saveCount, 1)
-        XCTAssertEqual(vault.discardCount, 0)
-        XCTAssertEqual(vault.cancelCount, 0)
-    }
+        for row in rows {
+            vault = FakeWindowCloseVault()
+            vault.isReadOnly = row.isReadOnly
+            vault.decision = .promptForUnsavedDraft
+            promptChoice = row.choice
+            promptedOffersSave = []
+            closedWindowCount = 0
+            let resolved = expectation(description: "prompt resolved: \(row.name)")
+            vault.resolved = resolved
 
-    func testDirtyDraftPromptDiscardsAndClosesOnceTheVaultLocks() async {
-        vault.decision = .promptForUnsavedDraft
-        promptChoice = .discard
-        vault.resolved = expectation(description: "prompt resolved")
+            XCTAssertFalse(closeGuard.windowShouldClose(primaryWindow), row.name)
+            await fulfillment(of: [resolved], timeout: 1)
+            if row.grantAfterResolve { vault.grantClose() }
 
-        XCTAssertFalse(closeGuard.windowShouldClose(primaryWindow))
-        await fulfillment(of: [vault.resolved!], timeout: 1)
-        vault.grantClose()
-
-        XCTAssertEqual(vault.discardCount, 1)
-        XCTAssertEqual(closedWindowCount, 1)
-    }
-
-    func testDirtyDraftPromptCancelKeepsTheWindowAndTheSession() async {
-        vault.decision = .promptForUnsavedDraft
-        promptChoice = .cancel
-        vault.resolved = expectation(description: "prompt resolved")
-
-        XCTAssertFalse(closeGuard.windowShouldClose(primaryWindow))
-        await fulfillment(of: [vault.resolved!], timeout: 1)
-
-        XCTAssertEqual(vault.cancelCount, 1)
-        XCTAssertEqual(vault.saveCount, 0)
-        XCTAssertEqual(vault.discardCount, 0)
-        XCTAssertEqual(closedWindowCount, 0)
-        XCTAssertNil(vault.onWindowCloseGranted, "a cancelled close must not be granted later")
-    }
-
-    /// Save is not a legal operation on a read-only database, so the prompt
-    /// must not offer it.
-    func testReadOnlyDatabaseIsPromptedWithoutSave() async {
-        vault.isReadOnly = true
-        vault.decision = .promptForUnsavedDraft
-        promptChoice = .discard
-        vault.resolved = expectation(description: "prompt resolved")
-
-        XCTAssertFalse(closeGuard.windowShouldClose(primaryWindow))
-        await fulfillment(of: [vault.resolved!], timeout: 1)
-
-        XCTAssertEqual(promptedOffersSave, [false])
+            XCTAssertEqual(promptedOffersSave, [row.expectedOffersSave], row.name)
+            XCTAssertEqual(vault.saveCount, row.expectedSaves, row.name)
+            XCTAssertEqual(vault.discardCount, row.expectedDiscards, row.name)
+            XCTAssertEqual(vault.cancelCount, row.expectedCancels, row.name)
+            XCTAssertEqual(closedWindowCount, row.expectedCloses, row.name)
+            if row.expectsNilGrantAfterResolve {
+                XCTAssertNil(vault.onWindowCloseGranted, "a cancelled close must not be granted later")
+            }
+        }
     }
 
     // MARK: - Delegate adoption
@@ -222,27 +214,38 @@ final class MacWindowCloseGuardTests: XCTestCase {
         let secondVault = FakeWindowCloseVault()
         vault.decision = .promptForUnsavedDraft
         secondVault.decision = .promptForUnsavedDraft
+        let firstVault = vault!
+        let bothPrompted = expectation(description: "Both windows prompted")
+        bothPrompted.expectedFulfillmentCount = 2
+        let firstResolved = expectation(description: "First window cancel resolved")
+        let secondResolved = expectation(description: "Second window cancel resolved")
+        firstVault.resolved = firstResolved
+        secondVault.resolved = secondResolved
         var prompts: [NSWindow?] = []
         var answers: [CheckedContinuation<MacWindowCloseGuard.Choice, Never>] = []
-        let firstVault = vault!
         let guardUnderTest = MacWindowCloseGuard(registry: registry,
             vaultProvider: { $0 === secondWindow ? secondVault : firstVault },
             prompt: { window, _ in
                 prompts.append(window)
-                return await withCheckedContinuation { answers.append($0) }
+                return await withCheckedContinuation { continuation in
+                    answers.append(continuation)
+                    bothPrompted.fulfill()
+                }
             })
+        defer { guardUnderTest.stop() }
         XCTAssertFalse(guardUnderTest.windowShouldClose(primaryWindow))
         XCTAssertFalse(guardUnderTest.windowShouldClose(primaryWindow))
         XCTAssertFalse(guardUnderTest.windowShouldClose(secondWindow))
-        for _ in 0..<20 where answers.count < 2 { await Task.yield() }
+        await fulfillment(of: [bothPrompted], timeout: 5)
         XCTAssertEqual(prompts.count, 2)
+        XCTAssertTrue(prompts[0] === primaryWindow)
+        XCTAssertTrue(prompts[1] === secondWindow)
         XCTAssertEqual(firstVault.requestCount, 1)
         XCTAssertEqual(secondVault.requestCount, 1)
         for answer in answers { answer.resume(returning: .cancel) }
-        for _ in 0..<20 where firstVault.cancelCount + secondVault.cancelCount < 2 { await Task.yield() }
+        await fulfillment(of: [firstResolved, secondResolved], timeout: 5)
         XCTAssertEqual(firstVault.cancelCount, 1)
         XCTAssertEqual(secondVault.cancelCount, 1)
-        guardUnderTest.stop()
     }
 
     func testLateGrantAfterRegistrationReplacementDoesNothing() throws {

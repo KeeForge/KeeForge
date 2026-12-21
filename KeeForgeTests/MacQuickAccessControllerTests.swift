@@ -21,9 +21,13 @@ final class MacQuickAccessControllerTests: XCTestCase {
     private var presenter: FakePresenter!
     private var hotKey: FakeHotKey!
     private var renderedContent: [MacQuickSearchViewModel.Content] = []
+    private var savedMenuBarValue: Any?
+    private var savedShortcutValue: Any?
 
     override func setUp() async throws {
         try await super.setUp()
+        savedMenuBarValue = UserDefaults.standard.object(forKey: menuBarKey)
+        savedShortcutValue = UserDefaults.standard.object(forKey: shortcutKey)
         UserDefaults.standard.removeObject(forKey: menuBarKey)
         UserDefaults.standard.removeObject(forKey: shortcutKey)
         presenter = FakePresenter()
@@ -32,8 +36,18 @@ final class MacQuickAccessControllerTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        UserDefaults.standard.removeObject(forKey: menuBarKey)
-        UserDefaults.standard.removeObject(forKey: shortcutKey)
+        if let savedMenuBarValue {
+            UserDefaults.standard.set(savedMenuBarValue, forKey: menuBarKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: menuBarKey)
+        }
+        if let savedShortcutValue {
+            UserDefaults.standard.set(savedShortcutValue, forKey: shortcutKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: shortcutKey)
+        }
+        savedMenuBarValue = nil
+        savedShortcutValue = nil
         presenter = nil
         hotKey = nil
         try await super.tearDown()
@@ -406,6 +420,7 @@ final class MacQuickAccessControllerTests: XCTestCase {
         controller.searchModel.query = "Twitter"
         controller.togglePanel()
         controller.searchModel.panelDidHide()
+        XCTAssertEqual(controller.searchModel.query, "Twitter", "Precondition: the query is retained while closed")
 
         controller.focusedDatabaseID = work.databaseReference.id
         controller.focusedDatabaseID = personal.databaseReference.id

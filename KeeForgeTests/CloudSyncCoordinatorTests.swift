@@ -1476,19 +1476,32 @@ private final class MockCloudProvider: CloudProvider, @unchecked Sendable {
 actor SaveGate {
     private var hasStarted = false
     private var isOpen = false
-    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var startWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var openWaiters: [CheckedContinuation<Void, Never>] = []
 
     func signalStarted() {
         hasStarted = true
-        let waiters = startWaiters
+        let waiters = startWaiters.values
         startWaiters.removeAll()
         waiters.forEach { $0.resume() }
     }
 
-    func waitUntilStarted() async {
+    /// Fails the test instead of hanging when the gated operation never starts.
+    func waitUntilStarted(timeout: Duration = .seconds(15), file: StaticString = #filePath, line: UInt = #line) async {
         guard hasStarted == false else { return }
-        await withCheckedContinuation { startWaiters.append($0) }
+        let id = UUID()
+        let deadline = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            expireStartWaiter(id, file: file, line: line)
+        }
+        await withCheckedContinuation { startWaiters[id] = $0 }
+        deadline.cancel()
+    }
+
+    private func expireStartWaiter(_ id: UUID, file: StaticString, line: UInt) {
+        guard let waiter = startWaiters.removeValue(forKey: id) else { return }
+        XCTFail("The gated operation never started", file: file, line: line)
+        waiter.resume()
     }
 
     func open() {

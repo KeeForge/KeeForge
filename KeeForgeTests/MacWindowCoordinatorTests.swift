@@ -77,7 +77,9 @@ final class MacWindowCoordinatorTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
         fileURLs = try (0..<3).map { try temporaryCopyOfFixture(named: "coordinator-\($0).kdbx") }
         references = try fileURLs.map { try DatabaseListStore.add(url: $0) }
         presenter = Presenter()
@@ -118,7 +120,9 @@ final class MacWindowCoordinatorTests: XCTestCase {
         restorationDefaults.removePersistentDomain(forName: restorationSuite)
         restorationDefaults = nil
         restoration = nil
+        await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
         try await super.tearDown()
     }
 
@@ -182,22 +186,42 @@ final class MacWindowCoordinatorTests: XCTestCase {
     }
 
     func testOpenAndNewDatabaseStayAvailableWhileAnotherDatabaseSaves() async throws {
-        let delegate = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        let gate = SaveGate()
+        let session = store.adopt(DatabaseViewModel(
+            databaseReference: references[0],
+            localSaveOperation: { _, _, _, _, _, _, _ in
+                await gate.signalStarted()
+                await gate.waitUntilOpen()
+                return .saved(newSHA512: Data("saved".utf8))
+            },
+            quickUnlockKeyPersistOperation: { _, _, _ in false },
+            storedKeyPresenceCheck: { _ in false }
+        ))
+        defer { Task { await gate.open() } }
         start()
         coordinator.open(references[0])
-        let session = try XCTUnwrap(coordinator.databaseWindows[references[0].id]?.session)
+        XCTAssertTrue(coordinator.databaseWindows[references[0].id]?.session === session)
         await session.unlock(password: "testpassword123")
         let root = try XCTUnwrap(session.rootGroup)
         try session.applyEntryEdit(.createEntry(parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: root),
             draft: EntryDraftPayload(title: "Saving")))
         let save = Task { await session.saveHandlingError() }
-        await Task.yield()
-        for selector in ["openDatabase:", "newDatabase:"] {
-            XCTAssertTrue(delegate.validateMenuItem(item(selector)), selector)
-        }
+        await gate.waitUntilStarted()
+        XCTAssertTrue(session.isSaving)
+
+        XCTAssertTrue(coordinator.launcher.canCreateDatabase)
         XCTAssertEqual(coordinator.launcher.openAction(for: references[1]), .open)
         coordinator.launcher.open(references[1])
         XCTAssertNotNil(coordinator.databaseWindows[references[1].id])
+        coordinator.launcher.requestNewDatabase()
+        XCTAssertEqual(coordinator.launcher.sheet, .newDatabase)
+        coordinator.launcher.sheet = nil
+
+        let delegate = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        for selector in ["openDatabase:", "newDatabase:"] {
+            XCTAssertTrue(delegate.validateMenuItem(item(selector)), selector)
+        }
+        await gate.open()
         await save.value
     }
 
@@ -579,13 +603,17 @@ final class MacWindowCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.enrollment.destinationDatabaseID, references[0].id)
         XCTAssertNotNil(coordinator.enrollment.presentedEnrollment)
         XCTAssertFalse(coordinator.launcherHostsEnrollmentAlert)
+        coordinator.open(references[2])
         focus.key = nil
-        XCTAssertEqual(coordinator.enrollment.destinationDatabaseID, references[0].id, "Focus never retargets")
+        XCTAssertEqual(coordinator.enrollment.destinationDatabaseID, references[0].id, "Focus and unrelated opens never retarget")
 
         focus.key = coordinator.databasesWindow
         coordinator.handleOpenURL(link)
         XCTAssertNil(coordinator.enrollment.destinationDatabaseID)
         XCTAssertNil(coordinator.enrollment.enrollmentAlert)
+        XCTAssertTrue(coordinator.launcher.isChoosingEnrollmentDestination)
+        coordinator.open(references[2])
+        XCTAssertNil(coordinator.enrollment.destinationDatabaseID, "An unrelated open never binds an unassigned enrollment")
         XCTAssertTrue(coordinator.launcher.isChoosingEnrollmentDestination)
         coordinator.launcher.chooseEnrollmentDestination(references[1].id)
         XCTAssertFalse(coordinator.launcher.isChoosingEnrollmentDestination)
@@ -1194,11 +1222,15 @@ final class MacWindowCoordinatorTests: XCTestCase {
     /// A write in flight holds the quit even after its session locked, and a
     /// failed key or settings change stops the quit with its window in front.
     func testQuitWaitsForASettingsWriteOnALockedSessionAndStopsWhenItFails() async throws {
-        let held = HeldWrite()
+        let gate = InFlightSaveGate()
         let reference = references[0]
         let session = store.adopt(DatabaseViewModel(databaseReference: reference,
-            localSaveOperation: { _, _, _, _, _, _, _ in try await held.write() },
+            localSaveOperation: { _, _, _, _, _, _, _ in
+                await gate.parkFirstCall()
+                throw SaveError.saveContextUnavailable
+            },
             quickUnlockKeyPersistOperation: { _, _, _ in false }, storedKeyPresenceCheck: { _ in false }))
+        defer { Task { await gate.releaseFirstCall() } }
         makeRestoringCoordinator()
         start()
         coordinator.open(reference)
@@ -1206,7 +1238,7 @@ final class MacWindowCoordinatorTests: XCTestCase {
         XCTAssertTrue(controller.session === session)
         await session.unlock(password: "testpassword123")
         let write = Task { try await session.changeEncryptionSettings(cipher: .chacha20, keyDerivation: nil, isCompressed: nil) }
-        await held.waitUntilWriting()
+        try await gate.firstCallStarted(for: write)
         session.lockRequest(force: true)
         XCTAssertTrue(coordinator.hasUnsavedWork)
         presenter.shown.removeAll()
@@ -1217,7 +1249,7 @@ final class MacWindowCoordinatorTests: XCTestCase {
             result.value = settled
             done.fulfill()
         }, .terminateLater)
-        await held.finish(.failure(SaveError.saveContextUnavailable))
+        await gate.releaseFirstCall()
         await fulfillment(of: [done], timeout: 30)
         _ = try? await write.value
 
@@ -1403,20 +1435,6 @@ final class MacWindowCoordinatorTests: XCTestCase {
 @MainActor
 private final class ReplyBox {
     var value: Bool?
-}
-
-private actor HeldWrite {
-    private var continuation: CheckedContinuation<SaveResult, Error>?
-    func write() async throws -> SaveResult {
-        try await withCheckedThrowingContinuation { continuation = $0 }
-    }
-    func waitUntilWriting() async {
-        while continuation == nil { await Task.yield() }
-    }
-    func finish(_ result: Result<SaveResult, Error>) {
-        continuation?.resume(with: result)
-        continuation = nil
-    }
 }
 
 @MainActor

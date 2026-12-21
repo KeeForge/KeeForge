@@ -144,7 +144,10 @@ source tree), `perf-gate.log`, and `perf-gate-run{N}.json` to the candidate's `e
 gets `perf-gate-2.*`. Record the verdict and `evidence/perf-gate.md` as `gates.perf`, with the
 summary's source tree, which must equal the candidate commit's `HEAD^{tree}` like the KDBX gates'.
 
-- **Exit 1 is a regression and blocks the candidate.** There is no owner exception. Find the change
+- **A failure on a busy machine is not yet a regression.** Check the load average (`uptime`) and
+  other builds first; if the machine was loaded, rerun once it is idle and judge that run. Keep the
+  loaded attempt's files under a separate `evidence/perf-attempt*-busy/` folder.
+- **Exit 1 on an idle machine is a regression and blocks the candidate.** There is no owner exception. Find the change
   that slowed the phase (`docs/performance.md` describes the benchmark and the Instruments
   workflow), fix it on the release branch, and rerun. If the slowdown is the intended cost of a
   reviewed change, such as a stronger default, update `docs/performance-budgets.json` in a
@@ -225,7 +228,12 @@ testers or the direct build is called a release candidate.
    Canonical XCTest failures, including ones behind a green console summary, require the exact
    [gate-adjudication.md](gate-adjudication.md) path. Any other nonzero `xcodebuild` exit or a missing/malformed result
    bundle is a failed non-test gate and cannot be adjudicated.
-4. Run `KeeForgeMacUITests/MacSmokeUITests` locally on an unlocked release Mac under the repo
+4. Run `KeeForgeMacUITests/MacSmokeUITests` from the RC tag in a disposable macOS VM on the
+   designated test machine when one is available: it needs no owner session and touches no live
+   state. Record the run's commit, result and logs as `gates.localMacSmoke`. Use the local procedure
+   below only when no VM runner is available.
+
+   Locally, run it on an unlocked release Mac under the repo
    Xcode lock, following the [owner-readiness preflight](shared.md#candidate-owner-readiness). The harness
    can touch live App Group/defaults state. This is an explicit before/after
    operation, not a shell `trap`: do not restore while an app or UI-test process may still be running.
@@ -272,6 +280,72 @@ turns red remains blocked from external distribution until the failure is adjudi
 required gates are accepted. External TestFlight distribution is always a deliberate manual action
 in App Store Connect, independently for iOS and Mac.
 
+## Mac App Store build when the Xcode Cloud archive fails
+
+If Xcode Cloud's macOS archive action fails while its iOS archive succeeds, archive `KeeForgeMac`
+locally from the clean RC tag under the Xcode lock, export one `app-store-connect` package to keep
+in `$CANDIDATE/mas/export/` and upload the same archive with an `upload` export, signing
+automatically with an App Store Connect API key that can manage signing. Do not change the version
+or build number on export (`manageAppVersionAndBuildNumber` false). Expand the exported package,
+run the `--channel mas` artifact check below on its app, and record the source as
+`macAppStoreBuildSource` in the manifest. This is the same build Xcode Cloud would have produced
+from the same tag; the manifest records why it was built locally.
+
+## Real-device check
+
+Before external distribution, install the candidate on the designated test device (a real iPhone,
+never a personal one) and check the paths simulators cannot reach:
+
+1. **Upgrade:** build and install the last shipped version's tag (`v{previous}`), open or create a
+   local database and save, then install the RC tag over it without deleting the app.
+2. Open that database: no recovery or merge alert, and the entries are intact.
+3. Save a change, and fill once with AutoFill.
+4. Exercise each user-visible fix in this candidate.
+
+Steps 1 to 3, except the AutoFill fill, are scripted. With the device awake, unlocked and
+UI Automation enabled, run from the RC tag's checkout:
+
+```bash
+scripts/release-tour/upgrade.sh --from v{previous} \
+  --destination 'platform=iOS,name=<test device>' --out "$CANDIDATE/evidence/upgrade-check"
+```
+
+It builds both versions, saves a database in the shipped one, installs the candidate over it without
+deleting the app, then opens, saves and relaunches. It prints the version and build it installed
+each time and a pass/fail table (`summary.md`). It resets KeeForge's database list on the device and
+deletes the databases in its Documents folder, so copy off anything the owner still needs, and
+remove the test runner (`com.keevault.app.uitests.xctrunner`) afterwards. System AutoFill needs Face ID or a passcode, so ask
+the owner for that fill, and for any fix no device UI test reaches.
+
+Check the installed `CFBundleVersion` and the commit you built: a development build
+keeps whatever build number its tree has, so a fix-only build can look like an older candidate.
+Record the result in the manifest under `deviceChecks`.
+
+## Automated release tour
+
+Turn the version's manual test list into automated runs before asking anyone to test by hand:
+
+- Keep the list (features, changed behaviour, late changes, regressions) in a tracker for the owner,
+  for example `$CANDIDATE/notes/manual-test-checklist.html`.
+- Update `TourUITests/checklist.json` for this version's items and write the missing tour tests
+  (`TourUITests/AGENTS.md`), then run the tour on the designated test machine, from the RC tag's
+  checkout. Each command prints a pass/fail table by checklist item to paste into the tracker, and
+  lists what stays manual:
+
+```bash
+scripts/release-tour/run.sh ios --out "$CANDIDATE/evidence/tour-ios"
+scripts/release-tour/run.sh mac --out "$CANDIDATE/evidence/tour-mac"   # needs an unlocked screen
+```
+
+- Drive each item that a UI test can reach: Mac items on the designated test machine, iPhone and
+  iPad items on simulators of each supported OS, device-only items on the test device. Use real
+  servers where the item needs one (a local WebDAV server) and an independent reader
+  (`keepassxc-cli`) to check written files.
+- Mark what passed in the tracker as covered, with the run that covered it, and hand the owner
+  only the items that cannot be automated, each with the reason and the exact steps.
+- An item already covered on an earlier candidate stays covered if the candidate's changes cannot
+  affect it; say which changes you compared.
+
 ## Verify all three artifacts, assign the App Store builds, and distribute when approved
 
 1. Find both processed builds in App Store Connect under TestFlight for marketing version
@@ -283,7 +357,9 @@ in App Store Connect, independently for iOS and Mac.
    its platform explicitly: the picker can default to iOS even in the Mac group. Match the
    platform's manifest `buildID` as well as its version and build number, which may be identical
    across iOS and macOS.
-2. Obtain/export the exact MAS `.app` from the accepted Xcode Cloud archive without rebuilding.
+2. Obtain/export the exact MAS `.app` from the accepted Xcode Cloud archive without rebuilding,
+   or, for a [locally uploaded Mac build](#mac-app-store-build-when-the-xcode-cloud-archive-fails),
+   use the app inside the package exported from that same archive.
    Stay in App Store Connect's built-in browser; do not use `curl` or an API download. If the
    artifact anchor's ordinary click or download capture produces no file, open its exact DOM `href`
    in a fresh built-in-browser tab. `net::ERR_ABORTED` can occur when navigation becomes a download;
@@ -313,6 +389,9 @@ in App Store Connect, independently for iOS and Mac.
    ci_scripts/build_mac_direct.sh --finalize --rc-tag rc/{version}-b{repoBuild} \
      > "$CANDIDATE/evidence/direct-finalize.log" 2>&1
    ```
+   Run `--finalize` directly in a session that can reach the login keychain, not under `timeout`
+   or another wrapper that detaches it: notarization and Sparkle signing read keychain items, and a
+   detached or locked keychain fails the notary profile check.
    Both phases write to `$CANDIDATE/direct/` by default, in the main checkout even when the build
    runs from a release worktree. The finalize phase captures the validated checkpoint's tag/SHA/tree before notarizing, so its
    final metadata stays bound to that RC through Apple and Keychain waits. It also verifies canonical

@@ -200,16 +200,12 @@ final class MacAlertQueueTests: XCTestCase {
         presenter.answer(3)
 
         launcher.keyFileTarget = reference
-        await settle()
-        await settle()
-        await waitUntil { DatabaseListStore.databases.first?.keyFileFilename == keyFile.lastPathComponent }
+        await waitUntil {
+            DatabaseListStore.databases.first?.keyFileFilename == keyFile.lastPathComponent
+                || launcher.selectionAlert != nil
+        }
         XCTAssertEqual(panelRequests, 1)
         XCTAssertNil(launcher.keyFileTarget)
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while DatabaseListStore.databases.first?.keyFileFilename != keyFile.lastPathComponent,
-              launcher.selectionAlert == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
         XCTAssertNil(launcher.selectionAlert)
         XCTAssertEqual(DatabaseListStore.databases.first?.keyFileFilename, keyFile.lastPathComponent)
         alerts.end()

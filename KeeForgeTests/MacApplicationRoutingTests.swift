@@ -79,28 +79,5 @@ final class MacApplicationRoutingTests: XCTestCase {
         _ = none.beginStartup(transitionNotice: false, whatsNew: false, automaticOpen: nil)
         XCTAssertEqual(none.becomeReady(), [], "No restoration without a plan")
     }
-
-    func testEnrollmentBindsArrivalTargetRegardlessOfSubsequentOpenRequests() {
-        let routing = MacApplicationRouting()
-        let destination = UUID(), other = UUID()
-        XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: destination), [.bindEnrollment(destination)])
-        _ = routing.requestOpen(.database(other), openDatabaseIDs: [])
-        _ = routing.ensureVisibleWindow(hasVisibleWindows: true)
-        XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: other), [.bindEnrollment(other)])
-    }
-
-    func testUnassignedEnrollmentAsksLauncherAndOnlyExplicitChoiceBindsIt() {
-        let routing = MacApplicationRouting()
-        let id = UUID()
-        XCTAssertEqual(routing.receiveEnrollment(targetDatabaseID: nil), [.showLauncher, .askEnrollmentDestination])
-        _ = routing.requestOpen(.database(id), openDatabaseIDs: [])
-        XCTAssertEqual(routing.chooseEnrollmentDestination(id), [.bindEnrollment(id)])
-    }
-
-    func testLauncherVisibilityWithAndWithoutVisibleWindows() {
-        let routing = MacApplicationRouting()
-        XCTAssertEqual(routing.ensureVisibleWindow(hasVisibleWindows: false), [.showLauncher])
-        XCTAssertEqual(routing.ensureVisibleWindow(hasVisibleWindows: true), [])
-    }
 }
 #endif

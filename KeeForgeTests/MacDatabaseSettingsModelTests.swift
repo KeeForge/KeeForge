@@ -8,6 +8,7 @@ import XCTest
 final class MacDatabaseSettingsModelTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
+        await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
         await resetCredentialIdentityStoreState()
     }
@@ -15,6 +16,7 @@ final class MacDatabaseSettingsModelTests: XCTestCase {
     override func tearDown() async throws {
         await resetCredentialIdentityStoreState()
         DatabaseListStore.clearAll()
+        await resetCredentialIdentityStoreState()
         try await super.tearDown()
     }
 

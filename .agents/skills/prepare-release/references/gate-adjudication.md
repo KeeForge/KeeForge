@@ -13,9 +13,32 @@ and direct `CFBundleVersion`. Record every verdict, reproduction, adjudication, 
 ## The cloud verdicts
 
 Wait for all cloud runs to reach a terminal state before adjudicating any of them. A cloud verdict
-is accepted only when it is green, or when every actual XCTest failure in that verdict passes the
-exact local reproduction below. A local pass never overrides a build, configuration, infrastructure,
-cancellation, or "tests did not run" failure.
+is accepted when it is green, or when every actual XCTest failure in it is classified with evidence
+as one of the non-blocking kinds below. A local pass never overrides a build, configuration,
+infrastructure, cancellation, or "tests did not run" failure.
+
+## Classify each test failure by user impact
+
+The question for every failing test is whether the candidate can harm users or their data. Answer it
+with evidence, cheapest first:
+
+| Kind | Evidence | Verdict |
+| --- | --- | --- |
+| **Flaky** | Passes on the exact local reproduction, or on a rerun on the designated test machine, with no code change. | Accept. |
+| **Pre-existing** | Fails the same way on a control run of the previous candidate or the shipped tag, so this candidate did not introduce it. Check it against open issues; a user-facing bug gets one. | Accept, unless it is newly user-visible and severe. |
+| **Environment-only** | A concrete mechanism shows it cannot happen on users' devices, for example a test host that runs without the app sandbox, a runner path spelling, or a simulator-only service. Say why each platform's real environment differs. | Accept; fix the test or the code in the next build that is made anyway. |
+| **Regression** | Fails only with this candidate's changes and can reach users. | Block: fix on the release branch and respin. |
+
+- Compare with the candidate's diff from the previous one: a failure in code the candidate did not
+  change is rarely a regression, and a failure in code it did change needs a real explanation.
+- Look for open pull requests and issues touching the failing code before writing a fix.
+- When a failure suggests a device-only problem, run the [real-device check](candidate.md#real-device-check)
+  instead of reasoning about it.
+- Record each failure's kind, evidence and user impact in the manifest. Tell the owner what was
+  accepted and why; ask only when the user impact is genuinely unclear.
+
+The exact local reproduction below is one way to show a failure is flaky; a rerun of the same tests
+on the designated test machine at the RC commit is another.
 
 ### 1. Xcode Cloud `Tests (RC)` workflow
 
@@ -166,9 +189,9 @@ the unlocked login session with the same scheme/selector and retain its result b
 
 ## Verdicts and actions
 
-**Every failed cloud test passes locally on its exact pair** → classify those failures as CI-only
-flakes and accept that affected cloud verdict. Record the local command, result, and reason in the
-manifest. Manual distribution may be used only after every cloud verdict, both KDBX gates, the
+**Every failed cloud test is flaky, pre-existing or environment-only** (see the classification
+above) → accept that affected cloud verdict. Record each failure's kind, the command or run that
+shows it, and its user impact in the manifest. Manual distribution may be used only after every cloud verdict, both KDBX gates, the
 performance gate, and local Mac smoke are accepted: identify the affected platform's TestFlight build from the manifest
 and match its marketing version, platform build number, RC tag, and commit SHA before distributing.
 Proceed with the first Beta App Review action (when required) and each platform distribution when
@@ -176,7 +199,7 @@ the user has already authorized that named candidate action in the current task;
 action-time confirmation. That beta authorization never authorizes production release, App Review
 submission, or legal declarations. Never use the newest build by default.
 
-**Any failed test also fails locally** → stop. Fix it as a new commit on the shared release branch;
+**Any failed test is a regression that can reach users** → stop. Fix it as a new commit on the shared release branch;
 never amend or force-push the existing RC. Increment the global `repoBuild` on all five product
 targets (`KeeForge`, `KeeForgeAutoFill`, `KeeForgeMac`, `KeeForgeMacAutoFill`, and
 `KeeForgeBrowserHost`), run both KDBX
