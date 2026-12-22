@@ -2,9 +2,6 @@
 
 **Scope:** XCUITest suites for iPhone and iPad. The Mac suite is in `../KeeForgeMacUITests/AGENTS.md`; both use the same accessibility identifiers and fixture-injection environment, so a change to either affects both.
 
-- Passphrase generation through the entry editor, including save and reopen: `EntryEditEdgeUITests`, on iPhone and iPad.
-- Restore entry/group context actions and the returned contents: the restore cases in `EntryDeleteSmokeUITests`, on iPhone and iPad.
-
 ## Running
 
 Base commands and repo-wide policy (`-only-testing:` always, no full UI suite unless asked) are in `../AGENTS.md`. Specific to this target:
@@ -13,7 +10,7 @@ Base commands and repo-wide policy (`-only-testing:` always, no full UI suite un
 - Pass `-test-timeouts-enabled YES` locally. `KeeForgeUITestCase` sets a 300 s per-test allowance that is enforced only with it; `ios-rc-tests` already enables it.
 - The RC lanes split this target into `KeeForgeCloudUIA` (a class list in `project.yml`) and `KeeForgeCloudUIB` (its complement, so a new class lands in B). Renaming or deleting a class in A needs the list updated; see `../ci_scripts/AGENTS.md`.
 - The release tour (`../TourUITests/AGENTS.md`) has its own target, which shares `KeeForgeUITestCase` and `EntryEditUITestCase`. Keep tour classes out of this folder: `KeeForgeCloudUIB` runs every class here that is not in A.
-- Layout-gated classes skip on the wrong destination: `DatabaseCreationRegularWidthUITests` and `RegularWidthWorkspaceUITests` need an iPad, `DatabaseCreationCompactUITests` an iPhone. A skip is not coverage. Branch on layout with `usesRegularWidthLayout` (window at least 600pt: the open iPhone Duo is 669pt, the closed one 466pt), never on device idiom.
+- Layout-gated classes skip on the wrong destination: `DatabaseCreationRegularWidthUITests` and `RegularWidthWorkspaceUITests` need an iPad, `DatabaseCreationCompactUITests` an iPhone; the Lock-in-entry-detail cases in `UnlockedDatabaseBrowseAndDetailUITests` and `TagBrowserUITests` need compact width. A skip is not coverage. Branch on layout with `usesRegularWidthLayout` (window at least 600pt: the open iPhone Duo is 669pt, the closed one 466pt), never on device idiom.
 - `LayoutSwitchUITests` covers iPhone Duo open/close and iPad resizing through the app's `-ui-testing-layout-switch` control; no simulator can open or close a Duo from a test, and the Duo simulator boots closed. Its passing on the simulator is not device coverage of the hinge.
 - The closed Duo's outer display keeps the title bar on top but moves Back and the toolbar into a rail down the right edge, outside `app.navigationBars`, and collapses `.searchable` into a Search button there. Go back with `tapBackButton()` / `visibleBackButton()` and search through `activateSearchField()` (or `XCUIApplication.expandCollapsedSearch()`), never `app.navigationBars.buttons`. The Duo lane in `.github/workflows/ios-rc-tests.yml` runs the classes that pass there; add a class once it passes on Studio plan `ios-duo`.
 - `AutoFillStoreUITests` is the only device-only class; see below.
@@ -66,7 +63,7 @@ xcrun xcresulttool export attachments --path <xcresult> --output-path <fresh-dir
 
 ### Waiting and hit-testing
 
-- No fixed sleeps. Poll for the element that proves the state changed; use `ciElementTimeout` (15 s) where Cloud's parallel simulators are slow.
+- No fixed sleeps (`AutoFillStoreUITests` pauses once before terminating the app, so its store writes land). Poll for the element that proves the state changed; use `ciElementTimeout` (15 s) where Cloud's parallel simulators are slow.
 - A lazy `List`/`Form` never materializes a row below the fold, so `waitForExistence` on it cannot succeed on a small screen. Anchor "did this screen open" on a navigation bar or toolbar item and `revealElement` anything lower.
 - `isHittable` on a zero-frame or off-screen element raises an Objective-C exception that ends the test. On anything mid-transition, check `hasUsableFrame` / `hasOnScreenFrame` first or go through `revealElement`.
 - `isHittable` is true for a last row whose center sits under the bottom search bar; `revealElement` then does not scroll and a long press hits the bar. Swipe the list up first and keep the assertion on the context action.
@@ -109,9 +106,6 @@ Every count is asserted on either store shape. On iOS 27.0.1 a non-empty store r
 
 Preparation, once per install: pair the iPhone for development, install the Debug app (running the class does this), then enable KeeForge under Settings > General > AutoFill & Passwords. To check, launch with `-autofill-store-inspector` and read `autofill-inspector.enabled-state`. Run it with `-destination 'platform=iOS,name=<device>'` and `-parallel-testing-enabled NO`.
 
-- Its two fixtures have disjoint domains and usernames, because the system store can dedup identities that share `(service, user)` across databases regardless of `recordIdentifier`. With overlap the union count is not deterministic.
-- The first launch seeds with `-ui-testing`; every later launch in the test omits it so the registry UUIDs and per-database flags survive. Those launches lose the `-ui-testing` guards, so each passes argument-domain overrides instead; one turns off Face ID auto-unlock, because a database unlocked earlier in the test would otherwise reopen behind a Face ID prompt XCUITest cannot answer.
-- Store writes are fire-and-forget, so the test pauses briefly before terminating the app. That is the one deliberate sleep; every assertion still polls the inspector.
 - An explicitly disabled provider skips. A missing inspector state or any other enumeration error fails; an unreadable store is never read as zero.
 - A release result needs all three methods passed with zero skips on the device. A simulator skip is a blocked check, not coverage. A pass on an unreadable store covers counts, not per-database attribution. Do not work around it with private API.
 - Still manual: QuickType and Safari filling, the extension's own flows, suggestion cleanup after entry deletion or database removal, and republish when re-enabling the open database.
@@ -142,7 +136,5 @@ Extend a base class instead of repeating launch or unlock code, and promote a re
 
 - `KeeForgeUITestCase`: launch, fixtures, unlock, search, the root's tiles, Database Details, scrolling, typing. Start a test with `unlockSuccessfully()`.
 - `UnlockedDatabaseUITestCase` for browse and detail (`openEntry(named:inGroup:)`, `searchResult(named:)`); `EntryEditUITestCase` for create, edit, delete, and context menus.
-- `EntryEditSmokeUITests.testAddedURLIsSavedAndShownOnTheEntry` exercises a second URL added in the editor and its detail presentation without duplicate custom-field text.
-- `UnlockedDatabaseBrowseAndDetailUITests` checks that compact entry detail offers `lock.button` beside Edit and that it locks. `TagBrowserUITests` locks from a tagged entry reached through the tag browser.
-- `EntrySelectionMoveUITests` covers selecting two group entries, Cancel, and moving through the shared picker. Cross-group, search, and tag selection use the same session state and need separate UI coverage.
+- Moving entries selected across groups, in search, or by tag has no UI case; `EntrySelectionMoveUITests` covers one group only.
 - Area bases: `DatabaseCreationUITestCase`, `SaveConflictMergeUITestCase`, `AppSettingsUITestCase`, `TOTPEnrollmentUITestCase`, `CloudSyncBaseUITests`, `WebDAVSyncBaseUITests`.
