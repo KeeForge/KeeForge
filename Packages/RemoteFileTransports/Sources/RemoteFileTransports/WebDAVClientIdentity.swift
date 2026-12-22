@@ -42,8 +42,8 @@ public struct WebDAVClientIdentity: @unchecked Sendable {
               CFGetTypeID(value as CFTypeRef) == SecIdentityGetTypeID() else {
             throw .noIdentity
         }
-        // Checked above; `as?` always succeeds for a Core Foundation type.
-        let identity = value as! SecIdentity
+        // Checked above; Swift has no failable cast to a Core Foundation type.
+        let identity = unsafeDowncast(value as AnyObject, to: SecIdentity.self)
         var leaf: SecCertificate?
         guard SecIdentityCopyCertificate(identity, &leaf) == errSecSuccess, let leaf else {
             throw .noIdentity

@@ -901,18 +901,24 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertFalse(DatabaseListStore.databases.contains { $0.id == reference.id })
     }
 
+    /// False where the test host has no usable Keychain: no entitlement for the access group, or
+    /// an authorization failure, which a development-signed Mac host gets from macOS 27.3.
+    private func storeCompositeKeyIfKeychainAllows(for databaseID: UUID) throws -> Bool {
+        do {
+            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: databaseID)
+            return true
+        } catch KeychainService.KeychainError.storeFailed(let status)
+            where [errSecMissingEntitlement, errSecAuthFailed].contains(status) {
+            return false
+        }
+    }
+
     func testRemovalRegistryFailureRetainsDataAndSameIDRetryCompletes() async throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
         let cache = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
         let cached = try Data(contentsOf: cache)
-        let hasKeychain: Bool
-        do {
-            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: reference.id)
-            hasKeychain = true
-        } catch KeychainService.KeychainError.storeFailed(let status) where status == -34018 {
-            hasKeychain = false
-        }
+        let hasKeychain = try storeCompositeKeyIfKeychainAllows(for: reference.id)
         defer { KeychainService.deleteCompositeKey(for: reference.id) }
         let noRemoval = expectation(description: "No identity removal before registry publication")
         noRemoval.isInverted = true
@@ -947,13 +953,7 @@ final class PendingLocalSaveTests: XCTestCase {
         let reference = try DatabaseListStore.add(url: url)
         let cache = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
         let bytes = try Data(contentsOf: cache)
-        let hasKeychain: Bool
-        do {
-            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: reference.id)
-            hasKeychain = true
-        } catch KeychainService.KeychainError.storeFailed(let status) where status == -34018 {
-            hasKeychain = false
-        }
+        let hasKeychain = try storeCompositeKeyIfKeychainAllows(for: reference.id)
         defer { KeychainService.deleteCompositeKey(for: reference.id); try? FileManager.default.removeItem(at: cache) }
         let noRemoval = expectation(description: "No identity removal after unconfirmed registry publication")
         noRemoval.isInverted = true

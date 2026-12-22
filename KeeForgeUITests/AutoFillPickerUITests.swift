@@ -73,7 +73,8 @@ final class AutoFillPickerUITests: XCTestCase {
     }
 
     func testSearchMatchingNoPossibleMatchDropsTheirHeading() {
-        let heading = app.staticTexts["Possible matches"]
+        // iOS 18 uppercases section headers.
+        let heading = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Possible matches")).firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 10), "The harness lists a possible match before searching")
 
         search(for: "Bank")
