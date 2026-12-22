@@ -8,7 +8,8 @@ touch "$host"
 chmod +x "$host"
 die() { echo "error: $*" >&2; exit 1; }
 # Load the production functions without running the artifact CLI.
-source <(sed -n '/^bundle_hardening() {/,/^codesign --verify --deep/p' "${SCRIPT_DIR}/verify_mac_artifact.sh" | sed '$d')
+# Not `source <(...)`: the bash 3.2 that macOS ships reads nothing from it.
+eval "$(sed -n '/^bundle_hardening() {/,/^codesign --verify --deep/p' "${SCRIPT_DIR}/verify_mac_artifact.sh" | sed '$d')"
 app="${TMP_DIR}/KeeForge.app"
 mkdir "$app"
 codesign() {
