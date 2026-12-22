@@ -17,6 +17,8 @@
 - "Did this field survive a save" checks go in the shared comparators (`assertTreesEqual` and friends in `KDBXTreeAssertions.swift`) so the XML, container, and saver suites gain them together. Do not add a per-suite copy.
 - Compare a file URL a bookmark or store resolved with `XCTAssertEqualFilePaths`, never `.path` equality. A resolved bookmark reports `/private/var/...` and the temporary directory `/var`; a raw comparison passes sandboxed and fails on the unsandboxed build CI signs.
 
+- Failure diagnostics cover only the current test action: phase, typed cause, `NSError` and underlying domain and code, metadata equality. They never print or keep passwords, keys, bookmark data, ciphertext, decrypted content, or paths from an error's `userInfo`. Capture them before session cleanup; they never authorize IO or replace an effect assertion.
+
 ### Process-wide state
 
 - A suite that installs `CredentialIdentityStoreManager.storeProviderOverride` or an observer calls `resetCredentialIdentityStoreState()` in `setUp` and `tearDown`. It drains pending mutations before and after clearing the seams; a leaked fire-and-forget task otherwise lands in the next test.
@@ -35,7 +37,3 @@
 
 - [../AGENTS.md](../AGENTS.md): layering, the compatibility matrix, platform rules
 - [../../TestFixtures/README.md](../../TestFixtures/README.md): bundled databases, passwords, key files
-
-- The password-only rekey compatibility artifact runs through the production local saver, records only the installed ciphertext, rejects its old key and checks the full semantic/binary-pool snapshot under the new key. Artifact collection must not encrypt the scenario again.
-
-- Failure breadcrumbs belong to the current test operation and snapshot phase, typed cause and NSError/underlying domain-code before session cleanup. They never retain or print passwords, bookmark data, ciphertext, decrypted content or error userInfo paths, and they do not authorize IO or replace effect assertions.

@@ -23,10 +23,15 @@
 
 ## Generation-time validators
 
-`project.yml` runs both as XcodeGen's `postGenCommand`, so they run on every `xcodegen generate`, locally and in CI.
+`project.yml` runs these as XcodeGen's `postGenCommand`, so they run on every `xcodegen generate`, locally and in CI.
 
-- `validate_architecture.py` rejects a SwiftUI import under `KeeForge/ViewModels/`, a direct `SettingsService` preference write in `SettingsView.swift`, and any reference to cloud-upload machinery (the upload queue, drainer, cloud saver or sync coordinator, live uploads, a cloud provider, or adding a cloud database) in `KDBXCompatibilityTests.swift`, which keeps the compatibility gate about the KDBX format (`../KeeForgeTests/AGENTS.md`, Compatibility matrix). It is a narrow regression guard, not a review of workflow ownership.
+- `validate_architecture.py` rejects a SwiftUI or AppKit import under `KeeForge/ViewModels/`, `ObservableObject`, `@Published`, `NavigationView` and force unwraps in app code, shared AutoFill allow-lists in `project.yml` that differ between iOS and Mac, a direct `SettingsService` preference write in `SettingsView.swift`, and any reference to cloud-upload machinery (the upload queue, drainer, cloud saver or sync coordinator, live uploads, a cloud provider, or adding a cloud database) in `KDBXCompatibilityTests.swift`, which keeps the compatibility gate about the KDBX format (`../KeeForgeTests/AGENTS.md`, Compatibility matrix). It is a narrow regression guard, not a review of workflow ownership.
 - `validate_cloud_test_schemes.py` enforces the partition below.
+- `xcodegen generate` also runs `../scripts/release-tour/tour.py check`, which compares the release tour's checklist with its tests. The tour's own targets and schemes stay out of every `KeeForgeCloud*` scheme.
+
+## Fast repository checks
+
+`check.sh` runs every check that needs no Xcode build, in parallel: the validators above, `validate_agent_docs.py` (only links after "See also" in an `AGENTS.md`), string catalog order, plists, DCO sign-off on commits not yet on `origin/main`, the offline script tests, the extension's Node tests, and `actionlint` when installed. The `repo-checks` job runs the same script. Keep it under 30 seconds so it stays usable before every push; put slower checks in CI only.
 
 ## RC test partition
 

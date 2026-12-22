@@ -1,6 +1,6 @@
 # TOTP Views
 
-**Scope:** TOTP enrollment surfaces: the QR scanner sheet (iOS only) and the destination picker for an incoming `otpauth://` URL. The editor's verification-code rows are in `../Entry/EntryEditView.swift` (iOS) and `../Entry/Mac/MacEntryEditorView.swift` (Mac). Folder-wide UI rules are in `../AGENTS.md`.
+**Scope:** TOTP enrollment surfaces: the QR scanner sheet (iOS only) and the destination picker for an incoming `otpauth://` URL. The editor's verification-code rows are in `../Entry/`. Folder-wide UI rules are in `../AGENTS.md`.
 
 ## Ownership
 
@@ -10,7 +10,7 @@
 
 ## Invariants
 
-- On iOS saving or deleting in the editor finishes the enrollment; cancelling returns to the destination list, so a wrong pick does not destroy the incoming code. This is why `EntryEditView.Completion` distinguishes `.cancelled`. On Mac cancelling the inline editor discards the code. While that window already has an editor open, the picks are disabled with a note, so its unsaved work is never replaced.
+- On iOS saving or deleting in the editor finishes the enrollment; cancelling returns to the destination list, so a wrong pick does not destroy the incoming code. This is why `EntryEditCompletion` distinguishes `.cancelled`. On Mac cancelling the inline editor presents the destinations again unless the link has expired. While that window already has an editor open, the picks are disabled with a note, so its unsaved work is never replaced.
 - The picker's search is its own local text in `TOTPEnrollmentViewModel`, never the session's global `searchText`.
 - The replace confirmation is anchored to the stack content, not a row: rows are filtered away under search and would take the dialog host with them.
 - `TOTPQRScannerSheet.swift` is wholly `#if os(iOS)`; VisionKit's scanner does not exist on macOS, where the scan affordance is hidden.
@@ -19,7 +19,6 @@
 
 ## Tests
 
-- `TOTPEnrollmentViewModelTests`, `OTPAuthURITests`.
 - `TOTPEnrollmentDeepLinkUITests` drives the destination sheet through the launched-with-URL path only. A link arriving while a session is already unlocked, and system default-app routing, are manual device checks.
 - XCUITest cannot drive the camera; the scanner sheet has no UI coverage.
 

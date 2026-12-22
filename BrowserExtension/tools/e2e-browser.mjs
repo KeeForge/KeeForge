@@ -5,31 +5,16 @@
 // The native-host manifest goes only into the temporary profile's NativeMessagingHosts folder. The login page is
 // test/pages/inline.html served over HTTPS as https://<domain> (default alpha.example.com, the fixture entry's site):
 // Chrome maps that name to a loopback port and trusts only this run's throwaway certificate.
-// Passwords never leave the driver: `fields` reports a password input's length and SHA-256.
 // Exit codes: 0 after "quit" or stdin end, 2 bad arguments or host not executable.
-import { spawn } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createServer as createHttpsServer } from 'node:https';
-import { createInterface } from 'node:readline';
-import { createHash } from 'node:crypto';
-import { tmpdir, userInfo } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { root, sleep, findBrowser, localFs, makeCertificate, pagesHandler, listen, chromeArgs, startChrome, pageTools } from './chrome-cdp.mjs';
+import { option, account, browserEnvironment, hostArgument, emit, note, need, settle, browserMissing, MENU_SNAPSHOT, menuReport, rowPosition, rowSelector,
+  PAIRING_CODE, PAIRING_STATE, PAGE_INPUTS, CLEAR_INPUTS, fieldReport, waitForMenu, probeHost, serveCommands } from './e2e-driver.mjs';
 
-const args = process.argv.slice(2);
-const option = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
-const hostPath = option('--host'), domain = option('--domain') ?? 'alpha.example.com';
-if (!hostPath) { process.stderr.write('usage: e2e-browser.mjs --host <path> [--browser <path>] [--domain <name>]\n'); process.exit(2); }
-try { accessSync(hostPath, constants.X_OK); } catch { process.stderr.write(`host not executable: ${hostPath}\n`); process.exit(2); }
-
-const emit = object => process.stdout.write(JSON.stringify(object) + '\n');
-const account = userInfo();
-// Only what a browser started from the Dock would pass on to the host it launches.
-const browserEnvironment = {
-  PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: account.homedir, USER: account.username, LOGNAME: account.username,
-  SHELL: account.shell ?? '/bin/zsh', LANG: process.env.LANG ?? 'en_US.UTF-8'
-};
+const hostPath = hostArgument('e2e-browser.mjs'), domain = option('--domain') ?? 'alpha.example.com';
 const discovery = findBrowser({ explicit: option('--browser') || process.env.KEEFORGE_E2E_BROWSER, home: account.homedir, fs: localFs });
 emit({ event: 'driver-ready', parentSandboxed: 'APP_SANDBOX_CONTAINER_ID' in process.env, browser: discovery.browser, searched: discovery.searched });
 
@@ -38,7 +23,7 @@ const origin = `https://${domain}`;
 let profile, server, chrome, tools, page, menu, pair, worker, extension;
 
 async function start() {
-  if (!discovery.browser) throw Object.assign(Error(`browser-missing: no Chromium-family browser; searched ${discovery.searched.join(', ')}`), { code: 'browser-missing' });
+  if (!discovery.browser) throw browserMissing('Chromium-family browser', discovery.searched);
   profile = await mkdtemp(join(tmpdir(), 'keeforge-e2e-browser-'));
   const tls = await makeCertificate(profile, [domain]);
   server = createHttpsServer(tls, pagesHandler);
@@ -61,13 +46,12 @@ async function start() {
 }
 
 const targets = async () => (await chrome.send('Target.getTargets')).targetInfos;
-const need = (value, what) => { if (!value) throw Error(`${what} first`); return value; };
 const message = key => tools.evaluate(worker, `chrome.i18n.getMessage(${JSON.stringify(key)})`);
 
-async function openLogin() {
+async function openLogin({ page: name = 'inline.html' }) {
   if (page) await chrome.send('Target.closeTarget', { targetId: page.targetId }).catch(() => {});
   menu = null;
-  page = await tools.tab(`${origin}/inline.html`);
+  page = await tools.tab(`${origin}/${name}`);
   const facts = await tools.evaluate(page.session, `({ url: location.href, origin: location.origin, secure: isSecureContext })`);
   const buttons = await tools.waitFor(async () => (await tools.visibleButtons(page.session)).length || 0, 'key buttons');
   return { ...facts, buttons };
@@ -85,31 +69,11 @@ async function clickKey({ field }) {
   return { opened: true, field };
 }
 
-const GLYPH_STATES = { lock: 'locked', link: 'unpaired', power: 'app-unavailable', key: 'empty', alert: 'error', page: 'error' };
 async function menuState() {
   if (!(await menuOpen())) return { open: false };
-  const raw = await tools.evaluate(menu.session, `(() => {
-    const icon = document.querySelector('#state-icon').className, stateHidden = document.querySelector('#state').hidden;
-    const rows = [...document.querySelectorAll('.kf-row')].map(row => ({ title: row.querySelector('.kf-title')?.textContent ?? '', username: row.querySelector('.kf-username')?.textContent ?? '', code: !!row.querySelector('.kf-code') }));
-    return { icon, stateHidden, rows, status: document.querySelector('#status').textContent, site: document.querySelector('#site').textContent,
-      actions: [...document.querySelectorAll('#content > button')].map(b => b.textContent) };
-  })()`);
-  const glyph = raw.icon.match(/glyph-(\w+)/)?.[1];
-  const state = raw.rows.length && raw.stateHidden ? 'logins' : raw.icon.includes('kf-waiting') ? 'loading' : GLYPH_STATES[glyph] ?? 'unknown';
-  return { open: true, state, status: raw.status, site: raw.site, rows: raw.rows, actions: raw.actions };
+  return menuReport(await tools.evaluate(menu.session, MENU_SNAPSHOT));
 }
-
-async function waitMenu({ state, title, timeout = 15 }) {
-  let last;
-  for (const deadline = Date.now() + timeout * 1000; Date.now() < deadline; await sleep(200)) {
-    last = await menuState();
-    if (last.state === state && (!title || last.rows.some(row => row.title === title))) return last;
-  }
-  throw Error(`menu not ${state}${title ? ` with ${title}` : ''} within ${timeout} s: ${JSON.stringify(last)}`);
-}
-
-// A menu click within 300 ms of the menu becoming visible or re-rendering is refused by design, so let it settle.
-const settle = () => sleep(1200);
+const waitMenu = wanted => waitForMenu(menuState, wanted);
 
 async function menuPair() {
   need(menu, 'clickKey');
@@ -119,7 +83,7 @@ async function menuPair() {
   const clicks = await tools.menuAct(page, menu.session, '#content .kf-primary', pairPage, 'Pair', note);
   pair = { targetId: (await pairPage()).targetId };
   pair.session = await tools.attach(pair.targetId);
-  const shown = await tools.waitFor(() => tools.evaluate(pair.session, `(() => { const code = document.querySelector('#code').textContent; return /^\\d{3} \\d{3}$/.test(code) && { code, browser: document.querySelector('#browser').textContent }; })()`), 'pairing code', 200);
+  const shown = await tools.waitFor(() => tools.evaluate(pair.session, PAIRING_CODE), 'pairing code', 200);
   // The pairing tab took the foreground; the menu keeps polling only while its page is visible.
   await chrome.send('Target.activateTarget', { targetId: page.targetId });
   return { code: shown.code.replace(' ', ''), browserLabel: shown.browser, clicks };
@@ -129,7 +93,7 @@ async function waitPaired({ timeout = 30 }) {
   const paired = await message('paired');
   let last;
   for (const deadline = Date.now() + timeout * 1000; Date.now() < deadline; await sleep(250)) {
-    last = await tools.evaluate(need(pair, 'menuPair').session, `({ status: document.querySelector('#status').textContent, icon: document.querySelector('#state-icon').className, open: !document.querySelector('#open').hidden })`);
+    last = await tools.evaluate(need(pair, 'menuPair').session, PAIRING_STATE);
     if (last.status === paired && last.icon.includes('glyph-check')) {
       await chrome.send('Target.closeTarget', { targetId: pair.targetId }).catch(() => {});
       pair = null;
@@ -152,12 +116,9 @@ async function menuUnlock() {
 async function menuFill({ title }) {
   const state = await waitMenu({ state: 'logins', title });
   await settle();
-  // Rows are grouped into lists; address the row by its list and position.
-  const where = await tools.evaluate(menu.session, `(() => { const lists = [...document.querySelectorAll('#content > ul')];
-    for (const [l, list] of lists.entries()) { const r = [...list.children].findIndex(row => row.querySelector('.kf-title')?.textContent === ${JSON.stringify(title)}); if (r >= 0) return [l + 1, r + 1]; }
-    return null; })()`);
+  const where = await tools.evaluate(menu.session, rowPosition(title));
   if (!where) throw Error(`no row ${title}: ${JSON.stringify(state.rows)}`);
-  const selector = `#content > ul:nth-of-type(${where[0]}) > li:nth-child(${where[1]}) .login`;
+  const selector = rowSelector(where);
   const before = JSON.stringify(await tools.values(page.session));
   const clicks = await tools.menuAct(page, menu.session, selector, async () => JSON.stringify(await tools.values(page.session)) !== before, `fill ${title}`, note);
   await tools.waitFor(async () => !(await menuOpen()), 'menu closes after the fill');
@@ -165,14 +126,58 @@ async function menuFill({ title }) {
   return { filled: true, clicks };
 }
 
-const digest = value => createHash('sha256').update(value).digest('hex');
-async function fields() {
-  const inputs = await tools.evaluate(need(page, 'openLogin').session, `[...document.querySelectorAll('input')].map(i => ({ id: i.id, type: i.type, value: i.value }))`);
-  return { fields: Object.fromEntries(inputs.map(({ id, type, value }) => [id, type === 'password' ? { type, length: value.length, sha256: digest(value) } : { type, value }])) };
+async function keyboardOpen({ field }) {
+  need(page, 'openLogin');
+  if (await menuOpen()) await closeMenu();
+  const before = new Set((await tools.menus()).map(t => t.targetId));
+  const isNew = target => !before.has(target.targetId);
+  await focusField(field);
+  await sleep(500);
+  const openedByClick = (await tools.menus()).some(isNew);
+  const focused = await tools.evaluate(page.session, `document.activeElement?.id ?? ''`);
+  for (const type of ['rawKeyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 1 }, page.session);
+  const target = await tools.waitFor(async () => (await tools.menus()).find(isNew), 'menu for Option-Down');
+  menu = { session: await tools.attach(target.targetId), targetId: target.targetId, field };
+  return { opened: true, field, focused, openedByClick };
 }
 
+async function menuSuggest() {
+  need(menu, 'clickKey');
+  await waitMenu({ suggest: true });
+  await settle();
+  const before = JSON.stringify(await tools.values(page.session));
+  const clicks = await tools.menuAct(page, menu.session, '.kf-suggest', async () => JSON.stringify(await tools.values(page.session)) !== before, 'suggest a password', note);
+  await tools.waitFor(async () => !(await menuOpen()), 'menu closes after the suggestion');
+  menu = null;
+  return { suggested: true, clicks };
+}
+
+// A click near the leading edge, clear of the key button.
+async function focusField(field) {
+  const r = await tools.rect(need(page, 'openLogin').session, '#' + field);
+  await tools.click(page.session, r.left + 30, (r.top + r.bottom) / 2);
+}
+
+async function typeInto({ field, text }) {
+  await focusField(field);
+  for (const key of text) {
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key }, page.session);
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key }, page.session);
+  }
+  return { typed: text.length };
+}
+
+async function clickButton({ button, waitPath, timeout = 10 }) {
+  const r = await tools.rect(need(page, 'openLogin').session, '#' + button);
+  await tools.click(page.session, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+  if (waitPath) await tools.waitFor(async () => (await tools.evaluate(page.session, 'location.pathname')) === waitPath, 'navigation to ' + waitPath, timeout * 10);
+  return { url: await tools.evaluate(page.session, 'location.href') };
+}
+
+const fields = async () => fieldReport(await tools.evaluate(need(page, 'openLogin').session, PAGE_INPUTS));
+
 async function clearFields() {
-  await tools.evaluate(need(page, 'openLogin').session, `document.querySelectorAll('input').forEach(i => { i.value = ''; })`);
+  await tools.evaluate(need(page, 'openLogin').session, CLEAR_INPUTS);
   return fields();
 }
 
@@ -204,8 +209,6 @@ async function screenshot({ name }) {
   return { name, png: data };
 }
 
-function note(text) { emit({ event: 'note', text: text.trim() }); }
-
 async function quit() {
   try { await chrome?.stop(); } catch {}
   server?.close();
@@ -213,47 +216,6 @@ async function quit() {
   chrome = server = profile = null;
 }
 
-// A host started the way the browser starts it, before any browser runs: proves the host and app answer.
-async function probeHost({ timeout = 10 }) {
-  const started = performance.now();
-  const child = spawn(hostPath, [`chrome-extension://${EXTENSION_ID}/`], { stdio: ['pipe', 'pipe', 'pipe'], env: browserEnvironment });
-  const body = Buffer.from(JSON.stringify({ cmd: 'connect', v: 1, t: 'host' })), header = Buffer.alloc(4);
-  header.writeUInt32LE(body.length);
-  child.stdin.on('error', () => {});
-  child.stdin.write(Buffer.concat([header, body]));
-  try {
-    return await new Promise((resolve, reject) => {
-      let input = Buffer.alloc(0);
-      const timer = setTimeout(() => reject(Error(`host-silent: no reply within ${timeout} s`)), timeout * 1000);
-      child.stdout.on('data', chunk => {
-        input = Buffer.concat([input, chunk]);
-        if (input.length >= 4 && input.length >= 4 + input.readUInt32LE(0)) {
-          clearTimeout(timer);
-          resolve({ frame: JSON.parse(input.subarray(4, 4 + input.readUInt32LE(0))), ms: Math.round(performance.now() - started) });
-        }
-      });
-      child.on('exit', code => { clearTimeout(timer); reject(Error(`host exited (${code}) before replying`)); });
-    });
-  } finally { child.stdin.end(); setTimeout(() => child.kill(), 1000); }
-}
-
-const commands = { start, probeHost, openLogin, clickKey, menuState, waitMenu, menuPair, waitPaired, menuUnlock, menuFill, fields, clearFields, closeMenu, popup, screenshot, quit };
-const finish = async () => { await quit(); process.exit(0); };
-let queue = Promise.resolve();
-const lines = createInterface({ input: process.stdin });
-lines.on('line', line => {
-  let command;
-  try { command = JSON.parse(line); } catch { emit({ error: 'bad-command' }); return; }
-  queue = queue.then(async () => {
-    if (command.cmd === 'quit') { await quit(); emit({ id: command.id, done: true, result: { quit: true } }); process.exit(0); }
-    const run = commands[command.cmd];
-    try {
-      if (!run) throw Error(`unknown command ${command.cmd}`);
-      emit({ id: command.id, done: true, result: await run(command) });
-    } catch (error) {
-      emit({ id: command.id, done: false, error: error?.code ?? 'failed', message: error?.message ?? String(error), ...(chrome ? { browserStderr: chrome.stderr().slice(-2000) } : {}) });
-    }
-  });
-});
-lines.on('close', () => { queue = queue.then(finish); });
-for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, finish);
+const probe = command => probeHost(hostPath, [`chrome-extension://${EXTENSION_ID}/`], command);
+serveCommands({ start, probeHost: probe, openLogin, clickKey, keyboardOpen, menuState, waitMenu, menuPair, waitPaired, menuUnlock, menuFill, menuSuggest,
+  fields, clearFields, typeInto, clickButton, closeMenu, popup, screenshot }, quit, () => chrome?.stderr());
