@@ -254,7 +254,8 @@ final class MacWorkspaceAlerts {
             alert.informativeText = session.mergeFailure?.message ?? ""
             addButton(String(localized: "OK"), identifier: "merge-failure.ok", to: alert)
         case .pendingUploadMergeFailure:
-            alert.messageText = String(localized: "Couldn't Merge Changes")
+            alert.messageText = session.pendingUploadMergeFailure == .localSourceRecovery
+                ? String(localized: "Local Save Recovery") : String(localized: "Couldn't Merge Changes")
             alert.informativeText = session.pendingUploadMergeFailure?.message ?? ""
             addButton(String(localized: "OK"), identifier: "pending-upload-merge.failure-ok", to: alert)
         case .mergeSummary:

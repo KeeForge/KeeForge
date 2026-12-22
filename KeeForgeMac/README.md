@@ -155,7 +155,8 @@ Key… opens Database Settings on Security with the master-key sheet on top. Bac
 through the encrypted-copy exporter at `exportDatabaseCopy`. `MacDatabaseRootView`
 keeps enrollment and its biometric observer mounted across lock/unlock. This
 embedding avoids replacing the window's presentation hierarchy; no content swap
-orders the window or assigns first responder.
+orders the window or assigns first responder, except that an unlock's new toolbar
+puts focus in its search field once (see the toolbar section).
 
 The split's sidebar and entries items are AppKit controllers
 (`MacSidebarViewController`, `MacEntryListViewController`); the detail item hosts
@@ -303,7 +304,10 @@ menu form for the overflow menu. Enablement comes from `DatabaseCommands` and
 `MacDatabaseStatus`, and the whole bar is disabled while saving.
 
 Edit ▸ Find (`findEntry:`) calls `MacWorkspaceToolbar.focusSearch()`, which begins
-the search item's interaction.
+the search item's interaction. Each unlock builds a new toolbar whose search field
+(`MacToolbarSearchField`) takes keyboard focus once, when AppKit first puts it in
+the window, through `MacInitialFocus`; a focus change after that wins, and the
+window is never made key for it.
 
 ## SSH Agent
 

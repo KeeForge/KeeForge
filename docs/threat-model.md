@@ -46,7 +46,7 @@ flowchart LR
     Keys -->|Authenticated saved key| Extension
     Keys -->|Provider credentials| App
     App -->|Suggestion metadata| OS
-    App <-->|Credential exchange: item and passkey import, passkey export| OS
+    App <-->|Credential exchange: item and passkey import and export| OS
     Extension <-->|Credential and passkey requests| OS
     Client <-->|Requesting context and released credential| OS
     App -->|Intentional plaintext disclosure| Outputs

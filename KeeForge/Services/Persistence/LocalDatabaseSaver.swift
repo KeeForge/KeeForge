@@ -1124,7 +1124,7 @@ enum LocalDatabaseSaver {
     }
 
     private static func canonicalPath(of url: URL) -> String {
-        url.standardizedFileURL.resolvingSymlinksInPath().path
+        resolvingSymlinks(url).path
     }
 
     static func backupFilename(for date: Date) -> String {

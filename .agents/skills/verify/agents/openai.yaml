@@ -1,0 +1,4 @@
+interface:
+  display_name: "Verify KeeForge Change"
+  short_description: "Check that a change works before calling it done"
+  default_prompt: "Use $verify to check the current KeeForge change and report the evidence."

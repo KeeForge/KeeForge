@@ -53,9 +53,7 @@ final class AppGroupIsolationTests: XCTestCase {
 
     func testEveryGroupContainerWriterResolvesInsideTheRedirectedContainer() throws {
         func normalizedComponents(of url: URL) -> [String] {
-            let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-            let normalized = path.hasPrefix("/private/var/") ? String(path.dropFirst("/private".count)) : path
-            return URL(fileURLWithPath: normalized).pathComponents
+            resolvingSymlinks(url).pathComponents
         }
 
         let container = normalizedComponents(of: AppGroupContainer.url)
