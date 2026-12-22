@@ -97,10 +97,12 @@ enum CredentialExport {
             }
         }
 
-        // A passkey entry's user name and website are its passkey's; they make a login only with a password.
-        let hasLogin = passkey == nil
-            ? [entry.username, password].contains { $0.isEmpty == false } || item.urls.isEmpty == false
-            : password.isEmpty == false
+        // A passkey entry's website, and a user name equal to its passkey's, travel with the passkey.
+        let hasLogin = if let passkey {
+            password.isEmpty == false || (entry.username.isEmpty == false && entry.username != passkey.userName)
+        } else {
+            [entry.username, password].contains { $0.isEmpty == false } || item.urls.isEmpty == false
+        }
         if hasLogin {
             item.logins = [.init(userName: entry.username, password: password)]
         }

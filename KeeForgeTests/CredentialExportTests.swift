@@ -84,6 +84,19 @@ final class CredentialExportTests: XCTestCase {
                       "no second entry for the passkey's own user name and website")
     }
 
+    func testAPasskeyEntryKeepsItsOwnUserNameWithoutAPassword() throws {
+        var draft = try XCTUnwrap(PasskeyImport.preview(of: batch([makePasskey()]), existing: []).items.first?.draft)
+        draft.username = "ada"
+        let entry = try XCTUnwrap(makeEntries(drafts: [draft]).first)
+
+        let exported = try XCTUnwrap(CredentialExport.payload(from: [entry], scope: .everything, sessionKey: sessionKey)
+            .entries.first)
+
+        XCTAssertEqual(exported.passkey?.userName, "alice@example.com")
+        XCTAssertEqual(exported.item.logins, [.init(userName: "ada", password: "")])
+        XCTAssertEqual(ItemImport.preview(of: try throughTheSystemTypes([exported]).items).items.map(\.draft.username), ["ada"])
+    }
+
     // MARK: - What is left out
 
     func testEntriesWithAFieldReferenceAreSkippedAndCounted() throws {
