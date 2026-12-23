@@ -81,6 +81,10 @@ try {
     const open = await clickKey('u'), r = await rectOf('#u');
     check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests`, open && await ours(r.left + 20, r.bottom + 9) && !(await ours(r.left + 20, r.bottom + 4)));
   }
+  await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-boxed.html`, wait: 'complete' });
+  await sleep(1500);
+  const boxOpen = await clickKey('u'), drawn = await rectOf('#ub');
+  check('the menu lines up with the drawn box around a bare input', boxOpen && await ours(drawn.left + 3, drawn.bottom + 20) && !(await ours(drawn.left + 20, drawn.bottom + 4)));
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-reveal.html#inset`, wait: 'complete' });
   await sleep(1500);
   const site = await rectOf('#reveal');

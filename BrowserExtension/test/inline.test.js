@@ -297,6 +297,30 @@ test('a field that focus sets moving gets its menu once it is still, and the men
   at(page, 31); page.frames(); assert.deepEqual([frame.isConnected, frame.style.top], [true, '76px'], 'one pixel is tolerated and not followed');
   at(page, 31.5); page.frames(); assert.equal(frame.isConnected, false, 'more than a pixel closes');
 });
+test('the menu is placed from the drawn box around a bare input, or from the input itself', async () => {
+  const border = Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].flatMap(side => [[`border${side}Width`, '1px'], [`border${side}Color`, 'rgb(0, 0, 0)']]));
+  const clear = { boxShadow: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' };
+  // [inset left, top, right, bottom] of the input in its box; the first six are measured on real sites.
+  for (const [label, inset, { box = border, input = {}, other = false, form = false } = {}, expected] of [
+    ['Instagram', [15, 11, 15, 11], {}, true], ['Reddit password', [16, 18, 48, 18], { box: { backgroundColor: 'rgb(20, 30, 0)' } }, true], ['X, label inside', [10, 32, 10, 10], {}, true],
+    ['Walmart', [17, 17, 17, 17], {}, true], ['Roblox password', [13, 10, 43, 10], {}, true], ['Chase password', [0, 0, 65.5, 4], {}, true],
+    ['nothing drawn', [15, 11, 15, 11], { box: {} }, false], ['input draws its own border', [15, 11, 15, 11], { input: border }, false],
+    ['two fields', [15, 11, 15, 11], { other: true }, false], ['a form', [15, 11, 15, 11], { form: true }, false], ['a card', [30, 60, 30, 60], {}, false], ['wider than a field box', [15, 11, 200, 11], {}, false]
+  ]) {
+    let r;
+    const { frame, page } = await openContentMenu({ prepare: page => {
+      class Form extends page.Node {} page.context.HTMLFormElement = Form;
+      const wrapper = new (form ? Form : page.Node)('div'), [left, top, right, bottom] = inset;
+      page.input.rect = { left: 210, top: 130, right: 450, bottom: 150, width: 240, height: 20 };
+      r = { left: 210 - left, top: 130 - top, right: 450 + right, bottom: 150 + bottom }; r.width = r.right - r.left; r.height = r.bottom - r.top;
+      wrapper.rect = r; wrapper.querySelectorAll = () => other ? [page.input, {}] : [page.input];
+      page.input.parentElement = wrapper;
+      page.styles.set(page.input, { ...clear, ...input }); page.styles.set(wrapper, { ...clear, ...box });
+    } });
+    const from = expected ? r : page.input.rect;
+    assert.deepEqual([frame.isConnected, frame.style.left, frame.style.top], [true, from.left + 'px', from.bottom + 6 + 'px'], label);
+  }
+});
 test('only the keyboard moves focus into the menu', async () => {
   const pressed = await openContentMenu({ placed: false });
   const mousedown = { prevented: 0, preventDefault() { this.prevented++; } };

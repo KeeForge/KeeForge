@@ -254,7 +254,25 @@ function settle() {
   menu.limit ??= now + REST.limitMs;
   if (!rest || moved(current, rest.box, 0)) menu.rest = { box: current, since: now, frames: 0 };
   else ++rest.frames;
-  if ((menu.rest.frames >= REST.frames && now - menu.rest.since >= REST.ms) || now >= menu.limit) place(menu.field.getBoundingClientRect());
+  if ((menu.rest.frames >= REST.frames && now - menu.rest.since >= REST.ms) || now >= menu.limit) place(drawnBox(menu.field));
+}
+// The field as drawn: many sites put a bare input inside a wrapper that has the border or background. Only the nearest drawn
+// ancestor counts, and only while it is little larger than the input and holds no other field; otherwise the input itself.
+const DRAWN = { side: 72, edge: 36, height: 80 };
+function drawnBox(field) {
+  const r = field.getBoundingClientRect();
+  const painted = colour => !/^transparent$|^rgba\(.*, 0\)$|\/ 0\)$/.test(colour);
+  const outlined = style => style.boxShadow !== 'none' || ['Top', 'Right', 'Bottom', 'Left'].some(side => parseFloat(style[`border${side}Width`]) > 0 && painted(style[`border${side}Color`]));
+  if (outlined(getComputedStyle(field))) return r;
+  for (let node = flatParent(field); node && node !== document.body && !(node instanceof HTMLFormElement); node = flatParent(node)) {
+    const b = node.getBoundingClientRect(), style = getComputedStyle(node);
+    if (style.display === 'contents') continue;
+    const sides = [r.left - b.left, b.right - r.right], edges = [r.top - b.top, b.bottom - r.bottom];
+    if (Math.min(...sides, ...edges) < -1 || Math.max(...sides) > DRAWN.side || Math.max(...edges) > DRAWN.edge || b.height > Math.max(DRAWN.height, r.height)) break;
+    if ([...node.querySelectorAll('input:not([type=hidden]),select,textarea')].some(other => other !== field)) break;
+    if (outlined(style) || painted(style.backgroundColor)) return b;
+  }
+  return r;
 }
 // Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
 function place(r) {

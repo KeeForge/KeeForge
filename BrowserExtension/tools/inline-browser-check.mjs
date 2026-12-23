@@ -353,6 +353,18 @@ try {
   await shot(otp.session, 'button-code', { x: code.left - 30, y: code.top - 120, width: 400, height: 200 });
   await send('Target.closeTarget', { targetId: otp.targetId });
 
+  // A bare input inside a drawn wrapper: the menu lines up with the wrapper, never with a form or a two-field group.
+  const boxed = await tab(`${secure}/inline-boxed.html`);
+  for (const [field, box, edge] of [['#u', '#ub', 'left'], ['#p', '#pb', 'right'], ['#e', '#e', 'left'], ['#c1', '#c1', 'left']]) {
+    menu = await openMenu(boxed, field); await waitFor(async () => (await text(menu)).includes('Example'), 'rows for ' + field);
+    const [frame] = await ui(boxed.session, 'IFRAME'), drawn = await rect(boxed.session, box);
+    const gap = frame.top >= drawn.bottom ? frame.top - drawn.bottom : drawn.top - frame.bottom;
+    check(`menu lines up with ${box === field ? 'the input itself' : 'the drawn box'} (${field})`, Math.abs(gap - 6) < 0.1 && Math.abs(frame[edge] - drawn[edge]) < 0.1, `gap ${gap}, ${edge} ${frame[edge]} vs ${drawn[edge]}`);
+    if (field === '#u') await shot(boxed.session, 'menu-boxed', await menuClip(boxed, '#ub'), [menu]);
+    await key(boxed.session, 'Escape'); await waitFor(async () => (await menus()).length === 0, 'boxed Escape');
+  }
+  await send('Target.closeTarget', { targetId: boxed.targetId });
+
   // Pages that move a field when it gains or loses focus; the menu waits for it to rest.
   for (const shape of ['float', 'grow', 'error', 'prefix']) {
     const moving = await tab(`${secure}/inline-moves.html#${shape}`);
