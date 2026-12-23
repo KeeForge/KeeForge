@@ -353,6 +353,15 @@ test('a field moved after the click cannot bring the menu under the cursor', asy
   typed.page.input.rect = rect(10, 120); typed.frame.dispatch('load'); typed.page.frames(12);
   assert.equal(typed.frame.isConnected, true);
 });
+test('a frame drawn anywhere but on its intended card closes at once', async () => {
+  for (const [dx, dy, connected] of [[0, 0, true], [0.5, -0.5, true], [160, -90, false], [0, 2, false]]) {
+    const { frame } = await openContentMenu({ prepare: page => {
+      const own = page.Node.prototype.getBoundingClientRect;
+      page.Node.prototype.getBoundingClientRect = function () { const r = own.call(this); return this.tag === 'iframe' ? { ...r, left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy } : r; };
+    } });
+    assert.equal(frame.isConnected, connected, `${dx}, ${dy}`);
+  }
+});
 test('a field that carries the menu more than 24 px onto a cursor moved during the wait gets no menu', async () => {
   const rect = (top, left = 10) => ({ left, top, width: 240, height: 40, right: left + 240, bottom: top + 40 });
   const move = (page, clientX, clientY, isTrusted = true) => page.fire('pointermove', { isTrusted, clientX, clientY });

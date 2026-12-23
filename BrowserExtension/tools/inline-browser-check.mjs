@@ -405,6 +405,16 @@ try {
     check(`a field moved ${by} px during the wait, with the card then over a cursor that also moved, ${kept ? 'keeps its' : 'gets no'} menu`, !!card === kept && (!card || card.top > 0), card ? 'shown' : 'closed');
     await send('Target.closeTarget', { targetId: aimed.targetId });
   }
+  // The page transforms <html>, and with it the card, but keeps the field where it was.
+  for (const delay of [-1, 0, 60, 300]) {
+    const shifted = await tab(`${secure}/inline-aim.html#root,${delay}`), before = (await requests('credential')).length;
+    const key = await buttonFor(shifted.session, '#u'), field = await rect(shifted.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
+    await click(shifted.session, x, y); await sleep(1500);
+    const [card] = await ui(shifted.session, 'IFRAME'), after = await rect(shifted.session, '#u');
+    await click(shifted.session, x, y); await sleep(600);
+    check(`a page transformed ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor`, await evaluate(shifted.session, 'aimed') && after.left === field.left && after.top === field.top && !card && (await requests('credential')).length === before, card ? 'shown' : 'closed');
+    await send('Target.closeTarget', { targetId: shifted.targetId });
+  }
   // The page follows the cursor through its own frame, which the content script cannot see into, and aims the card at it.
   for (const delay of [300, 500]) {
     const blind = await tab(`${secure}/inline-aim.html#frame,${delay}`), before = (await requests('credential')).length, [x, y] = [800, 350];

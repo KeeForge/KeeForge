@@ -145,6 +145,15 @@ try {
   check('an arrow key picks the first login, and Enter fills it', await fills(steered) === 1);
   const mouse = (...actions) => command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
   const to = (x, y) => ({ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }), wait = duration => ({ type: 'pause', duration }), down = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
+  for (const delay of [-1, 0, 60, 300]) {
+    await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#root,${delay}`, wait: 'complete' });
+    await sleep(1500);
+    const r = await rectOf('#u'), x = r.right - 14, y = r.top + r.height / 2;
+    await mouse(to(x, y), ...down); await sleep(1200);
+    const after = await rectOf('#u'), shown = (await menuFrames()).length;
+    check(`a page transformed ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor`, await evaluate(context, 'aimed') && after.left === r.left && after.top === r.top && !shown, shown ? 'shown' : 'closed');
+  }
   for (const delay of [300, 500]) {
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay}`, wait: 'complete' });

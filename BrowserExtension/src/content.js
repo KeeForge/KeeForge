@@ -333,10 +333,12 @@ function placeByField() {
   place(card);
 }
 // Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
-function place({ left, top }) {
+function place(card) {
   const { field, frame } = menu;
-  Object.assign(frame.style, { left: left + 'px', top: top + 'px' });
+  Object.assign(frame.style, { left: card.left + 'px', top: card.top + 'px' });
   menu.placed = true; waiting = null; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
+  // A transform on <html> or on a dialog carries the frame away from the card the rules above were applied to.
+  if (moved(menu.frameBox, card)) close();
 }
 async function open(event, field) {
   if (!event.isTrusted || stopped) return;
