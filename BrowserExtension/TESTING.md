@@ -54,17 +54,27 @@ Installs `build/firefox` over WebDriver BiDi. Firefox reads native-host manifest
 
 | Tool | Used by | Drives |
 | --- | --- | --- |
-| `e2e-client.mjs --host <path>` | `MacBrowserBridgeUITests` | The extension's `Connection` against the real host, under Node |
+| `e2e-client.mjs --host <path>` | `MacBrowserBridgeUITests`, `MacSiteSweepUITests` | The extension's `Connection` against the real host, under Node |
+| `site-sweep/sweep.mjs --browser chrome\|firefox --out <dir> --serve --host <path>` | `MacSiteSweepUITests` | The built extension on live login pages, below |
 | `e2e-browser.mjs --host <path> [--browser <path>] [--domain <name>]` | `MacBrowserExtensionUITests`, release tour | The extension in headless Chrome |
 | `e2e-firefox.mjs` | Release tour | The same in Firefox, except `popup` |
 
 - **Commands** (`e2e-browser.mjs`, with an `id`; replies are `{id, done, result}` or `{id, done: false, error, message}`): `probeHost`, `start`, `openLogin`, `clickKey {field}`, `keyboardOpen {field}`, `menuState`, `waitMenu {state, title?, timeout?}`, `menuPair`, `waitPaired`, `menuUnlock`, `menuFill {title}`, `menuSuggest`, `typeInto {field, text}`, `clickButton {button}`, `fields`, `clearFields`, `closeMenu`, `popup`, `screenshot`, `quit`. `fields` reports passwords only as length and SHA-256.
+- **Commands of `e2e-client.mjs`** beyond connecting and pairing: `request {type, fields}` sends one protocol request, `menu {entries}` returns the groups the menu and popup make of a `matches` reply, and `build-extension` runs `build.sh`, because the sweep loads `build/chrome`, which is not in the source tree the tests are built from.
 - **Menu states:** `unpaired`, `locked`, `app-unavailable`, `empty`, `error`, `loading`, `logins`.
 - **Browser:** `--browser` or `KEEFORGE_E2E_BROWSER`, else the search above. With none, `start` fails with `browser-missing`; install one with `npx @puppeteer/browsers install chrome@stable --path ~/Library/Caches/KeeForge-E2E`.
 - **Isolation:** the browser and host get only a browser's minimal environment. Chrome's native-host manifest goes in the temporary profile. Firefox's must go in `~/Library/Application Support/Mozilla/NativeMessagingHosts`, so the driver restores the one it found. The page is served as `https://<domain>` (default `alpha.example.com`) from a loopback port with a throwaway certificate.
 - **Without the app:** point `--host` at an executable wrapper of `tools/mock-host.mjs --control <dir>`.
 
 These runs use a five-minute authentication grace period, so they prove release inside it, not the owner prompt.
+
+## Site sweep
+
+`site-sweep/sweep.mjs` opens the built extension on live login pages in headless Chrome or Firefox and records which steps work: finding the fields, placing the key, the menu, its logins and the fill. It never submits a form or answers a bot check, and it fills with the browser offline. It is run by hand, never in CI, and its results change with the sites. Run `tools/build.sh` first.
+
+- `node tools/site-sweep/sweep.mjs --browser chrome --out <dir> [--sites a,b]` visits the sites in `sites.json` with a mock host that serves `entries.json`. `<dir>` gets `results.jsonl` and screenshots; keep it in the main checkout's `scratch/`.
+- `--host <path>` uses the real host. Someone must then press Allow in the app, and `entries.json` must describe its open databases. `--serve` takes commands on stdin, as `MacSiteSweepUITests` does.
+- A site that fails is a lead, not a test. Reproduce the cause as a page in `test/pages/` with a check in the suite above. The [spec](../docs/specs/2026-12-22-extension-site-sweep.md) has the design.
 
 ## Mock host
 
