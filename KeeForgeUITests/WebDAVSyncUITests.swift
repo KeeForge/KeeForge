@@ -205,11 +205,11 @@ final class WebDAVShowAllFilesUITests: WebDAVSyncBaseUITests {
         let showAllFiles = app.switches["cloud.browser.show-all-files.toggle"]
         XCTAssertTrue(showAllFiles.waitForExistence(timeout: 5), "Show All Files toggle did not appear")
         // On iOS 26 a plain synthesized tap did not reliably flip this switch; a finger-length press does.
-        showAllFiles.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).press(forDuration: 0.15)
+        showAllFiles.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).press(forDuration: 0.15)
 
         XCTAssertTrue(extensionlessRow.waitForExistence(timeout: 15), "vault.bin did not appear after showing all files")
-        // The row's plain-style button only takes taps on its text, not the empty row center.
-        extensionlessRow.staticTexts["vault.bin"].firstMatch.tap()
+        // The whole row opens the file, not only its text.
+        extensionlessRow.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertTrue(
             app.secureTextFields["unlock.password.field"].waitForExistence(timeout: 15),
             "Selecting vault.bin did not open its unlock screen"
