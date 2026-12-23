@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Thin, `Sendable` WebDAV transport. All HTTP work funnels through an
 /// injectable transport closure so tests can stub responses without a live
@@ -222,16 +223,33 @@ public struct WebDAVClient: Sendable {
     // MARK: - Live transport
 
     /// Builds the production transport backed by an ephemeral `URLSession` that
-    /// stores nothing and follows same-origin redirects only.
+    /// stores nothing and follows same-origin redirects only. It presents no
+    /// client certificate.
     public static func liveTransport() -> Transport {
         liveTransport(
+            clientCertificate: nil,
+            maxPropfindResponseBytes: maxPropfindResponseBytes,
+            maxBodyResponseBytes: maxBodyResponseBytes
+        )
+    }
+
+    /// A live transport that answers a client-certificate request from
+    /// `origin`, and from no other server, with `identity`. Connections are not
+    /// shared with any other transport, so none is reused under another identity.
+    public static func liveTransport(presenting identity: WebDAVClientIdentity, to origin: URL) -> Transport {
+        liveTransport(
+            clientCertificate: WebDAVClientCertificateScope(identity: identity, origin: origin),
             maxPropfindResponseBytes: maxPropfindResponseBytes,
             maxBodyResponseBytes: maxBodyResponseBytes
         )
     }
 
     /// Tests lower the caps to exercise them without huge bodies.
-    static func liveTransport(maxPropfindResponseBytes: Int64, maxBodyResponseBytes: Int64) -> Transport {
+    static func liveTransport(
+        clientCertificate: WebDAVClientCertificateScope? = nil,
+        maxPropfindResponseBytes: Int64,
+        maxBodyResponseBytes: Int64
+    ) -> Transport {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
@@ -241,12 +259,7 @@ public struct WebDAVClient: Sendable {
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 300
 
-        let delegate = WebDAVSessionDelegate()
-        let session = URLSession(
-            configuration: configuration,
-            delegate: delegate,
-            delegateQueue: nil
-        )
+        let owner = WebDAVSessionOwner(URLSession(configuration: configuration))
 
         return { request in
             let byteLimit = responseByteLimit(
@@ -254,10 +267,16 @@ public struct WebDAVClient: Sendable {
                 propfind: maxPropfindResponseBytes,
                 body: maxBodyResponseBytes
             )
-            // Stream the response so the accumulated bytes can be capped; the
-            // session delegate (same-origin redirect + Authorization stripping)
-            // still applies because `bytes(for:)` uses the session's delegate.
-            let (byteStream, response) = try await session.bytes(for: request)
+            // One delegate per request, so what it saw of the handshake belongs to this request.
+            let delegate = WebDAVSessionDelegate(clientCertificate: clientCertificate)
+            let byteStream: URLSession.AsyncBytes
+            let response: URLResponse
+            do {
+                // Stream the response so the accumulated bytes can be capped.
+                (byteStream, response) = try await owner.session.bytes(for: request, delegate: delegate)
+            } catch let error as URLError {
+                throw delegate.clientCertificateFailure(for: error, method: request.httpMethod) ?? error
+            }
             guard let httpResponse = response as? HTTPURLResponse else {
                 throw WebDAVError.invalidResponse
             }
@@ -277,15 +296,112 @@ public struct WebDAVClient: Sendable {
                 }
                 data.append(byte)
             }
+            if isClientCertificateRefusal(statusCode: httpResponse.statusCode, body: data) {
+                throw clientCertificate == nil
+                    ? WebDAVError.clientCertificateRequired
+                    : WebDAVError.clientCertificateRejected
+            }
             return (data, httpResponse)
         }
     }
+
+    /// nginx completes the handshake and answers 400 with one of two fixed pages
+    /// when the client certificate is missing or fails verification.
+    static func isClientCertificateRefusal(statusCode: Int, body: Data) -> Bool {
+        guard statusCode == 400, let page = String(data: body.prefix(4096), encoding: .utf8) else { return false }
+        return page.contains("No required SSL certificate was sent")
+            || page.contains("The SSL certificate error")
+    }
 }
 
-/// URLSession delegate that enforces a same-origin-only redirect policy and
-/// strips the `Authorization` header from any cross-host redirect so credentials
-/// are never leaked to an unexpected server.
+/// Ends the session with the transport that uses it; a session otherwise outlives its last reference.
+private final class WebDAVSessionOwner: Sendable {
+    let session: URLSession
+
+    init(_ session: URLSession) {
+        self.session = session
+    }
+
+    deinit {
+        session.finishTasksAndInvalidate()
+    }
+}
+
+/// A client identity and the only origin it may be presented to.
+struct WebDAVClientCertificateScope: Sendable {
+    let identity: WebDAVClientIdentity
+    let origin: URL
+
+    func covers(_ space: URLProtectionSpace) -> Bool {
+        !space.isProxy()
+            && space.protocol?.lowercased() == "https"
+            && origin.scheme?.lowercased() == "https"
+            && space.host.lowercased() == origin.host()?.lowercased()
+            && space.port == WebDAVSessionDelegate.effectivePort(origin)
+    }
+}
+
+/// Task delegate that enforces a same-origin-only redirect policy, strips the
+/// `Authorization` header from any cross-host redirect so credentials are never
+/// leaked to an unexpected server, and presents the client certificate to its
+/// own origin only.
 final class WebDAVSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    private let clientCertificate: WebDAVClientCertificateScope?
+    private let sawClientCertificateRequest = OSAllocatedUnfairLock(initialState: false)
+    private let negotiatedTLSVersion = OSAllocatedUnfairLock<tls_protocol_version_t?>(initialState: nil)
+
+    init(clientCertificate: WebDAVClientCertificateScope? = nil) {
+        self.clientCertificate = clientCertificate
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let (disposition, credential) = answer(to: challenge.protectionSpace)
+        completionHandler(disposition, credential)
+    }
+
+    /// Everything but a client-certificate request, server trust above all, keeps the system's handling.
+    func answer(to space: URLProtectionSpace) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard space.authenticationMethod == NSURLAuthenticationMethodClientCertificate else {
+            return (.performDefaultHandling, nil)
+        }
+        sawClientCertificateRequest.withLock { $0 = true }
+        // Without a certificate the handshake goes on: a server may only offer to accept one.
+        guard let clientCertificate, clientCertificate.covers(space) else {
+            return (.performDefaultHandling, nil)
+        }
+        return (.useCredential, clientCertificate.identity.urlCredential)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let version = metrics.transactionMetrics.last?.negotiatedTLSProtocolVersion
+        negotiatedTLSVersion.withLock { $0 = version }
+    }
+
+    /// Names the certificate only where the server must have refused it: the
+    /// system says so, or the handshake that asked for it failed. Up to TLS 1.2
+    /// a refusal ends the handshake, so a connection lost later is only lost.
+    /// Under TLS 1.3 a refusal follows the handshake and can look exactly like a
+    /// lost connection. An upload lost there stays a lost connection: it has
+    /// long outlived its handshake.
+    func clientCertificateFailure(for error: URLError, method: String?) -> WebDAVError? {
+        let wasRequested = sawClientCertificateRequest.withLock { $0 }
+        switch error.code {
+        case .clientCertificateRejected, .clientCertificateRequired: break
+        case .secureConnectionFailed where wasRequested: break
+        case .networkConnectionLost where wasRequested && method != "PUT":
+            let version = negotiatedTLSVersion.withLock { $0 }
+            if let version, version.rawValue < tls_protocol_version_t.TLSv13.rawValue { return nil }
+            return .connectionLostAfterClientCertificateRequest
+        default: return nil
+        }
+        return clientCertificate == nil ? .clientCertificateRequired : .clientCertificateRejected
+    }
+
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -319,7 +435,7 @@ final class WebDAVSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
             && effectivePort(lhs) == effectivePort(rhs)
     }
 
-    private static func effectivePort(_ url: URL) -> Int {
+    static func effectivePort(_ url: URL) -> Int {
         if let port = url.port { return port }
         return url.scheme?.lowercased() == "https" ? 443 : 80
     }

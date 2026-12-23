@@ -16,6 +16,8 @@ final class WebDAVConnectViewModel {
     var allowsUnencryptedHTTP = false
     /// The server field takes a plain Nextcloud address; `connect()` adds the user's WebDAV path.
     var isNextcloud: Bool
+    /// Optional; without a pick, reconnecting keeps the account's stored certificate.
+    let clientCertificate: WebDAVClientCertificateInput
     private(set) var isConnecting = false
     var errorMessage: String?
 
@@ -24,7 +26,13 @@ final class WebDAVConnectViewModel {
     private let expectedAccountID: String?
     private var isCancelled = false
 
-    init(connector: any WebDAVConnecting, expectedAccountID: String? = nil, isNextcloud: Bool = false) {
+    init(
+        connector: any WebDAVConnecting,
+        expectedAccountID: String? = nil,
+        isNextcloud: Bool = false,
+        clientCertificate: WebDAVClientCertificateInput = WebDAVClientCertificateInput()
+    ) {
+        self.clientCertificate = clientCertificate
         self.connector = connector
         self.expectedAccountID = expectedAccountID
         self.isNextcloud = isNextcloud
@@ -90,13 +98,15 @@ final class WebDAVConnectViewModel {
             serverURL: webDAVServerURL,
             username: trimmedUsername,
             password: password,
-            allowsUnencryptedHTTP: allowsUnencryptedHTTP
+            allowsUnencryptedHTTP: allowsUnencryptedHTTP,
+            clientCertificate: clientCertificate.certificate
         )
 
         do {
             let account = try await connector.connect(configuration)
             guard isCancelled == false, Task.isCancelled == false else { return nil }
             password = ""
+            clientCertificate.clear()
             return account
         } catch {
             guard isCancelled == false, Task.isCancelled == false else { return nil }
@@ -108,6 +118,7 @@ final class WebDAVConnectViewModel {
     func cancelPendingConnection() {
         isCancelled = true
         password = ""
+        clientCertificate.clear()
     }
 
     private static func connectionMessage(for error: Error) -> String {

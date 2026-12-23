@@ -59,7 +59,7 @@ else
     status=$?
 fi
 [ "$status" -eq 75 ] || fail "held lock exited $status, expected 75"
-rg -q 'timed out after 0s waiting for "xcode"' "$TEST_ROOT/held.out" || \
+grep -q 'timed out after 0s waiting for "xcode"' "$TEST_ROOT/held.out" || \
     fail "held lock did not report its holder"
 
 race_repo="$TEST_ROOT/race"
@@ -110,11 +110,11 @@ else
     status=$?
 fi
 [ "$status" -eq 73 ] || fail "denied lock path exited $status, expected 73"
-rg -q 'cannot create lock directory.*no lock holder exists' "$TEST_ROOT/denied.out" || \
+grep -q 'cannot create lock directory.*no lock holder exists' "$TEST_ROOT/denied.out" || \
     fail "denied lock path did not explain the missing holder"
-rg -q 'mkdir exited 1' "$TEST_ROOT/denied.out" || \
+grep -q 'mkdir exited 1' "$TEST_ROOT/denied.out" || \
     fail "denied lock path did not retain mkdir's exit status"
-rg -q 'Permission denied' "$TEST_ROOT/denied.out" || \
+grep -q 'Permission denied' "$TEST_ROOT/denied.out" || \
     fail "denied lock path did not retain mkdir's error"
 
 printf 'with-repo-lock fixtures passed\n'

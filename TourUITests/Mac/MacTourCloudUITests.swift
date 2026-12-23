@@ -39,7 +39,7 @@ class MacTourCloudUITestCase: MacTourUITestCase {
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'cloud.browser.file.row' AND (label CONTAINS %@ OR value CONTAINS %@)", name, name)).firstMatch
         guard row.waitForExistence(timeout: 30) else {
-            throw TourFailure("\(name) is not in the server's list; error: \(displayText(of: any("webdav.connect.error")))")
+            throw TourFailure("\(name) is not in the server's list; error: \(app.sheets.staticTexts.allElementsBoundByIndex.map { displayText(of: $0) }.joined(separator: " "))")
         }
         row.click()
         try need(app.buttons["remote-browser.open"].firstMatch, "Open").click()

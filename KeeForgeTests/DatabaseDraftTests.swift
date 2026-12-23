@@ -657,6 +657,35 @@ final class DatabaseDraftTests: XCTestCase {
         XCTAssertEqual(updatedEntry.otpURL, legacyURL)
     }
 
+    func test_updateEntry_keepsAnOtpValueItCannotRead() throws {
+        for stored in ["steam://JBSWY3DPEHPK3PXP", "key=JBSWY3DPEHPK3PXP&type=hotp&counter=4", "not a code"] {
+            var entry = try makeLegacyOTPEntry(otpURL: stored)
+            entry.totpConfig = nil
+            let tree = try makeSyntheticTree(includeRecycleBin: false, parentEntryOverride: entry)
+            var payload = try makeDraftPayload(from: tree.parentEntry)
+            payload.notes = "Edited"
+
+            let draft = DatabaseDraft(rootGroup: tree.rootGroup, meta: tree.meta, sessionKey: sessionKey)
+            let updated = try draft.apply(.updateEntry(entryID: entry.id, draft: payload))
+
+            let result = try XCTUnwrap(findEntry(withID: entry.id, in: updated.rootGroup))
+            XCTAssertEqual(result.otpURL, stored)
+            XCTAssertTrue(result.protectedStringKeys.contains("otp"))
+        }
+    }
+
+    func test_updateEntry_clearingAReadableCodeStillClearsTheOtpValue() throws {
+        let entry = try makeLegacyOTPEntry(otpURL: "otpauth://totp/Legacy?secret=JBSWY3DPEHPK3PXP")
+        let tree = try makeSyntheticTree(includeRecycleBin: false, parentEntryOverride: entry)
+        var payload = try makeDraftPayload(from: tree.parentEntry)
+        payload.totpConfig = nil
+
+        let draft = DatabaseDraft(rootGroup: tree.rootGroup, meta: tree.meta, sessionKey: sessionKey)
+        let updated = try draft.apply(.updateEntry(entryID: entry.id, draft: payload))
+
+        XCTAssertNil(try XCTUnwrap(findEntry(withID: entry.id, in: updated.rootGroup)).otpURL)
+    }
+
     func test_updateEntry_addingAdditionalURLPreservesTOTPConfigAndLegacyOtpURL() throws {
         let legacyURL = "otpauth://totp/Legacy:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Legacy&period=30&digits=6"
         let tree = try makeSyntheticTree(

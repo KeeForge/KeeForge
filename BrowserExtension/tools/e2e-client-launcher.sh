@@ -6,6 +6,7 @@
 # e2e-browser.mjs and e2e-firefox.mjs, which start a browser, which starts the host.
 case "$1" in
   */BrowserExtension/tools/e2e-client.mjs|*/BrowserExtension/tools/e2e-browser.mjs|*/BrowserExtension/tools/e2e-firefox.mjs) ;;
+  */BrowserExtension/tools/site-sweep/sweep.mjs) ;;
   *) echo "e2e-client-launcher: not an e2e driver: $1" >&2; exit 2 ;;
 esac
 node=/opt/homebrew/bin/node

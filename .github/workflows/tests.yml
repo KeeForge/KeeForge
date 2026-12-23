@@ -1,8 +1,8 @@
 name: Tests
 
 # One workflow for every GitHub test lane; .github/AGENTS.md has the gate map.
-#   pull_request   unit-tests + macos-unit-tests (the required checks) + browser-extension
-#   rc/* tag push  macos-unit-tests + browser-extension + perf-gate + the RC test schemes (ios-rc-tests.yml)
+#   pull_request   unit-tests + macos-unit-tests (the required checks) + repo-checks + browser-extension
+#   rc/* tag push  macos-unit-tests + repo-checks + browser-extension + perf-gate + the RC test schemes (ios-rc-tests.yml)
 #   dispatch       the rc/* set against `ref`
 #
 # The job ids `unit-tests` and `macos-unit-tests` are the ruleset's required
@@ -36,6 +36,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The fast checks (no Xcode build), the same script developers run before pushing.
+  repo-checks:
+    if: github.event_name != 'push' || github.event.deleted == false
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install actionlint
+        run: brew install actionlint
+
+      - name: Run the repository checks
+        run: ci_scripts/check.sh
+
   unit-tests:
     if: github.event_name == 'pull_request'
     runs-on: macos-26
@@ -51,8 +67,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
         run: |
-          XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
           echo "Using Xcode: $XCODE_PATH"
           sudo xcode-select -s "$XCODE_PATH"
           xcodebuild -version
@@ -148,10 +165,13 @@ jobs:
           echo "Tested commit: $(git rev-parse HEAD)"
           echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
 
-      - name: Show Xcode
-        # The image default is its newest release Xcode; the newest installed
-        # one is a beta.
-        run: xcodebuild -version
+      - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -294,6 +314,14 @@ jobs:
         run: |
           echo "Tested commit: $(git rev-parse HEAD)"
           echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
+
+      - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
 
       - name: Run the performance gate
         run: ci_scripts/run_perf_gate.sh --output-dir build/perf-gate

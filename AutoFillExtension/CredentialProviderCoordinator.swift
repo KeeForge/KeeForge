@@ -76,11 +76,27 @@ struct AutoFillURLAddition {
     }
 }
 
+/// Where the passkey-registration sheet saves the passkey.
+enum CredentialProviderPasskeyDestination: Sendable {
+    case newEntry(title: String)
+    case existingEntry(id: UUID)
+}
+
+/// The entries the passkey-registration sheet offers to add the passkey to,
+/// in the picker's sections. None of them stores any passkey data yet.
+struct CredentialProviderPasskeyEntryChoices {
+    let matches: [KPEntry]
+    let possibleMatches: [KPEntry]
+    let allEntries: [KPEntry]
+    let customIcons: [UUID: Data]
+    let sharedCopyDate: Date?
+}
+
 /// What the passkey-registration confirmation sheet shows: the relying party
 /// and user name from the request, the database the passkey will be saved
 /// into, and the editable entry title's initial value. The sheet's save
-/// callback returns only the edited title; everything else about the new
-/// entry is derived from the request by the coordinator.
+/// callback returns only the destination; everything else the passkey stores
+/// is derived from the request by the coordinator.
 struct CredentialProviderPasskeyCreatorContext {
     let relyingPartyIdentifier: String
     let userName: String
@@ -90,6 +106,8 @@ struct CredentialProviderPasskeyCreatorContext {
     /// The passkey reaches the database file only when the app next unlocks
     /// the database (`LocalDatabaseSaver.autoFillSavesAwaitWriteBack`).
     let awaitsWriteBack: Bool
+    /// Nil when the database has no entry that could take the passkey.
+    let existingEntries: CredentialProviderPasskeyEntryChoices?
 }
 
 /// The narrow seam between the coordinator and a platform presentation shell.
@@ -155,11 +173,11 @@ protocol CredentialProviderPresenting: AnyObject {
     )
 
     /// Confirmation sheet for a passkey registration. `onSave` receives the
-    /// user-edited entry title; `onCancel` covers both the Cancel action and
-    /// sheet dismissal.
+    /// entry the user chose to save into; `onCancel` covers both the Cancel
+    /// action and sheet dismissal.
     func presentPasskeyCreator(
         context: CredentialProviderPasskeyCreatorContext,
-        onSave: @escaping @Sendable (String) async -> CredentialProviderEntrySaveOutcome,
+        onSave: @escaping @Sendable (CredentialProviderPasskeyDestination) async -> CredentialProviderEntrySaveOutcome,
         onCancel: @escaping () -> Void
     )
 
@@ -2020,6 +2038,18 @@ final class CredentialProviderCoordinator {
         while customFields["KP2A_URL_\(index)"] != nil { index += 1 }
         customFields["KP2A_URL_\(index)"] = requestURL
 
+        return try makeUpdateDraft(for: entry, customFields: customFields, sessionKey: sessionKey)
+    }
+
+    /// An update draft that changes only the entry's custom fields and carries
+    /// every other field (including TOTP) forward unchanged. Kept off the main
+    /// actor: it decrypts the entry's secrets.
+    private nonisolated static func makeUpdateDraft(
+        for entry: KPEntry,
+        customFields: [String: String],
+        protectedCustomFieldKeys: Set<String>? = nil,
+        sessionKey: SymmetricKey
+    ) throws -> EntryDraftPayload {
         let totpConfig = try entry.totpConfig.map { config in
             EntryDraftPayload.TOTPConfiguration(
                 secret: try config.secret.decrypt(using: sessionKey),
@@ -2038,6 +2068,7 @@ final class CredentialProviderCoordinator {
             url: entry.url,
             notes: entry.notes,
             customFields: customFields,
+            protectedCustomFieldKeys: protectedCustomFieldKeys,
             tags: entry.tags,
             totpConfig: totpConfig
         )
@@ -2528,14 +2559,15 @@ final class CredentialProviderCoordinator {
                     databaseName: activeDatabaseReference?.displayName ?? "",
                     destinationGroupName: saveDestinationGroupName,
                     initialTitle: relyingPartyID,
-                    awaitsWriteBack: activeDatabaseReference.map(LocalDatabaseSaver.autoFillSavesAwaitWriteBack(for:)) ?? false
+                    awaitsWriteBack: activeDatabaseReference.map(LocalDatabaseSaver.autoFillSavesAwaitWriteBack(for:)) ?? false,
+                    existingEntries: makePasskeyEntryChoices(for: identity)
                 ),
-                onSave: { [weak self] title in
+                onSave: { [weak self] destination in
                     guard let self else {
                         return .showError(String(localized: "The request is no longer available."))
                     }
                     return await self.savePasskeyEntry(
-                        title: title,
+                        to: destination,
                         relyingPartyID: relyingPartyID,
                         userName: userName,
                         userHandle: userHandle,
@@ -2550,19 +2582,44 @@ final class CredentialProviderCoordinator {
         }
     }
 
-    /// Everything the registration completion needs from the crypto step,
-    /// generated off the main actor in one hop.
-    private struct PasskeyRegistrationMaterial: Sendable {
-        let credentialID: Data
-        let privateKeyPEM: String
-        let attestationObject: Data
+    /// The entries a new passkey may be added to: those AutoFill may see,
+    /// without any that already stores passkey data, which adding would
+    /// overwrite.
+    private var passkeyDestinationEntries: [KPEntry] {
+        guard let parsedRootGroup else { return [] }
+        return parsedRootGroup
+            .autoFillEntries(excludingGroupID: parsedRootGroup.recycleBinUUID)
+            .filter { !PasskeyCredential.hasStoredData(in: $0) }
     }
 
-    /// Saves the new passkey entry FIRST and only then hands the registration
+    private func makePasskeyEntryChoices(
+        for identity: ASPasskeyCredentialIdentity
+    ) -> CredentialProviderPasskeyEntryChoices? {
+        let entries = passkeyDestinationEntries
+        guard !entries.isEmpty else { return nil }
+        let matches = CredentialMatcher.interactiveMatches(from: entries, for: [identity.serviceIdentifier])
+        return CredentialProviderPasskeyEntryChoices(
+            matches: matches.exact,
+            possibleMatches: matches.exact.isEmpty ? matches.possible : [],
+            allEntries: entries,
+            customIcons: parsedMeta?.customIcons ?? [:],
+            sharedCopyDate: sharedCopyDate
+        )
+    }
+
+    /// Everything the save and the registration completion need from the
+    /// crypto step, generated off the main actor in one hop.
+    private struct PasskeyRegistrationMaterial: Sendable {
+        let credentialID: Data
+        let attestationObject: Data
+        let draftPayload: EntryDraftPayload
+    }
+
+    /// Saves the passkey FIRST and only then hands the registration
     /// credential to the system — the relying party must never receive a
     /// credential the database did not persist.
     private func savePasskeyEntry(
-        title: String,
+        to destination: CredentialProviderPasskeyDestination,
         relyingPartyID: String,
         userName: String,
         userHandle: Data,
@@ -2579,19 +2636,44 @@ final class CredentialProviderCoordinator {
             return .showError(SaveError.saveContextUnavailable.localizedDescription)
         }
 
+        let existingEntry: KPEntry?
+        switch destination {
+        case .newEntry:
+            existingEntry = nil
+        case .existingEntry(let id):
+            guard let entry = passkeyDestinationEntries.first(where: { $0.id == id }) else {
+                return .showError(String(localized: "This passkey can't be added to that entry. Choose another entry or create a new one."))
+            }
+            existingEntry = entry
+        }
+
         let saveEnvironment = self.saveEnvironment
         let material: PasskeyRegistrationMaterial
         do {
             material = try await Task.detached(priority: .userInitiated) {
                 let credentialID = try PasskeyCrypto.generateCredentialID()
                 let privateKey = PasskeyCrypto.generatePrivateKey()
+                let passkeyFields = [
+                    PasskeyCredential.credentialIDKey: base64URLEncode(credentialID),
+                    PasskeyCredential.privateKeyPEMKey: privateKey.pemRepresentation,
+                    PasskeyCredential.relyingPartyKey: relyingPartyID,
+                    PasskeyCredential.usernameKey: userName,
+                    PasskeyCredential.userHandleKey: base64URLEncode(userHandle),
+                ]
                 return PasskeyRegistrationMaterial(
                     credentialID: credentialID,
-                    privateKeyPEM: privateKey.pemRepresentation,
                     attestationObject: PasskeyCrypto.buildAttestationObject(
                         relyingPartyID: relyingPartyID,
                         credentialID: credentialID,
                         privateKey: privateKey
+                    ),
+                    draftPayload: try Self.makePasskeyDraft(
+                        passkeyFields,
+                        for: destination,
+                        existingEntry: existingEntry,
+                        relyingPartyID: relyingPartyID,
+                        userName: userName,
+                        sessionKey: sessionKey
                     )
                 )
             }.value
@@ -2604,35 +2686,17 @@ final class CredentialProviderCoordinator {
         }
 
         guard isRequestActive(generation) else { return .completed }
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let draftPayload = EntryDraftPayload(
-            title: trimmedTitle.isEmpty ? relyingPartyID : trimmedTitle,
-            username: userName,
-            url: "https://\(relyingPartyID)",
-            customFields: [
-                PasskeyCredential.credentialIDKey: base64URLEncode(material.credentialID),
-                PasskeyCredential.privateKeyPEMKey: material.privateKeyPEM,
-                PasskeyCredential.relyingPartyKey: relyingPartyID,
-                PasskeyCredential.usernameKey: userName,
-                PasskeyCredential.userHandleKey: base64URLEncode(userHandle),
-            ],
-            protectedCustomFieldKeys: [
-                PasskeyCredential.credentialIDKey,
-                PasskeyCredential.privateKeyPEMKey,
-                PasskeyCredential.userHandleKey,
-            ]
-        )
-
         do {
             let result = try await AutoFillSaveCoordinator.saveNewEntry(
-                draftPayload: draftPayload,
+                draftPayload: material.draftPayload,
                 reference: reference,
                 rootGroup: parsedRootGroup,
                 meta: parsedMeta,
                 sessionKey: sessionKey,
                 compositeKey: compositeKey,
                 openTimeSHA512: openTimeSHA512,
-                environment: saveEnvironment
+                environment: saveEnvironment,
+                edit: existingEntry.map { .updateEntry(entryID: $0.id, draft: material.draftPayload) }
             )
 
             guard isRequestActive(generation) else { return .completed }
@@ -2667,6 +2731,45 @@ final class CredentialProviderCoordinator {
             guard isRequestActive(generation) else { return .completed }
             return .showError(error.localizedDescription)
         }
+    }
+
+    /// The new entry, or the existing entry with only the passkey fields
+    /// added: its websites stay as they are, because a passkey is matched by
+    /// its relying party and a new website would widen password matching.
+    private nonisolated static func makePasskeyDraft(
+        _ passkeyFields: [String: String],
+        for destination: CredentialProviderPasskeyDestination,
+        existingEntry: KPEntry?,
+        relyingPartyID: String,
+        userName: String,
+        sessionKey: SymmetricKey
+    ) throws -> EntryDraftPayload {
+        let protectedKeys: Set<String> = [
+            PasskeyCredential.credentialIDKey,
+            PasskeyCredential.privateKeyPEMKey,
+            PasskeyCredential.userHandleKey,
+        ]
+        if let existingEntry {
+            return try makeUpdateDraft(
+                for: existingEntry,
+                customFields: existingEntry.customFields.merging(passkeyFields) { _, new in new },
+                protectedCustomFieldKeys: existingEntry.protectedStringKeys
+                    .intersection(existingEntry.customFields.keys)
+                    .union(protectedKeys),
+                sessionKey: sessionKey
+            )
+        }
+        var title = ""
+        if case .newEntry(let chosenTitle) = destination {
+            title = chosenTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return EntryDraftPayload(
+            title: title.isEmpty ? relyingPartyID : title,
+            username: userName,
+            url: "https://\(relyingPartyID)",
+            customFields: passkeyFields,
+            protectedCustomFieldKeys: protectedKeys
+        )
     }
 
     #if os(iOS)

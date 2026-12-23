@@ -163,8 +163,12 @@ final class WebDAVErrorMessageTests: XCTestCase {
                 "Could not establish a secure connection because the server's certificate is invalid, expired, or untrusted."
             ),
             (
-                .clientCertificateRequired(.clientCertificateRequired),
-                "Could not establish a secure connection. The server requires a client certificate, which KeeForge does not support."
+                .clientCertificateRequired,
+                "Could not establish a secure connection. The server requires a client certificate. Choose one when you connect, or in KeeForge's settings."
+            ),
+            (
+                .clientCertificateRejected,
+                "Could not establish a secure connection. The server rejected the client certificate. Choose one that this server accepts when you connect, or in KeeForge's settings."
             ),
             (
                 .secureConnectionRequired(.appTransportSecurityRequiresSecureConnection),

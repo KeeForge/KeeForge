@@ -87,19 +87,6 @@ struct FTPConnectView: View {
                         Text("FTP cannot prevent every simultaneous save. Avoid editing this database from another app or device at the same time; a concurrent change may be overwritten.")
                     }
                 }
-
-                if let errorMessage = viewModel.errorMessage {
-                    Section {
-                        Label {
-                            Text(errorMessage)
-                                .foregroundStyle(Theme.State.danger)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(Theme.State.danger)
-                        }
-                        .accessibilityIdentifier("ftp.connect.error")
-                    }
-                }
             }
             .macGroupedForm()
             .navigationTitle("Connect FTP")
@@ -127,6 +114,7 @@ struct FTPConnectView: View {
                 }
             }
         }
+        .errorAlert("Couldn’t Connect", message: $viewModel.errorMessage)
         .interactiveDismissDisabled(viewModel.isConnecting)
         .onDisappear {
             viewModel.cancelPendingConnection()

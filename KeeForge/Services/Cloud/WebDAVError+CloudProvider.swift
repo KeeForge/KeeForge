@@ -44,7 +44,11 @@ extension CloudProviderError {
         case .serverCertificateInvalid:
             self = .unknown(String(localized: "Could not establish a secure connection because the server's certificate is invalid, expired, or untrusted."))
         case .clientCertificateRequired:
-            self = .unknown(String(localized: "Could not establish a secure connection. The server requires a client certificate, which KeeForge does not support."))
+            self = .unknown(String(localized: "Could not establish a secure connection. The server requires a client certificate. Choose one when you connect, or in KeeForge's settings."))
+        case .clientCertificateRejected:
+            self = .unknown(String(localized: "Could not establish a secure connection. The server rejected the client certificate. Choose one that this server accepts when you connect, or in KeeForge's settings."))
+        case .connectionLostAfterClientCertificateRequest:
+            self = .unknown(String(localized: "The connection was lost after the server asked for a client certificate. Try again. If this keeps happening, choose a certificate that this server accepts when you connect, or in KeeForge's settings."))
         case .secureConnectionRequired:
             self = .unknown(String(localized: "Could not establish a secure connection. This device requires an https:// server address."))
         case .transport(let urlError):

@@ -129,6 +129,7 @@ In French, write `Remplissage automatique` capitalized at the start of a label a
 | sync | Synchronisierung / synchronisieren | synchronisation / synchroniser | sincronización / sincronizar | sincronizzazione / sincronizzare | синхронизация | 同期 | 同步 | 同步 |
 | cloud | Cloud | cloud | nube (`en la nube`) | cloud | облако / облачный | クラウド | 云 / 云端 | 雲端 |
 | cloud account | Cloud-Konto | compte cloud | cuenta en la nube | account cloud | облачная учётная запись | クラウドアカウント | 云账户 | 雲端帳號 |
+| client certificate | Client-Zertifikat | certificat client | certificado de cliente | certificato client | клиентский сертификат | クライアント証明書 | 客户端证书 | 用戶端憑證 |
 | provider | Anbieter | fournisseur | proveedor | provider | провайдер | プロバイダ | 提供商 | 提供者 |
 | cached copy | Cache-Kopie | copie mise en cache | copia en caché | copia nella cache | кэшированная копия | キャッシュされたコピー | 缓存副本 | 快取副本 |
 | upload / download | Upload, hochladen / herunterladen | envoi, envoyer / téléchargement, télécharger | carga, cargar / descarga, descargar | caricamento, caricare / download, scaricare | отправка, отправить / загрузка, загрузить | アップロード / ダウンロード | 上传 / 下载 | 上傳 / 下載 |
