@@ -94,7 +94,8 @@ export const chromeArgs = profile => [
 ];
 
 // Starts Chrome with the debugging pipe on fds 3/4. Every pending call is rejected once Chrome exits.
-export function startChrome(executable, args, { env } = {}) {
+// `onEvent({ method, params, sessionId })` receives protocol events.
+export function startChrome(executable, args, { env, onEvent } = {}) {
   const child = spawn(executable, [...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], ...(env ? { env } : {}) });
   let stderr = '', buffer = '', nextId = 0, exitInfo = null;
   const pending = new Map();
@@ -104,6 +105,7 @@ export function startChrome(executable, args, { env } = {}) {
     buffer += chunk;
     for (let end; (end = buffer.indexOf('\0')) >= 0;) {
       const message = JSON.parse(buffer.slice(0, end)); buffer = buffer.slice(end + 1);
+      if (message.method) { onEvent?.(message); continue; }
       const waiter = message.id && pending.get(message.id);
       if (waiter) { clearTimeout(waiter.timer); pending.delete(message.id); message.error ? waiter.reject(Error(waiter.method + ': ' + message.error.message)) : waiter.resolve(message.result); }
     }

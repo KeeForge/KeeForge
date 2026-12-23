@@ -582,6 +582,15 @@ targets:
     sources:
       - path: KeeForgeMacUITests
         excludes: ["README.md", "AGENTS.md"]
+      # The opt-in site sweep (MacSiteSweepUITests).
+      - path: TestFixtures/sites-main.kdbx
+        buildPhase: resources
+      - path: TestFixtures/sites-hard.kdbx
+        buildPhase: resources
+      - path: BrowserExtension/tools/site-sweep/sites.json
+        buildPhase: resources
+      - path: BrowserExtension/tools/site-sweep/entries.json
+        buildPhase: resources
 
   KeeForgeMacTourUITests:
     type: bundle.ui-testing
