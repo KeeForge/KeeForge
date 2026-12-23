@@ -4,6 +4,10 @@
 
 > **Release notice (remove before release):** Google Drive on iPhone and iPad (#329) is merged behind `GOOGLE_DRIVE_ENABLED`, which is off by default. Before enabling it, find out why Drive's revision-history request returns HTTP 500 for files uploaded outside KeeForge (KeeForge refuses those files when you choose them), and reword the missing-history message so a temporary Drive outage doesn't read as permanent. Production OAuth is tracked in #330. When Drive is enabled, add its entry under New Features.
 
+### New Features
+
+- Hide the key file's name while a database is locked (#442). Turn on Hide Key File Name in Settings → Security, and the unlock screen shows "Key file selected" instead. It's off by default, and the name still appears in Database Details on iPhone and iPad and in Change Master Key.
+
 ### Changes
 
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.

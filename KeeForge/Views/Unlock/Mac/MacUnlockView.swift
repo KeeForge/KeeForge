@@ -12,6 +12,7 @@ struct MacUnlockView: View {
     let footer: String?
     let onClose: () -> Void
 
+    @AppStorage(SettingsService.hideKeyFileNameDefaultsKey) private var hidesKeyFileName = false
     @State private var feedbackContext: FeedbackComposerContext?
     @State private var isFieldFocused = false
     @Environment(\.controlActiveState) private var controlActiveState
@@ -254,7 +255,10 @@ struct MacUnlockView: View {
         HStack(spacing: 6) {
             Image(systemName: "doc")
                 .accessibilityHidden(true)
-            Text("Key File:")
+            // The neutral label already says "key file"; both do not fit the column in every language.
+            if hidesKeyFileName == false || form.keyLine == .none {
+                Text("Key File:")
+            }
             switch form.keyLine {
             case .none:
                 Text("None selected")
@@ -309,8 +313,8 @@ struct MacUnlockView: View {
     }
 
     private func keyFileName(_ name: String) -> some View {
-        Text(name)
-            .font(.system(size: 12).monospaced())
+        Text(UnlockKeyFileSelection.displayName(for: name, isHidden: hidesKeyFileName))
+            .font(hidesKeyFileName ? .system(size: 12) : .system(size: 12).monospaced())
             .foregroundStyle(.primary)
             .truncationMode(.middle)
     }

@@ -342,6 +342,20 @@ final class MacUnlockFormModelTests: XCTestCase {
         XCTAssertFalse(model2.isLoadingKeyFile)
     }
 
+    func testUnreadableKeyFileAlertDropsTheNameWhenHidden() async throws {
+        let saved = SettingsService.hideKeyFileName
+        defer { SettingsService.hideKeyFileName = saved }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString).keyx")
+
+        for hidesName in [false, true] {
+            SettingsService.hideKeyFileName = hidesName
+            let (_, _, model) = makeModel(readData: { try Data(contentsOf: $0) })
+            await model.useKeyFile(at: url)
+            let message = try XCTUnwrap(model.selectionAlert?.message)
+            XCTAssertEqual(message.contains(url.lastPathComponent), hidesName == false, message)
+        }
+    }
+
     func testUnreadableKeyFileRaisesTheSelectionAlert() async {
         let (_, _, model) = makeModel(readData: { _ in throw CocoaError(.fileReadNoPermission) })
 

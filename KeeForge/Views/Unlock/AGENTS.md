@@ -11,6 +11,10 @@
 
 ## Invariants
 
+### Key file name
+
+- A locked page shows a key file's name only through `UnlockKeyFileSelection.displayName` and reports a failed read through `readFailureAlert`, so Hide Key File Name covers both; system read errors quote the name.
+
 ### macOS password field
 
 - On macOS the password field is `MacUnlockPasswordField`, an AppKit field. A focused `NSSecureTextField` turns on secure event input, which bypasses every app-level key hook. Return and Escape are caught at the field editor's `doCommandBySelector`; do not move them back to SwiftUI. The inline Unlock button is never the window's default button.

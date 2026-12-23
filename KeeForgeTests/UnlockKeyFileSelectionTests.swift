@@ -31,6 +31,30 @@ final class UnlockKeyFileSelectionTests: XCTestCase {
         XCTAssertFalse(selection.isLoading)
     }
 
+    func testDisplayNameNeverContainsAHiddenFileName() {
+        XCTAssertEqual(UnlockKeyFileSelection.displayName(for: "personal.keyx", isHidden: false), "personal.keyx")
+
+        let hidden = UnlockKeyFileSelection.displayName(for: "personal.keyx", isHidden: true)
+        XCTAssertEqual(hidden, String(localized: "Key file selected"))
+        XCTAssertEqual(hidden, UnlockKeyFileSelection.displayName(for: "other.key", isHidden: true))
+    }
+
+    func testReadFailureAlertDropsAHiddenFileName() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString).keyx")
+        let readResult = await UnlockKeyFileSelection { try Data(contentsOf: $0) }.read(url: url)
+        guard case .failure(let error) = try XCTUnwrap(readResult) else {
+            return XCTFail("Expected the file read error")
+        }
+
+        let shown = UnlockKeyFileSelection.readFailureAlert(for: error, hidesFileName: false)
+        XCTAssertTrue(shown.message.contains(url.lastPathComponent), "The system error names the file")
+
+        let hidden = UnlockKeyFileSelection.readFailureAlert(for: error, hidesFileName: true)
+        XCTAssertEqual(hidden.title, shown.title)
+        XCTAssertFalse(hidden.message.contains(url.lastPathComponent))
+        XCTAssertFalse(hidden.message.isEmpty)
+    }
+
     func testCancelledSelectionIgnoresLateReadCompletion() async {
         let suspension = SelectedKeyFileSuspension()
         let selection = UnlockKeyFileSelection { _ in await suspension.wait() }
