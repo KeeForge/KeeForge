@@ -87,7 +87,9 @@ Clicking the key, or pressing Alt+Down (Option+Down on Mac) in the field, opens 
 
 **Resisting clickjacking.** Actions need a trusted event, a visible document, and the menu fully visible without a break for 300 ms, 300 ms after opening and after the rows last changed. One pixel of clipping is tolerated, because sub-pixel frame offsets clip a fraction. In Chrome, an overlay with `pointer-events: none`, a transparent host and a nearly transparent page all stopped trusted clicks and Enter from filling. Firefox cannot see those, and the owner chose one-click filling there anyway.
 
-A page could also slide a row under the cursor, so the menu closes if its field or frame moves by more than a pixel, the viewport or URL changes, its host is restyled, or its frame loads a second document. A move and a click in the same animation frame remain a theoretical gap. The app's origin matching and device-owner gate still apply.
+Focus alone makes many pages move a field: a label floats, a border thickens, an error appears. The frame therefore loads far off screen, where the menu page never counts as visible and so loads no rows and accepts nothing. It is placed once, when the field's box has not changed at all for 80 ms and three frames, or after 600 ms. A field still moving then closes the menu on its next move, as below. A waiting frame that moves or shows on screen closes too, so a page cannot use the wait.
+
+A page could also slide a row under the cursor, so once placed the menu closes if its field or frame moves by more than a pixel, the viewport or URL changes, its host is restyled, or its frame loads a second document. A move and a click in the same animation frame remain a theoretical gap. The app's origin matching and device-owner gate still apply.
 
 **State.** While visible, the menu polls once a second and on focus, so unlocking, pairing or starting the app shows up without another click. A successful fill closes it and returns focus to the field, as does Escape. Opening the toolbar popup closes it. A background restart loses the session, and the menu must be reopened.
 

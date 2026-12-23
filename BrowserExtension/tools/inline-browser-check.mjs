@@ -347,6 +347,30 @@ try {
   await shot(otp.session, 'button-code', { x: code.left - 30, y: code.top - 120, width: 400, height: 200 });
   await send('Target.closeTarget', { targetId: otp.targetId });
 
+  // Pages that move a field when it gains or loses focus; the menu waits for it to rest.
+  for (const shape of ['float', 'grow', 'error', 'prefix']) {
+    const moving = await tab(`${secure}/inline-moves.html#${shape}`);
+    menu = await openMenu(moving, '#u');
+    await waitFor(async () => (await text(menu)).includes('Example'), shape + ' rows');
+    await sleep(settle);
+    const [frame] = await ui(moving.session, 'IFRAME'), rested = await rect(moving.session, '#u');
+    check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests`, frame && Math.abs(frame.top - rested.bottom - 6) < 0.1 && Math.abs(frame.left - rested.left) < 0.1, frame && `${frame.top - rested.bottom} px below`);
+    await menuAct(moving, menu, '.login', async () => (await values(moving.session)).p === 'mock-password', shape + ' fill');
+    check(`a login fills through that menu (${shape})`, (await values(moving.session)).u === 'demo');
+    await send('Target.closeTarget', { targetId: moving.targetId });
+  }
+  const restless = await tab(`${secure}/inline-moves.html#restless`);
+  await evaluate(restless.session, `document.getElementById('u').focus()`); await sleep(700);
+  const credentialsBeforeDrift = (await requests('credential')).length;
+  for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 1 }, restless.session);
+  await waitFor(async () => (await menus()).length > 0, 'menu for a field that never rests');
+  await sleep(1500);
+  check('a field that never rests gets no lasting menu and no fill', (await menus()).length === 0 && (await requests('credential')).length === credentialsBeforeDrift);
+  await evaluate(restless.session, `document.documentElement.className = ''`); await sleep(700);
+  menu = await openMenu(restless, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), 'rows once the field rests');
+  check('the menu opens again once that field rests', true);
+  await send('Target.closeTarget', { targetId: restless.targetId });
+
   // Fields added later, scrolling, resizing and hiding.
   const spa = await tab(`${secure}/inline-spa.html`);
   await waitFor(async () => (await visibleButtons(spa.session)).length === 2, 'SPA fields get buttons');

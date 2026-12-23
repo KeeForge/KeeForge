@@ -36,7 +36,8 @@ try {
   await command('session.new', { capabilities: {} });
   const { extension } = await command('webExtension.install', { extensionData: { type: 'path', path: extensionDir(root, 'build/firefox') } });
   check('build/firefox installs as a temporary add-on', !!extension, extension);
-  const context = (await command('browsingContext.getTree', {})).contexts[0].context;
+  // The startup tab never gets focus in headless Firefox (no :focus, focus or blur); a new one does.
+  const context = (await command('browsingContext.create', { type: 'tab' })).context;
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
   await sleep(1500);
   const field = JSON.parse(await evaluate(context, `JSON.stringify(document.getElementById('u').getBoundingClientRect())`));
@@ -62,6 +63,24 @@ try {
   await sleep(1500);
   const fresh = JSON.parse(await evaluate(context, `JSON.stringify(document.getElementById('p').getBoundingClientRect())`));
   check('a new-password field gets the key button', await evaluate(context, `document.elementFromPoint(${Math.round(fresh.right - 14)}, ${Math.round(fresh.top + fresh.height / 2)}) === document.documentElement.lastElementChild`));
+  // Clicks a field's key button and reports whether its menu frame is still there, and hit-tests as ours, a second later.
+  const menuFrames = async () => (await command('browsingContext.getTree', { root: context })).contexts[0].children.filter(c => c.url.includes('/inline.html#'));
+  const clickKey = async id => {
+    const r = JSON.parse(await evaluate(context, `JSON.stringify(document.getElementById('${id}').getBoundingClientRect())`));
+    await command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(r.right - 14), y: Math.round(r.top + r.height / 2) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+    await waitFor(async () => (await menuFrames()).length > 0, 'menu frame for ' + id);
+    await sleep(1000);
+    return (await menuFrames()).length === 1;
+  };
+  const ours = (x, y) => evaluate(context, `document.elementFromPoint(${x}, ${y}) === document.documentElement.lastElementChild`);
+  const rectOf = async selector => JSON.parse(await evaluate(context, `JSON.stringify(document.querySelector('${selector}').getBoundingClientRect())`));
+  for (const shape of ['float', 'grow', 'error', 'prefix']) {
+    await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-moves.html#${shape}`, wait: 'complete' });
+    await sleep(1500);
+    const open = await clickKey('u'), r = await rectOf('#u');
+    check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests`, open && await ours(r.left + 20, r.bottom + 9) && !(await ours(r.left + 20, r.bottom + 4)));
+  }
   console.log(`${results.length} Firefox checks passed`);
 } catch (error) { console.error(error); process.exitCode = 1; }
 finally {

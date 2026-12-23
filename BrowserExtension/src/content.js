@@ -181,6 +181,8 @@ const KEY_PATH = 'M8 .75a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM8 3a1.75 1.75 0 1 0 0 3.5a
 if (globalThis.origin === 'null') return;
 // A fixed-size menu: its size must not depend on the rows, which the page could measure by hit-testing.
 const MENU = { width: 320, height: 264, minWidth: 240, minHeight: 180, gap: 6, margin: 8 };
+// Focus can start a page animation that moves the field: the menu is shown once the field has been still this long, or after limitMs.
+const REST = { frames: 3, ms: 80, limitMs: 600 };
 const HOST_STYLE = 'all:initial!important;position:fixed!important;top:0!important;left:0!important;width:0!important;height:0!important;overflow:visible!important;pointer-events:none!important;z-index:2147483647!important';
 const inlineURL = chrome.runtime.getURL('inline.html');
 const inputs = document.getElementsByTagName('input');
@@ -208,7 +210,7 @@ globalThis.__keeforgePrepareInline = forced => {
 const flatParent = node => node.assignedSlot || node.parentElement || node.getRootNode?.().host || null;
 const inside = (ancestor, node) => { for (; node; node = flatParent(node)) if (node === ancestor) return true; return false; };
 const box = node => { const r = node.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
-const moved = (a, b) => ['left', 'top', 'width', 'height'].some(key => Math.abs(a[key] - b[key]) > 1);
+const moved = (a, b, tolerance = 1) => ['left', 'top', 'width', 'height'].some(key => Math.abs(a[key] - b[key]) > tolerance);
 // The menu and buttons must sit in the field's top layer: a modal dialog makes everything outside it inert.
 function layerFor(candidates) {
   const modal = document.querySelector(':modal') || document.fullscreenElement;
@@ -232,16 +234,36 @@ function close(notify = true, refocus = false) {
   if (refocus && previous.field?.isConnected) previous.field.focus({ preventScroll: true });
   if (notify) message({ type: 'closeInlineMenu', token: previous.token }).catch(() => {});
 }
-// Anything that moves the menu or its field after opening could slide a row under the cursor: close instead.
+// Anything that moves the menu, or its field once the menu is shown, could slide a row under the cursor: close instead.
 function check() {
   if (!menu) return;
   let replaced = false;
   if (menu.loads) { try { const doc = menu.frame.contentDocument; replaced = !!doc && doc.URL.split('#')[0] !== inlineURL; } catch {} }
   const fieldGone = menu.forced ? menu.usable && !fillDocument(undefined, undefined, false, undefined, 'forced', menu.forced, menu.field) : !fillDocument(undefined, undefined, false, undefined, 'visible', undefined, menu.field);
   if (replaced || location.href !== menu.href || innerWidth !== menu.viewport[0] || innerHeight !== menu.viewport[1] || host.style.cssText !== hostStyle || !menu.frame.isConnected
-    || fieldGone || (menu.field && moved(box(menu.field), menu.fieldBox)) || moved(box(menu.frame), menu.frameBox)) close();
+    || fieldGone || (!menu.placed && menu.frameBox.top + menu.frameBox.height > 0) || (menu.fieldBox && moved(box(menu.field), menu.fieldBox)) || moved(box(menu.frame), menu.frameBox)) close();
 }
-function watch() { if (!menu || stopped) return; check(); if (menu) requestAnimationFrame(watch); }
+function watch() { if (!menu || stopped) return; check(); if (menu && !menu.placed) settle(); if (menu) requestAnimationFrame(watch); }
+// Waits for the frame to load and take focus first, because losing focus can move the field again.
+function settle() {
+  if (!menu.loads) return;
+  if (!menu.field) { place(menu.point); return; }
+  const now = performance.now(), current = box(menu.field), rest = menu.rest;
+  menu.limit ??= now + REST.limitMs;
+  if (!rest || moved(current, rest.box, 0)) menu.rest = { box: current, since: now, frames: 0 };
+  else ++rest.frames;
+  if ((menu.rest.frames >= REST.frames && now - menu.rest.since >= REST.ms) || now >= menu.limit) place(menu.field.getBoundingClientRect());
+}
+// Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
+function place(r) {
+  const { field, frame, width, height } = menu;
+  const below = innerHeight - r.bottom - MENU.gap - MENU.margin, above = r.top - MENU.gap - MENU.margin;
+  const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : Math.max(MENU.margin, innerHeight - MENU.margin - height);
+  const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl';
+  const left = Math.max(MENU.margin, Math.min(rtl ? r.right - width : r.left, innerWidth - width - MENU.margin));
+  Object.assign(frame.style, { left: left + 'px', top: top + 'px' });
+  menu.placed = true; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
+}
 async function open(event, field) {
   if (!event.isTrusted || stopped) return;
   event.preventDefault();
@@ -269,21 +291,18 @@ async function show(field, forced, usable, point) {
     const reply = await message({ type: 'openInlineMenu', ...(forced ? { forced } : {}) });
     if (typeof reply?.token !== 'string' || stopped || !shadow) return;
     if (current !== generation) { message({ type: 'closeInlineMenu', token: reply.token }).catch(() => {}); return; }
-    const r = field ? field.getBoundingClientRect() : { left: point.x, right: point.x, top: point.y, bottom: point.y }, width = Math.min(MENU.width, innerWidth - 2 * MENU.margin), height = Math.min(MENU.height, innerHeight - 2 * MENU.margin);
-    const below = innerHeight - r.bottom - MENU.gap - MENU.margin, above = r.top - MENU.gap - MENU.margin;
-    const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : Math.max(MENU.margin, innerHeight - MENU.margin - height);
-    const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl';
-    const left = Math.max(MENU.margin, Math.min(rtl ? r.right - width : r.left, innerWidth - width - MENU.margin));
+    const width = Math.min(MENU.width, innerWidth - 2 * MENU.margin), height = Math.min(MENU.height, innerHeight - 2 * MENU.margin);
     const frame = document.createElement('iframe');
     frame.title = chrome.i18n.getMessage('inlineFrameTitle');
     frame.src = inlineURL + '#' + reply.token;
-    Object.assign(frame.style, { width: width + 'px', height: height + 'px', left: left + 'px', top: top + 'px' });
-    menu = { field, frame, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
+    // Off screen until placed: the menu page loads no row and accepts nothing before it has been fully visible.
+    Object.assign(frame.style, { width: width + 'px', height: height + 'px', left: '0px', top: '-10000px' });
+    menu = { field, frame, width, height, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
     shadow.append(frame);
-    menu.fieldBox = field && box(field); menu.frameBox = box(frame);
+    menu.frameBox = box(frame);
     if (field) buttons.get(field)?.setAttribute('aria-expanded', 'true');
     // The frame loads once; a second load means something navigated it.
-    frame.addEventListener('load', () => { if (menu?.frame !== frame) return; if (++menu.loads > 1) close(); else frame.focus(); });
+    frame.addEventListener('load', () => { if (menu?.frame !== frame) return; if (++menu.loads > 1) close(); else frame.focus({ preventScroll: true }); });
     watch();
   } catch { close(); }
 }

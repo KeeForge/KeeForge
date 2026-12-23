@@ -138,6 +138,7 @@ test('the in-field key glyph is the path of images/key.svg', async () => {
 // A minimal DOM for running src/content.js in a vm context.
 function contentPage({ origin = 'https://example.com', readyState = 'complete', withInput = true } = {}) {
   const callbacks = [], events = {}, requests = [], created = [], observers = [];
+  let now = 1000;
   class Node {
     constructor(tag) { this.tag = tag; this.style = { cssText: '' }; this.listeners = {}; this.children = []; this.isConnected = true; this.dataset = {}; this.attributes = {}; }
     append(...nodes) { for (const node of nodes) { node.parentNode = this; node.isConnected = true; } this.children.push(...nodes); }
@@ -171,13 +172,13 @@ function contentPage({ origin = 'https://example.com', readyState = 'complete', 
   let runtimeListener;
   const context = { document, Element: class { get shadowRoot() { return this.openRoot ?? null; } }, HTMLInputElement: Input, innerWidth: 800, innerHeight: 600, crypto, origin, location: { href: 'https://example.com/', origin },
     getComputedStyle: node => ({ display: 'block', visibility: 'visible', opacity: '1', direction: 'ltr', backgroundColor: 'rgb(255, 255, 255)', colorScheme: 'normal', color: 'rgba(0, 0, 0, 0)', ...styles.get(node) }),
-    performance: { now: () => 1000 }, MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe(target, options) { this.options = options; } disconnect() { this.off = true; } },
+    performance: { now: () => now }, MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe(target, options) { this.options = options; } disconnect() { this.off = true; } },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => assert.fail('no interval'), requestAnimationFrame: callback => callbacks.push(callback),
     addEventListener: (type, fn, capture) => { assert.equal(capture, true, type); (events[type] ??= []).push(fn); },
     chrome: { i18n: { getMessage: key => key }, runtime: { id: 'self', getURL: path => 'chrome-extension://self/' + path, onMessage: { addListener: fn => { runtimeListener = fn; } }, sendMessage: async request => { requests.push(request); return { token: 'menu-token' }; } } } };
   const fire = (type, event = {}) => { for (const fn of events[type] || []) fn(event); };
   // Runs one frame: callbacks queued meanwhile (the open menu's watcher) wait for the next.
-  const frames = () => { for (const callback of callbacks.splice(0)) callback(); };
+  const frames = (count = 1) => { while (count-- > 0) { now += 16; for (const callback of callbacks.splice(0)) callback(); } };
   return { context, document, input, html, events, fire, frames, requests, created, observers, styles, runtime: (message, sender = { id: 'self' }) => runtimeListener(message, sender), Node };
 }
 const contentSource = () => readFile(new URL('../src/content.js', import.meta.url), 'utf8');
@@ -223,12 +224,13 @@ test('sandboxed (opaque-origin) frames get nothing at all', async () => {
   page.frames();
   assert.equal(page.html.children.length, 0); assert.deepEqual(page.events, {});
 });
-async function openContentMenu() {
-  const page = contentPage();
+async function openContentMenu({ placed = true, prepare } = {}) {
+  const page = contentPage(); prepare?.(page);
   vm.runInNewContext(await contentSource(), page.context); page.frames();
   const host = page.html.children[0], button = host.root.children.find(node => node.tag === 'button');
   button.dispatch('click', { isTrusted: true, preventDefault() {} }); await settle();
   const frame = host.root.children.find(node => node.tag === 'iframe');
+  if (placed) { frame.dispatch('load'); page.frames(8); }
   return { page, host, button, frame };
 }
 test('content buttons reject synthetic clicks, use their own colour, and disclose only a token', async () => {
@@ -262,8 +264,8 @@ test('the menu closes when its field or frame moves, its host is restyled, or it
     ['field moved', ({ page }) => { page.input.rect = { ...page.input.rect, top: 32, bottom: 72 }; }],
     ['frame moved', ({ frame }) => { frame.style.left = '40px'; }],
     ['host restyled', ({ host }) => { host.style.cssText += 'opacity:0'; }],
-    ['second load', ({ frame }) => { frame.dispatch('load'); frame.dispatch('load'); }],
-    ['replaced document', ({ frame }) => { frame.dispatch('load'); frame.contentDocument = { URL: 'about:blank' }; }]
+    ['second load', ({ frame }) => { frame.dispatch('load'); }],
+    ['replaced document', ({ frame }) => { frame.contentDocument = { URL: 'about:blank' }; }]
   ]) {
     const opened = await openContentMenu();
     opened.page.frames(); assert.equal(opened.frame.isConnected, true, label);
@@ -271,6 +273,52 @@ test('the menu closes when its field or frame moves, its host is restyled, or it
     assert.equal(opened.frame.isConnected, false, label);
     assert.deepEqual(JSON.parse(JSON.stringify(opened.page.requests.at(-1))), { type: 'closeInlineMenu', token: 'menu-token' }, label);
   }
+});
+const at = (page, top) => { page.input.rect = { ...page.input.rect, top, bottom: top + 40 }; };
+const parked = frame => frame.isConnected && frame.style.top === '-10000px';
+test('a field that focus sets moving gets its menu once it is still, and the menu never follows it afterwards', async () => {
+  const { page, frame } = await openContentMenu({ placed: false });
+  page.frames(60); assert.ok(parked(frame), 'waits for the frame to load');
+  frame.dispatch('load'); assert.equal(page.document.activeElement, frame, 'focus moves before the field is measured');
+  // Up and back, as a floating label does when the menu takes focus from an empty field.
+  for (const top of [30, 28.6, 26, 23, 22, 24, 27, 29.7, 30]) { at(page, top); page.frames(); assert.ok(parked(frame), String(top)); }
+  page.frames(2); assert.ok(parked(frame), 'a pause of two frames is not rest');
+  page.frames(6);
+  assert.deepEqual([frame.isConnected, frame.style.left, frame.style.top], [true, '10px', '76px']);
+  at(page, 31); page.frames(); assert.deepEqual([frame.isConnected, frame.style.top], [true, '76px'], 'one pixel is tolerated and not followed');
+  at(page, 31.5); page.frames(); assert.equal(frame.isConnected, false, 'more than a pixel closes');
+});
+test('a field that never rests gets its menu at the time limit, and its next move closes it', async () => {
+  const { page, frame } = await openContentMenu({ placed: false });
+  frame.dispatch('load');
+  let waited = 0;
+  for (; parked(frame) && waited < 100; ++waited) { at(page, 30 + (waited % 2) * 5); page.frames(); }
+  assert.ok(waited * 16 >= 600 && waited * 16 < 700, `${waited} frames`);
+  at(page, 60); page.frames();
+  assert.equal(frame.isConnected, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests.at(-1))), { type: 'closeInlineMenu', token: 'menu-token' });
+});
+test('a menu still waiting for its field closes like an open one, and cannot be brought on screen', async () => {
+  for (const [label, act] of [
+    ['frame moved', ({ frame }) => { frame.style.top = '40px'; }],
+    ['host restyled', ({ host }) => { host.style.cssText += 'opacity:0'; }],
+    ['field hidden', ({ page }) => { page.input.rect = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; }],
+    ['outside click', ({ page }) => page.fire('pointerdown', { isTrusted: true, composedPath: () => [page.document.body] })],
+    ['Escape', ({ page }) => page.fire('keydown', { isTrusted: true, key: 'Escape', composedPath: () => [] })],
+    ['second click on the key', ({ button }) => button.dispatch('click', { isTrusted: true, preventDefault() {} })]
+  ]) {
+    const waiting = await openContentMenu({ placed: false });
+    waiting.frame.dispatch('load'); waiting.page.frames(2); assert.ok(parked(waiting.frame), label);
+    act(waiting); waiting.page.frames(20); await settle();
+    assert.equal(waiting.frame.isConnected, false, label);
+    assert.deepEqual(JSON.parse(JSON.stringify(waiting.page.requests)), [{ type: 'openInlineMenu' }, { type: 'closeInlineMenu', token: 'menu-token' }], label);
+  }
+  // A page shifted before the click would show the waiting frame where the page chose.
+  const shifted = await openContentMenu({ placed: false, prepare: page => {
+    const own = page.Node.prototype.getBoundingClientRect;
+    page.Node.prototype.getBoundingClientRect = function () { const r = own.call(this); return this.tag === 'iframe' ? { ...r, top: r.top + 10100, bottom: r.bottom + 10100 } : r; };
+  } });
+  assert.equal(shifted.frame.isConnected, false);
 });
 test('outside pointerdown and Escape close the menu; Alt+Down opens it from the field', async () => {
   const { page, host, frame } = await openContentMenu();
