@@ -315,11 +315,17 @@ function trailingEdge(field, r, rtl, size) {
   const hits = typeof root.elementsFromPoint === 'function' ? root.elementsFromPoint.bind(root) : () => [];
   const y = r.top + r.height / 2;
   let edge = rtl ? r.left + 4 : r.right - 4;
-  for (let i = 0; i < 3; ++i) {
-    const hit = hits(rtl ? edge + size / 2 : edge - size / 2, y).find(node => node !== host);
-    if (!hit || hit === field || hit.contains(field)) break;
+  // A control small enough to be the site's own, not a label or an overlay across the field.
+  const control = x => {
+    const hit = hits(x, y).find(node => node !== host);
+    if (!hit || hit === field || hit.contains(field)) return null;
     const c = hit.getBoundingClientRect();
-    if (c.width > r.width / 2 || c.height > r.height * 1.5) break;
+    return c.width > r.width / 2 || c.height > r.height * 1.5 ? null : c;
+  };
+  // Both ends and the middle of the key's place: a control may cover only part of it. A control's icon can be hit before its button.
+  for (let i = 0; i < 6; ++i) {
+    const c = [1, size / 2, size - 1].map(inset => control(rtl ? edge + inset : edge - inset)).find(Boolean);
+    if (!c) break;
     edge = rtl ? c.right + 4 : c.left - 4;
   }
   return rtl ? edge : edge - size;

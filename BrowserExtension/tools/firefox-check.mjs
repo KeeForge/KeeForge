@@ -81,6 +81,10 @@ try {
     const open = await clickKey('u'), r = await rectOf('#u');
     check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests`, open && await ours(r.left + 20, r.bottom + 9) && !(await ours(r.left + 20, r.bottom + 4)));
   }
+  await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-reveal.html#inset`, wait: 'complete' });
+  await sleep(1500);
+  const site = await rectOf('#reveal');
+  check('the key button clears a show-password control that covers only part of its place', await evaluate(context, `document.elementFromPoint(${site.left + 1}, ${site.top + 10}).id === 'reveal'`) && await ours(site.left - 14, site.top + 10));
   await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-moves.html#error`, wait: 'complete' });
   await sleep(1500);

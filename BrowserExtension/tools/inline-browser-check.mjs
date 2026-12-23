@@ -338,6 +338,12 @@ try {
   const reveal = await tab(`${secure}/inline-reveal.html`);
   const eye = await rect(reveal.session, '#reveal'), eyeButton = await buttonFor(reveal.session, '#p');
   check('button sits left of a site show-password control', eyeButton && eyeButton.right <= eye.left, eyeButton && `${eyeButton.right} <= ${eye.left}`);
+  for (const variant of ['inset', 'inset-rtl']) {
+    const inset = await tab(`${secure}/inline-reveal.html#${variant}`);
+    const site = await rect(inset.session, '#reveal'), ours = await buttonFor(inset.session, '#p');
+    check(`button clears a show-password control that covers only part of its place (${variant})`, ours && (ours.right <= site.left || ours.left >= site.right), ours && `${ours.left}-${ours.right}, site ${site.left}-${site.right}`);
+    await send('Target.closeTarget', { targetId: inset.targetId });
+  }
   const field = await rect(reveal.session, '#u');
   await shot(reveal.session, 'button-show-password', { x: field.left - 30, y: field.top - 70, width: 400, height: 200 });
   await send('Target.closeTarget', { targetId: reveal.targetId });

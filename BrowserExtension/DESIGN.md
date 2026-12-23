@@ -75,7 +75,7 @@ Not covered: closed shadow roots, sandboxed (opaque-origin) frames, and frames s
 
 ## The key button
 
-Every site gets the same key glyph, whatever the pairing, database state or matches. Its colour comes from `theme.css`, chosen by the field's background luminance, never the page's text colour. The script hit-tests the field's trailing edge and moves left of up to three small controls already there, such as a show-password eye, and hides the key if it does not fit. Controls with `pointer-events: none` are not detected.
+Every site gets the same key glyph, whatever the pairing, database state or matches. Its colour comes from `theme.css`, chosen by the field's background luminance, never the page's text colour. The script hit-tests both ends and the middle of the key's place at the field's trailing edge and moves left of small controls already there, such as a show-password eye, and hides the key if it does not fit. Controls with `pointer-events: none` are not detected. A control the site adds only after a fill makes the key move: nothing on the page announces it beforehand, and keeping room for one in every field would misplace the key everywhere else.
 
 One zero-sized host at the viewport origin holds a closed shadow root with fixed-position children. A viewport-sized overlay, even a transparent one, counts as covering every child frame for visibility tracking, which made menus in frames unusable. When a modal dialog, fullscreen element or open popover holds the fields, the host moves inside it, because a modal makes everything outside it inert. After an extension update or removal, the orphaned copy removes its UI.
 

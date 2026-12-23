@@ -224,6 +224,16 @@ test('sandboxed (opaque-origin) frames get nothing at all', async () => {
   page.frames();
   assert.equal(page.html.children.length, 0); assert.deepEqual(page.events, {});
 });
+test('the key clears a site control that covers any part of its place, but not a label across the field', async () => {
+  for (const [label, left, right, expected] of [['covers its middle', 220, 246, 196], ['only its inner end', 214, 234, 190], ['only its outer end', 240, 250, 216], ['clear of it', 200, 220, 226], ['a wide label', 12, 240, 226]]) {
+    const page = contentPage(), eye = new page.Node('button');
+    eye.rect = { left, right, top: 40, bottom: 60, width: right - left, height: 20 }; eye.contains = () => false;
+    page.document.elementsFromPoint = (x, y) => x >= left && x < right && y >= 40 && y < 60 ? [eye, page.input] : [page.input];
+    vm.runInNewContext(await contentSource(), page.context); page.frames();
+    const button = page.html.children[0].root.children.find(node => node.tag === 'button');
+    assert.equal(button.style.left, expected + 'px', label);
+  }
+});
 async function openContentMenu({ placed = true, prepare } = {}) {
   const page = contentPage(); prepare?.(page);
   vm.runInNewContext(await contentSource(), page.context); page.frames();
