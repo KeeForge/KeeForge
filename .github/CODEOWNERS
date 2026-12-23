@@ -1,5 +1,5 @@
 # The `main` ruleset requires code-owner review, so PRs touching CI, build scripts, the project definition, or the
-# instructions and skills coding agents follow need owner approval.
+# repo-wide instructions and skills coding agents follow need owner approval. Folder AGENTS.md files do not.
 /.github/ @crazytan
 /ci_scripts/ @crazytan
 /scripts/ @crazytan
@@ -8,6 +8,6 @@
 /BrowserExtension/tools/ @crazytan
 /.agents/ @crazytan
 /.claude/ @crazytan
-AGENTS.md @crazytan
-CLAUDE.md @crazytan
+/AGENTS.md @crazytan
+/CLAUDE.md @crazytan
 /REVIEW.md @crazytan

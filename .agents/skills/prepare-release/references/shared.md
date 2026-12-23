@@ -2,7 +2,8 @@
 
 Releases run on one dedicated `release/{major}.{minor}` branch. Each candidate produces three
 artifacts from one commit: an iOS App Store/TestFlight build, a Mac App Store/TestFlight build,
-and a notarized direct-download Mac build. Archives/uploads may be automatic, but the two App Store
+and a notarized direct-download Mac build. The browser extension has its own
+version and store releases ([browser-extension.md](browser-extension.md)). Archives/uploads may be automatic, but the two App Store
 builds are moved manually to the shared **KeeForge Test** external TestFlight group only after every required
 gate is accepted; the direct build is staged and soaked separately. Ship only those exact artifacts.
 
@@ -121,6 +122,7 @@ The later command blocks use `$VERSION_DIR` and `$CANDIDATE` as set here.
 | `{version}/b{repoBuild}/direct/` | `build_mac_direct.sh` output: the archive and its dSYMs, the exported app, `KeeForge-{version}-b{repoBuild}.zip`, `direct-artifact.json`, and the notarization and Sparkle signature records |
 | `{version}/b{repoBuild}/appcast/` | `base-appcast.xml` (the production feed the stage was built from), the staged `appcast.xml` and `staged-appcast.json`, and later the draft, public-URL, and live-feed verification records |
 | `{version}/b{repoBuild}/mas/` | The exact exported Mac App Store app |
+| `extension/{extensionVersion}/` | The browser extension's `chrome.zip`, `firefox.zip`, `SHA256SUMS`, `release.json` and `evidence/` |
 | `{version}/b{repoBuild}/evidence/` | The log, result bundle, or verifier output of every gate, reproduction, and artifact check the manifest cites |
 | `{version}/b{repoBuild}/notes/` | Each platform's What to Test text |
 
@@ -245,17 +247,11 @@ unlike the soak targets in [soak guidance](soak.md#candidate-soak) they are not 
 - `KeeForgeMacUITests` cannot run on a headless runner — it needs an unlocked, active login session
   — so the Mac smoke suite stays a **local** pre-release step. The `macos-unit-tests` job of
   `.github/workflows/tests.yml` covers the Mac unit suite on each `rc/*` tag.
-- The browser extension (`BrowserExtension/`) is not a release channel yet. Its `tools/build.sh`
-  stamps the manifest with the single `MARKETING_VERSION` in `project.yml` and writes Chrome and
-  Firefox archives under the ignored `BrowserExtension/build/`. The `browser-extension` CI job is
-  not a candidate-manifest gate, and `MacBrowserBridgeUITests` and `MacBrowserExtensionUITests`
-  are available on the owner's test Mac but are not release gates; making any of them a gate is an
-  owner decision. No release step publishes the archives. The Chrome Web Store item exists as an
-  unpublished draft (ID `jlnelpagadpmiinbcoiiakneicmdplda`, which release builds of the Mac app allow in
-  `BrowserHost/BrowserBridgeIdentifiers.swift`); no Firefox Add-ons listing exists. Publishing
-  either store listing is an owner decision; raise it at the release-content review before any
-  copy announces the extension, and do not publish the Chrome item before a release that allows
-  its ID.
+- The browser extension ships through the Chrome Web Store and Firefox Add-ons under its own version,
+  with an app release or on its own. Follow [browser-extension.md](browser-extension.md).
+  It is submitted only when its shipped files changed, never blocks the app channels, and is not a
+  manifest gate. `MacBrowserBridgeUITests` and `MacBrowserExtensionUITests` are not release gates
+  either; making any of them one is an owner decision.
 - `ITSAppUsesNonExemptEncryption=false` is declared in both `KeeForge/Info.plist` and
   `KeeForgeMac/Info.plist`; ASC may resolve the build declaration from metadata, but the actual
   platform record must be verified. Any separate legal/documentation question remains independent

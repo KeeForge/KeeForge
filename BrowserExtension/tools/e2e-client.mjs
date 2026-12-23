@@ -4,12 +4,16 @@
 // stdin and writes one JSON object per line on stdout. KeeForgeMacUITests starts it through
 // e2e-client-launcher.sh, outside the runner's sandbox.
 // Exit codes: 0 after "quit" or stdin end, 2 bad arguments or host not executable, 3 no WebCrypto X25519.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { userInfo } from 'node:os';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Connection } from '../src/connection.js';
 import { KeyStore } from '../src/keystore.js';
+import { groupsFor } from '../src/popup-state.js';
 
 const args = process.argv.slice(2);
 const hostPath = args[args.indexOf('--host') + 1];
@@ -103,6 +107,14 @@ async function run(command) {
       return { ...(await result) };
     }
     case 'request': return await connection.request(command.type, command.fields ?? {});
+    // How the menu and popup arrange the rows of a `matches` reply.
+    case 'menu': return { groups: groupsFor(command.entries) };
+    // The site sweep loads build/chrome, which is not in the source tree the tests are built from.
+    case 'build-extension': {
+      const { stdout } = await promisify(execFile)(fileURLToPath(new URL('build.sh', import.meta.url)), [],
+        { env: { ...hostEnvironment, PATH: `${dirname(process.execPath)}:${hostEnvironment.PATH}` } });
+      return { stdout };
+    }
     default: throw new Error(`unknown command ${command.cmd}`);
   }
 }

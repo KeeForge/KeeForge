@@ -16,17 +16,21 @@ struct AutoFillPasskeyCreatorView: View {
     }
 
     let context: CredentialProviderPasskeyCreatorContext
-    let onSave: @Sendable (String) async -> CredentialProviderEntrySaveOutcome
+    let onSave: @Sendable (CredentialProviderPasskeyDestination) async -> CredentialProviderEntrySaveOutcome
     let onCancel: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var title: String
+    /// The entry the passkey is added to; nil creates a new one.
+    @State private var existingEntry: KPEntry?
+    @State private var isChoosingEntry = false
     @State private var isSaving = false
     @State private var inlineWarningMessage: String?
     @State private var alertState: AlertState?
 
     init(
         context: CredentialProviderPasskeyCreatorContext,
-        onSave: @escaping @Sendable (String) async -> CredentialProviderEntrySaveOutcome,
+        onSave: @escaping @Sendable (CredentialProviderPasskeyDestination) async -> CredentialProviderEntrySaveOutcome,
         onCancel: @escaping () -> Void
     ) {
         self.context = context
@@ -36,6 +40,43 @@ struct AutoFillPasskeyCreatorView: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // Swapped in place: the credential panel hosts one view at a time.
+        if isChoosingEntry, let choices = context.existingEntries {
+            entryPicker(choices)
+        } else {
+            creator
+        }
+        #else
+        creator
+            .sheet(isPresented: $isChoosingEntry) {
+                if let choices = context.existingEntries {
+                    entryPicker(choices)
+                }
+            }
+        #endif
+    }
+
+    private func entryPicker(_ choices: CredentialProviderPasskeyEntryChoices) -> some View {
+        AutoFillSearchView(
+            entries: choices.matches,
+            searchEntries: choices.allEntries,
+            possibleEntries: choices.possibleMatches,
+            customIcons: choices.customIcons,
+            title: "Choose Entry",
+            sharedCopyDate: choices.sharedCopyDate,
+            onSelect: choose,
+            onSelectPossible: choose,
+            onCancel: { isChoosingEntry = false }
+        )
+    }
+
+    private func choose(_ entry: KPEntry) {
+        existingEntry = entry
+        isChoosingEntry = false
+    }
+
+    private var creator: some View {
         NavigationStack {
             #if os(macOS)
             VStack(spacing: 0) {
@@ -121,8 +162,10 @@ struct AutoFillPasskeyCreatorView: View {
                     .accessibilityIdentifier("autofill-passkey-creator.username")
                 LabeledContent("Database", value: context.databaseName)
                     .accessibilityIdentifier("autofill-passkey-creator.database")
-                LabeledContent("Group", value: context.destinationGroupName)
-                    .accessibilityIdentifier("autofill-passkey-creator.group")
+                if existingEntry == nil {
+                    LabeledContent("Group", value: context.destinationGroupName)
+                        .accessibilityIdentifier("autofill-passkey-creator.group")
+                }
             } footer: {
                 if context.awaitsWriteBack {
                     Text("KeeForge adds this passkey to the database file the next time you unlock the database in the app.")
@@ -130,18 +173,10 @@ struct AutoFillPasskeyCreatorView: View {
                 }
             }
 
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Title")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    titleField
-                        .macFormFieldStyle()
-                        .macLabelsHidden()
-                        .accessibilityIdentifier("autofill-passkey-creator.title-field")
-                }
-                .padding(.vertical, 2)
+            if let existingEntry {
+                existingEntrySection(existingEntry)
+            } else {
+                newEntrySection
             }
         }
         .macGroupedForm()
@@ -155,6 +190,55 @@ struct AutoFillPasskeyCreatorView: View {
             }
         }
         #endif
+    }
+
+    @ViewBuilder
+    private var newEntrySection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Title")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                titleField
+                    .macFormFieldStyle()
+                    .macLabelsHidden()
+                    .accessibilityIdentifier("autofill-passkey-creator.title-field")
+            }
+            .padding(.vertical, 2)
+        }
+
+        if context.existingEntries != nil {
+            Section {
+                Button("Add to Existing Entry…") { isChoosingEntry = true }
+                    .accessibilityIdentifier("autofill-passkey-creator.choose-entry")
+            } footer: {
+                Text("Entries that already have a passkey aren’t listed.")
+            }
+        }
+    }
+
+    private func existingEntrySection(_ entry: KPEntry) -> some View {
+        Section {
+            LabeledContent("Entry") {
+                VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
+                    Text(entry.title.isEmpty ? String(localized: "(untitled)") : entry.title)
+                    if !entry.username.isEmpty {
+                        Text(entry.username)
+                            .font(.caption)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("autofill-passkey-creator.existing-entry")
+
+            Button("Choose Another Entry…") { isChoosingEntry = true }
+                .accessibilityIdentifier("autofill-passkey-creator.choose-entry")
+            Button("Create New Entry Instead") { existingEntry = nil }
+                .accessibilityIdentifier("autofill-passkey-creator.new-entry")
+        } footer: {
+            Text("KeeForge adds the passkey to this entry and leaves everything else in it unchanged.")
+        }
     }
 
     @ViewBuilder
@@ -176,7 +260,9 @@ struct AutoFillPasskeyCreatorView: View {
             isSaving = false
         }
 
-        switch await onSave(title) {
+        let destination: CredentialProviderPasskeyDestination = existingEntry.map { .existingEntry(id: $0.id) }
+            ?? .newEntry(title: title)
+        switch await onSave(destination) {
         case .completed:
             break
         case .showWarningAndCancel(let message):

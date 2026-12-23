@@ -35,6 +35,8 @@ Reference files, read on demand:
   distinction to the macOS workflow and never override a non-test failure with a local pass.
 - [xcode-cloud-setup.md](xcode-cloud-setup.md) — the one-time App Store Connect workflow configuration this process
   depends on. Read it if archives or TestFlight uploads are not appearing as expected.
+- [browser-extension.md](browser-extension.md) — whether the extension needs a store update, and how to build, record,
+  submit, and verify its packages.
 - [direct-distribution.md](direct-distribution.md) — the direct Mac build's safety contract, expected artifact-verifier
   output, appcast stage/handoff/publish commands, and the manual Sparkle rehearsal.
 
@@ -220,6 +222,8 @@ testers or the direct build is called a release candidate.
    ```
    Find the run whose `headBranch` is the RC tag and whose `headSha` is the RC commit. The run's
    overall conclusion also covers the iPhone Duo job, so read each gate job's own conclusion.
+   Read the `browser-extension` job too: it is not a manifest gate, but its failure blocks submitting
+   the [extension packages](browser-extension.md).
 3. Record the Xcode Cloud URL and every gate job URL, commit SHA, status, and conclusion in the manifest
    (`gates.xcodeCloud`, `gates.githubMac`, `gates.githubIPhone`, `gates.githubIPad`). All four must target the same RC
    commit.
@@ -345,6 +349,13 @@ scripts/release-tour/run.sh mac --out "$CANDIDATE/evidence/tour-mac"   # needs a
   only the items that cannot be automated, each with the reason and the exact steps.
 - An item already covered on an earlier candidate stays covered if the candidate's changes cannot
   affect it; say which changes you compared.
+
+## Browser extension packages
+
+Decide whether either store needs a new extension version, and if so build and record its packages, as
+[browser-extension.md](browser-extension.md#build-and-record) describes. Submit nothing to a store
+here. Record the extension version and commit the release tour tested in the manifest, as
+`artifacts.browserExtension`: `version`, `commitSHA`, and per store `submit` or `not needed`.
 
 ## Verify all three artifacts, assign the App Store builds, and distribute when approved
 

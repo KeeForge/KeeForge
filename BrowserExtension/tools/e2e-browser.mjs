@@ -183,7 +183,7 @@ async function clearFields() {
 
 async function closeMenu() {
   if (!(await menuOpen())) { menu = null; return { closed: true }; }
-  await tools.key(menu.session, 'Escape');
+  await tools.key(page.session, 'Escape');
   await tools.waitFor(async () => !(await menuOpen()), 'menu closes on Escape');
   menu = null;
   return { closed: true };

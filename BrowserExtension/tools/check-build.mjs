@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks what tools/build.sh produced: each archive equals its unpacked copy, holds exactly the shipped files (no test
-// pages, tools or development key), carries project.yml's MARKETING_VERSION, and contains every file it references.
+// pages, tools or development key), carries the source manifest's version, and contains every file it references.
 import { readFile, readdir } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { join, relative } from 'node:path';
@@ -27,8 +27,6 @@ function unzip(bytes) {
   }
   return entries;
 }
-const versions = [...new Set([...(await readFile(join(root, '..', 'project.yml'), 'utf8')).matchAll(/MARKETING_VERSION:\s*"([0-9.]+)"/g)].map(m => m[1]))];
-assert.equal(versions.length, 1, 'expected exactly one MARKETING_VERSION in project.yml');
 const source = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
 const shipped = ['manifest.json', 'popup.html', 'pair.html', 'inline.html', 'popup.css', 'pair.css', 'inline.css', 'theme.css',
   ...(await Promise.all(['src', '_locales', 'images'].map(async dir => (await files(join(root, dir))).map(f => `${dir}/${f}`)))).flat()].sort();
@@ -47,9 +45,9 @@ for (const browser of ['chrome', 'firefox']) {
   });
   for (const name of unpacked.filter(f => f !== 'manifest.json')) assert.deepEqual(archive.get(name), await readFile(join(root, name)), `${browser}: ${name} differs from the source tree`);
   const manifest = JSON.parse(archive.get('manifest.json'));
-  check(`${browser}: manifest is the source manifest without the development key, stamped ${versions[0]}`, () => {
+  check(`${browser}: manifest is the source manifest without the development key, version ${source.version}`, () => {
     const expected = structuredClone(source);
-    delete expected.key; expected.version = versions[0];
+    delete expected.key;
     if (browser === 'firefox') {
       for (const resource of expected.web_accessible_resources) delete resource.use_dynamic_url;
       for (const script of expected.content_scripts) delete script.world;

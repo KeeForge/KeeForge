@@ -393,18 +393,23 @@ extension KDBXMerger {
 
             // Entry granularity is deliberate: KeePass rejects field-level
             // merge, so the newer side wins every field at once and the loser's
-            // current state is preserved as a history version instead.
-            var merged = remoteWins ? remoteEntry : localEntry
+            // current state is preserved as a history version instead. A side
+            // that only added a passkey is the one exception.
+            let grafted = remoteWins || localWins
+                ? try graftingAddedPasskey(local: localEntry, remote: remoteEntry, remoteWins: remoteWins)
+                : nil
+            var merged = grafted ?? (remoteWins ? remoteEntry : localEntry)
             merged.id = localEntry.id
-            merged.history = try mergedHistory(
-                local: localEntry,
-                remote: remoteEntry,
-                remoteWins: remoteWins,
-                localWins: localWins,
-                sameContent: sameContent
-            )
+            let superseded: [KPEntry] = if grafted != nil {
+                [localEntry, remoteEntry]
+            } else if !sameContent, remoteWins || localWins {
+                [remoteWins ? localEntry : remoteEntry]
+            } else {
+                []
+            }
+            merged.history = try mergedHistory(local: localEntry, remote: remoteEntry, superseded: superseded)
 
-            if remoteWins {
+            if remoteWins || grafted != nil {
                 noteRemoteIconReference(merged.customIconUUID)
                 if !sameContent { summary.entriesUpdated += 1 }
             }
@@ -418,7 +423,7 @@ extension KDBXMerger {
             let locationXML = adoptsRemoteLocation ? remoteEntry.unknownXML : localEntry.unknownXML
             let referenceChanged = PreviousParentGroupXML.copying(from: locationXML, into: localEntry.unknownXML) != localEntry.unknownXML
             merged.unknownXML = PreviousParentGroupXML.copying(from: locationXML, into: merged.unknownXML)
-            if referenceChanged, targetParent === owner, !(remoteWins && !sameContent) {
+            if referenceChanged, targetParent === owner, !((remoteWins || grafted != nil) && !sameContent) {
                 summary.entriesUpdated += 1
             }
 
@@ -432,8 +437,45 @@ extension KDBXMerger {
             }
         }
 
+        /// The other side's entry with the passkey one side added, or nil when
+        /// the usual whole-entry rule applies.
+        ///
+        /// AutoFill adds a passkey to a copy that can be older than the file,
+        /// so its version is the newer one while its other fields are stale.
+        /// History proves both halves: the version the passkey was added to
+        /// differs in nothing else, and the other side was edited from it. A
+        /// side that never held that version is merely behind, and taking its
+        /// fields would undo edits.
+        private func graftingAddedPasskey(local: KPEntry, remote: KPEntry, remoteWins: Bool) throws -> KPEntry? {
+            let localHasPasskey = PasskeyCredential.hasStoredData(in: local)
+            guard localHasPasskey != PasskeyCredential.hasStoredData(in: remote) else { return nil }
+            let holder = localHasPasskey ? local : remote
+            let other = localHasPasskey ? remote : local
+
+            let base = PasskeyCredential.removingStoredData(from: holder)
+            let baseline = holder.history
+                .filter { !PasskeyCredential.hasStoredData(in: $0) }
+                .max { KDBXMerger.isNewer($1.lastModificationTime, than: $0.lastModificationTime) }
+            guard let baseline, let baselineKey = historyKey(of: baseline),
+                  try hasEqualContent(baseline, base),
+                  other.history.contains(where: { historyKey(of: $0) == baselineKey })
+            else { return nil }
+            // A later version with a passkey behind the other side means it was removed there.
+            guard !other.history.contains(where: {
+                PasskeyCredential.hasStoredData(in: $0) && KDBXMerger.isNewer($0.lastModificationTime, than: baselineKey)
+            }) else { return nil }
+            // The passkey is the only difference, and the side that has it already wins.
+            if localHasPasskey != remoteWins, try hasEqualContent(other, base) { return nil }
+
+            var grafted = PasskeyCredential.copyingStoredData(from: holder, to: other)
+            // Newer than both sides, so a device that still holds either one adopts it.
+            grafted.lastModificationTime = [local, remote].compactMap(\.lastModificationTime).max()?.addingTimeInterval(1)
+            return grafted
+        }
+
         /// Both sides' versions, one per `LastModificationTime`, oldest first,
-        /// plus the losing current state — then the database's history limits.
+        /// plus the current states the merge replaces — then the database's
+        /// history limits.
         ///
         /// Local's array order is kept verbatim when the union adds nothing, so
         /// a merge that touches no history does not rewrite a foreign file's
@@ -441,9 +483,7 @@ extension KDBXMerger {
         private func mergedHistory(
             local localEntry: KPEntry,
             remote remoteEntry: KPEntry,
-            remoteWins: Bool,
-            localWins: Bool,
-            sameContent: Bool
+            superseded: [KPEntry]
         ) throws -> [KPEntry] {
             var keys = Set(localEntry.history.map(historyKey))
             var additions: [KPEntry] = []
@@ -453,8 +493,7 @@ extension KDBXMerger {
                 additions.append(version.cloneForHistory())
             }
 
-            if !sameContent, remoteWins || localWins {
-                let loser = (remoteWins ? localEntry : remoteEntry).cloneForHistory()
+            for loser in superseded.map({ $0.cloneForHistory() }) {
                 var alreadyStored = keys.contains(historyKey(of: loser))
                 if !alreadyStored {
                     // Re-merging the same remote must not stack a second copy
@@ -466,7 +505,10 @@ extension KDBXMerger {
                         break
                     }
                 }
-                if !alreadyStored { additions.append(loser) }
+                if !alreadyStored {
+                    keys.insert(historyKey(of: loser))
+                    additions.append(loser)
+                }
             }
 
             guard !additions.isEmpty else { return localEntry.history }

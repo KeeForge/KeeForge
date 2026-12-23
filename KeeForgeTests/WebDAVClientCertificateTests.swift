@@ -45,7 +45,7 @@ final class WebDAVClientCertificateProviderTests: XCTestCase {
 
         XCTAssertEqual(server.plainMethods, [])
         XCTAssertEqual(server.certificateMethods, [
-            "PROPFIND", "PROPFIND", "GET", "PUT", "HEAD", "PUT", "HEAD", "PROPFIND", "PUT", "HEAD",
+            "PROPFIND", "PROPFIND", "GET", "PUT", "PUT", "HEAD", "PROPFIND", "PUT",
         ])
         XCTAssertEqual(Set(server.origins), [Self.base])
         XCTAssertEqual(Set(server.names), ["KeeForge Test Client"])

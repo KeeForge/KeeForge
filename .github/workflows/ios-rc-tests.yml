@@ -64,10 +64,12 @@ jobs:
           echo "Tested commit: $(git rev-parse HEAD)"
           echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
 
-      - name: Show Xcode
+      - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
         run: |
-          # The image default is its newest release Xcode, which is what Xcode
-          # Cloud's "Latest Release" uses. The newest installed one is a beta.
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
           xcodebuild -version
 
       - name: Install XcodeGen
@@ -102,7 +104,7 @@ jobs:
 
           # Newest available iOS runtime that supports the device: Xcode
           # Cloud's "Latest from Selected Xcode". The image can carry a newer
-          # runtime than its default Xcode drives, which simctl rejects with
+          # runtime than the selected Xcode drives, which simctl rejects with
           # "Incompatible device", so older candidates are tried in turn.
           RUNTIMES=$(xcrun simctl list runtimes --json | DEVICE_TYPE="$DEVICE_TYPE" python3 -c '
           import json, os, sys

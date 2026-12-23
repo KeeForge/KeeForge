@@ -68,7 +68,8 @@ Perform this review for every release, even if the content already looks complet
    numbers, implementation details, test coverage, internal terminology, or raw changelog prose.
 4. Check platform accuracy. Keep features available on both iOS and macOS shared; set the
    `platforms` argument for single-platform features. Never advertise an iOS-only feature in the
-   Mac sheet or vice versa.
+   Mac sheet or vice versa. Announce a browser extension feature only if this release will also
+   submit the extension to both stores ([browser-extension.md](browser-extension.md)).
 5. Add or update every affected key and its translations for every shipped locale (see AGENTS.md's
    Localization section; `KeeForgeTests/LocalizationTests.swift` is the source of truth) in
    `KeeForge/Resources/Localizable.xcstrings`. The localization tests in the RC run are the gate.
