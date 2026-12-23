@@ -270,6 +270,8 @@ function enterMenu() { menu?.frame.focus({ preventScroll: true }); }
 function watch() { if (!menu || stopped) return; check(); if (menu && !menu.placed) settle(); if (menu) requestAnimationFrame(watch); }
 // Looks at the field once a frame from the click on, so that this wait overlaps the background's answer and the frame's load.
 function rested(field) {
+  // In another window, such as a popup over this page, the cursor is out of sight.
+  if (!document.hasFocus()) waiting.pointer = null;
   const now = performance.now(), current = box(field), { rest } = waiting;
   waiting.limit ??= now + REST.limitMs;
   if (!rest || moved(current, rest.box, 0)) waiting.rest = { box: current, since: now, frames: 0 };
@@ -325,27 +327,29 @@ function fieldCard(field, click) {
   return click && covers(card, click) ? cardFor(field, field.getBoundingClientRect()) : card;
 }
 function placeByField() {
-  const { field, click, opening } = menu, pointer = waiting?.pointer;
+  const { field, click, opening } = menu, { pointer } = waiting;
   if (click && covers(cardFor(field, drawnBox(field)), click) && moved(box(field), click.box)) { close(); return; }
   const card = fieldCard(field, click);
   // A cursor that has moved since may be heading for the menu, so only a card carried far from where the click put it is refused.
-  if (pointer && covers(card, pointer) && moved(card, opening, CARRY)) { close(); return; }
-  place(card);
+  const carried = moved(card, opening, CARRY);
+  if (pointer && covers(card, pointer) && carried) { close(); return; }
+  place(card, carried);
 }
 // Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
-function place(card) {
+function place(card, carried = false) {
   const { field, frame } = menu;
   Object.assign(frame.style, { left: card.left + 'px', top: card.top + 'px' });
   const { pointer } = waiting;
   menu.placed = true; waiting = null; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
   // A transform on <html> or on a dialog carries the frame away from the card the rules above were applied to.
   if (moved(menu.frameBox, card)) { close(); return; }
-  tellPointer(pointer?.mouse && !covers(card, pointer) ? 'outside' : 'travel');
+  tellPointer(pointer?.mouse && !covers(card, pointer) ? 'outside' : carried ? 'cross' : 'travel');
 }
-// Tells the menu whether the mouse is known to have been outside it since it was placed: it can then only have come in by moving.
+// Tells the menu what a mouse must do before it may click: nothing if it was seen outside the placed card, as it can then only have
+// come in by moving; travel in the menu if it may have been there; or, if the page also carried the card far, be seen outside first.
 // A parent page can move this frame under a still cursor, so only the top page's menu is told so.
 function tellPointer(pointer) {
-  if (globalThis.top !== globalThis.window) pointer = 'travel';
+  if (pointer === 'outside' && globalThis.top !== globalThis.window) pointer = 'travel';
   if (menu.pointer === pointer) return;
   menu.pointer = pointer; message({ type: 'menuPointer', token: menu.token, pointer }).catch(() => {});
 }
@@ -559,6 +563,8 @@ on('pointermove', event => {
   const pointer = { x: event.clientX, y: event.clientY, mouse: event.pointerType === 'mouse' };
   if (waiting) waiting.pointer = pointer; else if (menu && pointer.mouse && event.target !== host && !covers(menu.frameBox, pointer)) tellPointer('outside');
 });
+// A cursor that enters a child frame, in a closed shadow root too, fires pointerover here but no pointermove: it is out of sight.
+on('pointerover', event => { if (waiting && event.isTrusted && event.target !== host) waiting.pointer = null; });
 on('scroll', nudge); on('resize', nudge);
 on('transitionrun', event => { if (relevant(event.target)) nudge(); });
 on('animationstart', event => { if (relevant(event.target)) nudge(); });

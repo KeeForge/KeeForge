@@ -184,10 +184,11 @@ try {
     const [blind] = await waitFor(async () => { const frames = await menuFrames(); return frames.length && frames; }, 'menu under the cursor');
     await stub(blind); await sleep(1500);
     const under = await ours(x, y);
-    await mouse(to(x, y), ...down); await sleep(300); await mouse(to(x + 5, y), ...down); await sleep(300);
+    await mouse(to(x, y), ...down); await sleep(300);
+    await mouse(...[4, 8, 12, 16, 20].flatMap(step => [to(x + step, y), wait(16)]), ...down); await sleep(300);
     const early = await fills(blind);
-    await mouse(to(x + 12, y), ...down); await sleep(300);
-    check(`a menu that appears under a still cursor refuses its clicks until the cursor has moved 8 px in it (aimed after ${delay} ms)`, under && early === 0 && await fills(blind) === 1, `${early} fills, then ${await fills(blind)}`);
+    await mouse(to(x + 220, y), wait(50), to(x, y), ...down); await sleep(300);
+    check(`a menu aimed at a cursor in the page's own frame refuses its clicks, at rest and after a 20 px drift, until the cursor was seen outside it (${delay} ms)`, under && early === 0 && await fills(blind) === 1, `${early} fills, then ${await fills(blind)}`);
   }
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/thin-password.html`, wait: 'complete' });
   await sleep(1500);

@@ -313,7 +313,7 @@ export class Background {
       };
       else if (message?.type === 'menuPointer') operation = async () => {
         const session = this.openerSession(message, sender);
-        requireThat(['outside', 'travel'].includes(message.pointer), 'target-required');
+        requireThat(['outside', 'travel', 'cross'].includes(message.pointer), 'target-required');
         session.pointer = message.pointer; return { ok: true };
       };
       else {
