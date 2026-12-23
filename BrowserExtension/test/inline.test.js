@@ -288,8 +288,7 @@ const at = (page, top) => { page.input.rect = { ...page.input.rect, top, bottom:
 const parked = frame => frame.isConnected && frame.style.top === '-10000px';
 test('a field that focus sets moving gets its menu once it is still, and the menu never follows it afterwards', async () => {
   const { page, frame } = await openContentMenu({ placed: false });
-  page.frames(60); assert.ok(parked(frame), 'waits for the frame to load');
-  frame.dispatch('load'); assert.equal(page.document.activeElement, page.input, 'the field keeps focus');
+  assert.ok(parked(frame)); frame.dispatch('load'); assert.equal(page.document.activeElement, page.input, 'the field keeps focus');
   for (const top of [30, 28.6, 26, 23, 22, 24, 27, 29.7, 30]) { at(page, top); page.frames(); assert.ok(parked(frame), String(top)); }
   page.frames(2); assert.ok(parked(frame), 'a pause of two frames is not rest');
   page.frames(6);
@@ -446,6 +445,24 @@ test('only the keyboard moves focus into the menu', async () => {
     page.runtime({ type: 'closeInlineMenu', token: 'menu-token', refocus: true });
   }
 });
+test('the wait for the field overlaps the answer and the load, and starts again when the keyboard takes focus', async () => {
+  const open = async (type, framesBeforeAnswer) => {
+    const page = contentPage(); let answer; page.context.chrome.runtime.sendMessage = () => new Promise(resolve => { answer = resolve; });
+    vm.runInNewContext(await contentSource(), page.context); page.frames();
+    const root = page.html.children[0].root;
+    root.children.find(node => node.tag === 'button').dispatch('click', { isTrusted: true, detail: type === 'mouse' ? 1 : 0, clientX: 236, clientY: 50, preventDefault() {} });
+    page.frames(framesBeforeAnswer); answer({ token: 'menu-token' }); await settle();
+    return { page, frame: root.children.find(node => node.tag === 'iframe') };
+  };
+  const slow = await open('mouse', 5);
+  assert.equal(slow.frame.style.top, '76px', 'still since the click: placed with the answer, before the load');
+  const quick = await open('mouse', 1);
+  assert.ok(parked(quick.frame)); quick.page.frames(3); assert.equal(quick.frame.style.top, '76px');
+  const typed = await open('keyboard', 5);
+  typed.page.frames(20); assert.ok(parked(typed.frame), 'waits for the load');
+  typed.frame.dispatch('load'); typed.page.frames(2); assert.ok(parked(typed.frame));
+  typed.page.frames(3); assert.equal(typed.frame.style.top, '76px');
+});
 test('a field that never rests gets its menu at the time limit, and its next move closes it', async () => {
   const { page, frame } = await openContentMenu({ placed: false });
   frame.dispatch('load');
@@ -526,7 +543,7 @@ async function menuPage({ supported = true, top = false, focused = false, stateR
     message: key => key, reason: key => key, localizePage() {}, loginRow: rows.loginRow, renderGroups: rows.renderGroups, groupsFor,
     location: { hash: '#token' }, window, parent: { postMessage: (...args) => state.posted.push(args) }, URL, crypto,
     document, performance: { now: () => state.now }, IntersectionObserverEntry: Entry,
-    IntersectionObserver: class { constructor(fn) { state.callback = fn; } observe() {} }, setInterval() {},
+    IntersectionObserver: class { constructor(fn, options) { if (options) state.callback = fn; } observe() {} disconnect() {} }, setInterval() {},
     chrome: { runtime: { sendMessage: async request => { state.requests.push(request); return request.action === 'state' ? stateReply ?? { ok: true, origin: 'https://example.com', entries: [{ entry: 'e', db: 'd', title: 'title', username: 'user', exact: true, hasTotp: false }], locked: 0 } : { ok: true }; } } }
   };
   vm.runInNewContext(source, context);

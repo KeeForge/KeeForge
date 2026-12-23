@@ -95,7 +95,7 @@ try {
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
     await sleep(1500);
     const r = await rectOf('#u'), to = { x: Math.round(r.left + 100), y: Math.round(r.bottom + 6 + 264 + below) };
-    await evaluate(context, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 40), { capture: true, once: true }); addEventListener('pointermove', e => { window.reached = e.clientY; })`);
+    await evaluate(context, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 20), { capture: true, once: true }); addEventListener('pointermove', e => { window.reached = e.clientY; })`);
     await command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(r.right - 14), y: Math.round(r.top + r.height / 2) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }, { type: 'pointerMove', ...to }] }] });
     await sleep(1200);
     const shown = (await menuFrames()).length === 1, under = await ours(to.x, to.y);

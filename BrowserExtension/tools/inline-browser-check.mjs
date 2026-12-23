@@ -397,7 +397,7 @@ try {
     const aimed = await tab(`${secure}/inline-spy.html`);
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 2, mobile: false }, aimed.session); await sleep(700);
     const key = await buttonFor(aimed.session, '#u'), field = await rect(aimed.session, '#u');
-    await evaluate(aimed.session, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 40), { capture: true, once: true })`);
+    await evaluate(aimed.session, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 20), { capture: true, once: true })`);
     await click(aimed.session, (key.left + key.right) / 2, (key.top + key.bottom) / 2);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.left + 100, y: field.bottom + 6 + 264 + below }, aimed.session);
     await sleep(1200);

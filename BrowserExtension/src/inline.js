@@ -18,7 +18,11 @@ const observer = new IntersectionObserver(entries => {
   else if (visibleSince === null) visibleSince = performance.now();
   if (visible) void refresh();
 }, { threshold: [0.95, 1], ...(visibilityV2 ? { trackVisibility: true, delay: 100 } : {}) });
-observer.observe(document.querySelector('#viewport'));
+// With visibility v2, reports come at least 100 ms apart. One made off screen, where the frame waits to be placed, would delay
+// the first that matters, so tracking starts when the frame comes on screen.
+const viewport = document.querySelector('#viewport');
+if (visibilityV2) new IntersectionObserver((entries, arrival) => { if (entries.at(-1).isIntersecting) { arrival.disconnect(); observer.observe(viewport); } }).observe(viewport);
+else observer.observe(viewport);
 const allowed = event => {
   const now = performance.now();
   return embedded && current && event.isTrusted && !busy && document.visibilityState === 'visible' && visibleSince !== null

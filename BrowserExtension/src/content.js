@@ -198,10 +198,10 @@ if (globalThis.origin === 'null') return;
 // A fixed-size menu: its size must not depend on the rows, which the page could measure by hit-testing.
 const MENU = { width: 320, height: 264, minWidth: 240, minHeight: 180, gap: 6, margin: 8 };
 // Focus can start a page animation that moves the field: the menu is shown once the field has been still this long, or after limitMs.
-const REST = { frames: 3, ms: 80, limitMs: 600 };
+const REST = { frames: 3, ms: 40, limitMs: 600 };
 // How far the page may carry the card during that wait if it then lies under the cursor; a floating label moves a field about 8 px.
 const CARRY = 24;
-// From a click until its menu is placed or closed: the last place the cursor moved to.
+// From a click until its menu is placed or closed: how long the field has been still, and the last place the cursor moved to.
 let waiting = null;
 const HOST_STYLE = 'all:initial!important;position:fixed!important;top:0!important;left:0!important;width:0!important;height:0!important;overflow:visible!important;pointer-events:none!important;z-index:2147483647!important';
 const inlineURL = chrome.runtime.getURL('inline.html');
@@ -268,15 +268,18 @@ function check() {
 // Only for the keyboard: taking focus from an empty field makes many pages mark it as an error.
 function enterMenu() { menu?.frame.focus({ preventScroll: true }); }
 function watch() { if (!menu || stopped) return; check(); if (menu && !menu.placed) settle(); if (menu) requestAnimationFrame(watch); }
-// Waits for the frame to load first, because a keyboard opening then takes focus, which can move the field again.
-function settle() {
-  if (!menu.loads) return;
-  if (!menu.field) { place(cardFor(null, menu.point)); return; }
-  const now = performance.now(), current = box(menu.field), rest = menu.rest;
-  menu.limit ??= now + REST.limitMs;
-  if (!rest || moved(current, rest.box, 0)) menu.rest = { box: current, since: now, frames: 0 };
+// Looks at the field once a frame from the click on, so that this wait overlaps the background's answer and the frame's load.
+function rested(field) {
+  const now = performance.now(), current = box(field), { rest } = waiting;
+  waiting.limit ??= now + REST.limitMs;
+  if (!rest || moved(current, rest.box, 0)) waiting.rest = { box: current, since: now, frames: 0 };
   else ++rest.frames;
-  if ((menu.rest.frames >= REST.frames && now - menu.rest.since >= REST.ms) || now >= menu.limit) placeByField();
+  return (waiting.rest.frames >= REST.frames && now - waiting.rest.since >= REST.ms) || now >= waiting.limit;
+}
+function settle() {
+  // A keyboard opening takes focus once the frame loads, which can move the field again.
+  if (menu.keyboard && !menu.loads) return;
+  if (!menu.field) place(cardFor(null, menu.point)); else if (rested(menu.field)) placeByField();
 }
 // The field as drawn: many sites put a bare input inside a wrapper that has the border or background. Only the nearest drawn
 // ancestor counts, and only while it is little larger than the input and holds no other field; otherwise the input itself.
@@ -361,8 +364,9 @@ async function openForced(kind) {
   await show(usable ? field : null, { forced: kind, usable, point, click: point, opening });
 }
 async function show(field, { keyboard = false, click, opening, forced, usable, point }) {
-  const current = generation;
-  waiting = {};
+  const current = generation, wait = waiting = {};
+  const look = () => { if (waiting !== wait || menu || stopped) return; rested(field); requestAnimationFrame(look); };
+  if (field && !keyboard) look();
   try {
     const reply = await message({ type: 'openInlineMenu', ...(forced ? { forced } : {}) });
     if (typeof reply?.token !== 'string' || stopped || !shadow) { if (current === generation) waiting = null; return; }
@@ -373,7 +377,7 @@ async function show(field, { keyboard = false, click, opening, forced, usable, p
     frame.src = inlineURL + '#' + reply.token;
     // Off screen until placed: the menu page loads no row and accepts nothing before it has been fully visible.
     Object.assign(frame.style, { width: width + 'px', height: height + 'px', left: '0px', top: '-10000px' });
-    menu = { field, frame, click, opening, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
+    menu = { field, frame, keyboard, click, opening, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
     shadow.append(frame);
     menu.frameBox = box(frame);
     if (field) buttons.get(field)?.setAttribute('aria-expanded', 'true');
