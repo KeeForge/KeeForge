@@ -1,6 +1,6 @@
 # Browser extension: 50-site login sweep
 
-**Status:** in progress. **Goal:** find where the extension's in-field button, menu and fill fail on the login pages people really use, with evidence good enough to fix each failure.
+**Status:** run on 2026-12-22 and 23; results at the end. **Goal:** find where the extension's in-field button, menu and fill fail on the login pages people really use, with evidence good enough to fix each failure.
 
 ## What is tested
 
@@ -47,3 +47,27 @@ So the password step of two-step sign-ins, the save offer after a real login, an
 4. **Triage**: each failure is reproduced, traced to a line or a missing case, and reduced to a local test page where possible.
 
 Fixes are separate changes, one per cause, each with a fixture test.
+
+## Results
+
+Headless Chrome 159 and Firefox 162 on the Mac Studio, all 50 sites, mock host. "Before" is the extension as shipped in 1.24.0. "After" is the last full run, at `4a9f04c1`; later commits were rechecked on the sites that can be reached.
+
+| | Chrome before | Chrome after | Firefox before | Firefox after |
+| --- | --- | --- | --- | --- |
+| pass | 12 | 14 | 16 | 19 |
+| partial | 11 | 14 | 20 | 23 |
+| fail | 5 | 0 | 7 | 0 |
+| blocked | 18 | 18 | 6 | 7 |
+| no form | 4 | 4 | 1 | 1 |
+
+The signed app offered the expected entries for all 50 login origins and released the right values for all 56 requests.
+
+Fixed: the menu closing when focus moves the field (Bing, Home Depot, Google, Reddit), the key covering a show-password button (Nextdoor, Peacock), no key on a field known only by its label (Temu), a menu placed from the input instead of the drawn box, empty fields marked as errors, and a false error after a fill (New York Times).
+
+Open:
+
+- The menu's fixed 320 by 264 size covers at least part of the submit button on every site where it opened.
+- A saved home-page URL does not match the login host on eight sites (Bing, Microsoft 365, Zoom, Duo, Shop, Wikipedia, ESPN, and ChatGPT's password step), because matching compares registrable domains only.
+- The key moves after a fill on some sites, when the site's own control appears.
+- Target's newsletter field gets a key, and Apple's short login frame leaves the menu 3 px over its field.
+- Never exercised: the password step after a first step, real sign-ins, and sites that block automated browsers.
