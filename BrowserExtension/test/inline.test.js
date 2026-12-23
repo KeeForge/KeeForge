@@ -234,11 +234,11 @@ test('the key clears a site control that covers any part of its place, but not a
     assert.equal(button.style.left, expected + 'px', label);
   }
 });
-async function openContentMenu({ placed = true, prepare } = {}) {
+async function openContentMenu({ placed = true, prepare, click = {} } = {}) {
   const page = contentPage(); prepare?.(page);
   vm.runInNewContext(await contentSource(), page.context); page.frames();
   const host = page.html.children[0], button = host.root.children.find(node => node.tag === 'button');
-  button.dispatch('click', { isTrusted: true, preventDefault() {} }); await settle();
+  button.dispatch('click', { isTrusted: true, preventDefault() {}, ...click }); await settle();
   const frame = host.root.children.find(node => node.tag === 'iframe');
   if (placed) { frame.dispatch('load'); page.frames(8); }
   return { page, host, button, frame };
@@ -319,6 +319,56 @@ test('the menu is placed from the drawn box around a bare input, or from the inp
     } });
     const from = expected ? r : page.input.rect;
     assert.deepEqual([frame.isConnected, frame.style.left, frame.style.top], [true, from.left + 'px', from.bottom + 6 + 'px'], label);
+  }
+});
+test('a field moved after the click cannot bring the menu under the cursor', async () => {
+  const rect = (left, top) => ({ left, top, width: 240, height: 40, right: left + 240, bottom: top + 40 });
+  const point = { detail: 1, clientX: 236, clientY: 250 }, start = page => { page.input.rect = rect(10, 230); };
+  for (const [label, to, connected] of [['still', rect(10, 230), true], ['moved clear of the cursor', rect(10, 222), true], ['under the cursor', rect(10, 120), false], ['beside the cursor', rect(10, 197), false], ['a card right of the cursor', rect(300, 120), true]]) {
+    const { page, frame } = await openContentMenu({ prepare: start, click: point, placed: false });
+    page.input.rect = to; frame.dispatch('load'); page.frames(12);
+    assert.equal(frame.isConnected, connected, label);
+    if (connected) assert.notEqual(frame.style.top, '-10000px', label);
+  }
+  // The page's own click listener runs before the key's: what counts is where the key was drawn.
+  const page = contentPage(); start(page);
+  vm.runInNewContext(await contentSource(), page.context); page.frames();
+  const root = page.html.children[0].root, key = root.children.find(node => node.tag === 'button');
+  page.input.rect = rect(10, 120); key.dispatch('click', { isTrusted: true, preventDefault() {}, ...point }); await settle();
+  const early = root.children.find(node => node.tag === 'iframe'); early.dispatch('load'); page.frames(12);
+  assert.equal(early.isConnected, false, 'moved before the key saw the click');
+  // Opened from the keyboard there is no cursor to protect.
+  const typed = await openContentMenu({ prepare: start, click: { detail: 0, clientX: 236, clientY: 250 }, placed: false });
+  typed.page.input.rect = rect(10, 120); typed.frame.dispatch('load'); typed.page.frames(12);
+  assert.equal(typed.frame.isConnected, true);
+});
+test('in a short viewport the card may cover the click on a field that stayed put, and a wrapper cannot cause it', async () => {
+  const short = height => page => { page.context.innerHeight = height; page.input.rect = { left: 10, top: 100, width: 240, height: 40, right: 250, bottom: 140 }; };
+  const click = { detail: 1, clientX: 236, clientY: 120 };
+  const still = await openContentMenu({ prepare: short(330), click });
+  assert.deepEqual([still.frame.isConnected, still.frame.style.top], [true, '58px']);
+  const shifted = await openContentMenu({ prepare: short(330), click, placed: false });
+  shifted.page.input.rect = { ...shifted.page.input.rect, top: 97, bottom: 137 }; shifted.frame.dispatch('load'); shifted.page.frames(12);
+  assert.equal(shifted.frame.isConnected, false);
+  // Exactly enough room below the input, none below a wrapper drawn around it.
+  const wrapped = await openContentMenu({ click, prepare: page => {
+    short(418)(page); page.context.HTMLFormElement = class {};
+    const wrapper = new page.Node('div'); wrapper.rect = { left: 0, top: 90, width: 270, height: 70, right: 270, bottom: 160 }; wrapper.querySelectorAll = () => [page.input];
+    page.input.parentElement = wrapper;
+    page.styles.set(page.input, { boxShadow: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' }); page.styles.set(wrapper, { boxShadow: 'none', backgroundColor: 'rgb(1, 2, 3)' });
+  } });
+  assert.deepEqual([wrapped.frame.isConnected, wrapped.frame.style.top], [true, '146px']);
+});
+test('a right-clicked field moved before its menu shows cannot bring the menu under that click', async () => {
+  for (const [label, top, connected] of [['still', 230, true], ['moved', 120, false]]) {
+    const page = contentPage(); page.input.rect = { left: 10, top: 230, width: 240, height: 40, right: 250, bottom: 270 };
+    vm.runInNewContext(await contentSource(), page.context); page.frames();
+    page.context.HTMLInputElement.prototype.matches = () => false;
+    page.fire('contextmenu', { isTrusted: true, clientX: 200, clientY: 250, composedPath: () => [page.input] });
+    page.input.rect = { ...page.input.rect, top, bottom: top + 40 };
+    page.runtime({ type: 'contextFill', kind: 'username' }); await settle();
+    const frame = page.html.children[0].root.children.find(node => node.tag === 'iframe'); frame.dispatch('load'); page.frames(12);
+    assert.equal(frame.isConnected, connected, label);
   }
 });
 test('only the keyboard moves focus into the menu', async () => {

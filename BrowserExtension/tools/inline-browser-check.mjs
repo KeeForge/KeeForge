@@ -377,6 +377,28 @@ try {
     check(`a login fills through that menu (${shape})`, (await values(moving.session)).u === 'demo');
     await send('Target.closeTarget', { targetId: moving.targetId });
   }
+  // A page that moves the field after the key click so that the card's first login lands under the resting cursor.
+  for (const delay of ['capture', 0, 40, 60, 200, 500]) {
+    const hostile = await tab(`${secure}/inline-spy.html`);
+    await evaluate(hostile.session, `document.body.style.marginTop = '300px'`); await sleep(700);
+    const key = await buttonFor(hostile.session, '#u'), field = await rect(hostile.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
+    // The first login's centre is about 93 px below the card's top edge.
+    await evaluate(hostile.session, `addEventListener('click', () => { const move = () => { document.getElementById('f').style.transform = 'translate(${x - field.left - 100}px, ${y - field.bottom - 6 - 93}px)'; }; ${delay === 'capture' ? 'move()' : `setTimeout(move, ${delay})`}; }, { capture: true, once: true })`);
+    const credentials = (await requests('credential')).length;
+    await click(hostile.session, x, y); await sleep(1500);
+    const [card] = await ui(hostile.session, 'IFRAME');
+    await click(hostile.session, x, y); await sleep(900);
+    const spent = (await requests('credential')).length - credentials, got = (await values(hostile.session)).p;
+    check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put a login under the resting cursor`, !card && !spent && got === '', `card ${card ? 'shown' : 'closed'}, ${spent} credentials, ${got ? 'filled' : 'not filled'}`);
+    await send('Target.closeTarget', { targetId: hostile.targetId });
+  }
+  // A viewport with room neither above nor below: the card covers the key, and stays for a field that did not move.
+  const low = await tab(`${secure}/inline-spy.html`);
+  await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 340, deviceScaleFactor: 2, mobile: false }, low.session); await sleep(700);
+  menu = await openMenu(low, '#p'); await waitFor(async () => (await text(menu)).includes('Example'), 'rows in a short viewport');
+  await sleep(settle);
+  check('in a short viewport a field that stays put keeps its menu', (await ui(low.session, 'IFRAME')).length === 1);
+  await send('Target.closeTarget', { targetId: low.targetId });
   // Opened with the mouse, the menu never takes focus from the field; the keyboard still reaches it.
   const kept = await tab(`${secure}/inline-moves.html#error`);
   await click(kept.session, ...await evaluate(kept.session, `(() => { const r = document.getElementById('u').getBoundingClientRect(); return [r.left + 20, r.top + 20]; })()`));

@@ -265,12 +265,12 @@ function watch() { if (!menu || stopped) return; check(); if (menu && !menu.plac
 // Waits for the frame to load first, because a keyboard opening then takes focus, which can move the field again.
 function settle() {
   if (!menu.loads) return;
-  if (!menu.field) { place(menu.point); return; }
+  if (!menu.field) { place(cardFor(menu.point)); return; }
   const now = performance.now(), current = box(menu.field), rest = menu.rest;
   menu.limit ??= now + REST.limitMs;
   if (!rest || moved(current, rest.box, 0)) menu.rest = { box: current, since: now, frames: 0 };
   else ++rest.frames;
-  if ((menu.rest.frames >= REST.frames && now - menu.rest.since >= REST.ms) || now >= menu.limit) place(drawnBox(menu.field));
+  if ((menu.rest.frames >= REST.frames && now - menu.rest.since >= REST.ms) || now >= menu.limit) placeByField();
 }
 // The field as drawn: many sites put a bare input inside a wrapper that has the border or background. Only the nearest drawn
 // ancestor counts, and only while it is little larger than the input and holds no other field; otherwise the input itself.
@@ -290,13 +290,31 @@ function drawnBox(field) {
   }
   return r;
 }
-// Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
-function place(r) {
-  const { field, frame, width, height } = menu;
+// Where the menu goes for a field at r.
+function cardFor(r) {
+  const { field, width, height } = menu;
   const below = innerHeight - r.bottom - MENU.gap - MENU.margin, above = r.top - MENU.gap - MENU.margin;
   const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : Math.max(MENU.margin, innerHeight - MENU.margin - height);
   const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl';
   const left = Math.max(MENU.margin, Math.min(rtl ? r.right - width : r.left, innerWidth - width - MENU.margin));
+  return { left, top, width, height };
+}
+// The cursor may still rest where the user clicked, with a second click coming. Eight pixels allow for a hand's drift.
+const covers = (card, { x, y }) => x > card.left - 8 && x < card.left + card.width + 8 && y > card.top - 8 && y < card.top + card.height + 8;
+// During the wait a page could move the field so that a row lands under that cursor. Only a field that stayed put may have
+// the menu there, in a viewport with no other room for it; a wrapper drawn around the field may never bring it there.
+function placeByField() {
+  const { field, click } = menu;
+  let card = cardFor(drawnBox(field));
+  if (click && covers(card, click)) {
+    if (moved(box(field), click.box)) { close(); return; }
+    card = cardFor(field.getBoundingClientRect());
+  }
+  place(card);
+}
+// Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
+function place({ left, top }) {
+  const { field, frame } = menu;
   Object.assign(frame.style, { left: left + 'px', top: top + 'px' });
   menu.placed = true; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
 }
@@ -308,7 +326,9 @@ async function open(event, field) {
   if (wasOpen) return;
   field.focus({ preventScroll: true }); globalThis.__keeforgeInlineField = field;
   // Enter, Space or a screen reader's press on the key button is a click with no pointer detail.
-  await show(field, { keyboard: event.type === 'keydown' || event.detail === 0 });
+  const keyboard = event.type === 'keydown' || event.detail === 0;
+  // The field's box from when its key was last drawn: the page's own listeners for this click may already have moved it.
+  await show(field, { keyboard, click: keyboard ? null : { x: event.clientX, y: event.clientY, box: buttons.get(field)?.fieldBox ?? box(field) } });
 }
 // From the browser's context menu: the field may be one discovery rejected; without a usable one the menu says why.
 async function openForced(kind) {
@@ -320,9 +340,9 @@ async function openForced(kind) {
   globalThis.__keeforgeInlineField = usable ? field : null;
   activate();
   const point = contextPoint;
-  await show(usable ? field : null, { forced: kind, usable, point });
+  await show(usable ? field : null, { forced: kind, usable, point, click: point });
 }
-async function show(field, { keyboard = false, forced, usable, point }) {
+async function show(field, { keyboard = false, click, forced, usable, point }) {
   const current = generation;
   try {
     const reply = await message({ type: 'openInlineMenu', ...(forced ? { forced } : {}) });
@@ -334,7 +354,7 @@ async function show(field, { keyboard = false, forced, usable, point }) {
     frame.src = inlineURL + '#' + reply.token;
     // Off screen until placed: the menu page loads no row and accepts nothing before it has been fully visible.
     Object.assign(frame.style, { width: width + 'px', height: height + 'px', left: '0px', top: '-10000px' });
-    menu = { field, frame, width, height, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
+    menu = { field, frame, width, height, click, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
     shadow.append(frame);
     menu.frameBox = box(frame);
     if (field) buttons.get(field)?.setAttribute('aria-expanded', 'true');
@@ -416,6 +436,7 @@ function update() {
     const size = Math.max(16, Math.min(20, r.height - 4));
     const left = trailingEdge(field, r, rtl, size);
     const hidden = small || !fillDocument(undefined, undefined, false, undefined, 'visible', undefined, field) || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth || left < r.left || left + size > r.right;
+    button.fieldBox = box(field);
     Object.assign(button.style, { left: left + 'px', top: (r.top + (r.height - size) / 2) + 'px', width: size + 'px', height: size + 'px', display: hidden ? 'none' : 'grid' });
   }
   check();
@@ -489,7 +510,7 @@ on('toggle', () => { lastScan = -Infinity; nudge(); }); on('fullscreenchange', (
 on('contextmenu', event => {
   if (!event.isTrusted) return;
   const target = event.composedPath()[0];
-  contextTarget = target instanceof HTMLInputElement ? target : null; contextPoint = { x: event.clientX, y: event.clientY };
+  contextTarget = target instanceof HTMLInputElement ? target : null; contextPoint = { x: event.clientX, y: event.clientY, box: contextTarget && box(contextTarget) };
 });
 const forget = () => { contextTarget = null; contextPoint = null; };
 // After a trusted submit of a form with a password, the page shows whether the sign-in went through: it navigates or the
