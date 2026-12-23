@@ -177,9 +177,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
     }
 
     func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        guard let expectedRev, !expectedRev.hasPrefix("lastmod:") else { return .preflightOnly }
-        if Self.isWeakETag(expectedRev) { return .preflightOnly }
-        return revisionIdentifiesContent(expectedRev) ? .serverConditional : .disabled
+        revisionIdentifiesContent(expectedRev) ? .serverConditional : .preflightOnly
     }
 
     func upload(
@@ -196,9 +194,6 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         }
         let fileURL = Self.url(forFileId: fileId, base: context.baseURL)
 
-        guard writeGuarantee(expectedRev: expectedRev, byteCount: data.count) != .disabled else {
-            throw CloudUploadFailure(underlying: .invalidConfiguration, outcome: .notDispatched)
-        }
         let ifMatch = Self.strongIfMatchValue(from: expectedRev)
 
         let response = try await send {
@@ -413,10 +408,8 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
     }
 
     static func rev(eTag: String?, lastModified: String?) -> String? {
-        if let eTag {
-            // Keep malformed values distinct from absent tags and synthetic lastmod revisions.
-            return strongIfMatchValue(from: eTag) != nil || isWeakETag(eTag) ? eTag : "invalid-etag"
-        }
+        // Some servers (WsgiDAV) send getetag unquoted; a malformed tag counts as missing.
+        if let eTag, strongIfMatchValue(from: eTag) != nil || isWeakETag(eTag) { return eTag }
         if let lastModified, !lastModified.isEmpty {
             return "lastmod:" + lastModified
         }

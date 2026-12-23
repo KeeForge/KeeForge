@@ -180,7 +180,7 @@ private final class MultistatusDelegate: NSObject, XMLParserDelegate {
                     currentHref = trimmed
                 }
             case "getetag":
-                propstatETag = trimmed
+                propstatETag = trimmed.isEmpty ? nil : trimmed
             case "getlastmodified":
                 propstatLastModified = trimmed.isEmpty ? nil : trimmed
             case "getcontentlength":

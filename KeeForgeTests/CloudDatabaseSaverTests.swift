@@ -1582,6 +1582,43 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cacheURL), uploaded)
     }
 
+    func testRekeyUploadsAgainstAMalformedWebDAVETagOnlyWhenTheRemoteBytesMatch() async throws {
+        for remoteEdited in [false, true] {
+            DatabaseListStore.clearAll()
+            let reference = try makeCloudReference(remoteRev: nil)
+            let context = try makeDirtySaveContext(cacheURL: DatabaseListStore.cacheLocation(for: reference), entryTitle: "WebDAV Rekey")
+            let newKey = try KDBXCrypto.compositeKey(password: "rotated-webdav", keyFileData: nil)
+            let provider = WebDAVCloudProvider()
+            let recorder = UploadRecorder()
+            var environment = makeEnvironment(
+                getMetadata: { _ in CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 1,
+                    rev: WebDAVCloudProvider.rev(eTag: "123-456-5", lastModified: nil)) },
+                upload: { _, data, rev, _ in
+                    await recorder.record(data: data, expectedRev: rev)
+                    return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(data.count), rev: "\"after-put\"")
+                }, downloadRemoteData: { _ in remoteEdited ? Data("other client".utf8) : context.currentData })
+            environment.revisionIdentifiesContent = { _, revision in provider.revisionIdentifiesContent(revision) }
+            environment.writeGuarantee = { _, revision, count in provider.writeGuarantee(expectedRev: revision, byteCount: count) }
+
+            let result = try await CloudDatabaseSaver.$keyChange.withValue(.init(keyFileBookmarkData: nil, keyFileFilename: nil)) {
+                try await CloudDatabaseSaver.save(draft: context.draft, reference: reference, compositeKey: context.compositeKey,
+                    openTimeSHA512: context.openTimeSHA512, expectedRev: nil, kdfPolicy: .mainApp,
+                    newCompositeKey: newKey, environment: environment)
+            }
+
+            let uploads = await recorder.callCount()
+            if remoteEdited {
+                guard case .conflict = result else { return XCTFail("Expected a conflict") }
+                XCTAssertEqual(uploads, 0)
+            } else {
+                guard case .saved = result else { return XCTFail("Expected a rekey") }
+                XCTAssertEqual(uploads, 1)
+                let call = await recorder.firstCall()
+                XCTAssertNil(call?.expectedRev)
+            }
+        }
+    }
+
     func testRekeySaveConflictAbortsWithoutUpload() async throws {
         let reference = try makeCloudReference(remoteRev: "rev-A")
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)

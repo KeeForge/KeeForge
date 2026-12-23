@@ -10,25 +10,6 @@ final class WebDAVClientTests: XCTestCase {
 
     // MARK: - PROPFIND parsing fixtures
 
-    func testParseEmptyETagDistinguishesMissingAndFailedProperties() throws {
-        let xml = """
-        <d:multistatus xmlns:d="DAV:">
-          <d:response><d:href>/dav/empty.kdbx</d:href><d:propstat>
-            <d:prop><d:getetag> </d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status>
-          </d:propstat></d:response>
-          <d:response><d:href>/dav/missing.kdbx</d:href><d:propstat>
-            <d:prop><d:getcontentlength>1</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status>
-          </d:propstat><d:propstat>
-            <d:prop><d:getetag>"failed"</d:getetag></d:prop><d:status>HTTP/1.1 404 Not Found</d:status>
-          </d:propstat></d:response>
-        </d:multistatus>
-        """
-        let url = try XCTUnwrap(URL(string: "https://host.example.com/dav/"))
-        let resources = try WebDAVPropfindParser.parse(data: Data(xml.utf8), requestURL: url)
-        XCTAssertEqual(resources.first { $0.name == "empty.kdbx" }?.eTag, "")
-        XCTAssertNil(resources.first { $0.name == "missing.kdbx" }?.eTag)
-    }
-
     func testParseNextcloudSabreStyleIgnoresOCAndNCProps() throws {
         let xml = """
         <?xml version="1.0"?>

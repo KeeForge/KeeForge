@@ -15,6 +15,9 @@
 
 ### Fixes
 
+- OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
+- When a WebDAV server returns an invalid file version tag, KeeForge checks that the file on the server is unchanged before saving over it.
+- Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
@@ -54,9 +57,6 @@
 
 ### Fixes
 
-- OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
-- KeeForge stops a WebDAV save before sending it if the server returns an invalid file version tag.
-- Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 - A cloud database with an AutoFill change that KeeForge 1.23 was interrupted while saving can be merged, exported or discarded again. Before, the leftover upload record blocked saving, merging and removing that database. A change whose upload KeeForge couldn't confirm is never sent again on its own; open the database to merge it, or discard it from the database list.
 - On Mac, a key file you choose on a database's unlock screen is now remembered for that database once it unlocks it, so you no longer pick it again after quitting KeeForge (#374). A key file that didn't unlock the database is never saved. Clear Key File in the Databases window still removes it.
 - Fix saving a database whose text has `<` or `&` followed by an accent or other combining mark, or that keeps a protected value KeeForge doesn't show starting with one, which made the saved file fail to open.
