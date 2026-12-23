@@ -355,7 +355,7 @@ try {
 
   // A bare input inside a drawn wrapper: the menu lines up with the wrapper, never with a form or a two-field group.
   const boxed = await tab(`${secure}/inline-boxed.html`);
-  for (const [field, box, edge] of [['#u', '#ub', 'left'], ['#p', '#pb', 'right'], ['#e', '#e', 'left'], ['#c1', '#c1', 'left']]) {
+  for (const [field, box, edge] of [['#u', '#ub', 'left'], ['#p', '#pb', 'right'], ['#xu', '#x', 'left'], ['#e', '#e', 'left'], ['#c1', '#c1', 'left']]) {
     menu = await openMenu(boxed, field); await waitFor(async () => (await text(menu)).includes('Example'), 'rows for ' + field);
     const [frame] = await ui(boxed.session, 'IFRAME'), drawn = await rect(boxed.session, box);
     const gap = frame.top >= drawn.bottom ? frame.top - drawn.bottom : drawn.top - frame.bottom;

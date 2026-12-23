@@ -300,12 +300,16 @@ test('a field that focus sets moving gets its menu once it is still, and the men
 test('the menu is placed from the drawn box around a bare input, or from the input itself', async () => {
   const border = Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].flatMap(side => [[`border${side}Width`, '1px'], [`border${side}Color`, 'rgb(0, 0, 0)']]));
   const clear = { boxShadow: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' };
-  // [inset left, top, right, bottom] of the input in its box; the first six are measured on real sites.
-  for (const [label, inset, { box = border, input = {}, other = false, form = false } = {}, expected] of [
+  // [inset left, top, right, bottom] of the input in its box; the first seven are measured on real sites. `inner` is a wrapper in between.
+  const beside = { left: 220, top: 130, right: 440, bottom: 150, width: 220, height: 20 };
+  for (const [label, inset, { box = border, input = {}, other = null, form = false, inner = null, innerStyle = false } = {}, expected] of [
     ['Instagram', [15, 11, 15, 11], {}, true], ['Reddit password', [16, 18, 48, 18], { box: { backgroundColor: 'rgb(20, 30, 0)' } }, true], ['X, label inside', [10, 32, 10, 10], {}, true],
     ['Walmart', [17, 17, 17, 17], {}, true], ['Roblox password', [13, 10, 43, 10], {}, true], ['Chase password', [0, 0, 65.5, 4], {}, true],
+    ['Instagram, in an undrawn wrapper 2 px narrower on each side', [15, 11, 15, 11], { inner: [-2, 0, -2, 0] }, true], ['a drawn wrapper smaller than the input', [15, 11, 15, 11], { inner: [-2, 0, -2, 0], input: {}, innerStyle: true }, false],
+    ['X, transparent second input', [10, 32, 10, 10], { other: { style: { opacity: '0' } } }, true], ['X, hidden second input', [10, 32, 10, 10], { other: { style: { visibility: 'hidden' } } }, true],
+    ['X, one-pixel second input', [10, 32, 10, 10], { other: { rect: { ...beside, height: 1 } } }, true], ['a visible disabled second input', [10, 32, 10, 10], { other: { disabled: true } }, false],
     ['nothing drawn', [15, 11, 15, 11], { box: {} }, false], ['input draws its own border', [15, 11, 15, 11], { input: border }, false],
-    ['two fields', [15, 11, 15, 11], { other: true }, false], ['a form', [15, 11, 15, 11], { form: true }, false], ['a card', [30, 60, 30, 60], {}, false], ['wider than a field box', [15, 11, 200, 11], {}, false]
+    ['two fields', [15, 11, 15, 11], { other: {} }, false], ['a form', [15, 11, 15, 11], { form: true }, false], ['a card', [30, 60, 30, 60], {}, false], ['wider than a field box', [15, 11, 200, 11], {}, false]
   ]) {
     let r;
     const { frame, page } = await openContentMenu({ prepare: page => {
@@ -313,8 +317,16 @@ test('the menu is placed from the drawn box around a bare input, or from the inp
       const wrapper = new (form ? Form : page.Node)('div'), [left, top, right, bottom] = inset;
       page.input.rect = { left: 210, top: 130, right: 450, bottom: 150, width: 240, height: 20 };
       r = { left: 210 - left, top: 130 - top, right: 450 + right, bottom: 150 + bottom }; r.width = r.right - r.left; r.height = r.bottom - r.top;
-      wrapper.rect = r; wrapper.querySelectorAll = () => other ? [page.input, {}] : [page.input];
+      wrapper.rect = r; const second = other && Object.assign(new page.context.HTMLInputElement('input'), { ownerDocument: page.document, matches: () => !!other.disabled, disabled: !!other.disabled, rect: other.rect ?? beside });
+      if (second) { page.styles.set(second, other.style ?? {}); second.checkVisibility = () => !['0'].includes(other.style?.opacity) && other.style?.visibility !== 'hidden'; }
+      wrapper.querySelectorAll = () => second ? [page.input, second] : [page.input];
       page.input.parentElement = wrapper;
+      if (inner) {
+        const between = new page.Node('div'), [l, t, rr, bb] = inner;
+        between.rect = { left: 210 - l, top: 130 - t, right: 450 + rr, bottom: 150 + bb, width: 240 + l + rr, height: 20 + t + bb };
+        between.querySelectorAll = () => [page.input]; between.parentElement = wrapper; page.input.parentElement = between;
+        page.styles.set(between, { ...clear, ...(innerStyle ? border : {}) });
+      }
       page.styles.set(page.input, { ...clear, ...input }); page.styles.set(wrapper, { ...clear, ...box });
     } });
     const from = expected ? r : page.input.rect;

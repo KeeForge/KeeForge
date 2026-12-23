@@ -286,13 +286,20 @@ function drawnBox(field) {
   const painted = colour => !/^transparent$|^rgba\(.*, 0\)$|\/ 0\)$/.test(colour);
   const outlined = style => style.boxShadow !== 'none' || ['Top', 'Right', 'Bottom', 'Left'].some(side => parseFloat(style[`border${side}Width`]) > 0 && painted(style[`border${side}Color`]));
   if (outlined(getComputedStyle(field))) return r;
+  // Another field the user can see; sites also keep hidden inputs beside the real one, for browsers to fill.
+  const seen = other => {
+    const o = other.getBoundingClientRect();
+    if (other === field || o.width < 4 || o.height < 4 || !other.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    return !(other instanceof HTMLInputElement) || other.disabled || other.readOnly || fillDocument(undefined, undefined, false, undefined, 'visible', undefined, other);
+  };
   for (let node = flatParent(field); node && node !== document.body && !(node instanceof HTMLFormElement); node = flatParent(node)) {
-    const b = node.getBoundingClientRect(), style = getComputedStyle(node);
+    const b = node.getBoundingClientRect(), style = getComputedStyle(node), drawn = outlined(style) || painted(style.backgroundColor);
     if (style.display === 'contents') continue;
     const sides = [r.left - b.left, b.right - r.right], edges = [r.top - b.top, b.bottom - r.bottom];
-    if (Math.min(...sides, ...edges) < -1 || Math.max(...sides) > DRAWN.side || Math.max(...edges) > DRAWN.edge || b.height > Math.max(DRAWN.height, r.height)) break;
-    if ([...node.querySelectorAll('input:not([type=hidden]),select,textarea')].some(other => other !== field)) break;
-    if (outlined(style) || painted(style.backgroundColor)) return b;
+    // The input may stick out of a wrapper that draws nothing, on the way to the one that does.
+    if ((drawn && Math.min(...sides, ...edges) < -1) || Math.max(...sides) > DRAWN.side || Math.max(...edges) > DRAWN.edge || b.height > Math.max(DRAWN.height, r.height)) break;
+    if ([...node.querySelectorAll('input:not([type=hidden]),select,textarea')].some(seen)) break;
+    if (drawn) return b;
   }
   return r;
 }
