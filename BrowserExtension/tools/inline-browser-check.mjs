@@ -407,15 +407,20 @@ try {
   await waitFor(async () => (await menus()).length === 0, 'close on fill');
   check('opening the menu and filling with the mouse never blurs the field, so the page marks no error', await evaluate(kept.session, `blurs === 0 && document.activeElement.id === 'u' && !document.querySelector('.bad')`), `${await evaluate(kept.session, 'blurs')} blurs`);
   await evaluate(kept.session, `document.getElementById('f').reset()`);
-  menu = await openMenu(kept, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), 'rows for the arrow key');
-  await sleep(settle);
-  await evaluate(kept.session, `document.documentElement.className = ''`);
-  await key(kept.session, 'ArrowDown');
-  await waitFor(() => evaluate(menu, `document.activeElement.matches('.kf-login')`), 'arrow key reaches the first row');
-  await key(kept.session, 'Enter');
-  await waitFor(async () => (await values(kept.session)).p === 'mock-password', 'Enter fills');
-  check('an arrow key moves from the field to the first row, and Enter fills', true);
-  await evaluate(kept.session, `document.getElementById('f').reset()`);
+  for (const shape of ['float', 'grow', 'error', 'prefix']) {
+    const typed = await tab(`${secure}/inline-moves.html#${shape}`);
+    menu = await openMenu(typed, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), shape + ' rows for the arrow key');
+    await sleep(settle);
+    const pointerMenus = new Set((await menus()).map(t => t.targetId));
+    await key(typed.session, 'ArrowDown');
+    menu = await attach((await waitFor(async () => (await menus()).find(t => !pointerMenus.has(t.targetId)), shape + ' menu for the arrow key')).targetId);
+    await waitFor(() => evaluate(menu, `document.activeElement.matches('.kf-login')`), 'arrow key reaches the first row');
+    await sleep(settle);
+    await key(typed.session, 'Enter');
+    await waitFor(async () => (await values(typed.session)).p === 'mock-password', 'Enter fills');
+    check(`an arrow key moves from the field to the first row, and Enter fills (${shape})`, true);
+    await send('Target.closeTarget', { targetId: typed.targetId });
+  }
   menu = await openMenu(kept, '#u'); await sleep(settle);
   await key(kept.session, 'Escape'); await waitFor(async () => (await menus()).length === 0, 'Escape from the field');
   check('Escape closes the menu while the field has focus', await evaluate(kept.session, `document.activeElement.id === 'u'`));

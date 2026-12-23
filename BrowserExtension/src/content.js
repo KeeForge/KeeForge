@@ -246,6 +246,8 @@ function close(notify = true, refocus = false) {
   ++generation;
   const previous = menu; menu = null;
   if (!previous) return;
+  // Removing a focused frame would leave the focus nowhere.
+  refocus ||= shadow?.activeElement === previous.frame;
   previous.frame.remove(); if (previous.field) buttons.get(previous.field)?.setAttribute('aria-expanded', 'false');
   if (refocus && previous.field?.isConnected) previous.field.focus({ preventScroll: true });
   if (notify) message({ type: 'closeInlineMenu', token: previous.token }).catch(() => {});
@@ -564,8 +566,12 @@ on('keydown', event => {
   if (menu?.field && event.composedPath()[0] === menu.field && !event.altKey && !event.ctrlKey && !event.metaKey) {
     if (event.key === 'Tab') { close(); return; }
     if (menu.placed && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-      // Firefox ignores a move of focus into another origin's frame while a key press is being handled.
-      take(); requestAnimationFrame(enterMenu); return;
+      take();
+      const { field, forced, click } = menu;
+      // A right-click grant opens one menu only. Firefox ignores a move of focus into another origin's frame during a key press.
+      if (forced) { requestAnimationFrame(enterMenu); return; }
+      // Reopened as from the keyboard: taking focus moves many fields, which must happen before the menu is placed.
+      close(); void show(field, { keyboard: true, click }); return;
     }
   }
   // Alt+Down opens the menu from a decorated field, so the button is not reachable only at the end of the tab order.

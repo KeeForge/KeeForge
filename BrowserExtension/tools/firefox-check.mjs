@@ -109,10 +109,16 @@ try {
   await press(placed.left + inMenu.left + inMenu.width / 2, placed.bottom + 6 + inMenu.top + inMenu.height / 2);
   await sleep(300);
   check('opening the menu and pressing a button in it with the mouse never blurs the field', await evaluate(opened.context, 'presses') === 1 && await evaluate(context, `blurs === 0 && document.activeElement.id === 'u'`), `${await evaluate(context, 'blurs')} blurs`);
-  await evaluate(context, `document.documentElement.className = ''`);
-  await command('input.performActions', { context, actions: [{ type: 'key', id: 'keys', actions: [{ type: 'keyDown', value: '\uE015' }, { type: 'keyUp', value: '\uE015' }] }] });
-  await sleep(300);
-  check('an arrow key then moves focus into the menu', await evaluate(context, `document.activeElement === document.documentElement.lastElementChild`));
+  for (const shape of ['float', 'grow', 'error', 'prefix']) {
+    await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-moves.html#${shape}`, wait: 'complete' });
+    await sleep(1500);
+    await clickKey('u');
+    await command('input.performActions', { context, actions: [{ type: 'key', id: 'keys', actions: [{ type: 'keyDown', value: '\uE015' }, { type: 'keyUp', value: '\uE015' }] }] });
+    await sleep(1500);
+    const rested = await rectOf('#u');
+    check(`an arrow key then moves focus into the menu, which stays (${shape})`, (await menuFrames()).length === 1 && await ours(rested.left + 20, rested.bottom + 9) && await evaluate(context, `document.activeElement === document.documentElement.lastElementChild`));
+  }
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/thin-password.html`, wait: 'complete' });
   await sleep(1500);
   const keyAt = id => evaluate(context, `(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return document.elementFromPoint(r.right - 14, r.top + r.height / 2) === document.documentElement.lastElementChild; })()`);

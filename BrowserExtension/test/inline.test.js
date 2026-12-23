@@ -142,7 +142,7 @@ function contentPage({ origin = 'https://example.com', readyState = 'complete', 
   class Node {
     constructor(tag) { this.tag = tag; this.style = { cssText: '' }; this.listeners = {}; this.children = []; this.isConnected = true; this.dataset = {}; this.attributes = {}; }
     append(...nodes) { for (const node of nodes) { node.parentNode = this; node.isConnected = true; } this.children.push(...nodes); }
-    attachShadow() { return this.root = new Node('shadow'); }
+    attachShadow() { this.root = new Node('shadow'); Object.defineProperty(this.root, 'activeElement', { get: () => document.activeElement?.parentNode === this.root ? document.activeElement : null }); return this.root; }
     setAttribute(name, value) { this.attributes[name] = value; }
     getAttribute(name) { return this.attributes[name] ?? null; }
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
@@ -381,7 +381,16 @@ test('only the keyboard moves focus into the menu', async () => {
   pressed.page.frames(8); assert.equal(pressed.page.document.activeElement, pressed.page.input);
   assert.deepEqual([arrow({ isTrusted: false }), arrow({ isComposing: true }), arrow({ composedPath: () => [pressed.page.document.body] })], [0, 0, 0]);
   assert.equal(pressed.page.document.activeElement, pressed.page.input);
-  assert.equal(arrow(), 2); pressed.page.frames(); assert.equal(pressed.page.document.activeElement, pressed.frame);
+  // The arrow reopens the menu as Alt+Down does: a page that moves the field on blur must not close a placed one.
+  assert.equal(arrow(), 2); await settle(); assert.equal(pressed.frame.isConnected, false);
+  const again = pressed.host.root.children.filter(node => node.tag === 'iframe').at(-1);
+  assert.notEqual(again, pressed.frame); assert.ok(parked(again)); again.dispatch('load');
+  assert.equal(pressed.page.document.activeElement, again);
+  at(pressed.page, 38); pressed.page.frames(3); assert.ok(parked(again), 'waits while the field moves');
+  pressed.page.frames(8); assert.deepEqual([again.isConnected, again.style.top], [true, '84px']);
+  // A close that the user did not ask for gives the field its focus back.
+  at(pressed.page, 60); pressed.page.frames();
+  assert.equal(again.isConnected, false); assert.equal(pressed.page.document.activeElement, pressed.page.input);
   const { page, host, button } = await openContentMenu({ placed: false });
   const frames = () => host.root.children.filter(node => node.tag === 'iframe').at(-1);
   page.fire('keydown', { isTrusted: true, key: 'Escape', composedPath: () => [], preventDefault() {}, stopImmediatePropagation() {} });
@@ -457,7 +466,7 @@ class MenuNode {
   all() { return this.children.flatMap(node => [node, ...node.all()]); }
   querySelectorAll(selector) { return this.all().filter(node => node.className.split(' ').includes(selector.slice(1))); }
 }
-async function menuPage({ supported = true, top = false, stateReply } = {}) {
+async function menuPage({ supported = true, top = false, focused = false, stateReply } = {}) {
   const source = (await readFile(new URL('../src/inline.js', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
   const rows = await import('../src/rows.js'), { groupsFor } = await import('../src/popup-state.js');
   const nodes = Object.fromEntries(['#status', '#content', '#site', '#viewport', '#state', '#state-icon', '#secure', '#footer'].map(id => [id, new MenuNode()]));
@@ -466,7 +475,7 @@ async function menuPage({ supported = true, top = false, stateReply } = {}) {
   class Entry {}
   if (supported) Entry.prototype.isVisible = false;
   const window = { addEventListener() {} }; window.top = top ? window : {};
-  const document = { visibilityState: 'visible', querySelector: selector => nodes[selector], createElement: tag => new MenuNode(tag), addEventListener: (type, fn) => { state.listeners[type] = fn; } };
+  const document = { visibilityState: 'visible', hasFocus: () => focused, querySelector: selector => nodes[selector], createElement: tag => new MenuNode(tag), addEventListener: (type, fn) => { state.listeners[type] = fn; } };
   // rows.js runs in this module's realm; give it the same fake document and messages.
   const prevDocument = globalThis.document, prevChrome = globalThis.chrome;
   globalThis.document = document; globalThis.chrome = { i18n: { getMessage: key => key } };
@@ -507,6 +516,16 @@ test('inline page gates trusted actions on the delay, complete intersection and 
   assert.deepEqual(m.state.posted, []);
   const top = await menuPage({ top: true }); t.after(top.restore);
   assert.equal(top.state.requests.length, 0);
+});
+test('the first login takes focus only when the menu has it, and a held Enter does not press it', async t => {
+  for (const focused of [true, false]) {
+    const m = await menuPage({ focused }); t.after(m.restore);
+    let taken = 0; const own = MenuNode.prototype.focus; MenuNode.prototype.focus = () => { taken++; }; t.after(() => { MenuNode.prototype.focus = own; });
+    m.visible(); await settle();
+    assert.equal(taken, focused ? 1 : 0);
+    let prevented = 0; const enter = repeat => m.state.listeners.keydown({ isTrusted: true, key: 'Enter', repeat, preventDefault() { prevented++; } });
+    enter(false); assert.equal(prevented, 0); enter(true); assert.equal(prevented, 1);
+  }
 });
 test('inline page shows Unlock when the app answers locked, as it does with no database unlocked', async t => {
   const m = await menuPage({ stateReply: { ok: false, error: 'locked', origin: 'https://example.com' } }); t.after(m.restore);
