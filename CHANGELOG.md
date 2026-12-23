@@ -15,7 +15,7 @@
 - In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to move into the menu, then again to pick a login.
 - In the browser extension, the key button no longer covers part of the site's show-password button, as it did on Nextdoor and Peacock.
 - In the browser extension, the menu lines up with the field you see on sites that draw the box around the input, such as Instagram, Facebook and X, instead of covering its lower edge.
-- In the browser extension, the key button and menu appear at the field in dialogs and pages positioned with a CSS transform, such as many centered sign-in dialogs.
+- In the browser extension, the key button and menu appear at the field in dialogs and pages positioned with a CSS transform, such as many centered sign-in dialogs, or scaled with CSS zoom.
 - The browser extension shows its key button on a first sign-in step whose email or username field is identified only by its label, as on Temu.
 - The browser extension no longer shows its key button on a newsletter email field in a page's footer, or one whose label says it is for a newsletter.
 - The browser extension ignores password fields too thin to see. On a sign-in step with one, it could draw an extra key button and say "No visible, editable fields on this page." after filling the email address.

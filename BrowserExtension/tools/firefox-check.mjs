@@ -155,23 +155,23 @@ try {
     await tap(r.left + 150, r.bottom + 6 + 75); await sleep(300);
     check(pointerType === 'touch' ? 'taps open the menu and fill' : 'a cursor that jumps from the key onto a login fills', await fills(tapped) === 1, `${await fills(tapped)} fills`);
   }
-  for (const kind of ['dialog', 'popover', 'root']) {
+  for (const kind of ['dialog', 'popover', 'root', 'zoom-root', 'zoom-body', 'zoom-both', 'zoom-dialog']) {
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-shifted.html#${kind}`, wait: 'complete' });
     await sleep(1000);
     const r = await rectOf('#u'), hosted = (x, y) => evaluate(context, `(() => { const e = document.elementFromPoint(${x}, ${y}); return !!e && getComputedStyle(e).position === 'fixed' && e.childNodes.length === 0 && e.localName === 'div'; })()`);
     const drawn = await hosted(r.right - 14, r.top + r.height / 2);
     await mouse(to(r.right - 14, r.top + r.height / 2), ...down); await sleep(1200);
-    check(`translated ${kind}: the key is on its field and the whole card below it`, drawn && (await menuFrames()).length === 1 && await hosted(r.left + 20, r.bottom + 9) && await hosted(r.left + 20, r.bottom + 262) && !(await hosted(r.left + 20, r.bottom + 4)));
+    check(`shifted ${kind}: the key is on its field and the whole card below it`, drawn && (await menuFrames()).length === 1 && await hosted(r.left + 20, r.bottom + 9) && await hosted(r.left + 20, r.bottom + 262) && !(await hosted(r.left + 20, r.bottom + 4)));
   }
-  for (const [mode, delay] of [['root', -1], ['root', 0], ['root', 60], ['bare', -1], ['bare', 60]]) {
+  for (const [mode, delay] of [['root', -1], ['root', 0], ['root', 60], ['bare', -1], ['bare', 60], ['zoom', -1], ['zoom', 60]]) {
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#${mode},${delay}`, wait: 'complete' });
     await sleep(1000);
     const r = await rectOf('#u'), x = r.right - 14, y = r.top + r.height / 2;
     await mouse(to(x, y), ...down); await sleep(1200);
     const after = await rectOf('#u'), shown = (await menuFrames()).length;
-    check(`a page transformed ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor (${mode === 'bare' ? 'field carried along' : 'field kept in place'})`, await evaluate(context, 'aimed') && (mode === 'bare' || (after.left === r.left && after.top === r.top)) && !shown, shown ? 'shown' : 'closed');
+    check(`a page ${mode === 'zoom' ? 'zoomed' : 'transformed'} ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor (${mode === 'bare' ? 'field carried along' : 'field kept in place'})`, await evaluate(context, 'aimed') && (mode === 'bare' || (Math.abs(after.left - r.left) < 0.1 && Math.abs(after.top - r.top) < 0.1)) && !shown, shown ? 'shown' : 'closed');
   }
   {
     const delay = 300;

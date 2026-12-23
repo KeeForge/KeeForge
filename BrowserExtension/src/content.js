@@ -206,7 +206,7 @@ let waiting = null;
 const HOST_STYLE = 'all:initial!important;position:fixed!important;top:0!important;left:0!important;width:0!important;height:0!important;overflow:visible!important;pointer-events:none!important;z-index:2147483647!important';
 const inlineURL = chrome.runtime.getURL('inline.html');
 const inputs = document.getElementsByTagName('input');
-let host = null, shadow = null, hostStyle = '', observer = null, gate = null, active = false;
+let host = null, shadow = null, hostStyle = '', hostZoom = 1, observer = null, gate = null, active = false;
 // The last field the user right-clicked, and where: the browser's KeeForge menu item acts on it.
 let contextTarget = null, contextPoint = null;
 let buttons = new Map(), menu = null, scheduled = false, burst = 0, lastScan = -Infinity, pendingScan = 0, throttle = 0, fields = [], generation = 0, stopped = false;
@@ -421,7 +421,7 @@ function trailingEdge(field, r, rtl, size) {
 function createHost() {
   host = document.createElement('div');
   // Zero-sized: a viewport-wide overlay would count as occluding every child frame's menu for visibility tracking.
-  host.style.cssText = HOST_STYLE; hostStyle = host.style.cssText;
+  styleHost(1);
   shadow = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   // Colours are theme.css's muted tokens; the menu page draws its own border and background.
@@ -456,8 +456,15 @@ function scan() {
     button.dataset.tone = tone(field);
   }
 }
-// A transformed page, dialog or popover displaces fixed elements inside it, and may clip them. The top layer escapes both.
-function raise() {
+function styleHost(zoom) {
+  hostZoom = zoom; host.style.cssText = zoom === 1 ? HOST_STYLE : `${HOST_STYLE};zoom:${zoom}!important`; hostStyle = host.style.cssText;
+}
+// Keeps our pixels the viewport's: the boxes we measure are in those.
+function straighten() {
+  // CSS zoom is inherited, even into the top layer.
+  const zoom = host.currentCSSZoom ?? 1;
+  if (Math.abs(zoom - 1) > 0.001) { close(); const own = hostZoom / zoom; styleHost(Math.abs(own - 1) < 0.001 ? 1 : own); }
+  // A transformed page, dialog or popover displaces fixed elements inside it, and may clip them. The top layer escapes both.
   const { left, top } = host.getBoundingClientRect();
   if (Math.abs(left) < 0.5 && Math.abs(top) < 0.5) return;
   close(); host.popover = 'manual';
@@ -467,12 +474,12 @@ function update() {
   scheduled = false;
   if (stopped || !active) return;
   if (!alive()) { stop(); return; }
-  if (host.style.cssText !== hostStyle) { close(); host.style.cssText = HOST_STYLE; hostStyle = host.style.cssText; }
+  if (host.style.cssText !== hostStyle) { close(); styleHost(1); }
   // Discovery runs at most twice a second; positions follow every frame of a burst.
   const since = performance.now() - lastScan;
   if (since >= 500 || !host.isConnected) scan();
   else if (!pendingScan) pendingScan = setTimeout(() => { pendingScan = 0; schedule(); }, 500 - since);
-  raise();
+  straighten();
   // A frame too small for the menu gets no buttons; the toolbar popup still works there.
   const small = innerWidth < MENU.minWidth + 2 * MENU.margin || innerHeight < MENU.minHeight + 2 * MENU.margin;
   for (const [field, button] of buttons) {

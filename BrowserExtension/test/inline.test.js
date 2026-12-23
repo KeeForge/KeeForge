@@ -388,6 +388,14 @@ test('the content script tells the background where the cursor was when it place
   const framed = await openContentMenu({ ...opening, prepare: page => { page.context.top = {}; page.context.window = page.context; } });
   move(framed.page, 500, 200); assert.deepEqual(told(framed.page), ['travel'], 'the parent page can move this frame');
 });
+test('the host undoes the page\'s CSS zoom, and closes an open menu when that changes', async () => {
+  let page = 0.9, own = 1; const factor = host => Number(/zoom:([\d.]+)!important$/.exec(host.style.cssText)?.[1] ?? 1);
+  const m = await openContentMenu({ prepare: p => Object.defineProperty(p.Node.prototype, 'currentCSSZoom', { get() { own = factor(this); return page * own; } }) });
+  assert.ok(Math.abs(factor(m.host) * page - 1) < 0.001); assert.equal(m.frame.isConnected, true);
+  m.page.fire('scroll'); m.page.frames(2); assert.equal(m.frame.isConnected, true, 'settled');
+  page = 1; m.page.fire('scroll'); m.page.frames(2);
+  assert.equal(m.frame.isConnected, false); assert.equal(factor(m.host), 1);
+});
 test('a frame drawn anywhere but on its intended card closes at once', async () => {
   for (const [dx, dy, connected] of [[0, 0, true], [0.5, -0.5, true], [160, -90, false], [0, 2, false]]) {
     const { frame } = await openContentMenu({ prepare: page => {
