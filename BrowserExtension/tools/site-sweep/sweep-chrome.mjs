@@ -124,7 +124,8 @@ export async function launch({ work, profile, port }) {
       const [x, y] = await tools.evaluate(frame.session, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
       await this.click(frame, x, y);
     },
-    escape: frame => tools.key(frame.session, 'Escape'),
+    // Typed where the focus is, as a person would: in the field, or in the menu when that holds it.
+    escape: (menu, field, inMenu) => tools.key((inMenu ? menu : field).session, 'Escape'),
     async screenshot() { return Buffer.from((await send('Page.captureScreenshot', { format: 'png' }, page.session)).data, 'base64'); },
     // Before pairing's profile is copied, Chrome must have written it out.
     async quit() { await send('Browser.close').catch(() => {}); await Promise.race([chrome.exited, sleep(5000)]); await chrome.stop(); },

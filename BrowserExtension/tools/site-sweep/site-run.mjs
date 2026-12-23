@@ -83,6 +83,13 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
   // A key whose field lies under a dialog is drawn over that dialog.
   const under = state.inputs.filter(i => i.hit.startsWith('covered:')), over = under.length ? (await buttons()).filter(b => under.some(i => i.frame.id === b.frame.id && i.n === b.field)) : [];
   if (over.length) rough('place', `${over.length} key button drawn over the dialog that covers its field`);
+  // A mailing-list field is usually far down the page, where no key is drawn until it is scrolled to.
+  for (const list of state.inputs.filter(i => i.role === 'newsletter').slice(0, 2)) {
+    await ask(list.frame, 'show', list.n); await sleep(2500);
+    const key = (await buttons()).some(b => b.frame.id === list.frame.id && b.field === list.n);
+    (load.newsletters ??= []).push({ label: list.label || list.placeholder || list.name, key, ...(key ? { ancestry: await ask(list.frame, 'ancestry', list.n) } : {}) });
+    if (key) (info?.captchaInFront ? rough : fail)('detect', `key button on the mailing-list field "${list.label || list.placeholder || list.name}"`);
+  }
   if (info?.captchaInFront) return end('blocked', 'load', 'bot check or refusal: a CAPTCHA dialog covers the page');
   if (!fields.username && !fields.password) {
     const text = `${info?.title ?? ''} ${info?.text ?? ''}`, wall = text.match(WALL)?.[0];
@@ -159,6 +166,7 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
       for (let i = 0; i < 80; ++i) { const s = await report(frame).catch(() => null); if (s) result.state = s; if (s && !['loading', 'unknown'].includes(s.state)) { result.rowsMs = Date.now() - t; break; } await sleep(75); }
     }
     result.trace = await ask(field.frame, 'trace');
+    result.shownMs = result.trace?.find(t => t.menu)?.t ?? null;
     const after = await ask(field.frame, 'rect', field.n);
     if (before && after) result.fieldMoved = { dx: Math.round(after.left - before.left), dy: Math.round(after.top - before.top) };
     return { frame, result };
@@ -185,17 +193,20 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
     await sleep(2000);
     const still = await menuFrame();
     await browser.findClosedRoots(await frames());
-    Object.assign(result, { stayedOpen: !!still, box: still ? await ask(field.frame, 'menuFrame') : null, events: await ask(field.frame, 'events'), focused: await ask(field.frame, 'focused') });
+    Object.assign(result, { stayedOpen: !!still, box: still ? await ask(field.frame, 'menuFrame') : null, events: await ask(field.frame, 'events'), focused: await ask(field.frame, 'focused'), fieldFocused: await ask(field.frame, 'holdsFocus', field.n) });
+    // Where the field is now: the page may have moved it when it took the focus.
+    const drawn = (await ask(field.frame, 'listInputs'))?.find(i => i.n === field.n)?.box ?? field.box;
     result.covers = (result.box?.covers ?? []).map(n => state.inputs.find(i => i.frame.id === field.frame.id && i.n === n)?.role ?? 'input');
     if (!still) { fail('menu', `the ${field.role} menu closed by itself within 2 s (focus events: ${result.events?.map(e => `${e.type}:${e.target}`).slice(0, 6).join(', ')})`); continue; }
     if (result.box && !result.box.inViewport) fail('menu', `the ${field.role} menu is cut off by the ${field.frame.parent ? 'frame' : 'window'}`);
     if (result.box && !result.box.uncovered) fail('menu', `something covers the ${field.role} menu`);
     const submit = (await ask(field.frame, 'acceptance', field.n))?.submit?.rect, m = result.box?.rect;
     if (submit && m) result.submitCovered = Math.round(100 * Math.max(0, Math.min(submit.right, m.right) - Math.max(submit.left, m.left)) * Math.max(0, Math.min(submit.bottom, m.bottom) - Math.max(submit.top, m.top)) / (submit.width * submit.height));
-    if (m) result.leftOfBox = Math.round(m.left - field.box.left);
-    const overlap = result.box && Math.min(result.box.rect.bottom, field.box.bottom) - Math.max(result.box.rect.top, field.box.top);
+    if (m) result.leftOfBox = Math.round(m.left - drawn.left);
+    if (m && (Math.abs(result.leftOfBox) > 3 || (m.top < drawn.bottom && m.bottom > drawn.top + 1))) result.drawing = await ask(field.frame, 'drawing', field.n);
+    const overlap = result.box && Math.min(result.box.rect.bottom, drawn.bottom) - Math.max(result.box.rect.top, drawn.top);
     if (overlap > 1) rough('menu', `the menu covers the bottom ${Math.round(overlap)} px of the ${field.role} field's own box`);
-    if (result.focused && result.focused !== 'keeforge') rough('menu', `focus left the open ${field.role} menu for ${result.focused}`);
+    if (result.focused && result.focused !== 'keeforge' && !result.fieldFocused) rough('menu', `focus left the open ${field.role} menu for ${result.focused}`);
     if (result.state?.state !== 'logins') { fail(['empty'].includes(result.state?.state) ? 'match' : 'menu', `the ${field.role} menu shows ${result.state?.state}: ${result.state?.status}`); }
     else {
       const titles = result.state.rows.map(row => row.title);
@@ -206,11 +217,15 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
       if (wrong.length) fail('match', `offered but belongs to another site: ${wrong.join(', ')}`);
       if (expected.login && titles.includes(expected.login.title)) usable ??= field;
     }
-    await browser.escape(still); await sleep(500);
+    // Judged before the next field's menu is opened: going there leaves this field, which a person would do too.
+    const marked = async () => !invalidAt[targets.indexOf(field)] && await ask(field.frame, 'invalid', field.n);
+    result.invalidWhileOpen = await marked();
+    await browser.escape(still, field.frame, result.focused === 'keeforge'); await sleep(500);
+    result.invalidAfter = await marked();
+    if (result.invalidWhileOpen || result.invalidAfter) rough('menu', `opening and closing the menu made the page mark the ${field.role} field invalid`);
     if (await menuFrame()) rough('menu', 'Escape did not close the menu');
   }
 
-  for (const [i, field] of targets.entries()) if (!invalidAt[i] && await ask(field.frame, 'invalid', field.n)) rough('menu', `opening and closing the menu made the page mark the ${field.role} field invalid`);
 
   // fill
   if (usable) {

@@ -174,13 +174,15 @@ function installSweepProbe() {
   const events = [];
   const target = event => describe(event.composedPath()[0]?.nodeType === 1 ? event.composedPath()[0] : null) ?? 'window';
   for (const type of ['focus', 'blur', 'submit']) addEventListener(type, event => { if (events.length < 200) events.push({ t: now(), type, target: target(event) }); }, true);
-  // What a click on the key button does, frame by frame: when the menu's frame is there, and where the field is.
+  // The menu's frame loads off screen first; it counts as shown only where a person could see it.
+  const onScreen = frame => { const r = frame?.getBoundingClientRect(); return !!r && r.bottom > 0 && r.top < innerHeight; };
+  // What a click on the key button does, frame by frame: when the menu is there, and where the field is.
   let trace = null;
   function startTrace(n) {
     const input = nodes.get(n), at = performance.now(), log = trace = [];
     const step = () => {
       if (trace !== log || performance.now() - at > 3000) return;
-      const r = input.getBoundingClientRect(), state = { t: Math.round(performance.now() - at), menu: !!ours?.querySelector('iframe'), left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 }, last = log.at(-1);
+      const r = input.getBoundingClientRect(), state = { t: Math.round(performance.now() - at), menu: onScreen(ours?.querySelector('iframe')), left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 }, last = log.at(-1);
       if (log.length < 80 && (!last || ['menu', 'left', 'top', 'width', 'height'].some(key => last[key] !== state[key]))) log.push(state);
       requestAnimationFrame(step);
     };
@@ -227,7 +229,7 @@ function installSweepProbe() {
     for (let node = parentOf(input), i = 0; node && i < 14; node = parentOf(node), ++i) {
       const scope = node.parentElement ? node : node.getRootNode();
       const list = [...scope.querySelectorAll?.('button,input[type=submit],[role=button]') ?? []].filter(shown);
-      const found = list.find(b => SUBMIT.test(words(b.value || b.textContent))) || list.find(b => b.type === 'submit' && b.form && b.form === input.form && !/show|hide|clear/i.test(b.textContent + (b.getAttribute('aria-label') || '')));
+      const found = list.find(b => SUBMIT.test(words(b.value || b.textContent))) || list.find(b => b.type === 'submit' && b.form && b.form === input.form && !/show|hide|clear|toggle|visib/i.test(b.textContent + (b.getAttribute('aria-label') || '')));
       if (found) { const style = getComputedStyle(found); return { text: words(found.value || found.textContent).slice(0, 40), disabled: !!found.disabled || found.getAttribute('aria-disabled') === 'true', background: style.backgroundColor, opacity: style.opacity, rect: round(rect(found)) }; }
     }
     return null;
@@ -259,10 +261,14 @@ function installSweepProbe() {
     startTrace, trace: () => trace ?? [], invalid: n => nodes.get(n)?.getAttribute('aria-invalid') === 'true',
     timings: () => [...timings].map(([input, t]) => ({ n: number(input), ...t })),
     show(n) { const input = nodes.get(n), r = input.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) input.scrollIntoView({ block: 'center', behavior: 'instant' }); return true; },
+    // What each box around the field paints, to explain a menu that does not line up.
+    drawing: n => { const out = []; for (let node = nodes.get(n); node && out.length < 7; node = parentOf(node)) { const s = getComputedStyle(node), r = node.getBoundingClientRect(), paint = q => [q.borderTopWidth, q.borderTopColor, q.boxShadow, q.backgroundColor, q.outlineStyle].join(' ').slice(0, 160); out.push({ node: describe(node).slice(0, 40), at: [r.left, r.top, r.width, r.height].map(Math.round), paint: paint(s), before: getComputedStyle(node, '::before').content === 'none' ? null : paint(getComputedStyle(node, '::before')), after: getComputedStyle(node, '::after').content === 'none' ? null : paint(getComputedStyle(node, '::after')), empty: [...node.children].filter(c => !c.children.length && !c.textContent).map(c => describe(c).slice(0, 30) + ' ' + paint(getComputedStyle(c))).slice(0, 4), inputs: node.querySelectorAll('input:not([type=hidden]),select,textarea').length }); } return out; },
+    ancestry: n => { const out = []; for (let node = nodes.get(n); node && out.length < 25; node = parentOf(node)) out.push([describe(node).slice(0, 60), node.getAttribute?.('role'), node === nodes.get(n)?.form && 'its form'].filter(Boolean).join(' ')); return out; },
     rect: n => nodes.get(n)?.isConnected ? round(rect(nodes.get(n))) : null,
     clearEvents: () => { events.length = 0; return now(); }, events: () => events,
     // Which fields hold which made-up value. Only comparisons and lengths leave the page.
     values: ({ username, password }) => inputs().filter(i => !NOT_TEXT.slice(1).includes(i.type) && i.value).map(i => ({ n: number(i), type: i.type, visible: visibleInput(i), isUsername: i.value.toLowerCase() === username.toLowerCase(), recased: i.value !== username, isPassword: i.value === password, length: i.value.length })),
+    holdsFocus(n) { let node = document.activeElement; while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement; return node === nodes.get(n); },
     focused: () => { let node = document.activeElement; while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement; return isOurs(node) ? 'keeforge' : describe(node); },
     page: () => ({
       url: location.href, title: document.title, text: words(document.body?.innerText).slice(0, 1500), status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0, viewport: [innerWidth, innerHeight],

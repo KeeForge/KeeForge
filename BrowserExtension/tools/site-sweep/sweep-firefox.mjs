@@ -115,20 +115,24 @@ export async function launch({ profile, port }) {
       } catch (error) { frame.rootsError = error.message; }
     }
   }
+  // Firefox delivers a synthetic click only inside one process, and a cross-site frame has its own: clicks are aimed at
+  // the outermost frame of the same site, not always at the page.
+  const site = frame => { try { return new URL(frame.url).hostname.split('.').slice(-2).join('.'); } catch { return ''; } };
+  const sharesParent = frame => !/^https?:/.test(frame.url) || site(frame) === site(frame.parent);
   async function offset(frame) {
     let x = 0, y = 0;
-    for (; frame?.parent; frame = frame.parent) {
+    for (; frame?.parent && sharesParent(frame); frame = frame.parent) {
       const list = await invoke(frame.parent.id, '() => [...document.querySelectorAll("iframe,frame")].map(f => { const r = f.getBoundingClientRect(); return [f.contentWindow, r.left + f.clientLeft, r.top + f.clientTop]; })', [], { sandbox: null });
       const own = list.value.map(row => row.value).find(([win]) => win?.value?.context === frame.id);
       if (!own) return null;
       x += deserialize(own[1]); y += deserialize(own[2]);
     }
-    return { x, y };
+    return { x, y, root: frame.id };
   }
   return {
     version: `Firefox ${session.capabilities?.browserVersion ?? '?'}`, errors, openPair, open, listFrames, findClosedRoots, call, offset,
     isExtensionError: error => /moz-extension:/.test(error.source + error.text),
-    async click(frame, x, y) { const o = await offset(frame); if (!o) throw Error('frame position unknown'); await act(context, pointer({ x: Math.round(o.x + x), y: Math.round(o.y + y) })); },
+    async click(frame, x, y) { const o = await offset(frame); if (!o) throw Error('frame position unknown'); await act(o.root, pointer({ x: Math.round(o.x + x), y: Math.round(o.y + y) })); },
     menuEval: (frame, expression) => evalJSON(frame.id, expression),
     // The menu sits in a closed shadow root, so its place comes from the probe that holds that root.
     async clickMenu(frame, selector) {
@@ -138,7 +142,7 @@ export async function launch({ profile, port }) {
       await this.click(frame.parent, menu.rect.left + at[0], menu.rect.top + at[1]);
     },
     // Escape removes the frame it is typed into, which Firefox reports as an error.
-    escape: frame => act(frame.id, [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }] }]).catch(() => {}),
+    escape: (menu, field, inMenu) => act((inMenu ? menu : field).id, [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }] }]).catch(() => {}),
     async screenshot() { return Buffer.from((await bidi('browsingContext.captureScreenshot', { context })).data, 'base64'); },
     async quit() { await bidi('browser.close', {}, 5000).catch(() => {}); await Promise.race([exited, sleep(8000)]); await kill(); },
     kill
