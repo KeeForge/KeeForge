@@ -131,7 +131,7 @@ final class WebDAVCloudProviderTests: XCTestCase {
         XCTAssertEqual(WebDAVCloudProvider.rev(from: strong), "\"strong\"")
 
         let oc = makeResponse(eTag: nil, ocETag: "\"oc-value\"", lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
-        XCTAssertEqual(WebDAVCloudProvider.rev(from: oc), "\"oc-value\"")
+        XCTAssertEqual(WebDAVCloudProvider.rev(from: oc), "lastmod:Tue, 01 Jul 2025 10:20:30 GMT")
 
         let lastmod = makeResponse(eTag: nil, ocETag: nil, lastModified: "Tue, 01 Jul 2025 10:20:30 GMT")
         XCTAssertEqual(WebDAVCloudProvider.rev(from: lastmod), "lastmod:Tue, 01 Jul 2025 10:20:30 GMT")
@@ -146,6 +146,25 @@ final class WebDAVCloudProviderTests: XCTestCase {
         XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: "lastmod:Tue, 01 Jul 2025 10:20:30 GMT"))
         XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: nil))
         XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: ""))
+    }
+
+    func testOnlySingleStrongETagsIdentifyContentAndAuthorizeConditionalWrites() {
+        let provider = WebDAVCloudProvider()
+        for tag in ["\"\"", "\"a,b\"", "\"strong\""] {
+            XCTAssertTrue(provider.revisionIdentifiesContent(tag))
+            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .serverConditional)
+        }
+        for tag in ["", "*", "bare", "\"a\", \"b\"", "\"a b\"", "\"a\u{7f}\"", "W/bad", "w/\"tag\""] {
+            XCTAssertFalse(provider.revisionIdentifiesContent(tag))
+            XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: tag))
+            XCTAssertNil(WebDAVCloudProvider.rev(eTag: tag, lastModified: nil))
+            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .preflightOnly)
+        }
+        for tag in [nil, "W/\"weak\"", "lastmod:Tue, 01 Jul 2025 10:20:30 GMT"] {
+            XCTAssertFalse(provider.revisionIdentifiesContent(tag))
+            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .preflightOnly)
+        }
+        XCTAssertNil(WebDAVCloudProvider.rev(eTag: "lastmod:fake", lastModified: nil))
     }
 
     // MARK: - Provider: getMetadata
@@ -226,6 +245,79 @@ final class WebDAVCloudProviderTests: XCTestCase {
         let put = try XCTUnwrap(capturedPut)
         XCTAssertEqual(put.value(forHTTPHeaderField: "If-Match"), "\"strong-old\"")
         XCTAssertEqual(metadata.rev, "\"new-etag\"")
+    }
+
+    /// WsgiDAV sends `getetag` unquoted, and a server may send it empty.
+    @MainActor
+    func testMalformedETagUploadsWithoutIfMatchOnlyAfterTheRemoteBytesMatch() async throws {
+        addTeardownBlock { DatabaseListStore.clearAll() }
+        // The last two are revisions an earlier build may have recorded or queued.
+        let cases: [(getETag: String, recorded: String?, remoteEdited: Bool)] = [
+            ("123-456-5", nil, false), ("", nil, false), ("&quot;a&quot;, &quot;b&quot;", nil, false),
+            ("123-456-5", nil, true), ("", nil, true),
+            ("123-456-5", "123-456-5", false), ("123-456-5", "123-456-5", true),
+            ("123-456-5", "invalid-etag", false), ("123-456-5", "invalid-etag", true),
+        ]
+        for (getETag, recorded, remoteEdited) in cases {
+            DatabaseListStore.clearAll()
+            let label = "\(getETag) recorded as \(recorded ?? "nil"), edited: \(remoteEdited)"
+            let base = Data("base-ciphertext".utf8)
+            let server = MalformedETagServer(getETag: getETag, bytes: remoteEdited ? Data("other client".utf8) : base)
+            let provider = server.provider()
+            var reference = try DatabaseListStore.addCloud(provider: provider.id, accountId: "alice",
+                file: .init(id: "/vault.kdbx", name: "vault.kdbx", path: "/vault.kdbx", isFolder: false, modifiedDate: nil, size: nil))
+            reference.updateCloudSyncMetadata { $0.remoteRev = recorded }
+            DatabaseListStore.testUpsert(reference)
+            let context = try CloudJournalTestContext(reference: reference, base: base)
+
+            let result = try await CloudDatabaseSaver.deliver(context.stored, reference: reference,
+                environment: server.saverEnvironment(context.environment(), provider: provider))
+
+            XCTAssertEqual(server.requests("GET").count, 1, label)
+            if remoteEdited {
+                guard case .conflict? = result else { XCTFail("Expected a conflict: \(label)"); continue }
+                XCTAssertTrue(server.requests("PUT").isEmpty, label)
+                XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(context.stored), context.payload, label)
+            } else {
+                guard case .saved(let updated)? = result else { XCTFail("Expected a save: \(label)"); continue }
+                let puts = server.requests("PUT")
+                XCTAssertEqual(puts.count, 1, label)
+                XCTAssertNil(puts.first?.value(forHTTPHeaderField: "If-Match"), label)
+                XCTAssertEqual(server.bytes, context.payload, label)
+                XCTAssertEqual(updated.cloudSyncMetadata?.remoteRev, "\"after-put\"", label)
+                XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty, label)
+            }
+        }
+    }
+
+    func testUploadNeverSendsAMalformedIfMatch() async throws {
+        for revision in ["123-456-5", "\"A\", \"B\"", "", "*", "invalid-etag"] {
+            let server = MalformedETagServer(getETag: "", bytes: Data())
+            _ = try await server.provider().upload(accountId: "alice", fileId: "/vault.kdbx", data: Data("bytes".utf8),
+                expectedRev: revision, progress: { _ in })
+            let put = try XCTUnwrap(server.requests("PUT").first)
+            XCTAssertNil(put.value(forHTTPHeaderField: "If-Match"), revision)
+        }
+    }
+
+    func testUploadAndCreationIgnoreOCETagAndDoNotFetchALaterRevision() async throws {
+        let credential = WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "alice", password: "test")
+        let recorder = MethodRecorder()
+        let responder = TransportResponder { request in
+            await recorder.record(request)
+            if request.httpMethod == "PROPFIND" { return StubResponse(status: 404, headers: [:]) }
+            return StubResponse(status: 201, headers: ["OC-ETag": "\"oc-only\""])
+        }
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport), credentialLoader: { _ in credential })
+        let upload = try await provider.upload(accountId: "alice", fileId: "/vault.kdbx", data: Data([1]),
+            expectedRev: "W/\"weak\"", progress: { _ in })
+        let created = try await provider.createFile(accountId: "alice", path: "/new.kdbx", data: Data([2]), progress: { _ in })
+        XCTAssertNil(upload.rev)
+        XCTAssertNil(created.metadata.rev)
+        let put = await recorder.firstMatching(method: "PUT")
+        XCTAssertNil(try XCTUnwrap(put).value(forHTTPHeaderField: "If-Match"))
+        let head = await recorder.firstMatching(method: "HEAD")
+        XCTAssertNil(head)
     }
 
     func testUploadOmitsIfMatchForLastmodRev() async throws {
@@ -331,29 +423,63 @@ final class WebDAVCloudProviderTests: XCTestCase {
         }
     }
 
-    func testUploadPutWithoutETagTriggersFollowupHead() async throws {
-        let accountId = try seedCredential(username: "alice")
-        let recorder = MethodRecorder()
+    @MainActor
+    func testSaveConflictsWhenAnotherClientEditsAfterAnUnidentifiedWebDAVPut() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll() }
+        let credential = WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "alice", password: "fixture")
+        let accountId = "journal-post-commit"
+        let fileId = "/journal.kdbx"
+        let originalRev = "\"base\""
+        let concurrentRev = "\"concurrent\""
+        let concurrentBytes = Data("other client's ciphertext".utf8)
+        let puts = CloudJournalEffectCounter()
+        let heads = CloudJournalEffectCounter()
+        let downloads = CloudJournalEffectCounter()
+        let uploaded = WebDAVCommitRecorder()
         let responder = TransportResponder { request in
-            await recorder.record(request)
             if request.httpMethod == "PUT" {
-                return StubResponse(status: 204, headers: [:]) // no ETag
+                puts.record()
+                uploaded.record(request.httpBody ?? Data())
+                return StubResponse(status: 204, headers: [:])
             }
-            return StubResponse(status: 200, headers: ["ETag": "\"head-etag\""])
+            heads.record()
+            return StubResponse(status: 200, headers: ["ETag": concurrentRev])
         }
-        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport))
+        let provider = WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport), credentialLoader: { _ in credential })
+        var reference = try DatabaseListStore.addCloud(provider: provider.id, accountId: accountId,
+            file: .init(id: fileId, name: "journal.kdbx", path: fileId, isFolder: false, modifiedDate: nil, size: nil))
+        reference.updateCloudSyncMetadata { $0.remoteRev = originalRev }
+        DatabaseListStore.testUpsert(reference)
+        let first = try CloudJournalTestContext(reference: reference)
+        var environment = first.environment()
+        environment.revisionIdentifiesContent = { _, revision in provider.revisionIdentifiesContent(revision) }
+        environment.getMetadata = { _ in
+            CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 0, rev: puts.value == 0 ? originalRev : concurrentRev)
+        }
+        environment.downloadRemoteData = { _ in
+            downloads.record()
+            return concurrentBytes
+        }
+        environment.upload = { _, bytes, revision, progress in
+            try await provider.upload(accountId: accountId, fileId: fileId, data: bytes, expectedRev: revision, progress: progress)
+        }
 
-        let metadata = try await provider.upload(
-            accountId: accountId,
-            fileId: "/vault.kdbx",
-            data: Data(),
-            expectedRev: nil,
-            progress: { _ in }
-        )
+        guard case .saved(let updated)? = try await CloudDatabaseSaver.deliver(first.stored,
+            reference: reference, environment: environment) else { return XCTFail("Expected first save to be confirmed") }
+        XCTAssertNil(updated.cloudSyncMetadata?.remoteRev)
+        XCTAssertEqual(uploaded.bytes, first.payload)
+        XCTAssertEqual(heads.value, 0)
+        XCTAssertEqual(downloads.value, 0)
 
-        XCTAssertEqual(metadata.rev, "\"head-etag\"")
-        let capturedHead = await recorder.firstMatching(method: "HEAD")
-        XCTAssertNotNil(capturedHead)
+        let second = try CloudJournalTestContext(reference: updated, base: first.payload, payload: Data("second local edit".utf8))
+        guard case .conflict(let revision)? = try await CloudDatabaseSaver.deliver(second.stored,
+            reference: updated, environment: environment) else { return XCTFail("The concurrent edit must block the second upload") }
+        XCTAssertEqual(revision, concurrentRev)
+        XCTAssertEqual(downloads.value, 1)
+        XCTAssertEqual(puts.value, 1)
+        XCTAssertEqual(uploaded.bytes, first.payload)
+        XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(second.stored), second.payload)
     }
 
     // MARK: - Provider: createFile
@@ -722,5 +848,63 @@ private actor MethodRecorder {
 
     func firstMatching(method: String) -> URLRequest? {
         requests.first { $0.httpMethod == method }
+    }
+}
+
+/// One stored file behind a server whose PROPFIND `getetag` is malformed but whose PUT answers a valid ETag.
+private final class MalformedETagServer: @unchecked Sendable {
+    private let lock = NSLock()
+    private let getETag: String
+    private var stored: Data
+    private var received: [URLRequest] = []
+
+    init(getETag: String, bytes: Data) {
+        self.getETag = getETag
+        stored = bytes
+    }
+
+    var bytes: Data { lock.withLock { stored } }
+    func requests(_ method: String) -> [URLRequest] { lock.withLock { received.filter { $0.httpMethod == method } } }
+
+    func provider() -> WebDAVCloudProvider {
+        let responder = TransportResponder { request in self.respond(to: request) }
+        return WebDAVCloudProvider(client: WebDAVClient(transport: responder.transport), credentialLoader: { _ in
+            WebDAVCredential(serverURL: "https://host.example.com/dav/", username: "alice", password: "test")
+        })
+    }
+
+    func saverEnvironment(_ base: CloudDatabaseSaver.Environment, provider: WebDAVCloudProvider) -> CloudDatabaseSaver.Environment {
+        var environment = base
+        environment.getMetadata = { _ in try await provider.getMetadata(accountId: "alice", fileId: "/vault.kdbx") }
+        environment.downloadRemoteData = { reference in
+            guard let metadata = reference.cloudSyncMetadata else { throw SaveError.saveContextUnavailable }
+            return try await CloudDatabaseSaver.downloadRemoteSnapshot(provider: provider, metadata: metadata).data
+        }
+        environment.upload = { _, bytes, revision, progress in
+            try await provider.upload(accountId: "alice", fileId: "/vault.kdbx", data: bytes, expectedRev: revision, progress: progress)
+        }
+        environment.revisionIdentifiesContent = { _, revision in provider.revisionIdentifiesContent(revision) }
+        environment.writeGuarantee = { _, revision, count in provider.writeGuarantee(expectedRev: revision, byteCount: count) }
+        return environment
+    }
+
+    private func respond(to request: URLRequest) -> StubResponse {
+        lock.withLock {
+            received.append(request)
+            switch request.httpMethod {
+            case "PROPFIND":
+                let xml = """
+                <d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/vault.kdbx</d:href><d:propstat><d:prop>
+                <d:getcontentlength>\(stored.count)</d:getcontentlength><d:getetag>\(getETag)</d:getetag></d:prop>
+                <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
+                """
+                return StubResponse(status: 207, headers: [:], body: Data(xml.utf8))
+            case "PUT":
+                stored = request.httpBody ?? Data()
+                return StubResponse(status: 204, headers: ["ETag": "\"after-put\""])
+            default:
+                return StubResponse(status: 200, headers: [:], body: stored)
+            }
+        }
     }
 }

@@ -23,6 +23,9 @@
 - The browser extension shows its key button on a first sign-in step whose email or username field is identified only by its label, as on Temu.
 - The browser extension no longer shows its key button on a newsletter email field in a page's footer, or one whose label says it is for a newsletter.
 - The browser extension ignores password fields too thin to see. On a sign-in step with one, it could draw an extra key button and say "No visible, editable fields on this page." after filling the email address.
+- OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
+- When a WebDAV server returns an invalid file version tag, KeeForge checks that the file on the server is unchanged before saving over it.
+- Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
