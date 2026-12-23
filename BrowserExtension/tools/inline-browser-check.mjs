@@ -427,13 +427,29 @@ try {
     const pointerMenus = new Set((await menus()).map(t => t.targetId));
     await key(typed.session, 'ArrowDown');
     menu = await attach((await waitFor(async () => (await menus()).find(t => !pointerMenus.has(t.targetId)), shape + ' menu for the arrow key')).targetId);
-    await waitFor(() => evaluate(menu, `document.activeElement.matches('.kf-login')`), 'arrow key reaches the first row');
+    await waitFor(() => evaluate(menu, `document.hasFocus()`), 'arrow key moves focus into the menu');
     await sleep(settle);
+    await key(typed.session, 'Enter'); await sleep(400);
+    check(`Enter does nothing before a login is picked (${shape})`, (await values(typed.session)).p === '' && await evaluate(menu, `document.activeElement === document.body`));
+    await key(typed.session, 'ArrowDown');
+    await waitFor(() => evaluate(menu, `document.activeElement.matches('.kf-login')`), 'a second arrow key picks the first row');
     await key(typed.session, 'Enter');
     await waitFor(async () => (await values(typed.session)).p === 'mock-password', 'Enter fills');
-    check(`an arrow key moves from the field to the first row, and Enter fills (${shape})`, true);
+    check(`an arrow key moves from the field into the menu, another picks the first login, and Enter fills (${shape})`, true);
     await send('Target.closeTarget', { targetId: typed.targetId });
   }
+  // Keys a page can ask for as if they moved through its own form.
+  const steered = await tab(`${secure}/inline-spy.html`), steeredCredentials = (await requests('credential')).length;
+  await evaluate(steered.session, `document.getElementById('u').focus()`);
+  await key(steered.session, 'Tab'); await key(steered.session, 'Tab'); await key(steered.session, 'Enter');
+  menu = await attach((await waitFor(async () => (await menus())[0], 'menu from Enter on the key button')).targetId);
+  await waitFor(async () => (await text(menu)).includes('Example') && await evaluate(menu, 'document.hasFocus()'), 'rows and focus after Enter');
+  await sleep(settle); await key(steered.session, 'Enter'); await sleep(900);
+  check('Tab, Tab, Enter, a pause and Enter fill nothing', (await requests('credential')).length === steeredCredentials && (await values(steered.session)).p === '');
+  await key(steered.session, 'Tab');
+  check('Tab picks the first login', await evaluate(menu, `document.activeElement.matches('.kf-login')`));
+  await key(steered.session, 'Enter'); await waitFor(async () => (await values(steered.session)).p === 'mock-password', 'Enter fills after Tab');
+  await send('Target.closeTarget', { targetId: steered.targetId });
   menu = await openMenu(kept, '#u'); await sleep(settle);
   await key(kept.session, 'Escape'); await waitFor(async () => (await menus()).length === 0, 'Escape from the field');
   check('Escape closes the menu while the field has focus', await evaluate(kept.session, `document.activeElement.id === 'u'`));

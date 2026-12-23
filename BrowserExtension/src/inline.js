@@ -103,10 +103,7 @@ function render(reply) {
     return row;
   });
   if (reply.locked) { const unlock = primary(message('unlock'), 'unlock'); unlock.className = 'kf-secondary'; content.append(unlock); }
-  focusRow();
 }
-// Focus is in this frame only when the menu is used from the keyboard; the first row then takes it.
-function focusRow() { if (document.hasFocus() && document.activeElement === document.body) content.querySelectorAll('.kf-login')[0]?.focus(); }
 async function refresh() {
   if (!embedded || !current || busy || loading || visibleSince === null || document.visibilityState !== 'visible') return;
   loading = true;
@@ -124,8 +121,6 @@ document.addEventListener('mousedown', event => event.preventDefault());
 document.addEventListener('keydown', event => {
   if (!event.isTrusted) return;
   if (event.key === 'Escape') { close(true); return; }
-  // An Enter still held from opening the menu must not fill the row that just took focus.
-  if (event.key === 'Enter' && event.repeat) { event.preventDefault(); return; }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   const rows = [...content.querySelectorAll('.kf-login')];
   if (!rows.length) return;
@@ -133,7 +128,8 @@ document.addEventListener('keydown', event => {
   const index = rows.indexOf(document.activeElement), step = event.key === 'ArrowDown' ? 1 : -1;
   rows[index < 0 ? (step > 0 ? 0 : rows.length - 1) : (index + step + rows.length) % rows.length].focus();
 });
-window.addEventListener('focus', () => { focusRow(); void refresh(); });
+// No row takes focus by itself: a page could then ask for Tab, Tab, Enter and Enter, and the last would fill.
+window.addEventListener('focus', () => void refresh());
 document.addEventListener('visibilitychange', () => void refresh());
 if (embedded && token) { showState('loading', message('loading')); void refresh(); setInterval(() => void refresh(), 1000); }
 else { current = false; showState('error', reason('target-required')); }

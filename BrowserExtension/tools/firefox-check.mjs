@@ -129,6 +129,20 @@ try {
     const rested = await rectOf('#u');
     check(`an arrow key then moves focus into the menu, which stays (${shape})`, (await menuFrames()).length === 1 && await ours(rested.left + 20, rested.bottom + 9) && await evaluate(context, `document.activeElement === document.documentElement.lastElementChild`));
   }
+  // This check has no native host: a menu given canned logins, and every message it then sends.
+  const stub = frame => evaluate(frame.context, `window.sent = []; chrome.runtime.sendMessage = async m => { sent.push(m.action); return m.action === 'state' ? { ok: true, origin: 'https://example.com', kind: 'login', locked: 0, entries: [{ entry: 'e', db: 'd', title: 'Example', username: 'demo', exact: true, hasTotp: false }] } : { ok: true }; }; 0`);
+  const fills = frame => evaluate(frame.context, `sent.filter(action => action === 'fill').length`);
+  const typeKeys = (...values) => command('input.performActions', { context, actions: [{ type: 'key', id: 'keys', actions: values.flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'pause', duration: 50 }]) }] });
+  const TAB = '\uE004', ENTER = '\uE007', DOWN = '\uE015';
+  await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
+  await sleep(1500);
+  await evaluate(context, `document.getElementById('u').focus()`); await typeKeys(TAB, TAB, ENTER);
+  const [steered] = await waitFor(async () => { const frames = await menuFrames(); return frames.length && frames; }, 'menu from Enter on the key button');
+  await sleep(300); await stub(steered); await sleep(2000);
+  await typeKeys(ENTER); await sleep(300);
+  check('Tab, Tab, Enter, a pause and Enter fill nothing', await fills(steered) === 0 && await evaluate(steered.context, `document.hasFocus() && !!document.querySelector('.kf-login')`));
+  await typeKeys(DOWN, ENTER); await sleep(300);
+  check('an arrow key picks the first login, and Enter fills it', await fills(steered) === 1);
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/thin-password.html`, wait: 'complete' });
   await sleep(1500);
   const keyAt = id => evaluate(context, `(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return document.elementFromPoint(r.right - 14, r.top + r.height / 2) === document.documentElement.lastElementChild; })()`);

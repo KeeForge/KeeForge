@@ -173,7 +173,7 @@ export function pageTools(send, { onAttach = async () => {} } = {}) {
   async function key(session, keyName, code = keyName) {
     // Enter activates a button only when it carries its text.
     // A key that closes its own target (Escape in the menu frame) may never be acknowledged; do not wait on it.
-    for (const type of ['keyDown', 'keyUp']) await Promise.race([send('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: { Enter: 13, Escape: 27, ArrowDown: 40 }[keyName], ...(keyName === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }, session).catch(() => {}), sleep(2000)]);
+    for (const type of ['keyDown', 'keyUp']) await Promise.race([send('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40 }[keyName], ...(keyName === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }, session).catch(() => {}), sleep(2000)]);
   }
   async function nodes(session) {
     const tree = await send('DOM.getDocument', { depth: -1, pierce: true }, session);

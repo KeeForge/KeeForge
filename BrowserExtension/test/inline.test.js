@@ -530,10 +530,10 @@ async function menuPage({ supported = true, top = false, focused = false, stateR
   const rows = await import('../src/rows.js'), { groupsFor } = await import('../src/popup-state.js');
   const nodes = Object.fromEntries(['#status', '#content', '#site', '#viewport', '#state', '#state-icon', '#secure', '#footer'].map(id => [id, new MenuNode()]));
   const content = nodes['#content'];
-  const state = { callback: null, now: 0, requests: [], posted: [], listeners: {} };
+  const state = { callback: null, now: 0, requests: [], posted: [], listeners: {}, windowListeners: {} };
   class Entry {}
   if (supported) Entry.prototype.isVisible = false;
-  const window = { addEventListener() {} }; window.top = top ? window : {};
+  const window = { addEventListener(type, fn) { state.windowListeners[type] = fn; } }; window.top = top ? window : {};
   const document = { visibilityState: 'visible', hasFocus: () => focused, querySelector: selector => nodes[selector], createElement: tag => new MenuNode(tag), addEventListener: (type, fn) => { state.listeners[type] = fn; } };
   // rows.js runs in this module's realm; give it the same fake document and messages.
   const prevDocument = globalThis.document, prevChrome = globalThis.chrome;
@@ -576,15 +576,13 @@ test('inline page gates trusted actions on the delay, complete intersection and 
   const top = await menuPage({ top: true }); t.after(top.restore);
   assert.equal(top.state.requests.length, 0);
 });
-test('the first login takes focus only when the menu has it, and a held Enter does not press it', async t => {
-  for (const focused of [true, false]) {
-    const m = await menuPage({ focused }); t.after(m.restore);
-    let taken = 0; const own = MenuNode.prototype.focus; MenuNode.prototype.focus = () => { taken++; }; t.after(() => { MenuNode.prototype.focus = own; });
-    m.visible(); await settle();
-    assert.equal(taken, focused ? 1 : 0);
-    let prevented = 0; const enter = repeat => m.state.listeners.keydown({ isTrusted: true, key: 'Enter', repeat, preventDefault() { prevented++; } });
-    enter(false); assert.equal(prevented, 0); enter(true); assert.equal(prevented, 1);
-  }
+test('a menu with keyboard focus selects no login until an arrow key picks one', async t => {
+  const m = await menuPage({ focused: true }); t.after(m.restore);
+  const taken = [], own = MenuNode.prototype.focus; MenuNode.prototype.focus = function () { taken.push(this); }; t.after(() => { MenuNode.prototype.focus = own; });
+  m.visible(); await settle(); m.state.windowListeners.focus?.(); await settle();
+  assert.deepEqual(taken, []);
+  m.state.listeners.keydown({ isTrusted: true, key: 'ArrowDown', preventDefault() {} });
+  assert.deepEqual(taken, [m.login()]);
 });
 test('inline page shows Unlock when the app answers locked, as it does with no database unlocked', async t => {
   const m = await menuPage({ stateReply: { ok: false, error: 'locked', origin: 'https://example.com' } }); t.after(m.restore);

@@ -12,7 +12,7 @@
 ### Fixes
 
 - In the browser extension, the menu stays open on sites whose field moves or resizes when you click the key button, such as Reddit, Google, Bing and Home Depot. It used to close at once.
-- In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to reopen the menu with its first login selected.
+- In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to move into the menu, then again to pick a login.
 - In the browser extension, the key button no longer covers part of the site's show-password button, as it did on Nextdoor and Peacock.
 - In the browser extension, the menu lines up with the field you see on sites that draw the box around the input, such as Instagram, Facebook and X, instead of covering its lower edge.
 - The browser extension shows its key button on a first sign-in step whose email or username field is identified only by its label, as on Temu.
