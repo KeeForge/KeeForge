@@ -14,10 +14,11 @@
 | `icons` | The committed PNGs match the SVGs (at most 0.1% of pixels may differ by more than 8 levels) |
 | `fill-chrome` | `browser-check.mjs`: fill and probe against `test/pages/` in real Chrome |
 | `inline-chrome` | `inline-browser-check.mjs`: the shipped extension with the mock host, below |
+| `inline-aim` | `inline-browser-check.mjs --aim`: pages that try to bring the menu under the cursor, and taps |
 | `ui-chrome` | `screenshot-ui.mjs`: every popup and pairing state, below |
 | `firefox` | `firefox-check.mjs`: buttons, menu embedding and page isolation in real Firefox |
 
-Independent stages run in parallel; `inline-chrome` runs alone because its timing is the most load-sensitive. `CI_SERIAL=1` runs them one by one, and `tools/ci.sh build inline-chrome firefox` runs only the named stages. Logs and screenshots go to `$CI_OUT` (default `build/ci/`).
+Independent stages run in parallel; `inline-chrome` and `inline-aim` run one after the other because their timing is the most load-sensitive. `CI_SERIAL=1` runs them one by one, and `tools/ci.sh build inline-chrome firefox` runs only the named stages. Logs and screenshots go to `$CI_OUT` (default `build/ci/`).
 
 `tools/chrome-cdp.mjs` finds the browsers for every tool: Chromium apps in `/Applications` and `~/Applications`, then Chrome for Testing caches, then `PATH`. `CHROME` or `FIREFOX` is used exactly as given, with no fallback. `EXTENSION_DIR` points a check at another extension directory, as `ci.sh` does with the built output. Run single tools as `env -u NODE_USE_SYSTEM_CA node tools/<name>.mjs`.
 

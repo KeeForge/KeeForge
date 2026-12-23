@@ -67,7 +67,7 @@ Owns the Manifest V3 extension for Chrome and Firefox: its UI, field discovery a
 
 ## Tests
 
-- Run `tools/ci.sh` before handing off; [TESTING.md](TESTING.md) maps its stages. Changes to the menu, content script, manifest or CSP must pass `inline-chrome` and `firefox`: Node tests do not establish real-browser behaviour.
+- Run `tools/ci.sh` before handing off; [TESTING.md](TESTING.md) maps its stages. Changes to the menu, content script, manifest or CSP must pass `inline-chrome`, `inline-aim` and `firefox`: Node tests do not establish real-browser behaviour.
 - Keep browser discovery and shared Chrome helpers in `tools/chrome-cdp.mjs`, driver code in `tools/e2e-driver.mjs`, and the drivers' command list in TESTING.md. Keep the tools `ci.sh` runs free of macOS-only paths.
 - Browser launchers must close Chrome's stdio pipes after it exits: its crash handler and updater inherit stderr and outlive it, which hangs Node.
 - The end-to-end tools never return a password, only its length and SHA-256, and write native-host manifests only to a temporary profile, or restore what they replaced.
