@@ -55,6 +55,10 @@ Run the [real-device check](../prepare-release/references/candidate.md#real-devi
 and carry forward [release tour](../prepare-release/references/candidate.md#automated-release-tour) results
 only for items the fix cannot affect; rerun the rest.
 
+Rebuild the [browser extension packages](../prepare-release/references/browser-extension.md#candidate-time-build-and-record)
+from the new RC commit. If a package of the replaced candidate was already submitted to the Chrome Web
+Store, cancel that submission.
+
 ## Restart the soak
 
 Return to [soak guidance](../prepare-release/references/soak.md#candidate-soak) with the clock reset to this build's distribution timestamp. Prior builds' soak time

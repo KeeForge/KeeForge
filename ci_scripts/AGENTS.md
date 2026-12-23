@@ -124,6 +124,7 @@ Release steps live with the release skills, under `../.agents/skills/prepare-rel
 
 - `shared.md`: candidate identity, where release artifacts live, the manifest, required gates, and the invariants.
 - `candidate.md`: build number (`next_repo_build.sh`), both KDBX gate runs, the performance gate, RC tag and manifest (`candidate_manifest.py`), hosted gates, Mac smoke, and beta distribution.
+- `browser-extension.md`: when the browser extension needs a store update, and how to build, record, submit and verify its packages.
 - `direct-distribution.md`: the direct-build safety contract, artifact verification, appcast stage/handoff/publish, the manual Sparkle rehearsal, and ZIP extraction verification.
 
 Elsewhere:

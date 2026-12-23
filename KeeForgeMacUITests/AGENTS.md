@@ -21,7 +21,7 @@ xcodebuild test -project KeeForge.xcodeproj -scheme KeeForgeMac \
 
 ### Browser bridge suites
 
-`MacBrowserBridgeUITests` drives the real embedded host with `../BrowserExtension/tools/e2e-client.mjs`; `MacBrowserExtensionUITests` loads the shipped extension into a disposable headless Chromium with `e2e-browser.mjs` (`../BrowserExtension/README.md`).
+`MacBrowserBridgeUITests` drives the real embedded host with `../BrowserExtension/tools/e2e-client.mjs`; `MacBrowserExtensionUITests` loads the shipped extension into a disposable headless Chromium with `e2e-browser.mjs` (`../BrowserExtension/TESTING.md`).
 
 - The runner is App Sandboxed, and the host cannot get a sandbox of its own as a descendant of it: it inherits the runner's sandbox environment and macOS raises a container consent alert ("“(null)” differs from previously opened versions") that blocks every later host launch until answered. So the test starts the driver through `NSUserUnixTask` from the runner's Application Scripts folder, outside the sandbox.
 - Install the launcher once per machine, and again when `e2e-client-launcher.sh` changes, since it starts only the drivers it lists: `mkdir -p ~/Library/Application\ Scripts/com.keevault.app.uitests.xctrunner && cp BrowserExtension/tools/e2e-client-launcher.sh ~/Library/Application\ Scripts/com.keevault.app.uitests.xctrunner/keeforge-e2e-client`. It needs Node at `/opt/homebrew/bin/node`.
