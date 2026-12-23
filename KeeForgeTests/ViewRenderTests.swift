@@ -365,7 +365,12 @@ final class ViewRenderTests: XCTestCase {
             connector: RenderCertificateManager(details: nil),
             clientCertificate: WebDAVClientCertificateInput { _ in Data() })
         await chosen.clientCertificate.chooseFile(at: URL(fileURLWithPath: "/demo-client.p12"))
-        try renderScreens([("No certificate", empty), ("Certificate chosen", chosen)].map { name, form in
+        let nextcloud = WebDAVConnectViewModel(
+            connector: RenderCertificateManager(details: nil),
+            isNextcloud: true,
+            clientCertificate: WebDAVClientCertificateInput { _ in Data() })
+        await nextcloud.clientCertificate.chooseFile(at: URL(fileURLWithPath: "/demo-client.p12"))
+        try renderScreens([("No certificate", empty), ("Certificate chosen", chosen), ("Nextcloud, certificate chosen", nextcloud)].map { name, form in
             (name, AnyView(WebDAVConnectView(viewModel: form, onConnected: { _ in }, onCancel: {})))
         }, named: "webdav-connect-certificate")
 
@@ -381,6 +386,12 @@ final class ViewRenderTests: XCTestCase {
             await model.load()
             screens.append((name, AnyView(WebDAVClientCertificateView(accountName: "demo@dav.example.com", viewModel: model))))
         }
+        let replacing = WebDAVClientCertificateViewModel(
+            manager: RenderCertificateManager(details: states[1].1), accountID: "demo",
+            input: WebDAVClientCertificateInput { _ in Data() })
+        await replacing.load()
+        await replacing.input.chooseFile(at: URL(fileURLWithPath: "/demo-client.p12"))
+        screens.append(("Replacement chosen", AnyView(WebDAVClientCertificateView(accountName: "demo@dav.example.com", viewModel: replacing))))
         try renderScreens(screens, named: "webdav-client-certificate")
     }
 

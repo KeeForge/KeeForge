@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct WebDAVClientCertificateRows: View {
     @Bindable var input: WebDAVClientCertificateInput
     @State private var isPassphraseVisible = false
+    @FocusState private var isPassphraseFocused: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if let fileName = input.fileName {
@@ -19,21 +21,44 @@ struct WebDAVClientCertificateRows: View {
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("webdav.certificate.clear")
             }
-            PasswordInputRow(
-                title: String(localized: "Passphrase"),
-                text: $input.passphrase,
-                isVisible: $isPassphraseVisible,
-                fieldAccessibilityIdentifier: "webdav.certificate.passphrase-field",
-                visibilityAccessibilityIdentifier: "webdav.certificate.passphrase-visibility-button",
-                usesPasswordAutoFill: false
-            )
-            .macFormFieldStyle()
+            passphraseRow
         } else {
             WebDAVClientCertificateChooseButton(input: input)
         }
         if let errorMessage = input.errorMessage {
             WebDAVClientCertificateError(message: errorMessage)
         }
+    }
+
+    @ViewBuilder
+    private var passphraseRow: some View {
+        #if os(iOS)
+        let layout = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Text("Passphrase")
+                .onTapGesture { isPassphraseFocused = true }
+                // The field carries this name itself.
+                .accessibilityHidden(true)
+            passphraseField(prompt: Text(verbatim: "")).focused($isPassphraseFocused)
+        }
+        #else
+        // A grouped Mac form shows the field's title as its label.
+        passphraseField(prompt: nil).macFormFieldStyle()
+        #endif
+    }
+
+    private func passphraseField(prompt: Text?) -> some View {
+        PasswordInputRow(
+            title: String(localized: "Passphrase"),
+            text: $input.passphrase,
+            isVisible: $isPassphraseVisible,
+            fieldAccessibilityIdentifier: "webdav.certificate.passphrase-field",
+            visibilityAccessibilityIdentifier: "webdav.certificate.passphrase-visibility-button",
+            usesPasswordAutoFill: false,
+            prompt: prompt
+        )
     }
 }
 
