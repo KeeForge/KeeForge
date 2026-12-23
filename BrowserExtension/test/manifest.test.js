@@ -24,8 +24,8 @@ test('manifest browser versions, ids, background and action', () => {
   assert.equal(manifest.minimum_chrome_version, '133');
   // AMO requires the data-collection declaration for new add-ons; Firefox shows it at install from 140 on.
   assert.deepEqual(manifest.browser_specific_settings, { gecko: { id: 'browser-extension@keeforge.com', strict_min_version: '140.0', data_collection_permissions: { required: ['authenticationInfo', 'browsingActivity'] } } });
-  // The build stamps project.yml's MARKETING_VERSION; the source keeps a placeholder.
-  assert.equal(manifest.version, '0.0.0');
+  // The extension's own version, not the app's.
+  assert.match(manifest.version, /^[1-9]\d*\.\d+\.\d+$/);
   assert.match(manifest.key, /^MIIBIjAN/);
   assert.deepEqual(manifest.background, { service_worker: 'src/background.js', scripts: ['src/background.js'], type: 'module' });
   assert.deepEqual(manifest.action, { default_title: '__MSG_actionTitle__', default_popup: 'popup.html', default_icon: icons });

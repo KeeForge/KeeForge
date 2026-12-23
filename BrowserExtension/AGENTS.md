@@ -7,6 +7,7 @@ Owns the Manifest V3 extension for Chrome and Firefox: its UI, field discovery a
 - Plain JavaScript and WebCrypto only: no packages, bundler or remote code. Content scripts are classic, self-contained scripts; extension pages and the background use ES modules.
 - Never add a permission or host without need; the Chrome Web Store rejects unused ones. `test/manifest.test.js` pins the exact manifest. Change Firefox's `data_collection_permissions` with any new data flow.
 - Only `inline.html` is web accessible, with dynamic URLs on Chrome. The popup and pairing pages must stay off that list.
+- The extension's version lives in `manifest.json` and is independent of the app's `MARKETING_VERSION`. Raise it only when preparing a store release. Compatibility goes through the app's `hello`, never through version numbers.
 - Keep platform assumptions out of code and copy: the extension depends only on sections 1–8 of `docs/browser-bridge-protocol.md`. Change that doc in the same commit as the wire contract.
 - A change in origin handling, here or in the app, updates `../TestFixtures/browser-bridge/origins.json` or the difference list in `test/origin-fixtures.test.js` in the same commit.
 

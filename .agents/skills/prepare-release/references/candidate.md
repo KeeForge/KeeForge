@@ -352,9 +352,10 @@ scripts/release-tour/run.sh mac --out "$CANDIDATE/evidence/tour-mac"   # needs a
 
 ## Browser extension packages
 
-Build and record the Chrome and Firefox packages from the RC tag, as
-[browser-extension.md](browser-extension.md#candidate-time-build-and-record) describes. Submit nothing
-to a store here.
+Decide whether either store needs a new extension version, and if so build and record its packages, as
+[browser-extension.md](browser-extension.md#build-and-record) describes. Submit nothing to a store
+here. Record the extension version and commit the release tour tested in the manifest, as
+`artifacts.browserExtension`: `version`, `commitSHA`, and per store `submit` or `not needed`.
 
 ## Verify all three artifacts, assign the App Store builds, and distribute when approved
 

@@ -25,7 +25,7 @@ You need Python 3 and Node 22 or newer.
 tools/build.sh
 ```
 
-This writes `build/chrome.zip`, `build/firefox.zip` and an unpacked copy of each, stamped with `MARKETING_VERSION` from `../project.yml`. `tools/build.sh 1` stamps an extension-only release instead, such as 1.24.0.1.
+This writes `build/chrome.zip`, `build/firefox.zip` and an unpacked copy of each. The extension has its own version, in `manifest.json`, separate from the app's.
 
 - **Chrome:** open `chrome://extensions`, turn on Developer mode, choose Load unpacked and select this directory. Its manifest `key` gives the copy a fixed ID, `pihelgeaeflnpjjdajbdmfmcpgeoefbf`, which debug builds of KeeForge allow. `build/chrome` has no key, so Chrome gives it another ID that the app does not allow.
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, choose Load Temporary Add-on and select `build/firefox/manifest.json`.

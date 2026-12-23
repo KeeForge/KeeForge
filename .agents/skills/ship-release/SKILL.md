@@ -27,7 +27,7 @@ Record explicitly, and state it back to the user before proceeding:
   platform-specific TestFlight number identifies its binary, and neither is required to equal the
   repo build.
 - The direct Mac `CFBundleVersion`, zip hash, and notarization ID.
-- The browser extension's recorded packages and the decision for each store (submit or not needed).
+- The browser extension's version, recorded packages, and the decision for each store (submit or not needed).
 - Both distribution timestamps, elapsed soak times, unique-install/crash counts, and direct install/update results.
 - Which [soak guidance](../prepare-release/references/soak.md#candidate-soak) signals, if any, are short of target.
 
@@ -76,9 +76,9 @@ build.
 
 ## Submit the Chrome extension for review
 
-If the manifest says the Chrome Web Store needs this version, submit the recorded package now with
+If the manifest says the Chrome Web Store needs a new extension version, submit the recorded package now with
 automatic publishing off, after the owner confirms that submission
-([ship-time steps](../prepare-release/references/browser-extension.md#ship-time-submit)). Do not submit
+([ship-time steps](../prepare-release/references/browser-extension.md#submit)). Do not submit
 to Firefox Add-ons yet, and do not hold the app for either store.
 
 ## Create the shipped tag after review approval and final go
