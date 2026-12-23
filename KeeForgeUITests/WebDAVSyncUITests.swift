@@ -235,8 +235,15 @@ final class WebDAVConnectErrorUITests: WebDAVSyncBaseUITests {
         openConnectForm()
         fillAndSubmitConnectForm()
 
-        let errorLabel = app.staticTexts["webdav.connect.error"]
-        XCTAssertTrue(errorLabel.waitForExistence(timeout: 15), "Connect error was not surfaced")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 15), "Connect error was not surfaced")
+        alert.buttons.firstMatch.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "The alert should be dismissible")
+
+        // The same failure again must alert again.
+        tapElement(app.buttons["webdav.connect.submit"])
+        XCTAssertTrue(alert.waitForExistence(timeout: 15), "A repeated connect error was not surfaced")
+        alert.buttons.firstMatch.tap()
 
         // The form must remain presented after a failed connect.
         XCTAssertTrue(app.textFields["webdav.connect.server-field"].exists, "Connect form should stay up after a failed connect")

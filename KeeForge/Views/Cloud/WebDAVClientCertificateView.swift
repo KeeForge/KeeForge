@@ -111,10 +111,6 @@ struct WebDAVClientCertificateView: View {
                 } footer: {
                     Text("KeeForge checks the certificate with the server before saving it. It is kept in the Keychain on this device and presented only to this server.")
                 }
-
-                if let errorMessage = viewModel.errorMessage {
-                    Section { WebDAVClientCertificateError(message: errorMessage) }
-                }
             }
             .macGroupedForm()
             .webDAVClientCertificateImporter(viewModel.input)
@@ -140,6 +136,7 @@ struct WebDAVClientCertificateView: View {
                 }
             }
         }
+        .errorAlert("Client Certificate", message: $viewModel.errorMessage)
         .interactiveDismissDisabled(viewModel.isWorking)
         .task { await viewModel.load() }
         .onDisappear { viewModel.end() }

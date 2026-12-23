@@ -83,7 +83,7 @@ final class WebDAVClientCertificateViewModel {
 
     private(set) var stored: Stored = .loading
     private(set) var isWorking = false
-    private(set) var errorMessage: String?
+    var errorMessage: String?
     let input: WebDAVClientCertificateInput
 
     private let manager: any WebDAVClientCertificateManaging

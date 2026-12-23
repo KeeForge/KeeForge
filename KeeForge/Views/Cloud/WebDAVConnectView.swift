@@ -101,19 +101,6 @@ struct WebDAVConnectView: View {
                         Text("Keep this off unless your trusted local WebDAV server cannot use HTTPS.")
                     }
                 }
-
-                if let errorMessage = viewModel.errorMessage {
-                    Section {
-                        Label {
-                            Text(errorMessage)
-                                .foregroundStyle(Theme.State.danger)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(Theme.State.danger)
-                        }
-                        .accessibilityIdentifier("webdav.connect.error")
-                    }
-                }
             }
             .macGroupedForm()
             .webDAVClientCertificateImporter(viewModel.clientCertificate)
@@ -142,6 +129,7 @@ struct WebDAVConnectView: View {
                 }
             }
         }
+        .errorAlert("Couldn’t Connect", message: $viewModel.errorMessage)
         .interactiveDismissDisabled(viewModel.isConnecting)
         .onDisappear {
             viewModel.cancelPendingConnection()

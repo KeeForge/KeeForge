@@ -775,6 +775,7 @@
 		8B7CF800646D6B2E7F4A5028 /* VaultBanners.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1036F45E1218ED2D66923FC0 /* VaultBanners.swift */; };
 		8BB568B0FC7686569B85396B /* CloudSyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CC241709FEF1D5139F38372 /* CloudSyncCoordinator.swift */; };
 		8BB6422DAD2503E2052570CC /* FeedbackSubmissionServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF77C387846CFF3B94A08369 /* FeedbackSubmissionServiceTests.swift */; };
+		8BC62F06169EA58D0FCC340F /* ErrorAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59FEAA63F4D1B35831CC4C7 /* ErrorAlert.swift */; };
 		8BE8008593A85770F51E10D1 /* CloudFileBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D58D7BAED64CD891E644E14 /* CloudFileBrowserView.swift */; };
 		8C3717BA192EEF8CC2BBD21A /* EntryEditAttachmentsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9BD50A1E32076A6D355C52 /* EntryEditAttachmentsSection.swift */; };
 		8C5ACB271A41992F21839369 /* GroupIconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69A2EF26D9C48D155A6700D4 /* GroupIconView.swift */; };
@@ -897,6 +898,7 @@
 		A0F44E209892A4219E57E07A /* AutoFillSearchPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42D2696CEE22965949CDEBE1 /* AutoFillSearchPerformanceTests.swift */; };
 		A1577F2F16B060C03C4E6CCB /* MacWorkspaceToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53D911AF6B24C434C35185D9 /* MacWorkspaceToolbar.swift */; };
 		A17669F6C06AE3923D9B892B /* MacIconPickerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F578708349381E9C37893D91 /* MacIconPickerController.swift */; };
+		A1A8AAC2148C9FA88029A91D /* ErrorAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59FEAA63F4D1B35831CC4C7 /* ErrorAlert.swift */; };
 		A1B625C9231E53E7B2727824 /* GoogleDriveAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FE1E1BECEB49DFF9DBD8DBB /* GoogleDriveAuthorization.swift */; };
 		A1BF18E7DDE9647E7331665E /* UITestDropboxCloudProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F010A269DB2C2D6FD2B162EF /* UITestDropboxCloudProvider.swift */; };
 		A1D9D4F1DAA557991446D0D2 /* TOTPGeneratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A1400E503A230DF2633686 /* TOTPGeneratorTests.swift */; };
@@ -2105,6 +2107,7 @@
 		D4B9D469C077735051E042E0 /* WebDAVError+CloudProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WebDAVError+CloudProvider.swift"; sourceTree = "<group>"; };
 		D4E7D480B1AAABFDCE5A3839 /* DatabaseWorkspaceStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseWorkspaceStateTests.swift; sourceTree = "<group>"; };
 		D57FD6D9DF6088E07D4CAF09 /* MacTourVaultUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTourVaultUITests.swift; sourceTree = "<group>"; };
+		D59FEAA63F4D1B35831CC4C7 /* ErrorAlert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorAlert.swift; sourceTree = "<group>"; };
 		D5E3FDBAB82242E39A6A4F44 /* MacSheetTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSheetTabBar.swift; sourceTree = "<group>"; };
 		D639996047C360D7266A01AA /* MacDatabasesLauncherViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDatabasesLauncherViewModelTests.swift; sourceTree = "<group>"; };
 		D68AC57942D055515DC4F854 /* DatabaseNavigationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseNavigationView.swift; sourceTree = "<group>"; };
@@ -2434,6 +2437,7 @@
 			children = (
 				A9AD590774649C8774A25F24 /* EntryFieldRows.swift */,
 				0A7D8322CFC539B9ECE560B4 /* EntryIconView.swift */,
+				D59FEAA63F4D1B35831CC4C7 /* ErrorAlert.swift */,
 				3D07D803277E1C8581E2FB51 /* FaviconView.swift */,
 				69A2EF26D9C48D155A6700D4 /* GroupIconView.swift */,
 				3AD4237706B18C568583C16A /* PasswordDisplay.swift */,
@@ -4353,6 +4357,7 @@
 				31D32E350824A881A5C27AAE /* EntrySelection.swift in Sources */,
 				9F34A0BAFE87A6A21CAE4F2C /* EntryTemplate.swift in Sources */,
 				974D8F8FF3B49808F471E717 /* EntryVersionComparison.swift in Sources */,
+				8BC62F06169EA58D0FCC340F /* ErrorAlert.swift in Sources */,
 				2F59A5C0ED03F2207691A32C /* ExpressUnlockKey.swift in Sources */,
 				E60165789713375DA6CBEC01 /* FTPCloudProvider.swift in Sources */,
 				6C77A20A55DB978C47E6FF96 /* FTPConnectView.swift in Sources */,
@@ -4696,6 +4701,7 @@
 				59085F03BBFD6149C900AF6E /* EntrySelection.swift in Sources */,
 				EAFEC5AE43C32DBB80625697 /* EntryTemplate.swift in Sources */,
 				7CE75A61A7D107CD74A87BDF /* EntryVersionComparison.swift in Sources */,
+				A1A8AAC2148C9FA88029A91D /* ErrorAlert.swift in Sources */,
 				3DDE9F64B838A08DE6721F10 /* ExpressUnlockKey.swift in Sources */,
 				DA2B6F83E90095061ADE571C /* FTPCloudProvider.swift in Sources */,
 				12094A9BD865507A7489DE56 /* FTPConnectView.swift in Sources */,

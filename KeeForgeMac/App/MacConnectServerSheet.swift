@@ -28,15 +28,12 @@ struct MacConnectServerSheet: View {
                     .accessibilityIdentifier("connect-server.type")
                 }
                 if model.serverType == .webDAV { webDAVForm } else { ftpForm }
-                if let error = model.errorMessage {
-                    Text(error).foregroundStyle(.red)
-                        .accessibilityIdentifier(model.serverType == .webDAV ? "webdav.connect.error" : "ftp.connect.error")
-                }
             }
             .padding(.vertical, 4)
         }
         .disabled(model.isConnecting)
         .webDAVClientCertificateImporter(model.webDAV.clientCertificate)
+        .errorAlert("Couldn’t Connect", message: $model.errorMessage)
     }
 
     private var webDAVForm: some View {
