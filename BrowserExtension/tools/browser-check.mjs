@@ -238,6 +238,10 @@ async function cases(cdp, port) {
   await withTab('/footer-newsletter.html', async (tab, world) => {
     check('newsletter fields in a footer or labelled as one get no key, sign-in fields keep theirs', ['signin', 'card', 'fu', 'fp'], await world.decorated());
   });
+  await withTab('/thin-password.html', async (tab, world) => {
+    const decorated = await world.decorated(), probe = await world.call();
+    check('one-pixel password beside an e-mail step: no key, user name filled and reported', [['u'], { username: true, password: false, totp: false }, { u: 'alice', p: '' }], [decorated, await fill(world, probe.token), await values(tab, ['u', 'p'])]);
+  });
   await withTab('/shadow-open.html', async (tab, world) => {
     const probe = await world.call();
     check('open shadow root login fills', [true, login, ['alice', 's3cret-pw']], [probe.fillable, await fill(world, probe.token), await tab.eval(`[root.getElementById('u').value, root.getElementById('p').value]`)]);

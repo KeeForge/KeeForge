@@ -22,7 +22,8 @@ function fillDocument(expectedOrigin, credential, codeOnly = false, expectedToke
     if (!(input instanceof HTMLInputElement) || !input.isConnected || input.ownerDocument !== document || input.disabled || input.matches(':disabled') || (input.readOnly && !allowReadOnly) || input.hidden) return false;
     let box = input.getBoundingClientRect();
     let left = Math.max(0, box.left), top = Math.max(0, box.top), right = Math.min(innerWidth, box.right), bottom = Math.min(innerHeight, box.bottom);
-    if (!input.getClientRects().length || box.width <= 0 || box.height <= 0) return false;
+    // Sites keep a one-pixel password field beside an e-mail step; nobody can see or type in a box this thin.
+    if (!input.getClientRects().length || box.width < 4 || box.height < 4) return false;
     for (let node = input; node; node = parent(node)) {
       const style = getComputedStyle(node);
       if (prop(node, 'hidden') || prop(node, 'inert') || (prop(node, 'localName') === 'details' && !node.open) || style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) || style.contentVisibility === 'hidden' || Number(style.opacity) === 0) return false;

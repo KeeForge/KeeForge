@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { firefoxPath, extensionDir } from './chrome-cdp.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -103,6 +103,14 @@ try {
   await command('input.performActions', { context, actions: [{ type: 'key', id: 'keys', actions: [{ type: 'keyDown', value: '\uE015' }, { type: 'keyUp', value: '\uE015' }] }] });
   await sleep(300);
   check('an arrow key then moves focus into the menu', await evaluate(context, `document.activeElement === document.documentElement.lastElementChild`));
+  await command('browsingContext.navigate', { context, url: `http://localhost:${port}/thin-password.html`, wait: 'complete' });
+  await sleep(1500);
+  const keyAt = id => evaluate(context, `(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return document.elementFromPoint(r.right - 14, r.top + r.height / 2) === document.documentElement.lastElementChild; })()`);
+  check('an e-mail step gets the key button, the one-pixel password field beside it does not', await keyAt('u') && !(await keyAt('p')));
+  // The shipped function in its own sandbox: this check has no native host, so the menu cannot fill.
+  const { fillDocument } = await import(pathToFileURL(join(extensionDir(root, 'build/firefox'), 'src/fill.js')));
+  const step = await command('script.evaluate', { expression: `(() => { const run = ${fillDocument}; return JSON.stringify([run(location.origin, { username: 'alice', password: 'secret' }, false, run().token), document.getElementById('u').value, document.getElementById('p').value]); })()`, target: { context, sandbox: 'keeforge-check' }, awaitPromise: true });
+  check('that step reports the user name it filled and leaves the password field empty', step.result?.value === JSON.stringify([{ username: true, password: false, totp: false }, 'alice', '']), JSON.stringify(step.result?.value));
   console.log(`${results.length} Firefox checks passed`);
 } catch (error) { console.error(error); process.exitCode = 1; }
 finally {

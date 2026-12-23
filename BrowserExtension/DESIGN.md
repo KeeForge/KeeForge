@@ -102,7 +102,7 @@ A page could also slide a row under the cursor, so once placed the menu closes i
 
 ## Filling
 
-Probe and fill share one self-contained function, so visibility is judged the same way both times. It rejects fields that are hidden, inert, in closed details, fully clipped, masked or scrolled out of an ancestor. An empty box that does not clip, such as a `display: contents` wrapper, hides nothing. It errs towards refusing: a partly clipped or masked field may be refused.
+Probe and fill share one self-contained function, so visibility is judged the same way both times. It rejects fields that are thinner than 4 px, hidden, inert, in closed details, fully clipped, masked or scrolled out of an ancestor. An empty box that does not clip, such as a `display: contents` wrapper, hides nothing. It errs towards refusing: a partly clipped or masked field may be refused.
 
 Every write rechecks type, visibility, connection, owner document, token and origin. A failed check stops further writes and reports not filled; a user name already written stays. Passwords go only into `type=password` inputs. Nothing is ever submitted.
 
