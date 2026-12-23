@@ -342,7 +342,8 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCe
     ) async throws -> WebDAVClient.Response {
         do {
             return try await operation(context.client)
-        } catch WebDAVError.clientCertificateRejected where context.identity?.isExpired() == true {
+        } catch let error as WebDAVError where context.identity?.isExpired() == true
+            && [.clientCertificateRejected, .connectionLostAfterClientCertificateRequest].contains(error) {
             throw CloudProviderError.unknown(String(localized: "The client certificate for this server has expired. Choose a new one when you connect, or in KeeForge's settings."))
         } catch {
             throw CloudProviderError.webDAVTransport(error)

@@ -88,6 +88,17 @@ final class WebDAVClientCertificateProviderTests: XCTestCase {
 
     // MARK: - Messages
 
+    /// A lost connection proves no refusal, but an expired certificate is worth naming.
+    private var lostConnectionCases: [(WebDAVClientCertificate?, WebDAVError, String)] {
+        let lost = "The connection was lost after the server asked for a client certificate. Try again. If this keeps happening, choose a certificate that this server accepts when you connect, or in KeeForge's settings."
+        return [
+            (certificate, .connectionLostAfterClientCertificateRequest, lost),
+            (nil, .connectionLostAfterClientCertificateRequest, lost),
+            (expired, .connectionLostAfterClientCertificateRequest,
+             "The client certificate for this server has expired. Choose a new one when you connect, or in KeeForge's settings."),
+        ]
+    }
+
     func testRefusalMessagesTellExpiredRejectedAndMissingApart() async throws {
         let cases: [(WebDAVClientCertificate?, WebDAVError, String)] = [
             (expired, .clientCertificateRejected,
@@ -97,7 +108,7 @@ final class WebDAVClientCertificateProviderTests: XCTestCase {
             (nil, .clientCertificateRequired,
              "Could not establish a secure connection. The server requires a client certificate. Choose one when you connect, or in KeeForge's settings."),
         ]
-        for (certificate, failure, message) in cases {
+        for (certificate, failure, message) in cases + lostConnectionCases {
             let server = StubServer()
             server.failure = failure
             let provider = server.provider(credential: credential(certificate))

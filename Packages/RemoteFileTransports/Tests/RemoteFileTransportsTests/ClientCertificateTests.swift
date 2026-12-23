@@ -145,7 +145,8 @@ final class ClientCertificateChallengeTests: XCTestCase {
 
             _ = delegate.answer(to: space("dav.example.com"))
 
-            XCTAssertEqual(delegate.clientCertificateFailure(for: URLError(.networkConnectionLost), method: "PROPFIND"), expected)
+            XCTAssertEqual(delegate.clientCertificateFailure(for: URLError(.networkConnectionLost), method: "PROPFIND"),
+                           .connectionLostAfterClientCertificateRequest)
             XCTAssertEqual(delegate.clientCertificateFailure(for: URLError(.secureConnectionFailed), method: "PUT"), expected)
             XCTAssertNil(delegate.clientCertificateFailure(for: URLError(.networkConnectionLost), method: "PUT"))
             XCTAssertNil(delegate.clientCertificateFailure(for: URLError(.timedOut), method: "GET"))
@@ -201,9 +202,11 @@ final class ClientCertificateTransportTests: XCTestCase {
 
     // MARK: - Handshake
 
-    /// A TLS server that requires a client certificate, optionally refusing every one it gets.
+    /// A TLS server that requires a client certificate, optionally refusing every one it gets
+    /// or closing the connection without an answer once it has accepted one.
     private func mutualTLSServer(
         accepts: Bool = true,
+        answers: Bool = true,
         version: tls_protocol_version_t = .TLSv13
     ) async throws -> LoopbackHTTPServer {
         let identity = try WebDAVClientIdentity(
@@ -222,22 +225,24 @@ final class ClientCertificateTransportTests: XCTestCase {
             complete(accepts && name == "KeeForge Test Client")
         }, .global())
         return try await LoopbackHTTPServer(tls: options) { _, _ in
-            LoopbackHTTPServer.response(status: "207 Multi-Status")
+            answers ? LoopbackHTTPServer.response(status: "207 Multi-Status") : Data()
         }
     }
 
-    /// Runs one request through the production delegate and returns its status or named failure.
+    /// Runs one request through the production delegate and returns its status or failure.
     private func send(to server: LoopbackHTTPServer, identity: WebDAVClientIdentity?) async throws -> Result<Int, WebDAVError> {
         let url = try XCTUnwrap(URL(string: "https://localhost:\(server.port)/"))
         let delegate = WebDAVSessionDelegate(clientCertificate: identity.map { .init(identity: $0, origin: url) })
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PROPFIND"
         do {
-            let (_, response) = try await session.data(for: URLRequest(url: url), delegate: LocalTrustDelegate(delegate))
+            // As the live transport does it, so the handshake's metrics arrive in the same order.
+            let (_, response) = try await session.bytes(for: request, delegate: LocalTrustDelegate(delegate))
             return try .success(XCTUnwrap(response as? HTTPURLResponse).statusCode)
         } catch let error as URLError {
-            return try .failure(XCTUnwrap(
-                delegate.clientCertificateFailure(for: error, method: "PROPFIND"), "unnamed failure \(error.code)"))
+            return .failure(delegate.clientCertificateFailure(for: error, method: "PROPFIND") ?? WebDAVError(error))
         }
     }
 
@@ -252,12 +257,28 @@ final class ClientCertificateTransportTests: XCTestCase {
         }
     }
 
-    func testMissingAndRefusedCertificatesAreNamedInBothTLSVersions() async throws {
-        for version: tls_protocol_version_t in [.TLSv12, .TLSv13] {
-            let missing = try await send(to: mutualTLSServer(version: version), identity: nil)
-            XCTAssertEqual(missing, .failure(.clientCertificateRequired), "\(version.rawValue)")
-            let refused = try await send(to: mutualTLSServer(accepts: false, version: version), identity: clientIdentity())
-            XCTAssertEqual(refused, .failure(.clientCertificateRejected), "\(version.rawValue)")
+    /// Under TLS 1.3 the refusal follows the handshake, and the system reports only a lost connection.
+    func testMissingAndRefusedCertificatesAreNamedWhereTheHandshakeFails() async throws {
+        for (version, missing, refused): (tls_protocol_version_t, WebDAVError, WebDAVError) in [
+            (.TLSv12, .clientCertificateRequired, .clientCertificateRejected),
+            (.TLSv13, .connectionLostAfterClientCertificateRequest, .connectionLostAfterClientCertificateRequest),
+        ] {
+            let without = try await send(to: mutualTLSServer(version: version), identity: nil)
+            XCTAssertEqual(without, .failure(missing), "\(version.rawValue)")
+            let with = try await send(to: mutualTLSServer(accepts: false, version: version), identity: clientIdentity())
+            XCTAssertEqual(with, .failure(refused), "\(version.rawValue)")
+        }
+    }
+
+    func testConnectionDroppedAfterTheCertificateWasAcceptedDoesNotBlameIt() async throws {
+        for (version, expected): (tls_protocol_version_t, WebDAVError) in [
+            (.TLSv12, .offline(.networkConnectionLost)),
+            (.TLSv13, .connectionLostAfterClientCertificateRequest),
+        ] {
+            let server = try await mutualTLSServer(answers: false, version: version)
+            let dropped = try await send(to: server, identity: clientIdentity())
+            XCTAssertEqual(dropped, .failure(expected), "\(version.rawValue)")
+            XCTAssertEqual(server.requestHeads.count, 1, "the server must have accepted the certificate")
         }
     }
 }
@@ -281,5 +302,9 @@ private final class LocalTrustDelegate: NSObject, URLSessionTaskDelegate, Sendab
         } else {
             production.urlSession(session, task: task, didReceive: challenge, completionHandler: completionHandler)
         }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        production.urlSession(session, task: task, didFinishCollecting: metrics)
     }
 }

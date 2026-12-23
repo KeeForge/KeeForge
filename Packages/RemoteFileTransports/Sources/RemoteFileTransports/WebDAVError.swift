@@ -45,6 +45,9 @@ public enum WebDAVError: Error, Equatable, Sendable {
     case clientCertificateRequired
     /// The server refused the client certificate it was presented.
     case clientCertificateRejected
+    /// The server asked for a client certificate, then the connection was lost.
+    /// Whether it refused the certificate, or its absence, cannot be told.
+    case connectionLostAfterClientCertificateRequest
     /// App Transport Security refused a plain `http` connection.
     case secureConnectionRequired(URLError.Code)
     /// `userCancelledAuthentication`: the system gave up on the credentials.

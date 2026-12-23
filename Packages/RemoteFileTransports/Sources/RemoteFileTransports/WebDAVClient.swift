@@ -348,6 +348,7 @@ struct WebDAVClientCertificateScope: Sendable {
 final class WebDAVSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
     private let clientCertificate: WebDAVClientCertificateScope?
     private let sawClientCertificateRequest = OSAllocatedUnfairLock(initialState: false)
+    private let negotiatedTLSVersion = OSAllocatedUnfairLock<tls_protocol_version_t?>(initialState: nil)
 
     init(clientCertificate: WebDAVClientCertificateScope? = nil) {
         self.clientCertificate = clientCertificate
@@ -376,15 +377,26 @@ final class WebDAVSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
         return (.useCredential, clientCertificate.identity.urlCredential)
     }
 
-    /// The system reports a server's refusal as a failed handshake (TLS 1.2) or a
-    /// lost connection (TLS 1.3), never by name, so it is told apart by the
-    /// request for a certificate that came before it. An upload lost under
-    /// TLS 1.3 stays a lost connection: it has long outlived its handshake.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let version = metrics.transactionMetrics.last?.negotiatedTLSProtocolVersion
+        negotiatedTLSVersion.withLock { $0 = version }
+    }
+
+    /// Names the certificate only where the server must have refused it: the
+    /// system says so, or the handshake that asked for it failed. Up to TLS 1.2
+    /// a refusal ends the handshake, so a connection lost later is only lost.
+    /// Under TLS 1.3 a refusal follows the handshake and can look exactly like a
+    /// lost connection. An upload lost there stays a lost connection: it has
+    /// long outlived its handshake.
     func clientCertificateFailure(for error: URLError, method: String?) -> WebDAVError? {
+        let wasRequested = sawClientCertificateRequest.withLock { $0 }
         switch error.code {
         case .clientCertificateRejected, .clientCertificateRequired: break
-        case .secureConnectionFailed where sawClientCertificateRequest.withLock { $0 }: break
-        case .networkConnectionLost where method != "PUT" && sawClientCertificateRequest.withLock { $0 }: break
+        case .secureConnectionFailed where wasRequested: break
+        case .networkConnectionLost where wasRequested && method != "PUT":
+            let version = negotiatedTLSVersion.withLock { $0 }
+            if let version, version.rawValue < tls_protocol_version_t.TLSv13.rawValue { return nil }
+            return .connectionLostAfterClientCertificateRequest
         default: return nil
         }
         return clientCertificate == nil ? .clientCertificateRequired : .clientCertificateRejected

@@ -77539,6 +77539,58 @@
         }
       }
     },
+    "The connection was lost after the server asked for a client certificate. Try again. If this keeps happening, choose a certificate that this server accepts when you connect, or in KeeForge's settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung wurde unterbrochen, nachdem der Server ein Client-Zertifikat angefordert hatte. Versuche es erneut. Wenn das weiterhin passiert, wähle beim Verbinden oder in den Einstellungen von KeeForge ein Zertifikat aus, das dieser Server akzeptiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se perdió la conexión después de que el servidor pidiera un certificado de cliente. Inténtalo de nuevo. Si sigue ocurriendo, elige un certificado que este servidor acepte al conectarte o en los ajustes de KeeForge."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été perdue après que le serveur a demandé un certificat client. Réessayez. Si cela se reproduit, choisissez un certificat que ce serveur accepte lors de la connexion ou dans les réglages de KeeForge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connessione si è interrotta dopo che il server ha chiesto un certificato client. Riprova. Se il problema persiste, scegli un certificato accettato da questo server quando ti connetti o nelle impostazioni di KeeForge."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがクライアント証明書を要求した後に接続が切れました。もう一度お試しください。繰り返し発生する場合は、このサーバが受け入れる証明書を、接続時または KeeForge の設定で選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Соединение было потеряно после того, как сервер запросил клиентский сертификат. Повторите попытку. Если это повторяется, выберите сертификат, который принимает этот сервер, при подключении или в настройках KeeForge."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器要求提供客户端证书后，连接中断。请重试。如果问题持续出现，请在连接时或在 KeeForge 的设置中选择此服务器接受的证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器要求提供用戶端憑證後，連線中斷。請再試一次。如果問題持續發生，請在連線時或在 KeeForge 的設定中選擇此伺服器接受的憑證。"
+          }
+        }
+      }
+    },
     "The current database file does not match the saved key record. Keep the original and new master keys and encrypted backups. Export unsaved changes before closing this session." : {
       "localizations" : {
         "de" : {
