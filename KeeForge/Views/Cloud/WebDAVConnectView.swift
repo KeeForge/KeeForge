@@ -82,6 +82,14 @@ struct WebDAVConnectView: View {
                 }
 
                 Section {
+                    WebDAVClientCertificateRows(input: viewModel.clientCertificate)
+                } header: {
+                    Text("Client Certificate")
+                } footer: {
+                    Text("Only for servers that ask for a client certificate (mutual TLS). KeeForge keeps it in the Keychain on this device and presents it only to this server.")
+                }
+
+                Section {
                     Toggle("Allow Unencrypted HTTP", isOn: $viewModel.allowsUnencryptedHTTP)
                         .accessibilityIdentifier("webdav.connect.allow-http-toggle")
                 } header: {
@@ -108,6 +116,7 @@ struct WebDAVConnectView: View {
                 }
             }
             .macGroupedForm()
+            .webDAVClientCertificateImporter(viewModel.clientCertificate)
             .navigationTitle(viewModel.isNextcloud ? Text("Connect Nextcloud") : Text("Connect WebDAV"))
             .navigationBarTitleDisplayMode(.inline)
             .disabled(viewModel.isConnecting)

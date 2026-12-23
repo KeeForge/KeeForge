@@ -359,6 +359,31 @@ final class ViewRenderTests: XCTestCase {
         try renderScreens(states, named: "security-settings")
     }
 
+    func testWebDAVClientCertificate() async throws {
+        let empty = WebDAVConnectViewModel(connector: RenderCertificateManager(details: nil))
+        let chosen = WebDAVConnectViewModel(
+            connector: RenderCertificateManager(details: nil),
+            clientCertificate: WebDAVClientCertificateInput { _ in Data() })
+        await chosen.clientCertificate.chooseFile(at: URL(fileURLWithPath: "/demo-client.p12"))
+        try renderScreens([("No certificate", empty), ("Certificate chosen", chosen)].map { name, form in
+            (name, AnyView(WebDAVConnectView(viewModel: form, onConnected: { _ in }, onCancel: {})))
+        }, named: "webdav-connect-certificate")
+
+        let date = Date(timeIntervalSince1970: 1_900_000_000)
+        let states: [(String, WebDAVClientCertificateDetails?)] = [
+            ("None", nil),
+            ("Stored", .init(name: "Demo Client", expirationDate: date, isExpired: false)),
+            ("Expired", .init(name: "Demo Client", expirationDate: date, isExpired: true)),
+        ]
+        var screens: [(String, AnyView)] = []
+        for (name, details) in states {
+            let model = WebDAVClientCertificateViewModel(manager: RenderCertificateManager(details: details), accountID: "demo")
+            await model.load()
+            screens.append((name, AnyView(WebDAVClientCertificateView(accountName: "demo@dav.example.com", viewModel: model))))
+        }
+        try renderScreens(screens, named: "webdav-client-certificate")
+    }
+
     func testPasswordGeneratorSheet() throws {
         let saved = SettingsService.passwordGeneratorOptions
         defer { SettingsService.passwordGeneratorOptions = saved }
@@ -670,5 +695,17 @@ private extension CloudSyncMetadata {
             lastSyncIssue: nil
         ).warningText(isAuthenticated: true)
     }
+}
+
+private struct RenderCertificateManager: WebDAVClientCertificateManaging, WebDAVConnecting {
+    let details: WebDAVClientCertificateDetails?
+
+    func connect(_ configuration: WebDAVConnectionConfiguration) async throws -> CloudAccount {
+        throw CloudProviderError.authenticationCancelled
+    }
+
+    func clientCertificateDetails(accountId: String) async throws -> WebDAVClientCertificateDetails? { details }
+    func setClientCertificate(_ certificate: WebDAVClientCertificate, accountId: String) async throws {}
+    func removeClientCertificate(accountId: String) async throws {}
 }
 #endif

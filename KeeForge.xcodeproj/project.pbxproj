@@ -151,6 +151,7 @@
 		1893C0036203D77C1D00942C /* PasskeyExportViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63D461D0971E37627ED99C06 /* PasskeyExportViewModelTests.swift */; };
 		189CF311FE69CAF394787AF8 /* KDBXKit+Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB1BFFB08291B7AA0415E5F /* KDBXKit+Localization.swift */; };
 		189E38F849FC285FB2D55B64 /* MacEntryHistorySession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85097AC6BBD3F41C2F5EA2C1 /* MacEntryHistorySession.swift */; };
+		18B1826760C419E5A8D95DF1 /* WebDAVClientCertificateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38F079308B45A619148DBDF8 /* WebDAVClientCertificateView.swift */; };
 		18BCDA24ABAB9ABB16DB7EAB /* MacEntryEditorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB00B80098578B8EDBF2E5A1 /* MacEntryEditorSession.swift */; };
 		18C149456869F363810BAC9F /* MacDatabaseExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211FF2863DC7764B017A6192 /* MacDatabaseExporterTests.swift */; };
 		18E9620DF8E3F382B79C9B24 /* AttachmentsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCF584DE7CA99C49E8FD44CF /* AttachmentsSection.swift */; };
@@ -840,6 +841,7 @@
 		9804D643BB4BABAE419220DD /* sites.json in Resources */ = {isa = PBXBuildFile; fileRef = DAE7360C8D1D18674F195890 /* sites.json */; };
 		982F1AF71FFA882BB9C49E87 /* KeeForgeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EA0111DE46F6C0B6D89B6B4 /* KeeForgeApp.swift */; };
 		9835C395159898C8481040D5 /* PasswordGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD42E436B84E873D08B91ACA /* PasswordGenerator.swift */; };
+		98CECE9906D5977A10257830 /* ClientCertificateFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99D178DD785FE3B5A6E93D1 /* ClientCertificateFixtures.swift */; };
 		98EF11E30B5840BAEE5CACD9 /* CloudFileCreationCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35F0F53ECC51015122764890 /* CloudFileCreationCoordinatorTests.swift */; };
 		98F74DB5729B48B1FAC165FD /* FakeCredentialIdentityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F0EC1409DCECBCCE582C30A /* FakeCredentialIdentityStore.swift */; };
 		9969E90C2E3157AF70BE7004 /* CredentialProviderRegistrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E76C796B02FF415E49F0E10C /* CredentialProviderRegistrationTests.swift */; };
@@ -887,6 +889,7 @@
 		A0186FC7ED26B6412BE43256 /* AppRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9714CA937531E201FF3ECB45 /* AppRootView.swift */; };
 		A01BD1B74997E77449BC37EB /* MacWindowRestorationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1966B2DAB39FBBE19412104D /* MacWindowRestorationStore.swift */; };
 		A02B545C4AACCC5A7BF24ACF /* PasskeyExportViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58ECC08CCC3F7FD17D58BDCD /* PasskeyExportViewModel.swift */; };
+		A02BF9E76A03EF4A95D8C0F8 /* WebDAVClientCertificateViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C7299DE45E6F22FEF2C9C1 /* WebDAVClientCertificateViewModel.swift */; };
 		A02D3C44505B3523369922D8 /* DatabaseReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1036AABC590833FFFA1B8A2 /* DatabaseReference.swift */; };
 		A035BB8D1ABFD9CC4E053C55 /* PasswordDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AD4237706B18C568583C16A /* PasswordDisplay.swift */; };
 		A05D930AFFD3F011100F4C5D /* test.kdbx in Resources */ = {isa = PBXBuildFile; fileRef = ACDB93B40CC051227D2E6D76 /* test.kdbx */; };
@@ -991,9 +994,12 @@
 		B2527655D4C3E131B514101B /* UITestDropboxCloudProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F010A269DB2C2D6FD2B162EF /* UITestDropboxCloudProvider.swift */; };
 		B253A58297B36B63A5838DCB /* FaviconServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3217CA8D7D14799D216386B /* FaviconServiceTests.swift */; };
 		B25907AA72A73DB98492E1AF /* DatabaseExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EEAD48EE61A06762FE713A4 /* DatabaseExportService.swift */; };
+		B282B8291069781139ADF335 /* WebDAVClientCertificateViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C7299DE45E6F22FEF2C9C1 /* WebDAVClientCertificateViewModel.swift */; };
 		B283218F7F6FB2F72076119C /* EntryListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F125AC304D7385EF54E7A8 /* EntryListView.swift */; };
+		B297A12CBE3DD46F6F52A959 /* WebDAVClientCertificateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB1BF94DD0C7289C92F5042 /* WebDAVClientCertificateTests.swift */; };
 		B29FDBFF8F62F62356C18C87 /* MacEntryDetailModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7E9F853CDFBF072339467E /* MacEntryDetailModel.swift */; };
 		B2A91F68506A350FD57ED6F5 /* AutoFillSaveCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 553C63DEBDFFD48E4FC4646E /* AutoFillSaveCoordinator.swift */; };
+		B2F25AAD0ECE120F8CA3B11C /* ClientCertificateFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99D178DD785FE3B5A6E93D1 /* ClientCertificateFixtures.swift */; };
 		B32F5766F6E04F39DE8EE68F /* IOSUserActivityObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEF347DAB1EA6BFE0047D020 /* IOSUserActivityObserver.swift */; };
 		B33230137D36525164283C19 /* SecureRandom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F135327240ED1387C8003A4 /* SecureRandom.swift */; };
 		B3A0D894E8CA0CC991EF2ACA /* KDFPolicyTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96762A69A00343CFB9A58216 /* KDFPolicyTestSupport.swift */; };
@@ -1038,6 +1044,7 @@
 		BB9189F90707A1743163BC42 /* MacEntryHistorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CA0AA651B9AA59DFFEC68BA /* MacEntryHistorySheet.swift */; };
 		BBA577E725A77EDDB633FE08 /* UnlockKeyFileSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D176053C867E87033E066D5 /* UnlockKeyFileSelection.swift */; };
 		BBD02F6D3B2E3611B621C635 /* DatabaseListStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E56924FBDB62B185403ECA2 /* DatabaseListStore.swift */; };
+		BC3A957BB86FD1E6935DB7A0 /* WebDAVClientCertificateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB1BF94DD0C7289C92F5042 /* WebDAVClientCertificateTests.swift */; };
 		BC9357DCA2D6F7054C763864 /* ReviewPromptServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE7654CB864A7BECF13483C8 /* ReviewPromptServiceTests.swift */; };
 		BC9F7A4AE670518F9E9B836E /* LocalSaveRecoveryContents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9153CBABF648D1CCB27A565F /* LocalSaveRecoveryContents.swift */; };
 		BCA9E5ACD38F291B7BDA0609 /* AppGroupIsolationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A73FA413F4E732F03389411D /* AppGroupIsolationTests.swift */; };
@@ -1280,6 +1287,7 @@
 		E90EAA422907A6D9AF9F9963 /* Attachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17350EF5DF6C5C2E97B61A34 /* Attachment.swift */; };
 		E934741BA4B7FB467C3BD8F5 /* TagEntriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC86639AE08CA5050447A3E8 /* TagEntriesView.swift */; };
 		E93F94FBD15A51BF5FC04019 /* CloudSyncCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 633D74C75C8E56DA9DAF5458 /* CloudSyncCoordinatorTests.swift */; };
+		E948BB188418CAB31B30AA2B /* WebDAVClientCertificateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38F079308B45A619148DBDF8 /* WebDAVClientCertificateView.swift */; };
 		E988466A7F70C886BD596793 /* DatabaseOpenFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA9143FF2DDC5D17637F0F7C /* DatabaseOpenFailure.swift */; };
 		E989DE0C8E0B27B6BB147247 /* PasskeyCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDEA3048149FA6E823621EA0 /* PasskeyCrypto.swift */; };
 		E9A4F7C665F46181FB41FBED /* FTPConnectViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54287F21355680F91063AD3F /* FTPConnectViewModel.swift */; };
@@ -1687,6 +1695,7 @@
 		37CE72A45874FEE3F1662805 /* MacAppSuggestionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppSuggestionUITests.swift; sourceTree = "<group>"; };
 		37E637975037C946BDD49AD4 /* CompactDatabaseHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactDatabaseHost.swift; sourceTree = "<group>"; };
 		37FCB8A14A23CD5B7A7C8350 /* AutoFillExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AutoFillExtension.entitlements; sourceTree = "<group>"; };
+		38F079308B45A619148DBDF8 /* WebDAVClientCertificateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClientCertificateView.swift; sourceTree = "<group>"; };
 		3A0552008170F9B2489D452F /* MacDatabaseWindowRegistryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDatabaseWindowRegistryTests.swift; sourceTree = "<group>"; };
 		3A733BA9590643828A645C9D /* KDBXFileSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KDBXFileSummary.swift; sourceTree = "<group>"; };
 		3A81C906DE4BC0FFCA1CC754 /* PasswordInputRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordInputRow.swift; sourceTree = "<group>"; };
@@ -1832,6 +1841,7 @@
 		6EC4E044FDBDD9171C7DC509 /* TagNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagNormalizer.swift; sourceTree = "<group>"; };
 		6F135327240ED1387C8003A4 /* SecureRandom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureRandom.swift; sourceTree = "<group>"; };
 		6F6033A10423C0AC43AB4041 /* FaviconImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaviconImageTests.swift; sourceTree = "<group>"; };
+		6FB1BF94DD0C7289C92F5042 /* WebDAVClientCertificateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClientCertificateTests.swift; sourceTree = "<group>"; };
 		70041C9E76CC7196DFCB5AE1 /* CloudProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudProviderTests.swift; sourceTree = "<group>"; };
 		707D0691762DF0F7082224A2 /* WebDAVSyncUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVSyncUITests.swift; sourceTree = "<group>"; };
 		7206D2706378C5AE8CD81A30 /* KeychainServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainServiceTests.swift; sourceTree = "<group>"; };
@@ -2025,6 +2035,7 @@
 		B7D2F5605A0DFC0F10AAF87E /* TOTPEnrollmentUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPEnrollmentUITests.swift; sourceTree = "<group>"; };
 		B87736F67F2941CDEEDBEC25 /* BrowserBridgeFraming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserBridgeFraming.swift; sourceTree = "<group>"; };
 		B942B75B67043A4CB397BE27 /* OneDriveCloudProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneDriveCloudProvider.swift; sourceTree = "<group>"; };
+		B99D178DD785FE3B5A6E93D1 /* ClientCertificateFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientCertificateFixtures.swift; sourceTree = "<group>"; };
 		B9CBE0E52037A98E40AF36E0 /* MacAlertQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAlertQueue.swift; sourceTree = "<group>"; };
 		B9ECE57184BC7684A8E946B6 /* DatabaseCreationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseCreationUITests.swift; sourceTree = "<group>"; };
 		BB3A887A0DB6CC2CF8031F2E /* EntrySecretActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntrySecretActionTests.swift; sourceTree = "<group>"; };
@@ -2039,6 +2050,7 @@
 		C0128382DB96AFBB1FCE2BBF /* BrowserBridgeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserBridgeSession.swift; sourceTree = "<group>"; };
 		C06CCD909645A68CF599D579 /* FakeBrowserBridgeKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeBrowserBridgeKeychain.swift; sourceTree = "<group>"; };
 		C0766AA20A206C0DEE4B732D /* WebDAVCloudProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVCloudProvider.swift; sourceTree = "<group>"; };
+		C0C7299DE45E6F22FEF2C9C1 /* WebDAVClientCertificateViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClientCertificateViewModel.swift; sourceTree = "<group>"; };
 		C0D923EB4B018FB500295E74 /* TwofishTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwofishTests.swift; sourceTree = "<group>"; };
 		C2020950910176F8D961999A /* OneTimeCodes */ = {isa = PBXFileReference; lastKnownFileType = folder; name = OneTimeCodes; path = Packages/OneTimeCodes; sourceTree = SOURCE_ROOT; };
 		C243B2746CDA396F76E052B6 /* KDBXWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KDBXWriter.swift; sourceTree = "<group>"; };
@@ -2531,6 +2543,7 @@
 				0D58D7BAED64CD891E644E14 /* CloudFileBrowserView.swift */,
 				1FCC2EBCFFB8C174DBF035C1 /* CloudRecoveryView.swift */,
 				D3E1425327264227236C2B67 /* FTPConnectView.swift */,
+				38F079308B45A619148DBDF8 /* WebDAVClientCertificateView.swift */,
 				C45BE2A6CCF55DA054986A15 /* WebDAVConnectView.swift */,
 			);
 			path = Cloud;
@@ -2759,6 +2772,7 @@
 		A0D38EBAEC42A3EEA08AC258 /* RemoteFileTransportsTestSupport */ = {
 			isa = PBXGroup;
 			children = (
+				B99D178DD785FE3B5A6E93D1 /* ClientCertificateFixtures.swift */,
 				289CDB8B6F95F2A6B0C698A9 /* FakeFTPServer.swift */,
 			);
 			name = RemoteFileTransportsTestSupport;
@@ -3004,6 +3018,7 @@
 				016320C1DF20F5AFC5FF089E /* TOTPEnrollmentViewModel.swift */,
 				A6681D2B1E9D865434D606B7 /* TOTPViewModel.swift */,
 				0D176053C867E87033E066D5 /* UnlockKeyFileSelection.swift */,
+				C0C7299DE45E6F22FEF2C9C1 /* WebDAVClientCertificateViewModel.swift */,
 				50107994AC5A4E705F829F17 /* WebDAVConnectViewModel.swift */,
 			);
 			name = ViewModels;
@@ -3260,6 +3275,7 @@
 				54959D74AFC947FAB6E92D86 /* URLFieldRowTests.swift */,
 				81B2FABC051E0E4F1B4BCFBE /* URLSchemeFormatTests.swift */,
 				2B68782805C5052F4BAE7FBD /* ViewRenderTests.swift */,
+				6FB1BF94DD0C7289C92F5042 /* WebDAVClientCertificateTests.swift */,
 				D9B34D490C64CC4D568F1384 /* WebDAVCloudProviderTests.swift */,
 				5CF73F233BAC9141F9575CEC /* WebDAVConnectViewModelTests.swift */,
 				ED3D15F8CDCD177F2DA00D22 /* WebDAVErrorMessageTests.swift */,
@@ -4017,6 +4033,7 @@
 				E4C3E029F18DC8EB949E3157 /* BundledFixtureGuard.swift in Sources */,
 				9FA3177734D0E996B4125988 /* ChaCha20Tests.swift in Sources */,
 				F9841AA2F4C454FD73C370A1 /* ChallengeResponseKeyTests.swift in Sources */,
+				98CECE9906D5977A10257830 /* ClientCertificateFixtures.swift in Sources */,
 				62FB664BD88A905F2894DE5E /* CloudAccountStoreTests.swift in Sources */,
 				316E7940CB908BAD581E150F /* CloudDatabaseSaverTests.swift in Sources */,
 				F0AEC020E24F92ED603E6B3B /* CloudFileBrowserViewModelTests.swift in Sources */,
@@ -4205,6 +4222,7 @@
 				598299941927D52B73BA73BE /* URLSchemeFormatTests.swift in Sources */,
 				5AF9ADE29B060A8896200120 /* UnlockKeyFileSelectionTests.swift in Sources */,
 				9B1939BCDA3D7C1CE39BF57F /* ViewRenderTests.swift in Sources */,
+				B297A12CBE3DD46F6F52A959 /* WebDAVClientCertificateTests.swift in Sources */,
 				0DFF7C87E66AB78D968C59C0 /* WebDAVCloudProviderTests.swift in Sources */,
 				D3F732A288B7441798FBDE6B /* WebDAVConnectViewModelTests.swift in Sources */,
 				257333D2D8F0BBB6DF6F882D /* WebDAVErrorMessageTests.swift in Sources */,
@@ -4556,6 +4574,8 @@
 				A708A76DFE6E483112E9ABBE /* VaultCloseTransition.swift in Sources */,
 				4EA00C81DA5EF3183834121C /* VaultHomeTiles.swift in Sources */,
 				5CA06C32722B7E8566FBF7D5 /* VerificationCodeRow.swift in Sources */,
+				E948BB188418CAB31B30AA2B /* WebDAVClientCertificateView.swift in Sources */,
+				B282B8291069781139ADF335 /* WebDAVClientCertificateViewModel.swift in Sources */,
 				DB44CDDAE5897ABAFD93CDB2 /* WebDAVCloudProvider.swift in Sources */,
 				15B3381D0284F9A9CD052094 /* WebDAVConnectView.swift in Sources */,
 				C1D505978EEA111EDC76C642 /* WebDAVConnectViewModel.swift in Sources */,
@@ -4847,6 +4867,8 @@
 				319A9F3F07104A112CF7E4F1 /* VaultCloseTransition.swift in Sources */,
 				9B397688BBF29D200548E898 /* VaultHomeTiles.swift in Sources */,
 				F2A7CA045D8428F2EE079953 /* VerificationCodeRow.swift in Sources */,
+				18B1826760C419E5A8D95DF1 /* WebDAVClientCertificateView.swift in Sources */,
+				A02BF9E76A03EF4A95D8C0F8 /* WebDAVClientCertificateViewModel.swift in Sources */,
 				B084A4061505EB5604BD33AD /* WebDAVCloudProvider.swift in Sources */,
 				429AECFE25E7644FB34F4D23 /* WebDAVConnectView.swift in Sources */,
 				5A3B73AAFDDD6021EFD05A80 /* WebDAVConnectViewModel.swift in Sources */,
@@ -4943,6 +4965,7 @@
 				F49363DB6F5F2248C431A47B /* BundledFixtureGuard.swift in Sources */,
 				70B5DFF94CC20D6BD049C9AB /* ChaCha20Tests.swift in Sources */,
 				B6447B4418955063C8F8ED6A /* ChallengeResponseKeyTests.swift in Sources */,
+				B2F25AAD0ECE120F8CA3B11C /* ClientCertificateFixtures.swift in Sources */,
 				A9B666729B66843DC7CC3747 /* CloudAccountStoreTests.swift in Sources */,
 				CD0DAB7F744AA133D65C7725 /* CloudDatabaseSaverTests.swift in Sources */,
 				B5A7450FC08F867DF42CF9D3 /* CloudFileBrowserViewModelTests.swift in Sources */,
@@ -5133,6 +5156,7 @@
 				62CA3AEDAB00085F6AE84636 /* URLSchemeFormatTests.swift in Sources */,
 				7CF90C24F7268C81A32BEA9C /* UnlockKeyFileSelectionTests.swift in Sources */,
 				8C7848AC6BED7B981DABB30D /* ViewRenderTests.swift in Sources */,
+				BC3A957BB86FD1E6935DB7A0 /* WebDAVClientCertificateTests.swift in Sources */,
 				AB2EDD795CFABEA25AE6EE4A /* WebDAVCloudProviderTests.swift in Sources */,
 				76EB9BDA9AF89F24E235667F /* WebDAVConnectViewModelTests.swift in Sources */,
 				271CE03D9450B84FC43091B6 /* WebDAVErrorMessageTests.swift in Sources */,

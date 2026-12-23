@@ -7,6 +7,7 @@
 ### New Features
 
 - When you create a passkey with AutoFill, you can add it to an entry you already have instead of creating a new one (#432). Choose Add to Existing Entry…: entries for the website come first, and you can search all the others. Only the passkey is added; the entry's other fields stay as they are. Entries that already have a passkey aren't listed.
+- Connect to WebDAV and Nextcloud servers that require a client certificate (mutual TLS) (#409). Choose a PKCS #12 file (.p12 or .pfx) and its passphrase in the connect form, or later with Client Certificate… next to the account in Settings, where you can also see when it expires, replace it, or remove it. KeeForge keeps it in the Keychain on your device and presents it only to that server. The messages for a server that asks for a certificate no longer call the connection offline or its TLS outdated.
 
 ### Changes
 

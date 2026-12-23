@@ -460,8 +460,8 @@ final class WebDAVClientTests: XCTestCase {
             (.serverCertificateUntrusted, .serverCertificateInvalid(.serverCertificateUntrusted)),
             (.serverCertificateHasUnknownRoot, .serverCertificateInvalid(.serverCertificateHasUnknownRoot)),
             (.serverCertificateNotYetValid, .serverCertificateInvalid(.serverCertificateNotYetValid)),
-            (.clientCertificateRejected, .clientCertificateRequired(.clientCertificateRejected)),
-            (.clientCertificateRequired, .clientCertificateRequired(.clientCertificateRequired)),
+            (.clientCertificateRejected, .clientCertificateRequired),
+            (.clientCertificateRequired, .clientCertificateRequired),
             (
                 .appTransportSecurityRequiresSecureConnection,
                 .secureConnectionRequired(.appTransportSecurityRequiresSecureConnection)
