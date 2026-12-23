@@ -1,15 +1,19 @@
 #!/bin/bash
+# Usage: tools/build.sh [revision]. A revision (1, 2, ...) makes an extension-only release: MARKETING_VERSION.revision.
 set -euo pipefail
 extension_dir="$(cd "$(dirname "$0")/.." && pwd)"
 env -u NODE_USE_SYSTEM_CA node "$extension_dir/tools/sync-content.mjs" --check
-python3 - "$extension_dir" <<'PY'
+python3 - "$extension_dir" "${1:-}" <<'PY'
 import json, pathlib, re, sys, zipfile
 root = pathlib.Path(sys.argv[1])
 versions = set(re.findall(r'MARKETING_VERSION:\s*"([0-9.]+)"', (root.parent / 'project.yml').read_text()))
 if len(versions) != 1:
     raise SystemExit('Expected exactly one marketing version in project.yml')
 manifest = json.loads((root / 'manifest.json').read_text())
-manifest['version'] = versions.pop()
+revision = sys.argv[2]
+if revision and not re.fullmatch(r'[1-9][0-9]{0,3}', revision):
+    raise SystemExit('The revision must be a whole number from 1 to 9999')
+manifest['version'] = versions.pop() + (f'.{revision}' if revision else '')
 for artwork in sorted(set(manifest.get('icons', {}).values()) | set(manifest.get('action', {}).get('default_icon', {}).values())):
     if not (root / artwork).is_file():
         raise SystemExit(f'Missing {artwork}; run node tools/render-icons.mjs before packaging')
