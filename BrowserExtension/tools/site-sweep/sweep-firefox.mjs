@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { root, sleep, firefoxPath } from '../chrome-cdp.mjs';
 import { account, browserEnvironment } from '../e2e-driver.mjs';
 import { probeSource } from './page-probe.mjs';
-import { HAND_MS, handPath } from './hand.mjs';
+import { HAND_MS, aimAtRow, handPath, needSameAim } from './hand.mjs';
 
 const GECKO_ID = 'browser-extension@keeforge.com', UUID = '6b656566-6f72-4765-8000-737765657021', SANDBOX = 'keeforge-sweep';
 const manifest = join(account.homedir, 'Library/Application Support/Mozilla/NativeMessagingHosts/com.keevault.browser.json');
@@ -139,14 +139,12 @@ export async function launch({ profile, port }) {
     menuEval: (frame, expression) => evalJSON(frame.id, expression),
     // The menu sits in a closed shadow root, so its place comes from the probe that holds that root.
     async clickMenu(frame, selector) {
-      const at = await evalJSON(frame.id, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-      const menu = await call(frame.parent, 'menuFrame');
-      if (!menu) throw Error('menu position unknown');
-      const x = menu.rect.left + at[0], y = menu.rect.top + at[1], o = await offset(frame.parent);
+      const at = await aimAtRow(this, frame, selector), o = await offset(frame.parent);
       if (!o) throw Error('frame position unknown');
-      const path = handPath(hand?.root === o.root ? hand : null, { x: o.x + x, y: o.y + y });
+      const path = handPath(hand?.root === o.root ? hand : null, { x: o.x + at.x, y: o.y + at.y });
       if (path.length) await bidi('input.performActions', { context: o.root, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: path.flatMap(p => [{ type: 'pointerMove', x: Math.round(p.x), y: Math.round(p.y) }, { type: 'pause', duration: HAND_MS }]) }] });
-      await this.click(frame.parent, x, y);
+      needSameAim(at, await aimAtRow(this, frame, selector));
+      await this.click(frame.parent, at.x, at.y);
     },
     // Escape removes the frame it is typed into, which Firefox reports as an error.
     escape: (menu, field, inMenu) => act((inMenu ? menu : field).id, [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }] }]).catch(() => {}),

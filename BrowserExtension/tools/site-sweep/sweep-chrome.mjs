@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { root, sleep, chromePath, chromeArgs, startChrome, pageTools } from '../chrome-cdp.mjs';
 import { browserEnvironment } from '../e2e-driver.mjs';
 import { probeSource } from './page-probe.mjs';
-import { HAND_MS, handPath } from './hand.mjs';
+import { HAND_MS, aimAtRow, handPath, needSameAim } from './hand.mjs';
 
 const ID = 'pihelgeaeflnpjjdajbdmfmcpgeoefbf', WORLD = 'keeforge-sweep';
 export const label = 'chrome';
@@ -124,10 +124,10 @@ export async function launch({ work, profile, port }) {
     async click(frame, x, y) { const o = await offset(frame); hand = { x: o.x + x, y: o.y + y }; await tools.click(page.session, hand.x, hand.y); },
     menuEval: (frame, expression) => tools.evaluate(frame.session, expression),
     async clickMenu(frame, selector) {
-      const [x, y] = await tools.evaluate(frame.session, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-      const o = await offset(frame);
-      for (const at of handPath(hand, { x: o.x + x, y: o.y + y })) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at }, page.session); await sleep(HAND_MS); }
-      await this.click(frame, x, y);
+      const at = await aimAtRow(this, frame, selector), o = await offset(frame.parent);
+      for (const step of handPath(hand, { x: o.x + at.x, y: o.y + at.y })) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...step }, page.session); await sleep(HAND_MS); }
+      needSameAim(at, await aimAtRow(this, frame, selector));
+      await this.click(frame.parent, at.x, at.y);
     },
     // Typed where the focus is, as a person would: in the field, or in the menu when that holds it.
     escape: (menu, field, inMenu) => tools.key((inMenu ? menu : field).session, 'Escape'),

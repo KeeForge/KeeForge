@@ -250,7 +250,7 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
         for (fill.clicks = 0; fill.clicks < 3 && !filled();) {
           if (!(await menuFrame())) break;
           ++fill.clicks; const t = Date.now();
-          await browser.clickMenu(frame, rowSelector(where)).catch(() => {});
+          await browser.clickMenu(frame, rowSelector(where)).catch(error => { if (error.refusedClick) throw error; });
           for (let i = 0; i < 25 && !filled(); ++i) { now = await values(); if (!filled()) await sleep(60); }
           if (filled()) fill.ms = Date.now() - t;
         }
