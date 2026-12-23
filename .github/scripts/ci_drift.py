@@ -25,6 +25,14 @@ def run(*args, env=None):
     return subprocess.run(args, capture_output=True, text=True, env=env)
 
 
+def pick_command():
+    """The one command every "Select Xcode" step runs, so the probe picks what the jobs pick."""
+    commands = set(re.findall(r"^\s*(XCODE_PATH=.*)$", TESTS_YML.read_text() + RC_YML.read_text(), re.M))
+    if len(commands) != 1:
+        sys.exit(f"Expected one Select Xcode command across the workflows, found {len(commands)}.")
+    return commands.pop()
+
+
 def test_devices():
     text = TESTS_YML.read_text() + RC_YML.read_text()
     names = re.findall(r"name: '([^']+)', slug:", text) + re.findall(r"name=([^,']+)", text)
@@ -92,21 +100,20 @@ def probe(label):
         real = str(app.resolve())
         if real not in installed:
             installed[real] = {"version": xcode_version(real), "prerelease": bool(PRERELEASE.search(Path(real).name))}
-    # The same pick as tests.yml's "Select Xcode" step.
-    newest_sorted = run("bash", "-c", "ls -d /Applications/Xcode_*.app | sort -V | tail -1").stdout.strip()
-    newest_sorted = str(Path(newest_sorted).resolve()) if newest_sorted else None
+    picked = run("bash", "-c", pick_command() + '; echo "$XCODE_PATH"').stdout.strip()
+    picked = str(Path(picked).resolve()) if picked else None
     stable = [a for a, x in installed.items() if x["version"] and not x["prerelease"]]
     newest_stable = max(stable, key=lambda a: vkey(installed[a]["version"])) if stable else None
 
     devices = test_devices()
     runtimes = {}
-    for app in dict.fromkeys(a for a in (str(Path(default_app).resolve()), newest_sorted, newest_stable) if a):
+    for app in dict.fromkeys(a for a in (picked, newest_stable) if a):
         runtimes[app] = device_runtimes(app, devices)
     data = {
         "label": label,
         "image_version": os.environ.get("ImageVersion"),
         "default": str(Path(default_app).resolve()),
-        "newest_sorted": newest_sorted,
+        "picked": picked,
         "newest_stable": newest_stable,
         "installed": installed,
         "runtimes": runtimes,
@@ -137,30 +144,22 @@ def report(probe_dir):
         if jobs[job]["runs-on"] != xc["label"]:
             drift.append(f"`{job}` runs on `{jobs[job]['runs-on']}`; the newest Xcode image is `{xc['label']}`.")
 
-    # unit-tests takes the highest Xcode_*.app by `sort -V`.
-    picked = mac["newest_sorted"]
-    if picked and mac["installed"][picked]["prerelease"]:
-        drift.append(f"On `{mac['label']}` the Select Xcode step picks pre-release `{Path(picked).name}`; newest stable is {ver(mac, mac['newest_stable'])}.")
-    unit = mac["runtimes"].get(picked, {}).get(unit_device, {})
-    if not unit.get("created"):
-        drift.append(f"On `{mac['label']}` with Xcode {ver(mac, picked)}, no iOS runtime can create `{unit_device}` (unit-tests destination).")
-
-    # macos-unit-tests, perf-gate and ios-rc-tests use the image default Xcode.
-    if xc["newest_stable"] and xc["newest_stable"] != xc["default"]:
-        drift.append(f"On `{xc['label']}` the default Xcode is {ver(xc, xc['default'])}, but stable {ver(xc, xc['newest_stable'])} is installed; `macos-unit-tests`, `perf-gate` and `ios-rc-tests` should select it.")
-    for name in rc_devices:
-        got = xc["runtimes"].get(xc["default"], {}).get(name, {})
-        if not got.get("created"):
-            drift.append(f"On `{xc['label']}` with Xcode {ver(xc, xc['default'])}, no iOS runtime can create `{name}`.")
+    for p in (mac, xc):
+        if ver(p, p["picked"]) != ver(p, p["newest_stable"]):
+            drift.append(f"On `{p['label']}` the Select Xcode step picks {ver(p, p['picked'])}; the newest stable is {ver(p, p['newest_stable'])}.")
+    for p, devices in ((mac, [unit_device]), (xc, rc_devices)):
+        for name in devices:
+            if not p["runtimes"].get(p["picked"], {}).get(name, {}).get("created"):
+                drift.append(f"On `{p['label']}` with Xcode {ver(p, p['picked'])}, no iOS runtime can create `{name}`.")
 
     lines.append("## CI drift report\n")
-    lines.append("| Image | Image version | Default Xcode | Installed Xcodes |\n| --- | --- | --- | --- |")
+    lines.append("| Image | Image version | Default Xcode | Selected Xcode | Installed Xcodes |\n| --- | --- | --- | --- | --- |")
     for p in (mac, xc):
         installed = ", ".join(
             f"{x['version']}{' (pre-release)' if x['prerelease'] else ''}"
             for x in sorted(p["installed"].values(), key=lambda x: vkey(x["version"] or "0"), reverse=True)
         )
-        lines.append(f"| `{p['label']}` | {p['image_version']} | {ver(p, p['default'])} | {installed} |")
+        lines.append(f"| `{p['label']}` | {p['image_version']} | {ver(p, p['default'])} | {ver(p, p['picked'])} | {installed} |")
     lines.append("\n| Image | Xcode | Device | iOS runtime created | Newest runtime supporting it |\n| --- | --- | --- | --- | --- |")
     for p in (mac, xc):
         for app, devices in p["runtimes"].items():

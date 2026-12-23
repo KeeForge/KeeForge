@@ -67,8 +67,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
         run: |
-          XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
           echo "Using Xcode: $XCODE_PATH"
           sudo xcode-select -s "$XCODE_PATH"
           xcodebuild -version
@@ -164,10 +165,13 @@ jobs:
           echo "Tested commit: $(git rev-parse HEAD)"
           echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
 
-      - name: Show Xcode
-        # The image default is its newest release Xcode; the newest installed
-        # one is a beta.
-        run: xcodebuild -version
+      - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -310,6 +314,14 @@ jobs:
         run: |
           echo "Tested commit: $(git rev-parse HEAD)"
           echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
+
+      - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
 
       - name: Run the performance gate
         run: ci_scripts/run_perf_gate.sh --output-dir build/perf-gate
