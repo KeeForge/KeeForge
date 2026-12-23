@@ -65,6 +65,7 @@ It decorates:
 - password fields, including ones that are read-only until focused;
 - user-name fields in a login form;
 - a lone e-mail or user-name-like field in a form with no password and no other text field (a first step), unless the field, its form or a `role=search` ancestor mentions search, query, newsletter, subscribe, coupon or promo;
+- a lone text field that only its label or placeholder calls an e-mail or user name, in a form whose button says exactly Continue, Next, Log in or the like (some shipped languages included), or, if no button has text, on a page whose path says log in or sign in. Any other text field, text area or menu in the form rules it out, as do words such as checkout, contact, delivery or newsletter;
 - verification-code fields: `autocomplete="one-time-code"`, or a text, phone or number field whose id, name, placeholder or label names a one-time, OTP, 2FA, MFA, verification, authentication or sign-in code. Card, coupon, promo, gift and postal words exclude it.
 
 A newsletter box without those hints is decorated too, because cheap heuristics cannot tell.

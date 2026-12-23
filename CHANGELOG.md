@@ -15,6 +15,7 @@
 - In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press an arrow key to move into the menu.
 - In the browser extension, the key button no longer covers part of the site's show-password button, as it did on Nextdoor and Peacock.
 - In the browser extension, the menu lines up with the field you see on sites that draw the box around the input, such as Instagram, Facebook and X, instead of covering its lower edge.
+- The browser extension shows its key button on a first sign-in step whose email or username field is identified only by its label, as on Temu.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
