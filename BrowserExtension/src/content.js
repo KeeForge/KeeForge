@@ -243,8 +243,10 @@ function check() {
   if (replaced || location.href !== menu.href || innerWidth !== menu.viewport[0] || innerHeight !== menu.viewport[1] || host.style.cssText !== hostStyle || !menu.frame.isConnected
     || fieldGone || (!menu.placed && menu.frameBox.top + menu.frameBox.height > 0) || (menu.fieldBox && moved(box(menu.field), menu.fieldBox)) || moved(box(menu.frame), menu.frameBox)) close();
 }
+// Only for the keyboard: taking focus from an empty field makes many pages mark it as an error.
+function enterMenu() { menu?.frame.focus({ preventScroll: true }); }
 function watch() { if (!menu || stopped) return; check(); if (menu && !menu.placed) settle(); if (menu) requestAnimationFrame(watch); }
-// Waits for the frame to load and take focus first, because losing focus can move the field again.
+// Waits for the frame to load first, because a keyboard opening then takes focus, which can move the field again.
 function settle() {
   if (!menu.loads) return;
   if (!menu.field) { place(menu.point); return; }
@@ -271,7 +273,8 @@ async function open(event, field) {
   close();
   if (wasOpen) return;
   field.focus({ preventScroll: true }); globalThis.__keeforgeInlineField = field;
-  await show(field);
+  // Enter, Space or a screen reader's press on the key button is a click with no pointer detail.
+  await show(field, { keyboard: event.type === 'keydown' || event.detail === 0 });
 }
 // From the browser's context menu: the field may be one discovery rejected; without a usable one the menu says why.
 async function openForced(kind) {
@@ -283,9 +286,9 @@ async function openForced(kind) {
   globalThis.__keeforgeInlineField = usable ? field : null;
   activate();
   const point = contextPoint;
-  await show(usable ? field : null, kind, usable, point);
+  await show(usable ? field : null, { forced: kind, usable, point });
 }
-async function show(field, forced, usable, point) {
+async function show(field, { keyboard = false, forced, usable, point }) {
   const current = generation;
   try {
     const reply = await message({ type: 'openInlineMenu', ...(forced ? { forced } : {}) });
@@ -302,7 +305,7 @@ async function show(field, forced, usable, point) {
     menu.frameBox = box(frame);
     if (field) buttons.get(field)?.setAttribute('aria-expanded', 'true');
     // The frame loads once; a second load means something navigated it.
-    frame.addEventListener('load', () => { if (menu?.frame !== frame) return; if (++menu.loads > 1) close(); else frame.focus({ preventScroll: true }); });
+    frame.addEventListener('load', () => { if (menu?.frame !== frame) return; if (++menu.loads > 1) close(); else if (keyboard) enterMenu(); });
     watch();
   } catch { close(); }
 }
@@ -352,7 +355,7 @@ function scan() {
       button.setAttribute('aria-label', label); button.title = label; button.setAttribute('aria-expanded', 'false'); button.setAttribute('aria-keyshortcuts', 'Alt+ArrowDown');
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true'); path.setAttribute('d', KEY_PATH); svg.append(path); button.append(svg);
-      button.addEventListener('click', event => void open(event, field)); shadow.append(button); buttons.set(field, button);
+      button.addEventListener('mousedown', event => event.preventDefault()); button.addEventListener('click', event => void open(event, field)); shadow.append(button); buttons.set(field, button);
     }
     button.dataset.tone = tone(field);
   }
@@ -493,8 +496,17 @@ on('input', event => {
 });
 on('pagehide', () => { close(); forget(); outcome(true); }); on('popstate', () => { close(); forget(); }); on('hashchange', () => { close(); forget(); });
 on('keydown', event => {
-  if (!event.isTrusted) return;
-  if (event.key === 'Escape' && menu) { close(true, true); return; }
+  if (!event.isTrusted || event.isComposing) return;
+  // These keys are the menu's while it is open; the page must not also act on them (Escape would close its dialog).
+  const take = () => { event.preventDefault(); event.stopImmediatePropagation(); };
+  if (event.key === 'Escape' && menu) { take(); close(true, true); return; }
+  if (menu?.field && event.composedPath()[0] === menu.field && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (event.key === 'Tab') { close(); return; }
+    if (menu.placed && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      // Firefox ignores a move of focus into another origin's frame while a key press is being handled.
+      take(); requestAnimationFrame(enterMenu); return;
+    }
+  }
   // Alt+Down opens the menu from a decorated field, so the button is not reachable only at the end of the tab order.
   const field = event.composedPath()[0];
   if (event.key === 'ArrowDown' && event.altKey && !event.ctrlKey && !event.metaKey && buttons.get(field)?.style.display === 'grid') void open(event, field);

@@ -7,4 +7,4 @@
 .prefix input:not(:focus):placeholder-shown+span{display:block;order:-1;width:157px}
 .restless input{animation:drift .4s linear infinite alternate}@keyframes drift{from{transform:none}to{transform:translateX(60px)}}
 </style></head><body><form id="f"><h1>Sign in</h1><div class="b"><input id="u" autocomplete="username" placeholder=" "><span>Email or phone</span><em>Enter your email</em></div><div class="b"><input id="p" type="password" autocomplete="current-password" placeholder=" "><span>Password</span><em>Enter your password</em></div></form>
-<script>document.documentElement.className = location.hash.slice(1); for (const i of document.querySelectorAll('input')) i.onblur = () => i.parentNode.classList.toggle('bad', !i.value);</script></body></html>
+<script>document.documentElement.className = location.hash.slice(1); window.blurs = 0; for (const i of document.querySelectorAll('input')) i.onblur = () => { ++blurs; i.parentNode.classList.toggle('bad', !i.value); };</script></body></html>

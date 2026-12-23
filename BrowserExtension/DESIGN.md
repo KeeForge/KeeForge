@@ -91,6 +91,8 @@ Focus alone makes many pages move a field: a label floats, a border thickens, an
 
 A page could also slide a row under the cursor, so once placed the menu closes if its field or frame moves by more than a pixel, the viewport or URL changes, its host is restyled, or its frame loads a second document. A move and a click in the same animation frame remain a theoretical gap. The app's origin matching and device-owner gate still apply.
 
+**Focus.** With the mouse, the field keeps focus throughout: pressing the key button or a row does not move it, because many pages mark an empty field as an error once it loses focus. Opened from the keyboard, the frame takes focus as soon as it loads, before the field is measured. In a menu opened with the mouse, Up or Down moves focus from the field to the first row, Tab closes the menu, and Escape closes it without reaching the page. If the page moves the field when that arrow key takes focus from it, the menu closes; Alt+Down opens one that waits.
+
 **State.** While visible, the menu polls once a second and on focus, so unlocking, pairing or starting the app shows up without another click. A successful fill closes it and returns focus to the field, as does Escape. Opening the toolbar popup closes it. A background restart loses the session, and the menu must be reopened.
 
 **CSP.** The manifest CSP applies to every extension page and cannot be relaxed per page. With `frame-ancestors 'none'` Chrome refuses the menu frame, so the manifest allows HTTPS and loopback HTTP ancestors. `popup.html` and `pair.html` are not web accessible, so pages still cannot frame or fetch them. The menu loads even on a page whose own CSP is `default-src 'none'; frame-src 'none'` with Trusted Types.

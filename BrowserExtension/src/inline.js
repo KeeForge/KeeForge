@@ -112,6 +112,8 @@ async function refresh() {
   } catch { showState('error', reason('unavailable')); }
   finally { loading = false; }
 }
+// A press must not take focus from the page's field: many pages mark an empty field as an error, and moving it closes the menu.
+document.addEventListener('mousedown', event => event.preventDefault());
 document.addEventListener('keydown', event => {
   if (!event.isTrusted) return;
   if (event.key === 'Escape') { close(true); return; }
@@ -122,7 +124,11 @@ document.addEventListener('keydown', event => {
   const index = rows.indexOf(document.activeElement), step = event.key === 'ArrowDown' ? 1 : -1;
   rows[index < 0 ? (step > 0 ? 0 : rows.length - 1) : (index + step + rows.length) % rows.length].focus();
 });
-window.addEventListener('focus', () => void refresh());
+window.addEventListener('focus', () => {
+  // The arrow key that moved focus here was typed in the page, so it still has to reach a row.
+  if (document.activeElement === document.body) content.querySelector('.kf-login')?.focus();
+  void refresh();
+});
 document.addEventListener('visibilitychange', () => void refresh());
 if (embedded && token) { showState('loading', message('loading')); void refresh(); setInterval(() => void refresh(), 1000); }
 else { current = false; showState('error', reason('target-required')); }

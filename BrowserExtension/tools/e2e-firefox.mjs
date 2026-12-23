@@ -259,7 +259,7 @@ async function clickButton({ button, waitPath, timeout = 10 }) {
 
 async function closeMenu() {
   if (!(await menuOpen())) { menu = null; return { closed: true }; }
-  await keys(menu.context, [{ type: 'keyDown', value: KEY.Escape }, { type: 'keyUp', value: KEY.Escape }]).catch(() => {});
+  await keys(context, [{ type: 'keyDown', value: KEY.Escape }, { type: 'keyUp', value: KEY.Escape }]).catch(() => {});
   await waitFor(async () => !(await menuOpen()), 'menu closes on Escape');
   menu = null;
   return { closed: true };

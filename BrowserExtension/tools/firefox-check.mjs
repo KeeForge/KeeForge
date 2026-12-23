@@ -81,6 +81,20 @@ try {
     const open = await clickKey('u'), r = await rectOf('#u');
     check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests`, open && await ours(r.left + 20, r.bottom + 9) && !(await ours(r.left + 20, r.bottom + 4)));
   }
+  await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
+  await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-moves.html#error`, wait: 'complete' });
+  await sleep(1500);
+  const press = (x, y) => command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 80 }, { type: 'pointerUp', button: 0 }] }] });
+  const entry = await rectOf('#u'); await press(entry.left + 20, entry.top + 20);
+  await clickKey('u'); const placed = await rectOf('#u'), [opened] = await menuFrames();
+  const inMenu = JSON.parse(await evaluate(opened.context, `window.presses = 0; addEventListener('click', () => ++presses, true); JSON.stringify(document.querySelector('#content button').getBoundingClientRect())`));
+  await press(placed.left + inMenu.left + inMenu.width / 2, placed.bottom + 6 + inMenu.top + inMenu.height / 2);
+  await sleep(300);
+  check('opening the menu and pressing a button in it with the mouse never blurs the field', await evaluate(opened.context, 'presses') === 1 && await evaluate(context, `blurs === 0 && document.activeElement.id === 'u'`), `${await evaluate(context, 'blurs')} blurs`);
+  await evaluate(context, `document.documentElement.className = ''`);
+  await command('input.performActions', { context, actions: [{ type: 'key', id: 'keys', actions: [{ type: 'keyDown', value: '\uE015' }, { type: 'keyUp', value: '\uE015' }] }] });
+  await sleep(300);
+  check('an arrow key then moves focus into the menu', await evaluate(context, `document.activeElement === document.documentElement.lastElementChild`));
   console.log(`${results.length} Firefox checks passed`);
 } catch (error) { console.error(error); process.exitCode = 1; }
 finally {

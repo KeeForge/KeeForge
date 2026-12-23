@@ -279,14 +279,37 @@ const parked = frame => frame.isConnected && frame.style.top === '-10000px';
 test('a field that focus sets moving gets its menu once it is still, and the menu never follows it afterwards', async () => {
   const { page, frame } = await openContentMenu({ placed: false });
   page.frames(60); assert.ok(parked(frame), 'waits for the frame to load');
-  frame.dispatch('load'); assert.equal(page.document.activeElement, frame, 'focus moves before the field is measured');
-  // Up and back, as a floating label does when the menu takes focus from an empty field.
+  frame.dispatch('load'); assert.equal(page.document.activeElement, page.input, 'the field keeps focus');
   for (const top of [30, 28.6, 26, 23, 22, 24, 27, 29.7, 30]) { at(page, top); page.frames(); assert.ok(parked(frame), String(top)); }
   page.frames(2); assert.ok(parked(frame), 'a pause of two frames is not rest');
   page.frames(6);
   assert.deepEqual([frame.isConnected, frame.style.left, frame.style.top], [true, '10px', '76px']);
   at(page, 31); page.frames(); assert.deepEqual([frame.isConnected, frame.style.top], [true, '76px'], 'one pixel is tolerated and not followed');
   at(page, 31.5); page.frames(); assert.equal(frame.isConnected, false, 'more than a pixel closes');
+});
+test('only the keyboard moves focus into the menu', async () => {
+  const pressed = await openContentMenu({ placed: false });
+  const mousedown = { prevented: 0, preventDefault() { this.prevented++; } };
+  pressed.button.dispatch('mousedown', mousedown); assert.equal(mousedown.prevented, 1, 'pressing the key does not blur the field');
+  pressed.frame.dispatch('load');
+  const arrow = (extra = {}) => { const event = { isTrusted: true, key: 'ArrowDown', composedPath: () => [pressed.page.input], taken: 0, preventDefault() { this.taken++; }, stopImmediatePropagation() { this.taken++; }, ...extra }; pressed.page.fire('keydown', event); return event.taken; };
+  assert.equal(arrow(), 0, 'not before the menu is shown');
+  pressed.page.frames(8); assert.equal(pressed.page.document.activeElement, pressed.page.input);
+  assert.deepEqual([arrow({ isTrusted: false }), arrow({ isComposing: true }), arrow({ composedPath: () => [pressed.page.document.body] })], [0, 0, 0]);
+  assert.equal(pressed.page.document.activeElement, pressed.page.input);
+  assert.equal(arrow(), 2); pressed.page.frames(); assert.equal(pressed.page.document.activeElement, pressed.frame);
+  const { page, host, button } = await openContentMenu({ placed: false });
+  const frames = () => host.root.children.filter(node => node.tag === 'iframe').at(-1);
+  page.fire('keydown', { isTrusted: true, key: 'Escape', composedPath: () => [], preventDefault() {}, stopImmediatePropagation() {} });
+  for (const open of [
+    () => button.dispatch('click', { isTrusted: true, detail: 0, preventDefault() {} }),
+    () => page.fire('keydown', { type: 'keydown', isTrusted: true, key: 'ArrowDown', altKey: true, composedPath: () => [page.input], preventDefault() {} })
+  ]) {
+    open(); await settle();
+    const frame = frames(); frame.dispatch('load');
+    assert.equal(page.document.activeElement, frame);
+    page.runtime({ type: 'closeInlineMenu', token: 'menu-token', refocus: true });
+  }
 });
 test('a field that never rests gets its menu at the time limit, and its next move closes it', async () => {
   const { page, frame } = await openContentMenu({ placed: false });
@@ -304,7 +327,8 @@ test('a menu still waiting for its field closes like an open one, and cannot be 
     ['host restyled', ({ host }) => { host.style.cssText += 'opacity:0'; }],
     ['field hidden', ({ page }) => { page.input.rect = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; }],
     ['outside click', ({ page }) => page.fire('pointerdown', { isTrusted: true, composedPath: () => [page.document.body] })],
-    ['Escape', ({ page }) => page.fire('keydown', { isTrusted: true, key: 'Escape', composedPath: () => [] })],
+    ['Escape', ({ page }) => page.fire('keydown', { isTrusted: true, key: 'Escape', composedPath: () => [], preventDefault() {}, stopImmediatePropagation() {} })],
+    ['Tab', ({ page }) => page.fire('keydown', { isTrusted: true, key: 'Tab', composedPath: () => [page.input] })],
     ['second click on the key', ({ button }) => button.dispatch('click', { isTrusted: true, preventDefault() {} })]
   ]) {
     const waiting = await openContentMenu({ placed: false });
@@ -331,7 +355,9 @@ test('outside pointerdown and Escape close the menu; Alt+Down opens it from the 
   const second = host.root.children.filter(node => node.tag === 'iframe').at(-1);
   assert.notEqual(second, frame); assert.equal(second.isConnected, true);
   page.document.activeElement = null;
-  page.fire('keydown', { isTrusted: true, key: 'Escape', composedPath: () => [] });
+  let taken = 0;
+  page.fire('keydown', { isTrusted: true, key: 'Escape', composedPath: () => [], preventDefault() { taken++; }, stopImmediatePropagation() { taken++; } });
+  assert.equal(taken, 2, 'Escape does not also reach the page');
   assert.equal(second.isConnected, false); assert.equal(page.document.activeElement, page.input);
 });
 

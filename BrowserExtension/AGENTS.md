@@ -35,6 +35,7 @@ Owns the Manifest V3 extension for Chrome and Firefox: its UI, field discovery a
 - Actions require trusted events, a visible document, and 300 ms since opening, since the rows last changed, and of unbroken full visibility (one pixel of tolerance). Require visibility v2's `isVisible` where it exists. One click fills in every browser, by owner decision, although Firefox has no v2.
 - Keep the menu frame off screen until its field has been still for a moment, then place it once; it never follows the field. Close it when it, or once placed its field, moves by more than a pixel, the viewport or URL changes, its host is restyled, or its frame loads a second document. A top-level inline page is inert.
 - Accept a right-click fill only against the background's grant: same tab, frame, origin and kind, used once within 10 seconds.
+- Opening or clicking the menu with the mouse must not take focus from the field. Only keyboard use moves focus into the frame.
 - Do not recreate identical rows or disturb keyboard focus on each poll.
 
 ## Filling

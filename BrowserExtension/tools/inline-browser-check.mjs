@@ -359,6 +359,27 @@ try {
     check(`a login fills through that menu (${shape})`, (await values(moving.session)).u === 'demo');
     await send('Target.closeTarget', { targetId: moving.targetId });
   }
+  // Opened with the mouse, the menu never takes focus from the field; the keyboard still reaches it.
+  const kept = await tab(`${secure}/inline-moves.html#error`);
+  await click(kept.session, ...await evaluate(kept.session, `(() => { const r = document.getElementById('u').getBoundingClientRect(); return [r.left + 20, r.top + 20]; })()`));
+  menu = await openMenu(kept, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), 'rows with the field focused');
+  await menuAct(kept, menu, '.login', async () => (await values(kept.session)).p === 'mock-password', 'fill with the field focused');
+  await waitFor(async () => (await menus()).length === 0, 'close on fill');
+  check('opening the menu and filling with the mouse never blurs the field, so the page marks no error', await evaluate(kept.session, `blurs === 0 && document.activeElement.id === 'u' && !document.querySelector('.bad')`), `${await evaluate(kept.session, 'blurs')} blurs`);
+  await evaluate(kept.session, `document.getElementById('f').reset()`);
+  menu = await openMenu(kept, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), 'rows for the arrow key');
+  await sleep(settle);
+  await evaluate(kept.session, `document.documentElement.className = ''`);
+  await key(kept.session, 'ArrowDown');
+  await waitFor(() => evaluate(menu, `document.activeElement.matches('.kf-login')`), 'arrow key reaches the first row');
+  await key(kept.session, 'Enter');
+  await waitFor(async () => (await values(kept.session)).p === 'mock-password', 'Enter fills');
+  check('an arrow key moves from the field to the first row, and Enter fills', true);
+  await evaluate(kept.session, `document.getElementById('f').reset()`);
+  menu = await openMenu(kept, '#u'); await sleep(settle);
+  await key(kept.session, 'Escape'); await waitFor(async () => (await menus()).length === 0, 'Escape from the field');
+  check('Escape closes the menu while the field has focus', await evaluate(kept.session, `document.activeElement.id === 'u'`));
+  await send('Target.closeTarget', { targetId: kept.targetId });
   const restless = await tab(`${secure}/inline-moves.html#restless`);
   await evaluate(restless.session, `document.getElementById('u').focus()`); await sleep(700);
   const credentialsBeforeDrift = (await requests('credential')).length;
