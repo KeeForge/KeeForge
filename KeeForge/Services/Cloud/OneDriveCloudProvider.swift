@@ -34,10 +34,7 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
     /// `createUploadSession` POST. Internal for testing.
     static let uploadSessionCreationMaxAttempts = 3
 
-    /// The one `$select` list every stored rev/hash originates from. Upload
-    /// responses use a different default shape and can omit `cTag`/`eTag`/
-    /// `hashes`, so metadata is only ever derived from requests carrying this
-    /// list. Internal for testing.
+    /// Request item validators explicitly when listing or probing the remote file.
     static let metadataSelectList = "id,name,size,eTag,cTag,lastModifiedDateTime,folder,file,parentReference"
 
     /// Ceiling applied to a server-supplied `Retry-After`, so a misbehaving
@@ -256,7 +253,7 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
                 progress: progress
             )
         }
-        return await metadataAfterUpload(uploadedItem: item, token: token)
+        return Self.makeCloudFileMetadata(from: item)
     }
 
     func createFile(
@@ -288,27 +285,8 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
 
         return CloudCreatedFile(
             file: file,
-            metadata: await metadataAfterUpload(uploadedItem: item, token: token)
+            metadata: Self.makeCloudFileMetadata(from: item)
         )
-    }
-
-    /// Re-reads the committed item so the stored rev/hash come from the same
-    /// `$select`ed request shape as `getMetadata`; the upload response's shape
-    /// differs and OneDrive can omit `cTag`/`eTag`/`hashes` from it.
-    private func metadataAfterUpload(uploadedItem: OneDriveDriveItem, token: String) async -> CloudFileMetadata {
-        await Self.resolveUploadMetadata(fallback: Self.makeCloudFileMetadata(from: uploadedItem)) {
-            try await self.fetchItemMetadata(path: Self.itemIdPath(for: uploadedItem.id), token: token)
-        }
-    }
-
-    /// The upload has already committed when this runs, so a failed re-read
-    /// must not report the save as failed — fall back to the upload response's
-    /// metadata. Internal for testing.
-    static func resolveUploadMetadata(
-        fallback: CloudFileMetadata,
-        fetchAuthoritative: () async throws -> CloudFileMetadata
-    ) async -> CloudFileMetadata {
-        (try? await fetchAuthoritative()) ?? fallback
     }
 
     @MainActor
@@ -1010,12 +988,6 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
 
     static func itemPath(for path: String) -> String {
         "me/drive/root:\(encodedGraphPath(normalizedCloudPath(path))):"
-    }
-
-    /// Addresses an item by its Graph item id (as returned in an upload
-    /// response), immune to concurrent renames of the path.
-    static func itemIdPath(for itemId: String) -> String {
-        "me/drive/items/\(itemId)"
     }
 
     static func contentPath(for path: String) -> String {

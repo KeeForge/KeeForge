@@ -12,6 +12,7 @@
 - `FTPSession` is deliberately not `Sendable`. It exists only inside the `FTPClient.withSession` closure, driven by one task one call at a time; it must not escape the closure. Each operation opens its own session.
 - FTP arguments containing CR, LF, or NUL are refused before sending, and passive data connections always go to the control host, never the address a server advertises.
 - `WebDAVURL` requires `https` unless the caller opts into HTTP; `FTPURL` refuses unless the caller opts into plaintext FTP. The opt-ins are the caller's to hold.
+- PROPFIND preserves a successful empty `getetag` as an empty string so the provider can distinguish it from a missing or failed property.
 
 ## Public surface
 

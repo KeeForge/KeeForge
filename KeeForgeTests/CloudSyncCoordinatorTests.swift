@@ -61,7 +61,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         )
     }
 
-    func testSyncKeepsPreDownloadMetadataWhenTheTransportCannotReportIt() async throws {
+    func testSyncDoesNotBindProbeMetadataToAnUnidentifiedDownload() async throws {
         let reference = makeCloudReference(
             remoteContentHash: "old-hash",
             remoteModifiedAt: Date(timeIntervalSince1970: 100)
@@ -83,8 +83,31 @@ final class CloudSyncCoordinatorTests: XCTestCase {
             providerResolver: { _ in provider }
         )
 
-        XCTAssertEqual(resolution.reference.cloudSyncMetadata?.remoteRev, "rev-B")
-        XCTAssertEqual(resolution.reference.cloudSyncMetadata?.remoteContentHash, "new-hash")
+        XCTAssertNil(resolution.reference.cloudSyncMetadata?.remoteRev)
+        XCTAssertNil(resolution.reference.cloudSyncMetadata?.remoteContentHash)
+        XCTAssertEqual(resolution.data, Data("fresh-cloud-copy".utf8))
+    }
+
+    func testSyncDownloadsWhenMatchingRevisionDoesNotIdentifyContent() async throws {
+        let weakETag = #"W/"shared""#
+        var reference = makeCloudReference(remoteContentHash: nil, remoteModifiedAt: nil)
+        reference.updateCloudSyncMetadata { $0.remoteRev = weakETag }
+        try DatabaseListStore.cacheDatabaseCopy(Data("stale-cache".utf8), for: reference)
+        let provider = MockCloudProvider()
+        provider.revisionIsContentIdentity = false
+        let observed = CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 11, rev: weakETag)
+        provider.metadataResult = .success(observed)
+        provider.downloadedMetadata = observed
+        provider.downloadedData = Data("fresh-cache".utf8)
+
+        let resolution = try await CloudSyncCoordinator.syncIfNeededForOpen(
+            reference: reference,
+            providerResolver: { _ in provider }
+        )
+
+        XCTAssertEqual(resolution.status, .downloaded)
+        XCTAssertEqual(provider.downloadCallCount, 1)
+        XCTAssertEqual(try Data(contentsOf: resolution.localURL), provider.downloadedData)
     }
 
     // MARK: - Cache replacement (M12)
@@ -610,7 +633,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(provider.downloadCallCount, 1)
         XCTAssertEqual(progressRecorder.values, [1])
         XCTAssertNil(resolution.reference.cloudSyncMetadata?.lastSyncIssue)
-        XCTAssertEqual(resolution.reference.cloudSyncMetadata?.remoteContentHash, "new-hash")
+        XCTAssertNil(resolution.reference.cloudSyncMetadata?.remoteContentHash)
         XCTAssertNotNil(resolution.reference.cloudSyncMetadata?.lastSyncedAt)
         XCTAssertEqual(
             try Data(contentsOf: XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))),
@@ -725,14 +748,17 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: context.reference.id).isEmpty)
     }
 
-    func testJournalDeliveryKeepsRecordedRevAndHashWhenResponseOmitsThem() async throws {
+    func testJournalDeliveryClearsRecordedRevAndHashWhenResponseOmitsThem() async throws {
         let context = try makeDeliveryContext(hash: "hash-A", revision: "rev-A")
         let transport = CloudJournalTransport(revision: "rev-A",
             response: .init(modifiedDate: .now, contentHash: nil, size: 64, rev: nil))
         guard case .saved(let updated)? = try await CloudDatabaseSaver.deliver(context.stored, reference: context.reference,
             environment: context.environment(transport: transport)) else { return XCTFail("Expected delivery") }
-        XCTAssertEqual(updated.cloudSyncMetadata?.remoteRev, "rev-A")
-        XCTAssertEqual(updated.cloudSyncMetadata?.remoteContentHash, "hash-A")
+        XCTAssertNil(updated.cloudSyncMetadata?.remoteRev)
+        XCTAssertNil(updated.cloudSyncMetadata?.remoteContentHash)
+        let persisted = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == context.reference.id })
+        XCTAssertNil(persisted.cloudSyncMetadata?.remoteRev)
+        XCTAssertNil(persisted.cloudSyncMetadata?.remoteContentHash)
         XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
         XCTAssertEqual(transport.effects.uploads, [.init(bytes: context.payload, revision: "rev-A")])
     }
@@ -1017,7 +1043,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(resolution.status, .downloaded)
         XCTAssertEqual(resolution.data, Data("first-download".utf8))
         XCTAssertEqual(provider.downloadCallCount, 1)
-        XCTAssertEqual(resolution.reference.cloudSyncMetadata?.remoteContentHash, "first-hash")
+        XCTAssertNil(resolution.reference.cloudSyncMetadata?.remoteContentHash)
     }
 
     func testManualPolicyIsIgnoredForAnExplicitSync() async throws {
@@ -1044,7 +1070,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(resolution.status, .downloaded)
         XCTAssertEqual(resolution.data, Data("newer-remote-copy".utf8))
         XCTAssertEqual(provider.metadataCallCount, 1)
-        XCTAssertEqual(resolution.reference.cloudSyncMetadata?.remoteContentHash, "new-hash")
+        XCTAssertNil(resolution.reference.cloudSyncMetadata?.remoteContentHash)
         XCTAssertEqual(resolution.reference.cloudSyncPolicy, .manual)
     }
 
@@ -1397,9 +1423,12 @@ private final class MockCloudProvider: CloudProvider, @unchecked Sendable {
     /// the window a concurrent save can land in.
     var duringDownload: (() throws -> Void)?
     var downloadedData = Data()
-    /// What `download` reports about the bytes it wrote. Nil models a
-    /// transport that cannot say (OneDrive), where the caller must keep the
-    /// pre-download reading.
+    /// Metadata reported by the download. OneDrive returns nil.
+    var revisionIsContentIdentity = true
+
+    func revisionIdentifiesContent(_ revision: String?) -> Bool {
+        revisionIsContentIdentity && revision?.isEmpty == false
+    }
     var downloadedMetadata: CloudFileMetadata?
     private(set) var metadataCallCount = 0
     private(set) var metadataProbeCancelled = false

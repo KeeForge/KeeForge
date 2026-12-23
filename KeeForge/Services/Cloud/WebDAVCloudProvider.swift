@@ -7,7 +7,7 @@ import RemoteFileTransports
 /// single shared instance safely serves all accounts.
 ///
 /// `fileId` is the decoded, server-relative path (e.g. `/Vaults/personal.kdbx`);
-/// the base URL lives with the credential. `rev` is the ETag verbatim.
+/// the base URL lives with the credential.
 final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
     static let shared = WebDAVCloudProvider()
 
@@ -172,11 +172,14 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
     // MARK: - Upload
 
-    func revisionIdentifiesContent(_ revision: String?) -> Bool { Self.strongIfMatchValue(from: revision).map { $0.hasPrefix("\"") && $0.hasSuffix("\"") } == true }
+    func revisionIdentifiesContent(_ revision: String?) -> Bool {
+        Self.strongIfMatchValue(from: revision) != nil
+    }
 
     func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        guard let tag = Self.strongIfMatchValue(from: expectedRev), tag.hasPrefix("\""), tag.hasSuffix("\"") else { return .preflightOnly }
-        return .serverConditional
+        guard let expectedRev, !expectedRev.hasPrefix("lastmod:") else { return .preflightOnly }
+        if Self.isWeakETag(expectedRev) { return .preflightOnly }
+        return revisionIdentifiesContent(expectedRev) ? .serverConditional : .disabled
     }
 
     func upload(
@@ -193,8 +196,9 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         }
         let fileURL = Self.url(forFileId: fileId, base: context.baseURL)
 
-        // Only send If-Match for strong ETags. Weak (W/"…") and lastmod-derived
-        // revs are unreliable conditionals, so we upload unconditionally.
+        guard writeGuarantee(expectedRev: expectedRev, byteCount: data.count) != .disabled else {
+            throw CloudUploadFailure(underlying: .invalidConfiguration, outcome: .notDispatched)
+        }
         let ifMatch = Self.strongIfMatchValue(from: expectedRev)
 
         let response = try await send {
@@ -218,24 +222,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
         progress(1)
 
-        // A PUT response may omit the ETag; if so, do a follow-up HEAD for an
-        // authoritative rev to avoid a spurious re-download on the next open.
-        if let rev = Self.rev(from: response) {
-            return CloudFileMetadata(
-                modifiedDate: Self.date(fromLastModified: response.lastModified) ?? .now,
-                contentHash: nil,
-                size: Int64(data.count),
-                rev: rev
-            )
-        }
-
-        let head = try? await client.head(url: fileURL, credential: context.credential)
-        return CloudFileMetadata(
-            modifiedDate: Self.date(fromLastModified: head?.lastModified) ?? .now,
-            contentHash: nil,
-            size: Int64(data.count),
-            rev: head.flatMap { Self.rev(from: $0) }
-        )
+        return Self.uploadMetadata(from: response, byteCount: data.count)
     }
 
     // MARK: - Create
@@ -278,33 +265,26 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
         progress(1)
 
-        let rev: String?
-        let modifiedDate: Date
-        if let putRev = Self.rev(from: response) {
-            rev = putRev
-            modifiedDate = Self.date(fromLastModified: response.lastModified) ?? .now
-        } else {
-            let head = try? await client.head(url: fileURL, credential: context.credential)
-            rev = head.flatMap { Self.rev(from: $0) }
-            modifiedDate = Self.date(fromLastModified: head?.lastModified) ?? .now
-        }
-
+        let metadata = Self.uploadMetadata(from: response, byteCount: data.count)
         let normalizedPath = Self.serverRelativePath(from: path)
         let file = CloudFile(
             id: normalizedPath,
             name: WebDAVPropfindParser.lastComponent(of: normalizedPath),
             path: normalizedPath,
             isFolder: false,
-            modifiedDate: modifiedDate,
-            size: Int64(data.count)
-        )
-        let metadata = CloudFileMetadata(
-            modifiedDate: modifiedDate,
-            contentHash: nil,
-            size: Int64(data.count),
-            rev: rev
+            modifiedDate: metadata.modifiedDate,
+            size: metadata.size
         )
         return CloudCreatedFile(file: file, metadata: metadata)
+    }
+
+    private static func uploadMetadata(from response: WebDAVClient.Response, byteCount: Int) -> CloudFileMetadata {
+        CloudFileMetadata(
+            modifiedDate: date(fromLastModified: response.lastModified) ?? .now,
+            contentHash: nil,
+            size: Int64(byteCount),
+            rev: rev(eTag: response.eTag, lastModified: nil)
+        )
     }
 
     // MARK: - Transport
@@ -427,15 +407,15 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
     // MARK: - Rev / ETag semantics
 
-    /// Computes a `rev` from a response: prefer strong `ETag`, fall back to
-    /// `OC-ETag`, then `"lastmod:" + Last-Modified`, then nil.
+    /// OC-ETag is a separate server property and cannot authorize HTTP If-Match.
     static func rev(from response: WebDAVClient.Response) -> String? {
-        rev(eTag: response.eTag ?? response.ocETag, lastModified: response.lastModified)
+        rev(eTag: response.eTag, lastModified: response.lastModified)
     }
 
     static func rev(eTag: String?, lastModified: String?) -> String? {
-        if let eTag, !eTag.isEmpty {
-            return eTag
+        if let eTag {
+            // Keep malformed values distinct from absent tags and synthetic lastmod revisions.
+            return strongIfMatchValue(from: eTag) != nil || isWeakETag(eTag) ? eTag : "invalid-etag"
         }
         if let lastModified, !lastModified.isEmpty {
             return "lastmod:" + lastModified
@@ -443,12 +423,17 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         return nil
     }
 
-    /// Returns an `If-Match` value only for strong ETags. Weak (`W/"…"`),
-    /// lastmod-derived, and empty revs return nil (upload unconditionally).
+    private static func isWeakETag(_ tag: String) -> Bool {
+        tag.hasPrefix("W/") && strongIfMatchValue(from: String(tag.dropFirst(2))) != nil
+    }
+
     static func strongIfMatchValue(from expectedRev: String?) -> String? {
-        guard let rev = expectedRev, !rev.isEmpty else { return nil }
-        if rev.hasPrefix("lastmod:") { return nil }
-        if rev.hasPrefix("W/") || rev.hasPrefix("w/") { return nil }
+        // RFC 9110 §8.8.3 permits a comma inside one opaque tag, but never a list here.
+        guard let rev = expectedRev else { return nil }
+        let bytes = rev.utf8
+        guard bytes.count >= 2, bytes.first == 0x22, bytes.last == 0x22,
+              bytes.dropFirst().dropLast().allSatisfy({ $0 == 0x21 || (0x23...0x7e).contains($0) || $0 >= 0x80 })
+        else { return nil }
         return rev
     }
 
