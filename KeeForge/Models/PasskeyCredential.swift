@@ -56,6 +56,31 @@ extension PasskeyCredential {
         legacyCredentialIDKey, legacyUsernameKey,
     ]
 
+    /// Whether the entry stores any passkey data, including an incomplete
+    /// passkey `init(customFields:privateKey:)` cannot read.
+    static func hasStoredData(in entry: KPEntry) -> Bool {
+        entry.passkeyPrivateKey != nil || !allFieldKeys.isDisjoint(with: entry.customFields.keys)
+    }
+
+    static func removingStoredData(from entry: KPEntry) -> KPEntry {
+        var result = entry
+        result.passkeyPrivateKey = nil
+        result.customFields = entry.customFields.filter { !allFieldKeys.contains($0.key) }
+        result.customFieldOrder.removeAll(where: allFieldKeys.contains)
+        result.protectedStringKeys.subtract(allFieldKeys)
+        return result
+    }
+
+    /// `entry`, which stores no passkey data, with the data `source` stores.
+    static func copyingStoredData(from source: KPEntry, to entry: KPEntry) -> KPEntry {
+        var result = entry
+        result.passkeyPrivateKey = source.passkeyPrivateKey
+        result.customFields.merge(source.customFields.filter { allFieldKeys.contains($0.key) }) { _, new in new }
+        result.customFieldOrder += source.customFieldOrder.filter(allFieldKeys.contains)
+        result.protectedStringKeys.formUnion(source.protectedStringKeys.intersection(allFieldKeys))
+        return result
+    }
+
     /// Attempt to parse a passkey credential from an entry's custom fields
     /// plus the session-key-sealed private key that the parser diverted out of
     /// `customFields` (`KPEntry.passkeyPrivateKey`). Returns nil if any

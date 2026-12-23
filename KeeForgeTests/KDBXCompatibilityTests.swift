@@ -1647,7 +1647,7 @@ final class KDBXCompatibilityTests: XCTestCase {
         )
         XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
         let creator = try XCTUnwrap(presenter.passkeyCreator)
-        let saveTask = Task { await creator.onSave("Committed AutoFill Passkey") }
+        let saveTask = Task { await creator.onSave(.newEntry(title: "Committed AutoFill Passkey")) }
         await fulfillment(of: [saveCommitted], timeout: 10)
         let bytesBeforeCancellation = try? Data(contentsOf: committedURL)
 

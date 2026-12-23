@@ -1439,6 +1439,49 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertFalse(PendingLocalSaveStore.hasSaves(for: reference.id))
     }
 
+    /// AutoFill added a passkey to a shared copy older than the file: the file's later edit stays.
+    func testUnlockAddsAPendingPasskeyToTheEntryTheFileHasSinceChanged() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try TestDatabaseSupport.makeReference(for: databaseURL)
+        let id = UUID()
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func edit(_ group: KPGroup, after seconds: TimeInterval, _ change: (inout KPEntry) -> Void) {
+            guard let index = group.entries.firstIndex(where: { $0.id == id }) else { return XCTFail("Missing entry") }
+            var entry = group.entries[index]
+            entry.history.append(entry.cloneForHistory())
+            change(&entry)
+            entry.lastModificationTime = base.addingTimeInterval(seconds)
+            group.entries[index] = entry
+        }
+        let original = try makeVariantData(of: Data(contentsOf: databaseURL)) {
+            $0.entries.append(KPEntry(id: id, title: "Login", username: "old", lastModificationTime: base))
+        }
+        let changedElsewhere = try makeVariantData(of: original) {
+            edit($0, after: 60) { $0.username = "new" }
+        }
+        let pending = try makeVariantData(of: original) {
+            edit($0, after: 120) {
+                $0.customFields[PasskeyCredential.relyingPartyKey] = "example.com"
+                $0.customFields[PasskeyCredential.privateKeyPEMKey] = "PEM"
+            }
+        }
+        try changedElsewhere.write(to: databaseURL, options: .atomic)
+        try seedPendingSave(pending, for: reference)
+        try seedAcceptedSource(pending, for: reference.id)
+        let vm = DatabaseViewModel(databaseReference: reference)
+
+        await vm.unlock(password: fixturePassword)
+
+        let root = try KDBXParser.parse(
+            data: Data(contentsOf: databaseURL), password: fixturePassword, sessionKey: SymmetricKey(size: .bits256)
+        )
+        let saved = try XCTUnwrap(root.allEntries.first { $0.id == id })
+        XCTAssertEqual(saved.username, "new")
+        XCTAssertEqual(saved.customFields[PasskeyCredential.relyingPartyKey], "example.com")
+        XCTAssertNotNil(saved.passkeyPrivateKey)
+        XCTAssertFalse(PendingLocalSaveStore.hasSaves(for: reference.id))
+    }
+
     func testUnlockLeavesTheSharedCopyAloneWhileASaveIsPending() async throws {
         let databaseURL = try makeScratchDatabaseCopy()
         var reference = try TestDatabaseSupport.makeReference(for: databaseURL)

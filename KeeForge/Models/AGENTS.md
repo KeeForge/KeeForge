@@ -67,6 +67,7 @@ The root `AGENTS.md` lists the stable-core files and when they may change. Most 
 ### Merge
 
 - `KDBXMerger` mirrors KeePass 2.x Synchronize / KeePassXC: UUID matching across the tree, newest `LastModificationTime` wins per entry with the loser pushed to history, `LocationChanged` decides moves, tombstones are unioned with timestamp-gated deletion and edit-after-delete resurrection. It declines rather than guesses when a diverged binary pool is referenced, because refs are never renumbered; merging the same remote twice is a no-op.
+- One exception to whole-entry merging: when history proves a side only added a passkey and the other side was edited from the same version, the passkey goes onto the other side's entry, because AutoFill adds it to a copy that can be older than the file. Without that proof (history off or trimmed) the newer entry wins whole. The result is dated after both sides so every device adopts it.
 - Both sides must be parsed with the same session key. The result aliases neither input.
 - `PreviousParentGroup` follows the `LocationChanged` winner independently of content/scalars, including an absent or malformed reference. It is location metadata, so differences alone do not create entry history.
 
