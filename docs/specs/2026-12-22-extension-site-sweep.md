@@ -66,8 +66,17 @@ Fixed: the menu closing when focus moves the field (Bing, Home Depot, Google, Re
 
 Open:
 
-- The menu's fixed 320 by 264 size covers at least part of the submit button on every site where it opened.
-- A saved home-page URL does not match the login host on eight sites (Bing, Microsoft 365, Zoom, Duo, Shop, Wikipedia, ESPN, and ChatGPT's password step), because matching compares registrable domains only.
+- A saved home-page URL does not match the login host on eight sites (Bing, Microsoft 365, Zoom, Duo, Shop, Wikipedia, ESPN, and ChatGPT's password step), because matching compares registrable domains only. Decided on 2026-12-23: no list of related domains; add the login page as another URL of the entry.
 - The key moves after a fill on some sites, when the site's own control appears.
-- Target's newsletter field gets a key, and Apple's short login frame leaves the menu 3 px over its field.
+- Target's newsletter field gets a key.
 - Never exercised: the password step after a first step, real sign-ins, and sites that block automated browsers.
+
+The menu was then made smaller, 280 by 160 instead of 320 by 264, and every reachable site visited again, with no fill failing. Sites where the open menu covers part of the form, before and after:
+
+| Menu covers | Chrome, 28 sites | Firefox, 40 sites |
+| --- | --- | --- |
+| any of the submit button | 28, now 23 | 39, now 32 |
+| all of the submit button | 7, now 1 | 11, now 1 |
+| the password field | 14, now 14 | 19, now 19 |
+
+With logins from two databases only one whole row fits, and on Google the second is out of view until the list is scrolled. On X the menu covers more of the Continue button than before.
