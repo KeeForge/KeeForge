@@ -191,7 +191,7 @@ export class Background {
   }
   async handleMenu(message, sender) {
     const session = this.menuSession(message, sender);
-    // Where the content script last knew the mouse to be; the menu asks before each mouse click.
+    // Where the content script last knew the mouse or pen to be; the menu asks before each of their clicks.
     if (message.action === 'pointer') return { ok: true, pointer: session.pointer };
     // Closing needs no target check; the content script is told through the browser, never through the page.
     if (message.action === 'close') { await this.closeMenu(session, message.refocus === true); return { ok: true }; }

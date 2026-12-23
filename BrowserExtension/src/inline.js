@@ -32,11 +32,11 @@ const settled = () => {
   return embedded && current && !busy && document.visibilityState === 'visible' && visibleSince !== null
     && now - visibleSince >= VISIBLE_MS && now - opened >= SETTLE_MS && now - renderedAt >= SETTLE_MS;
 };
-// A press without a move before it, as from a still cursor, may be the first event. A finger or pen has no position until it
-// touches: its contact counts if it begins in the settled menu.
+// A press without a move before it, as from a still cursor or pen, may be the first event. A finger has no position until it
+// touches: its contact counts if it begins in the settled menu. A pen may hover, so it is held to the mouse's rules.
 for (const type of ['pointermove', 'pointerdown']) document.addEventListener(type, ({ isTrusted, pointerType, clientX: x, clientY: y }) => {
   if (!isTrusted) return;
-  if (['touch', 'pen'].includes(pointerType)) { if (type === 'pointerdown') contact = settled(); return; }
+  if (pointerType === 'touch') { if (type === 'pointerdown') contact = settled(); return; }
   if (visibleSince === null) return;
   firstSeen ??= { x, y };
   if (Math.hypot(x - firstSeen.x, y - firstSeen.y) >= TRAVEL) travelled = true;
@@ -45,7 +45,7 @@ async function allowed(event) {
   if (!event.isTrusted || !settled()) return false;
   // Only a click from the keyboard or assistive technology has an empty pointer type.
   if (event.pointerType === '') return true;
-  if (['touch', 'pen'].includes(event.pointerType)) { const began = contact; contact = false; return began; }
+  if (event.pointerType === 'touch') { const began = contact; contact = false; return began; }
   const moved = travelled, { pointer } = await send('pointer').catch(() => ({}));
   return (pointer === 'outside' || (pointer === 'travel' && moved)) && settled();
 }

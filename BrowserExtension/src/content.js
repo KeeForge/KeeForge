@@ -335,6 +335,8 @@ function placeByField() {
   if (pointer && covers(card, pointer) && carried) { close(); return; }
   place(card, carried);
 }
+// A mouse or pen has a position without touching, a finger does not.
+const hovers = event => ['mouse', 'pen'].includes(event.pointerType);
 // Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
 function place(card, carried = false) {
   const { field, frame } = menu;
@@ -343,10 +345,10 @@ function place(card, carried = false) {
   menu.placed = true; waiting = null; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
   // A transform on <html> or on a dialog carries the frame away from the card the rules above were applied to.
   if (moved(menu.frameBox, card)) { close(); return; }
-  tellPointer(pointer?.mouse && !covers(card, pointer) ? 'outside' : carried ? 'cross' : 'travel');
+  tellPointer(pointer?.hovers && !covers(card, pointer) ? 'outside' : carried ? 'cross' : 'travel');
 }
-// Tells the menu what a mouse must do before it may click: nothing if it was seen outside the placed card, as it can then only have
-// come in by moving; travel in the menu if it may have been there; or, if the page also carried the card far, be seen outside first.
+// Tells the menu what a mouse or pen must do before it may click: nothing if it was seen outside the placed card, as it has then
+// normally come in by moving; travel in the menu if it may have been there; or, if the page also carried the card far, be seen outside first.
 // A parent page can move this frame under a still cursor, so only the top page's menu is told so.
 function tellPointer(pointer) {
   if (pointer === 'outside' && globalThis.top !== globalThis.window) pointer = 'travel';
@@ -364,7 +366,7 @@ async function open(event, field) {
   // The field's box from when its key was last drawn: the page's own listeners for this click may already have moved it.
   const click = keyboard ? null : { x: event.clientX, y: event.clientY, box: buttons.get(field)?.fieldBox ?? box(field) }, opening = fieldCard(field, click);
   field.focus({ preventScroll: true }); globalThis.__keeforgeInlineField = field;
-  await show(field, { keyboard, click, pointer: event.pointerType === 'mouse' ? { ...click, mouse: true } : null, opening });
+  await show(field, { keyboard, click, pointer: hovers(event) ? { ...click, hovers: true } : null, opening });
 }
 // From the browser's context menu: the field may be one discovery rejected; without a usable one the menu says why.
 async function openForced(kind) {
@@ -560,8 +562,8 @@ on('focusin', event => {
 });
 on('pointermove', event => {
   if (!event.isTrusted) return;
-  const pointer = { x: event.clientX, y: event.clientY, mouse: event.pointerType === 'mouse' };
-  if (waiting) waiting.pointer = pointer; else if (menu && pointer.mouse && event.target !== host && !covers(menu.frameBox, pointer)) tellPointer('outside');
+  const pointer = { x: event.clientX, y: event.clientY, hovers: hovers(event) };
+  if (waiting) waiting.pointer = pointer; else if (menu && pointer.hovers && event.target !== host && !covers(menu.frameBox, pointer)) tellPointer('outside');
 });
 // A cursor that enters a child frame, in a closed shadow root too, fires pointerover here but no pointermove: it is out of sight.
 on('pointerover', event => { if (waiting && event.isTrusted && event.target !== host) waiting.pointer = null; });

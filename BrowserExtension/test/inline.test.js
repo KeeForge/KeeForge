@@ -377,6 +377,7 @@ test('the content script tells the background where the cursor was when it place
   const told = page => page.told;
   const move = (page, clientX, clientY, target = page.input) => page.fire('pointermove', { isTrusted: true, clientX, clientY, target, pointerType: 'mouse' });
   const resting = await openContentMenu(opening); assert.deepEqual(told(resting.page), ['outside'], 'resting on the key');
+  const pen = await openContentMenu({ click: { ...opening.click, pointerType: 'pen' } }); assert.deepEqual(told(pen.page), ['outside'], 'a pen on the key');
   const heading = await openContentMenu({ ...opening, placed: false });
   // The card starts at 10, 76 and is 320 by 264.
   move(heading.page, 100, 200); heading.frame.dispatch('load'); heading.page.frames(8);
@@ -397,9 +398,9 @@ test('the host undoes the page\'s CSS zoom, and closes an open menu when that ch
   assert.equal(m.frame.isConnected, false); assert.equal(factor(m.host), 1);
 });
 test('a menu carried over 24 px while the cursor is out of sight waits for the cursor to be seen outside it', async () => {
-  const carried = async (events, dy, click = { detail: 1, clientX: 236, clientY: 50, pointerType: 'mouse' }, prepare) => {
+  const carried = async (events, dy, click = { detail: 1, clientX: 236, clientY: 50, pointerType: 'mouse' }, prepare, pointerType = 'mouse') => {
     const m = await openContentMenu({ click, placed: false, prepare });
-    for (const [type, clientX, clientY, target = {}] of events) m.page.fire(type, { isTrusted: true, clientX, clientY, target: target === 'host' ? m.host : target, pointerType: 'mouse' });
+    for (const [type, clientX, clientY, target = {}] of events) m.page.fire(type, { isTrusted: true, clientX, clientY, target: target === 'host' ? m.host : target, pointerType });
     m.page.input.rect = { left: 10, top: 30 + dy, width: 240, height: 40, right: 250, bottom: 70 + dy };
     m.frame.dispatch('load'); m.page.frames(12); return m;
   };
@@ -411,6 +412,8 @@ test('a menu carried over 24 px while the cursor is out of sight waits for the c
   assert.deepEqual((await carried([...seen, over], 100)).page.told, ['cross'], 'seen, then lost');
   assert.deepEqual((await carried([over], 8)).page.told, ['travel'], 'hardly carried');
   assert.deepEqual((await carried(seen, 100)).page.told, ['outside']);
+  const pen = await carried([over], 100, { detail: 1, clientX: 236, clientY: 50, pointerType: 'pen' }, undefined, 'pen'); assert.deepEqual(pen.page.told, ['cross'], 'a pen');
+  pen.page.fire('pointermove', { isTrusted: true, clientX: 500, clientY: 300, target: {}, pointerType: 'pen' }); assert.deepEqual(pen.page.told, ['cross', 'outside']);
   assert.deepEqual((await carried([], 100)).page.told, ['outside'], 'resting on the key');
   assert.deepEqual((await carried([['pointerover', 236, 50, 'host']], 100)).page.told, ['outside'], 'over the key itself');
   assert.deepEqual((await carried([], 100, { detail: 0 })).page.told, ['cross'], 'from the keyboard the cursor was never seen');
@@ -703,42 +706,42 @@ test('one trusted click on a row fills in both browsers, after the same visibili
   early.visible(); await settle(); early.state.now = 100;
   await early.login().listeners.click(KEYED); assert.equal(early.fills(), 0);
 });
-test('a mouse clicks once the content script vouches for it, or after 8 px in the menu', async t => {
-  const m = await menuPage({ pointer: 'travel' }); t.after(m.restore);
-  const move = (clientX, clientY, isTrusted = true) => m.state.listeners.pointermove({ isTrusted, clientX, clientY, pointerType: 'mouse' });
-  const click = async (pointerType = 'mouse') => { m.login().listeners.click({ isTrusted: true, detail: 1, pointerType }); await settle(); };
-  move(10, 10); m.visible(); await settle(); m.state.now = 1000;
-  await click(); assert.equal(m.fills(), 0, 'no move seen');
-  m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90, pointerType: 'mouse' }); move(100, 90);
-  await click(); assert.equal(m.fills(), 0, 'a still cursor');
-  move(107, 90); await click(); move(100, 83); await click(); move(300, 90, false); await click(); assert.equal(m.fills(), 0, 'less than 8 px');
-  await click(undefined); assert.equal(m.fills(), 0);
-  move(108, 90); await click(); assert.equal(m.fills(), 1);
-  // Hidden and shown again: the pointer may be anywhere, so it starts over.
-  m.visible({ isVisible: false }); m.visible(); await settle(); m.state.now = 2000;
-  await click(); move(100, 90); await click(); assert.equal(m.fills(), 1);
-  await m.login().listeners.click(KEYED); assert.equal(m.fills(), 2, 'keyboard and assistive technology need no pointer');
-  for (const [pointer, expected] of [['outside', 1], ['cross', 0], [undefined, 0]]) {
-    const other = await menuPage({ pointer }); t.after(other.restore);
-    other.visible(); await settle(); other.state.now = 1000;
-    other.state.listeners.pointermove({ isTrusted: true, clientX: 100, clientY: 90, pointerType: 'mouse' });
-    if (pointer !== 'outside') other.state.listeners.pointermove({ isTrusted: true, clientX: 150, clientY: 90, pointerType: 'mouse' });
-    other.login().listeners.click({ isTrusted: true, detail: 1, pointerType: 'mouse' }); await settle();
-    assert.equal(other.fills(), expected, `vouched: ${pointer}`);
+test('a mouse or pen clicks once the content script vouches for it, or after 8 px in the menu', async t => {
+  for (const pointerType of ['mouse', 'pen']) {
+    const m = await menuPage({ pointer: 'travel' }); t.after(m.restore);
+    const move = (clientX, clientY, isTrusted = true) => m.state.listeners.pointermove({ isTrusted, clientX, clientY, pointerType });
+    const click = async (type = pointerType) => { m.login().listeners.click({ isTrusted: true, detail: 1, pointerType: type }); await settle(); };
+    move(10, 10); m.visible(); await settle(); m.state.now = 1000;
+    await click(); assert.equal(m.fills(), 0, 'no move seen');
+    m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90, pointerType }); move(100, 90);
+    await click(); assert.equal(m.fills(), 0, 'a still cursor');
+    move(107, 90); await click(); move(100, 83); await click(); move(300, 90, false); await click(); assert.equal(m.fills(), 0, 'less than 8 px');
+    await click(undefined); assert.equal(m.fills(), 0);
+    move(108, 90); await click(); assert.equal(m.fills(), 1);
+    // Hidden and shown again: the pointer may be anywhere, so it starts over.
+    m.visible({ isVisible: false }); m.visible(); await settle(); m.state.now = 2000;
+    await click(); move(100, 90); await click(); assert.equal(m.fills(), 1);
+    await m.login().listeners.click(KEYED); assert.equal(m.fills(), 2, 'keyboard and assistive technology need no pointer');
+    for (const [pointer, expected] of [['outside', 1], ['cross', 0], [undefined, 0]]) {
+      const other = await menuPage({ pointer }); t.after(other.restore);
+      other.visible(); await settle(); other.state.now = 1000;
+      other.state.listeners.pointermove({ isTrusted: true, clientX: 100, clientY: 90, pointerType });
+      if (pointer !== 'outside') other.state.listeners.pointermove({ isTrusted: true, clientX: 150, clientY: 90, pointerType });
+      other.login().listeners.click({ isTrusted: true, detail: 1, pointerType }); await settle();
+      assert.equal(other.fills(), expected, `vouched: ${pointer}`);
+    }
   }
 });
-test('a touch or pen contact counts if it began in the settled menu', async t => {
-  for (const pointerType of ['touch', 'pen']) {
-    const m = await menuPage(); t.after(m.restore);
-    const press = () => m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90, pointerType });
-    const click = async () => { m.login().listeners.click({ isTrusted: true, detail: 1, pointerType }); await settle(); };
-    m.visible(); await settle(); m.state.now = 100; press(); m.state.now = 1000;
-    await click(); assert.equal(m.fills(), 0, 'pressed before the menu had settled');
-    press(); m.visible({ isVisible: false }); m.visible(); m.state.now = 2000;
-    await click(); assert.equal(m.fills(), 0, 'covered meanwhile');
-    press(); await click(); assert.equal(m.fills(), 1, pointerType);
-    await click(); assert.equal(m.fills(), 1, 'one contact, one click');
-  }
+test('a touch contact counts if it began in the settled menu', async t => {
+  const m = await menuPage(); t.after(m.restore);
+  const press = () => m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90, pointerType: 'touch' });
+  const click = async () => { m.login().listeners.click({ isTrusted: true, detail: 1, pointerType: 'touch' }); await settle(); };
+  m.visible(); await settle(); m.state.now = 100; press(); m.state.now = 1000;
+  await click(); assert.equal(m.fills(), 0, 'pressed before the menu had settled');
+  press(); m.visible({ isVisible: false }); m.visible(); m.state.now = 2000;
+  await click(); assert.equal(m.fills(), 0, 'covered meanwhile');
+  press(); await click(); assert.equal(m.fills(), 1);
+  await click(); assert.equal(m.fills(), 1, 'one contact, one click');
 });
 // Right-click fills: the browser's menu click is the only way to get a forced kind accepted.
 function forcedSetup(kind, usable = true) {

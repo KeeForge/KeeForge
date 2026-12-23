@@ -79,6 +79,14 @@ async function menuClip(page, field) {
   const left = Math.min(r.left, frame.left) - 24, top = Math.min(r.top, frame.top) - 24;
   return { x: left, y: top, width: Math.max(r.right, frame.right) - left + 24, height: Math.max(r.bottom, frame.bottom) - top + 30 };
 }
+// CDP's pen: a tap sends no hover first, as from a pen that cannot hover.
+const penOn = page => {
+  const event = (type, x, y, more) => send('Input.dispatchMouseEvent', { type, x, y, pointerType: 'pen', ...more }, page.session);
+  return {
+    hover: (x, y) => event('mouseMoved', x, y),
+    tap: async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await event(type, x, y, { button: 'left', clickCount: 1 }); },
+  };
+};
 // Where a page can bring the menu, run alone with --aim (the inline-aim stage).
 async function aimChecks() {
   let menu;
@@ -122,6 +130,16 @@ async function aimChecks() {
   menu = await openMenu(tapped, '#u'); await click(tapped.session, ...await firstLogin(tapped));
   await waitFor(async () => (await values(tapped.session)).p === 'mock-password', 'fill from a cursor that jumped');
   check('a cursor that jumps from the key onto a login fills', true);
+  // A pen that taps without hovering first, then one that hovers in from outside.
+  for (const hovers of [false, true]) {
+    await evaluate(tapped.session, `document.getElementById('f').reset()`);
+    const pen = penOn(tapped), key = await buttonFor(tapped.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
+    if (hovers) await pen.hover(x, y);
+    await pen.tap(x, y); menu = await attach((await waitFor(async () => (await menus())[0], 'menu from a pen')).targetId);
+    const login = await firstLogin(tapped); if (hovers) await pen.hover(...login);
+    await pen.tap(...login); await waitFor(async () => (await values(tapped.session)).p === 'mock-password', 'fill from a pen');
+    check(`a pen ${hovers ? 'that hovers into the menu' : 'without hover'} opens the menu and fills`, true);
+  }
   await send('Target.closeTarget', { targetId: tapped.targetId });
   // The page transforms <html>, and with it the card, but keeps the field where it was.
   for (const mode of ['root', 'zoom']) for (const delay of [-1, 0, 60, 300]) {
@@ -148,20 +166,22 @@ async function aimChecks() {
   check('a menu carried 157 px while the cursor rests on the key stays and fills', slidCard.left === 257);
   await send('Target.closeTarget', { targetId: slid.targetId });
   // The page follows the cursor through its own frame, which the content script cannot see into, and aims the card at it.
-  for (const delay of [300, 500]) {
+  for (const [pointer, delay] of [['mouse', 300], ['mouse', 500], ['pen', 300], ['pen', 500]]) {
     const blind = await tab(`${secure}/inline-aim.html#frame,${delay}`), before = (await requests('credential')).length, [x, y] = [800, 350];
-    const spent = async () => (await requests('credential')).length - before, move = (toX, toY) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY }, blind.session);
-    const key = await buttonFor(blind.session, '#u'); await click(blind.session, (key.left + key.right) / 2, (key.top + key.bottom) / 2);
+    const spent = async () => (await requests('credential')).length - before, pen = penOn(blind);
+    const move = pointer === 'pen' ? pen.hover : (toX, toY) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY }, blind.session);
+    const press = pointer === 'pen' ? pen.tap : (toX, toY) => click(blind.session, toX, toY);
+    const key = await buttonFor(blind.session, '#u'); await press((key.left + key.right) / 2, (key.top + key.bottom) / 2);
     await sleep(150); for (const step of [60, 30, 10, 0]) { await move(x - step, y); await sleep(16); }
     menu = await attach((await waitFor(async () => (await menus())[0], 'the waiting menu')).targetId);
     await waitFor(async () => (await text(menu)).includes('Example'), 'rows under the cursor'); await sleep(settle);
     const [card] = await ui(blind.session, 'IFRAME');
-    for (let i = 0; i < 2; ++i) { await click(blind.session, x, y); await sleep(300); }
+    for (let i = 0; i < 2; ++i) { await press(x, y); await sleep(300); }
     // A hand that keeps drifting: the page aimed at where it was, so 20 px in the menu are no proof that it came by itself.
     for (let step = 4; step <= 20; step += 4) { await move(x + step, y); await sleep(16); }
-    await click(blind.session, x + 20, y); await sleep(500);
-    check(`a menu aimed at a cursor in the page's own frame refuses its clicks, at rest and after a 20 px drift (${delay} ms)`, card.left < x && card.right > x && card.top < y && card.bottom > y && await spent() === 0 && (await values(blind.session)).p === '', `${await spent()} credentials`);
-    await move(card.right + 40, y); await sleep(50); await move(x, y); await click(blind.session, x, y);
+    await press(x + 20, y); await sleep(500);
+    check(`a menu aimed at a ${pointer} in the page's own frame refuses its clicks, at rest and after a 20 px drift (${delay} ms)`, card.left < x && card.right > x && card.top < y && card.bottom > y && await spent() === 0 && (await values(blind.session)).p === '', `${await spent()} credentials`);
+    await move(card.right + 40, y); await sleep(50); await move(x, y); await press(x, y);
     await waitFor(async () => (await values(blind.session)).p === 'mock-password', 'fill once the cursor has left the menu and come back');
     await send('Target.closeTarget', { targetId: blind.targetId });
   }
