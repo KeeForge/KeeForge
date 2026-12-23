@@ -171,7 +171,6 @@ enum CloudSyncCoordinator {
                 revisionIdentifiesContent: provider.revisionIdentifiesContent(remoteMetadata.rev)
             )
 
-            // Only download metadata can identify the bytes read during transfer.
             var syncedMetadata: CloudFileMetadata? = remoteMetadata
             var downloadedData: Data?
             if needsDownload {
@@ -198,7 +197,7 @@ enum CloudSyncCoordinator {
                     throw error
                 }
                 await cacheDownloadLock.release(cacheKey, publishedCacheID: copy.cacheID)
-                syncedMetadata = copy.metadata
+                syncedMetadata = copy.metadata ?? revisionReadBeforeDownload(remoteMetadata, provider: provider)
                 downloadedData = copy.data
             }
 
@@ -278,6 +277,15 @@ enum CloudSyncCoordinator {
 
         let data = try CoordinatedFileReader.readData(from: cacheURL)
         return CloudSyncResolution(reference: updatedReference, localURL: cacheURL, data: data, status: status)
+    }
+
+    /// Stands in for a transfer that reports nothing (OneDrive). A write in between only makes this revision older
+    /// than the bytes, so the next open downloads again. Content can return to an earlier hash, so the hash is dropped.
+    private static func revisionReadBeforeDownload(
+        _ probe: CloudFileMetadata, provider: CloudProvider
+    ) -> CloudFileMetadata? {
+        guard provider.revisionIdentifiesContent(probe.rev) else { return nil }
+        return CloudFileMetadata(modifiedDate: probe.modifiedDate, contentHash: nil, size: probe.size, rev: probe.rev)
     }
 
     /// What a sync-down published: the bytes it installed, the metadata

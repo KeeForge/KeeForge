@@ -61,31 +61,84 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         )
     }
 
-    func testSyncDoesNotBindProbeMetadataToAnUnidentifiedDownload() async throws {
-        let reference = makeCloudReference(
-            remoteContentHash: "old-hash",
-            remoteModifiedAt: Date(timeIntervalSince1970: 100)
-        )
+    func testSyncKeepsOnlyTheRevisionReadBeforeATransferThatReportsNothing() async throws {
         let provider = MockCloudProvider()
-        provider.metadataResult = .success(
-            CloudFileMetadata(
-                modifiedDate: Date(timeIntervalSince1970: 200),
-                contentHash: "new-hash",
-                size: 128,
-                rev: "rev-B"
-            )
-        )
+        provider.metadataResult = .success(remoteMetadata(rev: "rev-B", hash: "hash-B"))
         provider.downloadedMetadata = nil
         provider.downloadedData = Data("fresh-cloud-copy".utf8)
 
-        let resolution = try await CloudSyncCoordinator.syncIfNeededForOpen(
-            reference: reference,
-            providerResolver: { _ in provider }
-        )
+        let first = try await sync(makeCloudReference(remoteContentHash: "old-hash", remoteModifiedAt: nil), provider)
+        XCTAssertEqual(first.status, .downloaded)
+        XCTAssertEqual(first.reference.cloudSyncMetadata?.remoteRev, "rev-B")
+        XCTAssertNil(first.reference.cloudSyncMetadata?.remoteContentHash)
+
+        let second = try await sync(first.reference, provider)
+        XCTAssertEqual(second.status, .current, "An unchanged file must not be transferred again.")
+        XCTAssertEqual(provider.downloadCallCount, 1)
+    }
+
+    func testSyncDownloadsAgainAfterAWriteDuringATransferThatReportsNothing() async throws {
+        let provider = MockCloudProvider()
+        provider.metadataResult = .success(remoteMetadata(rev: "rev-B", hash: "hash-B"))
+        provider.downloadedMetadata = nil
+        provider.downloadedData = Data("bytes of rev-C".utf8)
+        // The other client puts rev-B's content back afterwards, so the hash repeats but the revision does not.
+        provider.duringDownload = { provider.metadataResult = .success(self.remoteMetadata(rev: "rev-D", hash: "hash-B")) }
+
+        let first = try await sync(makeCloudReference(remoteContentHash: nil, remoteModifiedAt: nil), provider)
+        XCTAssertEqual(first.data, Data("bytes of rev-C".utf8))
+        provider.downloadedData = Data("bytes of rev-B".utf8)
+        let second = try await sync(first.reference, provider)
+
+        XCTAssertEqual(second.status, .downloaded)
+        XCTAssertEqual(second.data, Data("bytes of rev-B".utf8))
+    }
+
+    func testSyncClearsValidatorsWhenNeitherTheTransferNorTheRevisionIdentifiesTheBytes() async throws {
+        let provider = MockCloudProvider()
+        provider.revisionIsContentIdentity = false
+        provider.metadataResult = .success(remoteMetadata(rev: #"W/"weak""#, hash: "hash-B"))
+        provider.downloadedMetadata = nil
+
+        let resolution = try await sync(makeCloudReference(remoteContentHash: "old-hash", remoteModifiedAt: nil), provider)
 
         XCTAssertNil(resolution.reference.cloudSyncMetadata?.remoteRev)
         XCTAssertNil(resolution.reference.cloudSyncMetadata?.remoteContentHash)
-        XCTAssertEqual(resolution.data, Data("fresh-cloud-copy".utf8))
+    }
+
+    /// A save based on bytes newer than the kept revision compares bytes, and never overwrites a later edit.
+    func testSaveAfterAWriteDuringTheDownloadComparesBytes() async throws {
+        for editedAgain in [false, true] {
+            DatabaseListStore.clearAll()
+            let context = try makeDeliveryContext(hash: nil, revision: "rev-before-transfer")
+            let transport = CloudJournalTransport(remote: editedAgain ? Data("a later edit".utf8) : nil, revision: "rev-after-transfer")
+            var environment = context.environment(transport: transport)
+            environment.revisionIdentifiesContent = { _, revision in revision != nil }
+
+            let result = try await CloudDatabaseSaver.deliver(context.stored, reference: context.reference, environment: environment)
+
+            XCTAssertEqual(transport.effects.downloads, 1)
+            if editedAgain {
+                guard case .conflict? = result else { return XCTFail("Expected a conflict") }
+                XCTAssertTrue(transport.effects.uploads.isEmpty)
+            } else {
+                guard case .saved? = result else { return XCTFail("Expected a save") }
+                XCTAssertEqual(transport.effects.uploads, [.init(bytes: context.payload, revision: "rev-after-transfer")])
+            }
+        }
+    }
+
+    private func remoteMetadata(rev: String, hash: String) -> CloudFileMetadata {
+        CloudFileMetadata(modifiedDate: Date(timeIntervalSince1970: 200), contentHash: hash, size: 16, rev: rev)
+    }
+
+    /// Stores what the sync learned, as the app does; the next sync reads the stored reference, not the one passed in.
+    private func sync(_ reference: DatabaseReference, _ provider: MockCloudProvider) async throws -> CloudSyncResolution {
+        let resolution = try await CloudSyncCoordinator.syncIfNeededForOpen(
+            reference: reference, providerResolver: { _ in provider }
+        )
+        DatabaseListStore.testUpsert(resolution.reference)
+        return resolution
     }
 
     func testSyncDownloadsWhenMatchingRevisionDoesNotIdentifyContent() async throws {

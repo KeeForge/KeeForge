@@ -20,7 +20,7 @@
 
 - `createFile` is create-only on every provider and must never replace an existing file; database creation and conflict copies depend on it. It must not filter by extension either: a conflict copy keeps the database's own extension.
 - `listFiles` filters through `CloudFile.isListed`. Dropbox's server-side search filter must be dropped when `includesAllFiles` is set. FTP never lists its own scratch files (`isScratchName`): one opened as a database could later be swept.
-- `download` returns the metadata of the bytes it wrote, or nil when the transport cannot say. After a download, record only the metadata returned by the transfer. If it cannot identify the bytes, clear the recorded validators. Skipping a download requires a matching content digest or a matching content-identifying revision.
+- `download` returns the metadata of the bytes it wrote, or nil when the transport cannot say. Record what the transfer returned. When it returned nil, record only the revision read before the transfer, and only if the provider says revisions identify content: a write in between leaves it older than the bytes, so the next open downloads again and a save compares bytes first. Never record that probe’s hash, since content can return to an earlier hash, nor anything read after the transfer. Skipping a download requires a matching content digest or a matching content-identifying revision.
 - Upload and create receipts carry validators tied to the written bytes. A probe of the current head cannot fill in fields omitted by a write response. Journal confirmation clears any omitted validator. If the remaining validators cannot establish the remote baseline, the next upload verifies the remote bytes.
 
 ### Conflict verification
