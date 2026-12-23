@@ -56,6 +56,12 @@ extension PasskeyCredential {
         legacyCredentialIDKey, legacyUsernameKey,
     ]
 
+    /// Whether the entry stores any passkey data, including an incomplete
+    /// passkey `init(customFields:privateKey:)` cannot read.
+    static func hasStoredData(in entry: KPEntry) -> Bool {
+        entry.passkeyPrivateKey != nil || !allFieldKeys.isDisjoint(with: entry.customFields.keys)
+    }
+
     /// Attempt to parse a passkey credential from an entry's custom fields
     /// plus the session-key-sealed private key that the parser diverted out of
     /// `customFields` (`KPEntry.passkeyPrivateKey`). Returns nil if any
