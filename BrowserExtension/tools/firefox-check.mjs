@@ -130,7 +130,7 @@ try {
     check(`an arrow key then moves focus into the menu, which stays (${shape})`, (await menuFrames()).length === 1 && await ours(rested.left + 20, rested.bottom + 9) && await evaluate(context, `document.activeElement === document.documentElement.lastElementChild`));
   }
   // This check has no native host: a menu given canned logins, and every message it then sends.
-  const stub = frame => evaluate(frame.context, `window.sent = []; chrome.runtime.sendMessage = async m => { sent.push(m.action); return m.action === 'state' ? { ok: true, origin: 'https://example.com', kind: 'login', locked: 0, entries: [{ entry: 'e', db: 'd', title: 'Example', username: 'demo', exact: true, hasTotp: false }] } : { ok: true }; }; 0`);
+  const stub = frame => evaluate(frame.context, `window.sent = []; const real = chrome.runtime.sendMessage.bind(chrome.runtime); chrome.runtime.sendMessage = async m => { if (m.action === 'pointer') return real(m); sent.push(m.action); return m.action === 'state' ? { ok: true, origin: 'https://example.com', kind: 'login', locked: 0, entries: [{ entry: 'e', db: 'd', title: 'Example', username: 'demo', exact: true, hasTotp: false }] } : { ok: true }; }; 0`);
   const fills = frame => evaluate(frame.context, `sent.filter(action => action === 'fill').length`);
   const typeKeys = (...values) => command('input.performActions', { context, actions: [{ type: 'key', id: 'keys', actions: values.flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'pause', duration: 50 }]) }] });
   const TAB = '\uE004', ENTER = '\uE007', DOWN = '\uE015';
@@ -145,6 +145,16 @@ try {
   check('an arrow key picks the first login, and Enter fills it', await fills(steered) === 1);
   const mouse = (...actions) => command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
   const to = (x, y) => ({ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }), wait = duration => ({ type: 'pause', duration }), down = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
+  for (const pointerType of ['touch', 'mouse']) {
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
+    await sleep(1000);
+    const r = await rectOf('#u'), tap = (x, y) => command('input.performActions', { context, actions: [{ type: 'pointer', id: pointerType + '2', parameters: { pointerType }, actions: [to(x, y), ...down] }] });
+    await tap(r.right - 14, r.top + r.height / 2);
+    const [tapped] = await waitFor(async () => { const frames = await menuFrames(); return frames.length && frames; }, 'menu');
+    await sleep(300); await stub(tapped); await sleep(1600);
+    await tap(r.left + 150, r.bottom + 6 + 75); await sleep(300);
+    check(pointerType === 'touch' ? 'taps open the menu and fill' : 'a cursor that jumps from the key onto a login fills', await fills(tapped) === 1, `${await fills(tapped)} fills`);
+  }
   for (const kind of ['dialog', 'popover', 'root']) {
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-shifted.html#${kind}`, wait: 'complete' });

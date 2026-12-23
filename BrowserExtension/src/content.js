@@ -336,9 +336,18 @@ function placeByField() {
 function place(card) {
   const { field, frame } = menu;
   Object.assign(frame.style, { left: card.left + 'px', top: card.top + 'px' });
+  const { pointer } = waiting;
   menu.placed = true; waiting = null; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
   // A transform on <html> or on a dialog carries the frame away from the card the rules above were applied to.
-  if (moved(menu.frameBox, card)) close();
+  if (moved(menu.frameBox, card)) { close(); return; }
+  tellPointer(pointer?.mouse && !covers(card, pointer) ? 'outside' : 'travel');
+}
+// Tells the menu whether the mouse is known to have been outside it since it was placed: it can then only have come in by moving.
+// A parent page can move this frame under a still cursor, so only the top page's menu is told so.
+function tellPointer(pointer) {
+  if (globalThis.top !== globalThis.window) pointer = 'travel';
+  if (menu.pointer === pointer) return;
+  menu.pointer = pointer; message({ type: 'menuPointer', token: menu.token, pointer }).catch(() => {});
 }
 async function open(event, field) {
   if (!event.isTrusted || stopped) return;
@@ -351,7 +360,7 @@ async function open(event, field) {
   // The field's box from when its key was last drawn: the page's own listeners for this click may already have moved it.
   const click = keyboard ? null : { x: event.clientX, y: event.clientY, box: buttons.get(field)?.fieldBox ?? box(field) }, opening = fieldCard(field, click);
   field.focus({ preventScroll: true }); globalThis.__keeforgeInlineField = field;
-  await show(field, { keyboard, click, opening });
+  await show(field, { keyboard, click, pointer: event.pointerType === 'mouse' ? { ...click, mouse: true } : null, opening });
 }
 // From the browser's context menu: the field may be one discovery rejected; without a usable one the menu says why.
 async function openForced(kind) {
@@ -365,8 +374,8 @@ async function openForced(kind) {
   activate();
   await show(usable ? field : null, { forced: kind, usable, point, click: point, opening });
 }
-async function show(field, { keyboard = false, click, opening, forced, usable, point }) {
-  const current = generation, wait = waiting = {};
+async function show(field, { keyboard = false, click, pointer = null, opening, forced, usable, point }) {
+  const current = generation, wait = waiting = { pointer };
   const look = () => { if (waiting !== wait || menu || stopped) return; rested(field); requestAnimationFrame(look); };
   if (field && !keyboard) look();
   try {
@@ -538,7 +547,11 @@ on('focusin', event => {
   if (target instanceof HTMLInputElement) { activate(); if (!buttons.has(target)) lastScan = -Infinity; }
   nudge();
 });
-on('pointermove', event => { if (waiting && event.isTrusted) waiting.pointer = { x: event.clientX, y: event.clientY }; });
+on('pointermove', event => {
+  if (!event.isTrusted) return;
+  const pointer = { x: event.clientX, y: event.clientY, mouse: event.pointerType === 'mouse' };
+  if (waiting) waiting.pointer = pointer; else if (menu && pointer.mouse && event.target !== host && !covers(menu.frameBox, pointer)) tellPointer('outside');
+});
 on('scroll', nudge); on('resize', nudge);
 on('transitionrun', event => { if (relevant(event.target)) nudge(); });
 on('animationstart', event => { if (relevant(event.target)) nudge(); });

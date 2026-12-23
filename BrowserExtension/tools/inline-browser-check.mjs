@@ -405,6 +405,19 @@ try {
     check(`a field moved ${by} px during the wait, with the card then over a cursor that also moved, ${kept ? 'keeps its' : 'gets no'} menu`, !!card === kept && (!card || card.top > 0), card ? 'shown' : 'closed');
     await send('Target.closeTarget', { targetId: aimed.targetId });
   }
+  // Touch, and a tool that sets the cursor on a login without moving it there.
+  const tapped = await tab(`${secure}/inline-spy.html`);
+  const tap = (x, y) => send('Input.synthesizeTapGesture', { x, y, gestureSourceType: 'touch' }, tapped.session);
+  const tapKey = await buttonFor(tapped.session, '#u'); await tap((tapKey.left + tapKey.right) / 2, (tapKey.top + tapKey.bottom) / 2);
+  menu = await attach((await waitFor(async () => (await menus())[0], 'menu from a tap')).targetId);
+  const firstLogin = async page => { await waitFor(async () => (await text(menu)).includes('Example'), 'rows'); await sleep(settle); const [card] = await ui(page.session, 'IFRAME'), r = await rect(menu, '.login'); return [card.left + (r.left + r.right) / 2, card.top + (r.top + r.bottom) / 2]; };
+  await tap(...await firstLogin(tapped)); await waitFor(async () => (await values(tapped.session)).p === 'mock-password', 'fill from a tap');
+  check('taps open the menu and fill', true);
+  await evaluate(tapped.session, `document.getElementById('f').reset()`);
+  menu = await openMenu(tapped, '#u'); await click(tapped.session, ...await firstLogin(tapped));
+  await waitFor(async () => (await values(tapped.session)).p === 'mock-password', 'fill from a cursor that jumped');
+  check('a cursor that jumps from the key onto a login fills', true);
+  await send('Target.closeTarget', { targetId: tapped.targetId });
   // The page transforms <html>, and with it the card, but keeps the field where it was.
   for (const delay of [-1, 0, 60, 300]) {
     const shifted = await tab(`${secure}/inline-aim.html#root,${delay}`), before = (await requests('credential')).length;

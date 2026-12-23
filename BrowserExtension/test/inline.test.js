@@ -137,7 +137,7 @@ test('the in-field key glyph is the path of images/key.svg', async () => {
 
 // A minimal DOM for running src/content.js in a vm context.
 function contentPage({ origin = 'https://example.com', readyState = 'complete', withInput = true } = {}) {
-  const callbacks = [], events = {}, requests = [], created = [], observers = [];
+  const callbacks = [], events = {}, requests = [], told = [], created = [], observers = [];
   let now = 1000;
   class Node {
     constructor(tag) { this.tag = tag; this.style = { cssText: '' }; this.listeners = {}; this.children = []; this.isConnected = true; this.dataset = {}; this.attributes = {}; }
@@ -175,11 +175,11 @@ function contentPage({ origin = 'https://example.com', readyState = 'complete', 
     performance: { now: () => now }, MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe(target, options) { this.options = options; } disconnect() { this.off = true; } },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => assert.fail('no interval'), requestAnimationFrame: callback => callbacks.push(callback),
     addEventListener: (type, fn, capture) => { assert.equal(capture, true, type); (events[type] ??= []).push(fn); },
-    chrome: { i18n: { getMessage: key => key }, runtime: { id: 'self', getURL: path => 'chrome-extension://self/' + path, onMessage: { addListener: fn => { runtimeListener = fn; } }, sendMessage: async request => { requests.push(request); return { token: 'menu-token' }; } } } };
+    chrome: { i18n: { getMessage: key => key }, runtime: { id: 'self', getURL: path => 'chrome-extension://self/' + path, onMessage: { addListener: fn => { runtimeListener = fn; } }, sendMessage: async request => { if (request.type === 'menuPointer') { assert.equal(request.token, 'menu-token'); told.push(request.pointer); return { ok: true }; } requests.push(request); return { token: 'menu-token' }; } } } };
   const fire = (type, event = {}) => { for (const fn of events[type] || []) fn(event); };
   // Runs one frame: callbacks queued meanwhile (the open menu's watcher) wait for the next.
   const frames = (count = 1) => { while (count-- > 0) { now += 16; for (const callback of callbacks.splice(0)) callback(); } };
-  return { context, document, input, html, events, fire, frames, requests, created, observers, styles, runtime: (message, sender = { id: 'self' }) => runtimeListener(message, sender), Node };
+  return { context, document, input, html, events, fire, frames, requests, told, created, observers, styles, runtime: (message, sender = { id: 'self' }) => runtimeListener(message, sender), Node };
 }
 const contentSource = () => readFile(new URL('../src/content.js', import.meta.url), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -243,6 +243,17 @@ async function openContentMenu({ placed = true, prepare, click = {} } = {}) {
   if (placed) { frame.dispatch('load'); page.frames(8); }
   return { page, host, button, frame };
 }
+test('only the frame that opened a menu says where the cursor was, and the menu can ask', async () => {
+  const s = setup(), { token } = await s.open();
+  s.b.listen(); const listener = [...s.api.runtime.onMessage.listeners][0];
+  const tell = (fields, sender = s.sender) => new Promise(resolve => listener({ type: 'menuPointer', token, pointer: 'outside', ...fields }, sender, resolve));
+  assert.deepEqual(await s.call(token, 'pointer'), { ok: true, pointer: undefined });
+  for (const [fields, sender] of [[{ token: 'wrong' }], [{ pointer: 'anything' }], [{}, { ...s.sender, frameId: 4 }], [{}, { ...s.sender, documentId: 'other' }]]) assert.equal((await tell(fields, sender)).ok, false);
+  assert.deepEqual(await s.call(token, 'pointer'), { ok: true, pointer: undefined });
+  assert.deepEqual(await tell({}), { ok: true });
+  assert.deepEqual(await s.call(token, 'pointer'), { ok: true, pointer: 'outside' });
+  assert.deepEqual(s.requests, [], 'nothing reaches the app');
+});
 test('content buttons reject synthetic clicks, use their own colour, and disclose only a token', async () => {
   const page = contentPage();
   vm.runInNewContext(await contentSource(), page.context); page.frames();
@@ -360,6 +371,22 @@ test('a host that a transformed ancestor displaces moves to the top layer, which
   host.rect = { left: 40, top: 30, width: 0, height: 0 }; page.fire('scroll'); page.frames(2);
   assert.equal(shown, 1); assert.equal(host.popover, 'manual'); assert.equal(frame.isConnected, false);
   assert.deepEqual(JSON.parse(JSON.stringify(page.requests.at(-1))), { type: 'closeInlineMenu', token: 'menu-token' });
+});
+test('the content script tells the background where the cursor was when it placed the menu', async () => {
+  const opening = { click: { detail: 1, clientX: 236, clientY: 50, pointerType: 'mouse' } };
+  const told = page => page.told;
+  const move = (page, clientX, clientY, target = page.input) => page.fire('pointermove', { isTrusted: true, clientX, clientY, target, pointerType: 'mouse' });
+  const resting = await openContentMenu(opening); assert.deepEqual(told(resting.page), ['outside'], 'resting on the key');
+  const heading = await openContentMenu({ ...opening, placed: false });
+  // The card starts at 10, 76 and is 320 by 264.
+  move(heading.page, 100, 200); heading.frame.dispatch('load'); heading.page.frames(8);
+  assert.deepEqual(told(heading.page), ['travel'], 'already where the card appears');
+  move(heading.page, 100, 200, heading.host); move(heading.page, 100, 80); assert.deepEqual(told(heading.page), ['travel']);
+  move(heading.page, 500, 200); move(heading.page, 510, 200); assert.deepEqual(told(heading.page), ['travel', 'outside'], 'then seen outside it');
+  const tapped = await openContentMenu({ click: { ...opening.click, pointerType: 'touch' } }); assert.deepEqual(told(tapped.page), ['travel'], 'a tap says nothing of the mouse');
+  const keyed = await openContentMenu({ click: { detail: 0 } }); assert.deepEqual(told(keyed.page), ['travel'], 'opened from the keyboard');
+  const framed = await openContentMenu({ ...opening, prepare: page => { page.context.top = {}; page.context.window = page.context; } });
+  move(framed.page, 500, 200); assert.deepEqual(told(framed.page), ['travel'], 'the parent page can move this frame');
 });
 test('a frame drawn anywhere but on its intended card closes at once', async () => {
   for (const [dx, dy, connected] of [[0, 0, true], [0.5, -0.5, true], [160, -90, false], [0, 2, false]]) {
@@ -542,7 +569,7 @@ class MenuNode {
   all() { return this.children.flatMap(node => [node, ...node.all()]); }
   querySelectorAll(selector) { return this.all().filter(node => node.className.split(' ').includes(selector.slice(1))); }
 }
-async function menuPage({ supported = true, top = false, focused = false, stateReply } = {}) {
+async function menuPage({ supported = true, top = false, focused = false, stateReply, pointer } = {}) {
   const source = (await readFile(new URL('../src/inline.js', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
   const rows = await import('../src/rows.js'), { groupsFor } = await import('../src/popup-state.js');
   const nodes = Object.fromEntries(['#status', '#content', '#site', '#viewport', '#state', '#state-icon', '#secure', '#footer'].map(id => [id, new MenuNode()]));
@@ -561,7 +588,7 @@ async function menuPage({ supported = true, top = false, focused = false, stateR
     location: { hash: '#token' }, window, parent: { postMessage: (...args) => state.posted.push(args) }, URL, crypto,
     document, performance: { now: () => state.now }, IntersectionObserverEntry: Entry,
     IntersectionObserver: class { constructor(fn, options) { if (options) state.callback = fn; } observe() {} disconnect() {} }, setInterval() {},
-    chrome: { runtime: { sendMessage: async request => { state.requests.push(request); return request.action === 'state' ? stateReply ?? { ok: true, origin: 'https://example.com', entries: [{ entry: 'e', db: 'd', title: 'title', username: 'user', exact: true, hasTotp: false }], locked: 0 } : { ok: true }; } } }
+    chrome: { runtime: { sendMessage: async request => { state.requests.push(request); if (request.action === 'pointer') return { ok: true, pointer }; return request.action === 'state' ? stateReply ?? { ok: true, origin: 'https://example.com', entries: [{ entry: 'e', db: 'd', title: 'title', username: 'user', exact: true, hasTotp: false }], locked: 0 } : { ok: true }; } } }
   };
   vm.runInNewContext(source, context);
   const visible = (fields = {}) => state.callback([{ isIntersecting: true, boundingClientRect: { width: 300, height: 160 }, intersectionRect: { width: 300, height: 160 }, isVisible: true, ...fields }]);
@@ -645,20 +672,42 @@ test('one trusted click on a row fills in both browsers, after the same visibili
   early.visible(); await settle(); early.state.now = 100;
   await early.login().listeners.click(KEYED); assert.equal(early.fills(), 0);
 });
-test('a pointer already inside when the menu becomes visible must move 8 px in it before a click counts', async t => {
-  const m = await menuPage(); t.after(m.restore);
-  const move = (clientX, clientY, isTrusted = true) => m.state.listeners.pointermove({ isTrusted, clientX, clientY });
-  const click = (pointerType = 'mouse') => m.login().listeners.click({ isTrusted: true, detail: 1, pointerType });
+test('a mouse clicks once the content script vouches for it, or after 8 px in the menu', async t => {
+  const m = await menuPage({ pointer: 'travel' }); t.after(m.restore);
+  const move = (clientX, clientY, isTrusted = true) => m.state.listeners.pointermove({ isTrusted, clientX, clientY, pointerType: 'mouse' });
+  const click = async (pointerType = 'mouse') => { m.login().listeners.click({ isTrusted: true, detail: 1, pointerType }); await settle(); };
   move(10, 10); m.visible(); await settle(); m.state.now = 1000;
   await click(); assert.equal(m.fills(), 0, 'no move seen');
-  m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90 }); move(100, 90); await click(); assert.equal(m.fills(), 0, 'the browser\'s own move under a still cursor');
-  move(107, 90); await click(); move(100, 83); await click(); move(300, 90, false); await click(); await click('pen'); assert.equal(m.fills(), 0, 'less than 8 px');
+  m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90, pointerType: 'mouse' }); move(100, 90);
+  await click(); assert.equal(m.fills(), 0, 'a still cursor');
+  move(107, 90); await click(); move(100, 83); await click(); move(300, 90, false); await click(); assert.equal(m.fills(), 0, 'less than 8 px');
   await click(undefined); assert.equal(m.fills(), 0);
-  move(108, 90); await click(); assert.equal(m.fills(), 1); await settle();
+  move(108, 90); await click(); assert.equal(m.fills(), 1);
   // Hidden and shown again: the pointer may be anywhere, so it starts over.
   m.visible({ isVisible: false }); m.visible(); await settle(); m.state.now = 2000;
   await click(); move(100, 90); await click(); assert.equal(m.fills(), 1);
   await m.login().listeners.click(KEYED); assert.equal(m.fills(), 2, 'keyboard and assistive technology need no pointer');
+  for (const [pointer, expected] of [['outside', 1], [undefined, 0]]) {
+    const other = await menuPage({ pointer }); t.after(other.restore);
+    other.visible(); await settle(); other.state.now = 1000;
+    other.state.listeners.pointermove({ isTrusted: true, clientX: 100, clientY: 90, pointerType: 'mouse' });
+    if (!pointer) other.state.listeners.pointermove({ isTrusted: true, clientX: 150, clientY: 90, pointerType: 'mouse' });
+    other.login().listeners.click({ isTrusted: true, detail: 1, pointerType: 'mouse' }); await settle();
+    assert.equal(other.fills(), expected, `vouched: ${pointer}`);
+  }
+});
+test('a touch or pen contact counts if it began in the settled menu', async t => {
+  for (const pointerType of ['touch', 'pen']) {
+    const m = await menuPage(); t.after(m.restore);
+    const press = () => m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90, pointerType });
+    const click = async () => { m.login().listeners.click({ isTrusted: true, detail: 1, pointerType }); await settle(); };
+    m.visible(); await settle(); m.state.now = 100; press(); m.state.now = 1000;
+    await click(); assert.equal(m.fills(), 0, 'pressed before the menu had settled');
+    press(); m.visible({ isVisible: false }); m.visible(); m.state.now = 2000;
+    await click(); assert.equal(m.fills(), 0, 'covered meanwhile');
+    press(); await click(); assert.equal(m.fills(), 1, pointerType);
+    await click(); assert.equal(m.fills(), 1, 'one contact, one click');
+  }
 });
 // Right-click fills: the browser's menu click is the only way to get a forced kind accepted.
 function forcedSetup(kind, usable = true) {
