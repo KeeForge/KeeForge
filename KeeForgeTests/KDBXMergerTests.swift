@@ -124,6 +124,173 @@ final class KDBXMergerTests: XCTestCase {
         XCTAssertEqual(merged.summary.historyItemsAdded, 1)
     }
 
+    // MARK: - Added passkeys
+
+    /// `base` edited at `offset`, as AutoFill does: only a passkey more, and `base` in the history.
+    private func addingPasskey(to base: KPEntry, at offset: TimeInterval) throws -> KPEntry {
+        var entry = base
+        entry.customFields[PasskeyCredential.credentialIDKey] = "credential"
+        entry.customFields[PasskeyCredential.relyingPartyKey] = "example.com"
+        entry.customFields[PasskeyCredential.usernameKey] = "user"
+        entry.customFields[PasskeyCredential.userHandleKey] = "handle"
+        entry.customFieldOrder += [PasskeyCredential.credentialIDKey, PasskeyCredential.relyingPartyKey]
+        entry.protectedStringKeys.insert(PasskeyCredential.credentialIDKey)
+        entry.passkeyPrivateKey = try EncryptedValue.encrypt("PEM", using: sessionKey)
+        entry.lastModificationTime = time(offset)
+        entry.history = [base.cloneForHistory()]
+        return entry
+    }
+
+    private func changingPassword(of base: KPEntry, at offset: TimeInterval) throws -> KPEntry {
+        var entry = base
+        entry.password = try EncryptedValue.encrypt("changed", using: sessionKey)
+        entry.notes = "changed"
+        entry.lastModificationTime = time(offset)
+        entry.history = [base.cloneForHistory()]
+        return entry
+    }
+
+    func test_merge_passkeyAddedToAStaleCopyKeepsTheOtherSidesEdit() throws {
+        var base = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        base.customFields = ["PIN": "1234"]
+        base.customFieldOrder = ["PIN"]
+        // Whichever was saved last, and whichever side is local.
+        for (editedAt, passkeyAt) in [(20.0, 30.0), (30.0, 20.0)] {
+            let edited = try changingPassword(of: base, at: editedAt)
+            let withPasskey = try addingPasskey(to: base, at: passkeyAt)
+            for (localEntry, remoteEntry) in [(edited, withPasskey), (withPasskey, edited)] {
+                let remote = try makeSide(work: [remoteEntry])
+                let merged = try mergedResult(local: makeSide(work: [localEntry]), remote: remote)
+
+                let alpha = try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup))
+                XCTAssertEqual(try alpha.password.decrypt(using: sessionKey), "changed")
+                XCTAssertEqual(alpha.notes, "changed")
+                XCTAssertEqual(alpha.customFields["PIN"], "1234")
+                XCTAssertEqual(try alpha.passkeyCredential?.privateKeyPEM(using: sessionKey), "PEM")
+                XCTAssertTrue(alpha.protectedStringKeys.contains(PasskeyCredential.credentialIDKey))
+                XCTAssertEqual(alpha.lastModificationTime, time(31))
+                XCTAssertEqual(alpha.history.map(\.lastModificationTime), [time(10), time(20), time(30)])
+                XCTAssertEqual(merged.summary.entriesUpdated, 1)
+
+                // Neither side brings its older version back, and a device holding one takes the result.
+                let result = KDBXMerger.Side(rootGroup: merged.rootGroup, meta: merged.meta)
+                for stale in [localEntry, remoteEntry] {
+                    let again = try mergedResult(local: result, remote: makeSide(work: [stale]))
+                    XCTAssertFalse(again.summary.hasChanges)
+                    let adopted = try mergedResult(local: makeSide(work: [stale]), remote: result)
+                    let entry = try XCTUnwrap(findEntry(alphaID, in: adopted.rootGroup))
+                    XCTAssertEqual(try entry.password.decrypt(using: sessionKey), "changed")
+                    XCTAssertTrue(entry.hasPasskey)
+                    XCTAssertEqual(entry.lastModificationTime, time(31))
+                }
+            }
+        }
+    }
+
+    func test_merge_passkeyAddedToAnUnchangedEntryIsAnOrdinaryUpdate() throws {
+        let base = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        let merged = try mergedResult(
+            local: makeSide(work: [base]), remote: makeSide(work: [addingPasskey(to: base, at: 20)]))
+
+        let alpha = try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup))
+        XCTAssertTrue(alpha.hasPasskey)
+        XCTAssertEqual(alpha.lastModificationTime, time(20))
+        XCTAssertEqual(alpha.history.map(\.lastModificationTime), [time(10)])
+    }
+
+    func test_merge_passkeyTheOtherSideRemovedStaysRemoved() throws {
+        let base = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        let withPasskey = try addingPasskey(to: base, at: 20)
+        var removed = PasskeyCredential.removingStoredData(from: withPasskey)
+        removed.lastModificationTime = time(30)
+        removed.history = withPasskey.history + [withPasskey.cloneForHistory()]
+
+        for (localEntry, remoteEntry) in [(removed, withPasskey), (withPasskey, removed)] {
+            let merged = try mergedResult(local: makeSide(work: [localEntry]), remote: makeSide(work: [remoteEntry]))
+            XCTAssertFalse(try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup)).hasPasskey)
+        }
+    }
+
+    /// The side without the passkey is only behind: its old password must not come back.
+    func test_merge_passkeyAddedAfterAnEditDoesNotRevertThatEdit() throws {
+        let base = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        let edited = try changingPassword(of: base, at: 20)
+        var withPasskey = try addingPasskey(to: edited, at: 30)
+        withPasskey.history = edited.history + [edited.cloneForHistory()]
+
+        for (localEntry, remoteEntry) in [(base, withPasskey), (withPasskey, base)] {
+            let merged = try mergedResult(local: makeSide(work: [localEntry]), remote: makeSide(work: [remoteEntry]))
+            let alpha = try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup))
+            XCTAssertEqual(try alpha.password.decrypt(using: sessionKey), "changed")
+            XCTAssertTrue(alpha.hasPasskey)
+            XCTAssertEqual(alpha.lastModificationTime, time(30))
+        }
+    }
+
+    /// The password went back to an earlier value before the passkey was added.
+    func test_merge_passkeyAddedAfterAnEditWasUndoneDoesNotRestoreThatEdit() throws {
+        let base = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        let edited = try changingPassword(of: base, at: 20)
+        var undone = base
+        undone.lastModificationTime = time(30)
+        undone.history = edited.history + [edited.cloneForHistory()]
+        var withPasskey = try addingPasskey(to: undone, at: 40)
+        withPasskey.history = undone.history + [undone.cloneForHistory()]
+
+        let merged = try mergedResult(local: makeSide(work: [edited]), remote: makeSide(work: [withPasskey]))
+
+        let alpha = try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup))
+        XCTAssertEqual(try alpha.password.decrypt(using: sessionKey), "password")
+        XCTAssertTrue(alpha.hasPasskey)
+    }
+
+    func test_merge_passkeyAddedAgainAfterAnEarlierOneWasRemovedKeepsTheOtherSidesEdit() throws {
+        let first = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        let old = try addingPasskey(to: first, at: 20)
+        var base = PasskeyCredential.removingStoredData(from: old)
+        base.lastModificationTime = time(30)
+        base.history = old.history + [old.cloneForHistory()]
+        var withPasskey = try addingPasskey(to: base, at: 50)
+        withPasskey.history = base.history + [base.cloneForHistory()]
+        var edited = try changingPassword(of: base, at: 40)
+        edited.history = base.history + [base.cloneForHistory()]
+
+        let merged = try mergedResult(local: makeSide(work: [edited]), remote: makeSide(work: [withPasskey]))
+
+        let alpha = try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup))
+        XCTAssertEqual(try alpha.password.decrypt(using: sessionKey), "changed")
+        XCTAssertTrue(alpha.hasPasskey)
+    }
+
+    /// Without history nothing proves what a side changed, so the usual rule stays.
+    func test_merge_passkeyWithoutHistoryWinsAsAWholeEntry() throws {
+        let base = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        var edited = try changingPassword(of: base, at: 20)
+        var withPasskey = try addingPasskey(to: base, at: 30)
+        edited.history = []
+        withPasskey.history = []
+
+        let merged = try mergedResult(local: makeSide(work: [edited]), remote: makeSide(work: [withPasskey]))
+
+        let alpha = try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup))
+        XCTAssertEqual(try alpha.password.decrypt(using: sessionKey), "password")
+        XCTAssertEqual(alpha.lastModificationTime, time(30))
+        XCTAssertEqual(alpha.history.map(\.notes), [edited.notes])
+    }
+
+    func test_merge_passkeySavedTogetherWithAnotherEditWinsAsAWholeEntry() throws {
+        let base = try makeEntry(id: alphaID, title: "Alpha", modified: time(10))
+        var withPasskey = try addingPasskey(to: base, at: 30)
+        withPasskey.title = "Renamed"
+        let merged = try mergedResult(
+            local: makeSide(work: [changingPassword(of: base, at: 20)]), remote: makeSide(work: [withPasskey]))
+
+        let alpha = try XCTUnwrap(findEntry(alphaID, in: merged.rootGroup))
+        XCTAssertEqual(alpha.title, "Renamed")
+        XCTAssertEqual(try alpha.password.decrypt(using: sessionKey), "password")
+        XCTAssertEqual(alpha.lastModificationTime, time(30))
+    }
+
     func test_merge_equalTimestampsWithDifferentContent_keepsLocalAndPushesNothing() throws {
         let local = try makeSide(work: [makeEntry(id: alphaID, title: "Local Alpha", modified: time(20))])
         let remote = try makeSide(work: [makeEntry(id: alphaID, title: "Remote Alpha", modified: time(20))])

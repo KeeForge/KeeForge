@@ -4,6 +4,10 @@
 
 > **Release notice (remove before release):** Google Drive on iPhone and iPad (#329) is merged behind `GOOGLE_DRIVE_ENABLED`, which is off by default. Before enabling it, find out why Drive's revision-history request returns HTTP 500 for files uploaded outside KeeForge (KeeForge refuses those files when you choose them), and reword the missing-history message so a temporary Drive outage doesn't read as permanent. Production OAuth is tracked in #330. When Drive is enabled, add its entry under New Features.
 
+### New Features
+
+- When you create a passkey with AutoFill, you can add it to an entry you already have instead of creating a new one (#432). Choose Add to Existing Entry…: entries for the website come first, and you can search all the others. Only the passkey is added; the entry's other fields stay as they are. Entries that already have a passkey aren't listed.
+
 ### Changes
 
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
@@ -19,6 +23,7 @@
 - The browser extension shows its key button on a first sign-in step whose email or username field is identified only by its label, as on Temu.
 - The browser extension no longer shows its key button on a newsletter email field in a page's footer, or one whose label says it is for a newsletter.
 - The browser extension ignores password fields too thin to see. On a sign-in step with one, it could draw an extra key button and say "No visible, editable fields on this page." after filling the email address.
+- Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.

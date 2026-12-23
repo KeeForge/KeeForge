@@ -1218,6 +1218,8 @@ struct DatabaseDraft: Sendable {
         draft: EntryDraftPayload,
         originalEntry: KPEntry
     ) -> String? {
+        // A stored value KeeForge can't read as a code never reached the draft, so the edit can't mean to clear it.
+        if draft.totpConfig == nil, originalEntry.totpConfig == nil { return originalEntry.otpURL }
         guard let url = originalEntry.otpURL,
               let draftConfig = draft.totpConfig,
               let originalConfig = originalEntry.totpConfig,
