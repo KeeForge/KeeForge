@@ -41,7 +41,7 @@ Three repository rulesets, all with admin bypass. They live in GitHub settings, 
 - `release branches` (`refs/heads/release/**`): the same status checks, no deletion or force-push, required linear history (nothing is merged *into* a release branch), and restricted creation and updates.
 - `tags` (`~ALL`): restricted creation, update, and deletion, so only admins push `rc/*` and `v*`.
 
-`CODEOWNERS` owns CI, the build and developer scripts, `project.yml`, and the instructions coding agents follow (`AGENTS.md` files, `REVIEW.md`, skills). A PR therefore cannot rewrite its own required gate, the Xcode Cloud scripts, or what an agent is told to do without owner approval. This matters because a skipped required job counts as passing.
+`CODEOWNERS` owns CI, the build and developer scripts, `project.yml`, and the repo-wide instructions coding agents follow (the root `AGENTS.md` and `CLAUDE.md`, `REVIEW.md`, skills). A PR therefore cannot rewrite its own required gate, the Xcode Cloud scripts, or the repo-wide agent rules without owner approval. Folder `AGENTS.md` files are left out on purpose: ordinary PRs must update them. This matters because a skipped required job counts as passing.
 
 ## Gotchas
 
