@@ -416,7 +416,9 @@ function createHost() {
   shadow = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   // Colours are theme.css's muted tokens; the menu page draws its own border and background.
-  style.textContent = `button{all:initial;box-sizing:border-box;position:fixed;display:grid;place-items:center;pointer-events:auto;cursor:pointer;border-radius:5px;color:#6b6b70;background:transparent;transition:background-color .12s}
+  // The host may be a popover, and pages style every ::backdrop.
+  style.textContent = `:host::backdrop{display:none!important}
+button{all:initial;box-sizing:border-box;position:fixed;display:grid;place-items:center;pointer-events:auto;cursor:pointer;border-radius:5px;color:#6b6b70;background:transparent;transition:background-color .12s}
 button[data-tone=dark]{color:#a1a1a7}
 button:hover,button[aria-expanded=true]{background:color-mix(in srgb,currentColor 16%,transparent)}
 button:focus-visible{outline:2px solid #3070cc;outline-offset:1px}
@@ -445,6 +447,13 @@ function scan() {
     button.dataset.tone = tone(field);
   }
 }
+// A transformed page, dialog or popover displaces fixed elements inside it, and may clip them. The top layer escapes both.
+function raise() {
+  const { left, top } = host.getBoundingClientRect();
+  if (Math.abs(left) < 0.5 && Math.abs(top) < 0.5) return;
+  close(); host.popover = 'manual';
+  try { host.showPopover(); } catch {}
+}
 function update() {
   scheduled = false;
   if (stopped || !active) return;
@@ -454,6 +463,7 @@ function update() {
   const since = performance.now() - lastScan;
   if (since >= 500 || !host.isConnected) scan();
   else if (!pendingScan) pendingScan = setTimeout(() => { pendingScan = 0; schedule(); }, 500 - since);
+  raise();
   // A frame too small for the menu gets no buttons; the toolbar popup still works there.
   const small = innerWidth < MENU.minWidth + 2 * MENU.margin || innerHeight < MENU.minHeight + 2 * MENU.margin;
   for (const [field, button] of buttons) {

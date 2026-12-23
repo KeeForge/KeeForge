@@ -353,6 +353,14 @@ test('a field moved after the click cannot bring the menu under the cursor', asy
   typed.page.input.rect = rect(10, 120); typed.frame.dispatch('load'); typed.page.frames(12);
   assert.equal(typed.frame.isConnected, true);
 });
+test('a host that a transformed ancestor displaces moves to the top layer, which closes an open menu', async () => {
+  const { page, host, frame } = await openContentMenu();
+  let shown = 0; host.showPopover = () => { shown++; host.rect = null; };
+  page.fire('scroll'); page.frames(2); assert.equal(shown, 0); assert.equal(frame.isConnected, true);
+  host.rect = { left: 40, top: 30, width: 0, height: 0 }; page.fire('scroll'); page.frames(2);
+  assert.equal(shown, 1); assert.equal(host.popover, 'manual'); assert.equal(frame.isConnected, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests.at(-1))), { type: 'closeInlineMenu', token: 'menu-token' });
+});
 test('a frame drawn anywhere but on its intended card closes at once', async () => {
   for (const [dx, dy, connected] of [[0, 0, true], [0.5, -0.5, true], [160, -90, false], [0, 2, false]]) {
     const { frame } = await openContentMenu({ prepare: page => {

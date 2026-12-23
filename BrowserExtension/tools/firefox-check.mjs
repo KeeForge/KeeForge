@@ -145,24 +145,34 @@ try {
   check('an arrow key picks the first login, and Enter fills it', await fills(steered) === 1);
   const mouse = (...actions) => command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
   const to = (x, y) => ({ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }), wait = duration => ({ type: 'pause', duration }), down = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
-  for (const delay of [-1, 0, 60, 300]) {
+  for (const kind of ['dialog', 'popover', 'root']) {
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
-    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#root,${delay}`, wait: 'complete' });
-    await sleep(1500);
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-shifted.html#${kind}`, wait: 'complete' });
+    await sleep(1000);
+    const r = await rectOf('#u'), hosted = (x, y) => evaluate(context, `(() => { const e = document.elementFromPoint(${x}, ${y}); return !!e && getComputedStyle(e).position === 'fixed' && e.childNodes.length === 0 && e.localName === 'div'; })()`);
+    const drawn = await hosted(r.right - 14, r.top + r.height / 2);
+    await mouse(to(r.right - 14, r.top + r.height / 2), ...down); await sleep(1200);
+    check(`translated ${kind}: the key is on its field and the whole card below it`, drawn && (await menuFrames()).length === 1 && await hosted(r.left + 20, r.bottom + 9) && await hosted(r.left + 20, r.bottom + 262) && !(await hosted(r.left + 20, r.bottom + 4)));
+  }
+  for (const [mode, delay] of [['root', -1], ['root', 0], ['root', 60], ['bare', -1], ['bare', 60]]) {
+    await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#${mode},${delay}`, wait: 'complete' });
+    await sleep(1000);
     const r = await rectOf('#u'), x = r.right - 14, y = r.top + r.height / 2;
     await mouse(to(x, y), ...down); await sleep(1200);
     const after = await rectOf('#u'), shown = (await menuFrames()).length;
-    check(`a page transformed ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor`, await evaluate(context, 'aimed') && after.left === r.left && after.top === r.top && !shown, shown ? 'shown' : 'closed');
+    check(`a page transformed ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor (${mode === 'bare' ? 'field carried along' : 'field kept in place'})`, await evaluate(context, 'aimed') && (mode === 'bare' || (after.left === r.left && after.top === r.top)) && !shown, shown ? 'shown' : 'closed');
   }
-  for (const delay of [300, 500]) {
+  {
+    const delay = 300;
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay}`, wait: 'complete' });
-    await sleep(1500);
+    await sleep(1000);
     const r = await rectOf('#u'), [x, y] = [800, 350];
     await mouse(to(r.right - 14, r.top + r.height / 2), ...down, wait(150), to(x - 60, y), wait(16), to(x - 30, y), wait(16), to(x, y));
     await sleep(800);
     const [blind] = await waitFor(async () => { const frames = await menuFrames(); return frames.length && frames; }, 'menu under the cursor');
-    await stub(blind); await sleep(2000);
+    await stub(blind); await sleep(1500);
     const under = await ours(x, y);
     await mouse(to(x, y), ...down); await sleep(300); await mouse(to(x + 5, y), ...down); await sleep(300);
     const early = await fills(blind);

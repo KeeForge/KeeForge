@@ -415,6 +415,15 @@ try {
     check(`a page transformed ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor`, await evaluate(shifted.session, 'aimed') && after.left === field.left && after.top === field.top && !card && (await requests('credential')).length === before, card ? 'shown' : 'closed');
     await send('Target.closeTarget', { targetId: shifted.targetId });
   }
+  for (const delay of [-1, 0, 60, 300]) {
+    const bare = await tab(`${secure}/inline-aim.html#bare,${delay}`), before = (await requests('credential')).length;
+    const key = await buttonFor(bare.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
+    await click(bare.session, x, y); await sleep(1500);
+    const [card] = await ui(bare.session, 'IFRAME');
+    await click(bare.session, x, y); await sleep(600);
+    check(`nor does one that carries the field along (${delay < 0 ? 'in the click listener' : delay + ' ms'})`, await evaluate(bare.session, 'aimed') && !card && (await requests('credential')).length === before, card ? 'shown' : 'closed');
+    await send('Target.closeTarget', { targetId: bare.targetId });
+  }
   // The page follows the cursor through its own frame, which the content script cannot see into, and aims the card at it.
   for (const delay of [300, 500]) {
     const blind = await tab(`${secure}/inline-aim.html#frame,${delay}`), before = (await requests('credential')).length, [x, y] = [800, 350];
@@ -584,6 +593,22 @@ try {
   await menuAct(dialog, menu, '.login', async () => (await values(dialog.session)).p === 'mock-password', 'dialog fill');
   check('modal dialog: a real click opens the menu and fills', (await values(dialog.session)).u === 'demo');
   await send('Target.closeTarget', { targetId: dialog.targetId });
+  // A transform makes the dialog, popover or page the containing block of fixed elements, and the dialog would clip the card.
+  for (const kind of ['dialog', 'popover', 'root']) {
+    const shifted = await tab(`${secure}/inline-shifted.html#${kind}`), field = await rect(shifted.session, '#u'), key = await buttonFor(shifted.session, '#u');
+    check(`translated ${kind}: the key is on its field`, !!key && Math.abs((key.top + key.bottom) / 2 - (field.top + field.bottom) / 2) < 1 && field.right - key.right <= 6, JSON.stringify(key));
+    menu = await openMenu(shifted, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), `translated ${kind} rows`);
+    const [card] = await ui(shifted.session, 'IFRAME');
+    check(`translated ${kind}: the whole card is at its field`, Math.abs(card.top - field.bottom - 6) < 1 && Math.abs(card.left - field.left) < 1 && card.bottom - card.top === 264, JSON.stringify(card));
+    await shot(shifted.session, `menu-shifted-${kind}`, await menuClip(shifted, '#u'), [menu]);
+    await menuAct(shifted, menu, '.login', async () => (await values(shifted.session)).p === 'mock-password', `translated ${kind} fill`);
+    check(`translated ${kind}: a login fills`, (await values(shifted.session)).u === 'demo');
+    menu = await openMenu(shifted, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), `translated ${kind} rows again`);
+    await evaluate(shifted.session, `(document.querySelector('body > dialog, body > [popover]') || document.documentElement).style.transform = 'translate(-40%, -40%) scale(1.1)'`);
+    await waitFor(async () => (await menus()).length === 0, `close when the ${kind}'s transform changes`);
+    check(`translated ${kind}: the menu closes when the transform changes`, true);
+    await send('Target.closeTarget', { targetId: shifted.targetId });
+  }
   const popover = await tab(`${secure}/inline-popover.html`);
   menu = await openMenu(popover, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), 'popover rows');
   check('popover: a real click on the button opens the menu', true);
