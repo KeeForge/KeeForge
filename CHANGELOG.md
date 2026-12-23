@@ -6,18 +6,16 @@
 
 ### Changes
 
-- On iPhone with iOS 26 or later, + next to the search field at the bottom of a group opens a dialog with Scan QR Code, New Group and New Entry instead of a menu. On iOS 27.3, New Entry in that menu ignored taps.
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
 
 ### Fixes
 
-- Fix a Mac App Group path comparison that could block database saves or recovery.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
 - On iPhone and iPad, iOS no longer quits KeeForge when a save, an upload or a new database is still being written after you leave the app and runs past the time iOS allows in the background. The work pauses instead and continues when you return; an upload cut off while it was being sent is kept for recovery as before.
 
-## v1.24.0 (2026-12-08)
+## v1.24.0 (2026-12-22)
 
 ### New Features
 
@@ -37,6 +35,7 @@
 
 ### Changes
 
+- On iPhone with iOS 26 or later, + next to the search field at the bottom of a group opens a dialog with Scan QR Code, New Group and New Entry instead of a menu. On iOS 27.3, New Entry in that menu ignored taps.
 - Saving a cloud database no longer waits for the server: each change is saved on the device and uploaded in the background (#305). A change you save while the previous one is still uploading is saved on the device right away and uploaded once that upload finishes, instead of asking for cloud recovery (#397).
 - The Authentication Grace Period has a new Never Ask option, and it is the default on Mac: after you unlock a database, revealing and copying passwords, and filling them in your browser, no longer asks for Touch ID or your password again until the database locks (#337). On Mac this also applies if you never picked a period; a period you picked, including Always Ask, is kept. iPhone and iPad still default to Always Ask, and there leaving KeeForge also ends the grace period. Change it in Settings → Security.
 - On iPhone, the notice at the top of a cloud database that opened without checking for changes takes less room: it now reads "Not synced since opening" above the last sync time, beside a round Sync Now button (#332). Tap the notice for the full details.
