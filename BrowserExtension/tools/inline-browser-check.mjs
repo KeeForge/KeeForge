@@ -28,7 +28,7 @@ const results = [];
 function check(name, value, detail = '') { assert.ok(value, name + (detail ? ': ' + detail : '')); results.push(name); console.log('PASS ' + name + (detail ? ` (${detail})` : '')); }
 let theme = 'light';
 async function applyTheme(session) { await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }, session).catch(() => {}); }
-const { evaluate, waitFor, attach, attachWorker, tab, click, key, nodes, ui, visibleButtons, rect, buttonFor, menus, openMenu, text, menuClick, values } = pageTools(send, { onAttach: applyTheme });
+const { evaluate, waitFor, attach, attachWorker, tab, click, key, nodes, ui, visibleButtons, rect, buttonFor, menus, openMenu, text, clickInside, menuClick, values } = pageTools(send, { onAttach: applyTheme });
 // A click inside the 300 ms visibility window is refused by design, so actions first wait past it. A second click is
 // allowed only within a small per-run budget: a menu that systematically ignores a settled click fails the run.
 const settle = 700, retryBudget = 2;
@@ -263,7 +263,7 @@ try {
     const [frame] = await ui(spy.session, 'IFRAME');
     const point = await evaluate(menu, `(() => { const r = document.querySelector('.login').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
     await evaluate(spy.session, move); await sleep(80);
-    await click(spy.session, frame.left + point[0] + (label === 'form transform' ? 60 : 0), frame.top + point[1] + 40);
+    await clickInside(spy.session, { left: frame.left + (label === 'form transform' ? 60 : 0), top: frame.top + 40 }, point);
     await sleep(1200);
     check(`${label} under an open menu closes it; a click 80 ms later fills nothing`, (await requests('credential')).length === credentialsBefore && (await values(spy.session)).p === '' && (await menus()).length === 0);
     await evaluate(spy.session, undo); await sleep(300);
@@ -405,6 +405,23 @@ try {
     check(`a field moved ${by} px during the wait, with the card then over a cursor that also moved, ${kept ? 'keeps its' : 'gets no'} menu`, !!card === kept && (!card || card.top > 0), card ? 'shown' : 'closed');
     await send('Target.closeTarget', { targetId: aimed.targetId });
   }
+  // The page follows the cursor through its own frame, which the content script cannot see into, and aims the card at it.
+  for (const delay of [300, 500]) {
+    const blind = await tab(`${secure}/inline-aim.html#frame,${delay}`), before = (await requests('credential')).length, [x, y] = [800, 350];
+    const spent = async () => (await requests('credential')).length - before, move = (toX, toY) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY }, blind.session);
+    const key = await buttonFor(blind.session, '#u'); await click(blind.session, (key.left + key.right) / 2, (key.top + key.bottom) / 2);
+    await sleep(150); for (const step of [60, 30, 10, 0]) { await move(x - step, y); await sleep(16); }
+    menu = await attach((await waitFor(async () => (await menus())[0], 'the waiting menu')).targetId);
+    await waitFor(async () => (await text(menu)).includes('Example'), 'rows under the cursor'); await sleep(settle);
+    const [card] = await ui(blind.session, 'IFRAME');
+    for (let i = 0; i < 2; ++i) { await click(blind.session, x, y); await sleep(500); }
+    await click(blind.session, x + 5, y); await sleep(500);
+    check(`a menu that appears under a still cursor refuses its clicks (aimed after ${delay} ms)`, card.left < x && card.right > x && card.top < y && card.bottom > y && await spent() === 0 && (await values(blind.session)).p === '', `${await spent()} credentials`);
+    await move(x + 12, y); await click(blind.session, x + 12, y);
+    await waitFor(async () => (await values(blind.session)).p === 'mock-password', 'fill once the cursor has moved');
+    await send('Target.closeTarget', { targetId: blind.targetId });
+  }
+  check('the same menu accepts a click once the cursor has moved 8 px in it', true);
   // A viewport with room neither above nor below: the card covers the key, and stays for a field that did not move.
   const low = await tab(`${secure}/inline-spy.html`);
   await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 340, deviceScaleFactor: 2, mobile: false }, low.session); await sleep(700);
@@ -500,7 +517,7 @@ try {
   await sleep(settle);
   for (let attempt = 1; attempt <= 2 && (await values(cross.session)).p !== 'mock-password'; ++attempt) {
     if (attempt > 1) await retried('cross-frame fill');
-    await click(framed.session, offset[0] + crossFrame.left + point[0], offset[1] + crossFrame.top + point[1]);
+    await clickInside(framed.session, { left: offset[0] + crossFrame.left, top: offset[1] + crossFrame.top }, point);
     await sleep(1200);
   }
   await waitFor(async () => (await values(cross.session)).p === 'mock-password', 'cross-frame fill');

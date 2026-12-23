@@ -143,6 +143,23 @@ try {
   check('Tab, Tab, Enter, a pause and Enter fill nothing', await fills(steered) === 0 && await evaluate(steered.context, `document.hasFocus() && !!document.querySelector('.kf-login')`));
   await typeKeys(DOWN, ENTER); await sleep(300);
   check('an arrow key picks the first login, and Enter fills it', await fills(steered) === 1);
+  const mouse = (...actions) => command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
+  const to = (x, y) => ({ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }), wait = duration => ({ type: 'pause', duration }), down = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
+  for (const delay of [300, 500]) {
+    await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay}`, wait: 'complete' });
+    await sleep(1500);
+    const r = await rectOf('#u'), [x, y] = [800, 350];
+    await mouse(to(r.right - 14, r.top + r.height / 2), ...down, wait(150), to(x - 60, y), wait(16), to(x - 30, y), wait(16), to(x, y));
+    await sleep(800);
+    const [blind] = await waitFor(async () => { const frames = await menuFrames(); return frames.length && frames; }, 'menu under the cursor');
+    await stub(blind); await sleep(2000);
+    const under = await ours(x, y);
+    await mouse(to(x, y), ...down); await sleep(300); await mouse(to(x + 5, y), ...down); await sleep(300);
+    const early = await fills(blind);
+    await mouse(to(x + 12, y), ...down); await sleep(300);
+    check(`a menu that appears under a still cursor refuses its clicks until the cursor has moved 8 px in it (aimed after ${delay} ms)`, under && early === 0 && await fills(blind) === 1, `${early} fills, then ${await fills(blind)}`);
+  }
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/thin-password.html`, wait: 'complete' });
   await sleep(1500);
   const keyAt = id => evaluate(context, `(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return document.elementFromPoint(r.right - 14, r.top + r.height / 2) === document.documentElement.lastElementChild; })()`);

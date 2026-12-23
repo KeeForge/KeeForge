@@ -7,6 +7,10 @@ const footer = document.querySelector('#footer'), stateBlock = document.querySel
 const opened = performance.now();
 // Clickjacking: an action needs the menu fully visible for VISIBLE_MS without a break, and its rows unchanged for SETTLE_MS.
 const VISIBLE_MS = 300, SETTLE_MS = 300;
+// A page can put the menu under a cursor at rest, so a pointer must travel this far in the visible menu before it may click. One
+// that comes in over the edge does so on its way to any action.
+const TRAVEL = 8;
+let firstSeen = null, travelled = false;
 let visibleSince = null, renderedAt = opened, busy = false, current = true, loading = false, last = '', kind = 'login', failure = null;
 const visibilityV2 = 'isVisible' in IntersectionObserverEntry.prototype;
 const observer = new IntersectionObserver(entries => {
@@ -14,7 +18,7 @@ const observer = new IntersectionObserver(entries => {
   // Sub-pixel frame offsets clip a fraction of a pixel, so allow one pixel rather than an exact ratio of 1.
   const box = entry.boundingClientRect, shown = entry.intersectionRect;
   const visible = entry.isIntersecting && shown.width >= box.width - 1 && shown.height >= box.height - 1 && (!visibilityV2 || entry.isVisible === true);
-  if (!visible) visibleSince = null;
+  if (!visible) { visibleSince = null; firstSeen = null; travelled = false; }
   else if (visibleSince === null) visibleSince = performance.now();
   if (visible) void refresh();
 }, { threshold: [0.95, 1], ...(visibilityV2 ? { trackVisibility: true, delay: 100 } : {}) });
@@ -23,9 +27,17 @@ const observer = new IntersectionObserver(entries => {
 const viewport = document.querySelector('#viewport');
 if (visibilityV2) new IntersectionObserver((entries, arrival) => { if (entries.at(-1).isIntersecting) { arrival.disconnect(); observer.observe(viewport); } }).observe(viewport);
 else observer.observe(viewport);
+// Chrome sends a move of its own when something appears under a still cursor: it sets the start and covers no distance.
+// Firefox sends none, so there the press itself may be the first event.
+for (const type of ['pointermove', 'pointerdown']) document.addEventListener(type, ({ isTrusted, clientX: x, clientY: y }) => {
+  if (!isTrusted || visibleSince === null) return;
+  firstSeen ??= { x, y };
+  if (Math.hypot(x - firstSeen.x, y - firstSeen.y) >= TRAVEL) travelled = true;
+});
 const allowed = event => {
   const now = performance.now();
-  return embedded && current && event.isTrusted && !busy && document.visibilityState === 'visible' && visibleSince !== null
+  // Only a click from the keyboard or assistive technology has an empty pointer type.
+  return (travelled || event.pointerType === '') && embedded && current && event.isTrusted && !busy && document.visibilityState === 'visible' && visibleSince !== null
     && now - visibleSince >= VISIBLE_MS && now - opened >= SETTLE_MS && now - renderedAt >= SETTLE_MS;
 };
 // Nothing is ever posted to the embedding page: size is fixed and closing goes through the background.

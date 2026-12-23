@@ -552,23 +552,25 @@ async function menuPage({ supported = true, top = false, focused = false, stateR
   const login = () => content.querySelectorAll('.kf-login')[0];
   return { state, content, visible, fills, login, context, restore };
 }
+// As from Enter, Space or a screen reader: no pointer behind it.
+const KEYED = { isTrusted: true, pointerType: '' };
 test('inline page gates trusted actions on the delay, complete intersection and visibility-v2 signal', async t => {
   const m = await menuPage(); t.after(m.restore);
   assert.equal(m.state.requests.length, 0);
   m.visible(); await settle();
-  await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 0);
+  await m.login().listeners.click(KEYED); assert.equal(m.fills(), 0);
   m.state.now = 400;
   await m.login().listeners.click({ isTrusted: false }); assert.equal(m.fills(), 0);
   m.state.now = 1000;
   // Continuously visible since 0, settled and trusted: only the isVisible signal can refuse this click.
   m.visible({ isVisible: false });
-  await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 0);
+  await m.login().listeners.click(KEYED); assert.equal(m.fills(), 0);
   m.visible({ intersectionRect: { width: 300, height: 157 } });
-  await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 0);
+  await m.login().listeners.click(KEYED); assert.equal(m.fills(), 0);
   m.visible(); await settle();
   // Becoming visible again restarts the continuous-visibility window.
-  m.state.now = 1200; await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 0);
-  m.state.now = 1400; await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 1);
+  m.state.now = 1200; await m.login().listeners.click(KEYED); assert.equal(m.fills(), 0);
+  m.state.now = 1400; await m.login().listeners.click(KEYED); assert.equal(m.fills(), 1);
   // Escape closes through the background; nothing is ever posted to the embedding page.
   m.state.listeners.keydown({ isTrusted: true, key: 'Escape' });
   assert.deepEqual(JSON.parse(JSON.stringify(m.state.requests.at(-1))), { type: 'inlineMenu', token: 'token', action: 'close', refocus: true });
@@ -592,14 +594,14 @@ test('inline page shows Unlock when the app answers locked, as it does with no d
   const unlock = m.content.querySelectorAll('.kf-primary')[0];
   assert.equal(unlock.textContent, 'unlock');
   m.state.now = 1000;
-  await unlock.listeners.click({ isTrusted: true });
+  await unlock.listeners.click(KEYED);
   assert.equal(m.state.requests.filter(r => r.action === 'unlock').length, 1);
 });
 test('inline page treats a sub-pixel clip as fully visible but not a real one', async t => {
   const subpixel = await menuPage(); t.after(subpixel.restore);
   subpixel.visible({ intersectionRect: { width: 300, height: 159.5 } }); await settle();
   subpixel.state.now = 1000;
-  await subpixel.login().listeners.click({ isTrusted: true });
+  await subpixel.login().listeners.click(KEYED);
   assert.equal(subpixel.fills(), 1, 'sub-pixel clip of 0.5px still allows fill');
 
   const clipped = await menuPage(); t.after(clipped.restore);
@@ -611,7 +613,7 @@ test('inline page treats a sub-pixel clip as fully visible but not a real one', 
   clipped.visible(); await settle();
   clipped.state.now = 1000;
   clipped.visible({ intersectionRect: { width: 300, height: 150 } });
-  await clipped.login().listeners.click({ isTrusted: true });
+  await clipped.login().listeners.click(KEYED);
   assert.equal(clipped.fills(), 0, 'real clip after load refuses fill');
 });
 test('one trusted click on a row fills in both browsers, after the same visibility and delay rules', async t => {
@@ -619,12 +621,27 @@ test('one trusted click on a row fills in both browsers, after the same visibili
     const m = await menuPage({ supported }); t.after(m.restore);
     m.visible(); await settle(); m.state.now = 1000;
     await m.login().listeners.click({ isTrusted: false }); assert.equal(m.fills(), 0, `untrusted, v2 ${supported}`);
-    await m.login().listeners.click({ isTrusted: true }); assert.equal(m.fills(), 1, `v2 ${supported}`);
+    await m.login().listeners.click(KEYED); assert.equal(m.fills(), 1, `v2 ${supported}`);
     assert.deepEqual(m.state.posted, []);
   }
   const early = await menuPage({ supported: false }); t.after(early.restore);
   early.visible(); await settle(); early.state.now = 100;
-  await early.login().listeners.click({ isTrusted: true }); assert.equal(early.fills(), 0);
+  await early.login().listeners.click(KEYED); assert.equal(early.fills(), 0);
+});
+test('a pointer already inside when the menu becomes visible must move 8 px in it before a click counts', async t => {
+  const m = await menuPage(); t.after(m.restore);
+  const move = (clientX, clientY, isTrusted = true) => m.state.listeners.pointermove({ isTrusted, clientX, clientY });
+  const click = (pointerType = 'mouse') => m.login().listeners.click({ isTrusted: true, detail: 1, pointerType });
+  move(10, 10); m.visible(); await settle(); m.state.now = 1000;
+  await click(); assert.equal(m.fills(), 0, 'no move seen');
+  m.state.listeners.pointerdown({ isTrusted: true, clientX: 100, clientY: 90 }); move(100, 90); await click(); assert.equal(m.fills(), 0, 'the browser\'s own move under a still cursor');
+  move(107, 90); await click(); move(100, 83); await click(); move(300, 90, false); await click(); await click('pen'); assert.equal(m.fills(), 0, 'less than 8 px');
+  await click(undefined); assert.equal(m.fills(), 0);
+  move(108, 90); await click(); assert.equal(m.fills(), 1); await settle();
+  // Hidden and shown again: the pointer may be anywhere, so it starts over.
+  m.visible({ isVisible: false }); m.visible(); await settle(); m.state.now = 2000;
+  await click(); move(100, 90); await click(); assert.equal(m.fills(), 1);
+  await m.login().listeners.click(KEYED); assert.equal(m.fills(), 2, 'keyboard and assistive technology need no pointer');
 });
 // Right-click fills: the browser's menu click is the only way to get a forced kind accepted.
 function forcedSetup(kind, usable = true) {
@@ -748,11 +765,11 @@ test('inline page offers a strong password as one footer row under the logins, a
   assert.equal(suggest.children[0].attributes['aria-hidden'], 'true');
   assert.equal(listed.content.querySelectorAll('.kf-login').length, 1, 'existing logins still fill, above the suggestion');
   assert.equal(listed.content.querySelectorAll('.kf-primary').length, 0, 'no large button in the list');
-  await suggest.listeners.click({ isTrusted: true });
+  await suggest.listeners.click(KEYED);
   assert.equal(listed.state.requests.filter(r => r.action === 'generate').length, 0, 'too soon after opening');
   listed.state.now = 1000;
   await suggest.listeners.click({ isTrusted: false });
-  await suggest.listeners.click({ isTrusted: true });
+  await suggest.listeners.click(KEYED);
   assert.equal(listed.state.requests.filter(r => r.action === 'generate').length, 1);
   const empty = await menuPage({ stateReply: { ok: true, origin, kind: 'new', generate: true, entries: [], locked: 0 } }); t.after(empty.restore);
   empty.visible(); await settle();

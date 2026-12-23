@@ -202,10 +202,15 @@ export function pageTools(send, { onAttach = async () => {} } = {}) {
     return attach(target.targetId);
   }
   const text = session => evaluate(session, 'document.body.innerText');
+  // A person's pointer comes in over the edge; the menu refuses one it first sees at the point of the click.
+  async function clickInside(session, frame, [x, y]) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: frame.left + x, y: frame.top + 4 }, session);
+    await click(session, frame.left + x, frame.top + y);
+  }
   async function menuClick(page, menu, selector) {
     const [frame] = await ui(page.session, 'IFRAME');
     const point = await evaluate(menu, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-    await click(page.session, frame.left + point[0], frame.top + point[1]);
+    await clickInside(page.session, frame, point);
   }
   // Positive actions retry: a click inside the visibility window is refused by design. Returns the clicks needed.
   async function menuAct(page, menu, selector, done, label, report = console.log) {
@@ -216,5 +221,5 @@ export function pageTools(send, { onAttach = async () => {} } = {}) {
     throw Error('menu action had no effect: ' + label);
   }
   const values = session => evaluate(session, `Object.fromEntries([...document.querySelectorAll('input')].map(i => [i.id, i.value]))`);
-  return { evaluate, waitFor, attach, attachWorker, tab, click, key, nodes, ui, visibleButtons, rect, buttonFor, menus, openMenu, text, menuClick, menuAct, values };
+  return { evaluate, waitFor, attach, attachWorker, tab, click, key, nodes, ui, visibleButtons, rect, buttonFor, menus, openMenu, text, clickInside, menuClick, menuAct, values };
 }
