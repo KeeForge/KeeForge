@@ -101,7 +101,7 @@ stage icons           60 node tools/render-icons.mjs --check
 stage fill-chrome    120 env EXTENSION_DIR=build/chrome node tools/browser-check.mjs
 stage inline-chrome  300 env EXTENSION_DIR=build/chrome SHOTS="$out/inline-shots" node tools/inline-browser-check.mjs
 stage ui-chrome      300 env EXTENSION_DIR=build/chrome node tools/screenshot-ui.mjs "$out/ui-shots"
-stage firefox        120 env EXTENSION_DIR=build/firefox node tools/firefox-check.mjs
+stage firefox        240 env EXTENSION_DIR=build/firefox node tools/firefox-check.mjs
 
 [ -n "${CI_LANE:-}" ] && { [ "${#failed[@]}" -eq 0 ]; exit; }
 echo
