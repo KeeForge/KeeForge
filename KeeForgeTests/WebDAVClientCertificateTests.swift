@@ -181,6 +181,30 @@ final class WebDAVClientCertificateProviderTests: XCTestCase {
             serverURL: Self.base, username: "alex", password: "secret", clientCertificate: nil))
     }
 
+    func testReconnectingKeepsACertificateChangedMeanwhile() async throws {
+        let server = StubServer()
+        let provider = server.provider()
+        let account = try await connect(provider, password: "first", certificate: certificate)
+        let replacement = WebDAVClientCertificate(
+            pkcs12: ClientCertificateFixtures.clientWithChain, passphrase: ClientCertificateFixtures.passphrase)
+        let accountID = account.id
+        for (change, password) in [(replacement as WebDAVClientCertificate?, "second"), (nil, "third")] {
+            // As another window's certificate sheet would, while this connection is being checked.
+            server.onRequest = { [providerID] in
+                guard let data = CloudTokenStore.tokenData(provider: providerID, accountId: accountID),
+                      var credential = try? JSONDecoder().decode(WebDAVCredential.self, from: data) else { return }
+                credential.clientCertificate = change
+                guard let payload = try? JSONEncoder().encode(credential) else { return }
+                _ = CloudTokenStore.setTokenData(payload, provider: providerID, accountId: accountID)
+            }
+
+            _ = try await connect(provider, password: password, certificate: nil)
+
+            XCTAssertEqual(try stored(accountID).clientCertificate, change)
+            XCTAssertEqual(try stored(accountID).password, password)
+        }
+    }
+
     func testReplacingNeverRestoresAnAccountSignedOutMeanwhile() async throws {
         let server = StubServer()
         let provider = server.provider()

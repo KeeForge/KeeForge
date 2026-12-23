@@ -82,7 +82,12 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCe
             provider: id
         )
         try storageLock.withLock {
-            try store(credential, accountId: accountId)
+            var saved = credential
+            if configuration.clientCertificate == nil {
+                // The probe took a while: keep a certificate replaced or removed since.
+                saved.clientCertificate = self.credential(for: accountId)?.clientCertificate
+            }
+            try store(saved, accountId: accountId)
             CloudAccountStore.upsert(account)
         }
         return account
