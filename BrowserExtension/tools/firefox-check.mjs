@@ -91,6 +91,16 @@ try {
     const shown = (await menuFrames()).length, under = await ours(x, y);
     check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put the menu under the resting cursor`, await evaluate(context, 'window.moved === true') && !shown && !under, `card ${shown ? 'shown' : 'closed'}, ${under ? 'under' : 'not under'} the cursor`);
   }
+  for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 160, false], [8, -100, true], [0, -100, true]]) {
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
+    await sleep(1500);
+    const r = await rectOf('#u'), to = { x: Math.round(r.left + 100), y: Math.round(r.bottom + 6 + 264 + below) };
+    await evaluate(context, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 40), { capture: true, once: true }); addEventListener('pointermove', e => { window.reached = e.clientY; })`);
+    await command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(r.right - 14), y: Math.round(r.top + r.height / 2) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }, { type: 'pointerMove', ...to }] }] });
+    await sleep(1200);
+    const shown = (await menuFrames()).length === 1, under = await ours(to.x, to.y);
+    check(`a field moved ${by} px during the wait, with the card then over a cursor that also moved, ${kept ? 'keeps its' : 'gets no'} menu`, await evaluate(context, 'window.reached') === to.y && shown === kept && under === kept, shown ? 'shown' : 'closed');
+  }
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-boxed.html`, wait: 'complete' });
   await sleep(1500);
   const boxOpen = await clickKey('u'), drawn = await rectOf('#ub');

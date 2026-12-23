@@ -199,6 +199,10 @@ if (globalThis.origin === 'null') return;
 const MENU = { width: 320, height: 264, minWidth: 240, minHeight: 180, gap: 6, margin: 8 };
 // Focus can start a page animation that moves the field: the menu is shown once the field has been still this long, or after limitMs.
 const REST = { frames: 3, ms: 80, limitMs: 600 };
+// How far the page may carry the card during that wait if it then lies under the cursor; a floating label moves a field about 8 px.
+const CARRY = 24;
+// From a click until its menu is placed or closed: the last place the cursor moved to.
+let waiting = null;
 const HOST_STYLE = 'all:initial!important;position:fixed!important;top:0!important;left:0!important;width:0!important;height:0!important;overflow:visible!important;pointer-events:none!important;z-index:2147483647!important';
 const inlineURL = chrome.runtime.getURL('inline.html');
 const inputs = document.getElementsByTagName('input');
@@ -243,7 +247,7 @@ function tone(field) {
   return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark') ? 'dark' : 'light';
 }
 function close(notify = true, refocus = false) {
-  ++generation;
+  ++generation; waiting = null;
   const previous = menu; menu = null;
   if (!previous) return;
   // Removing a focused frame would leave the focus nowhere.
@@ -267,7 +271,7 @@ function watch() { if (!menu || stopped) return; check(); if (menu && !menu.plac
 // Waits for the frame to load first, because a keyboard opening then takes focus, which can move the field again.
 function settle() {
   if (!menu.loads) return;
-  if (!menu.field) { place(cardFor(menu.point)); return; }
+  if (!menu.field) { place(cardFor(null, menu.point)); return; }
   const now = performance.now(), current = box(menu.field), rest = menu.rest;
   menu.limit ??= now + REST.limitMs;
   if (!rest || moved(current, rest.box, 0)) menu.rest = { box: current, since: now, frames: 0 };
@@ -292,9 +296,10 @@ function drawnBox(field) {
   }
   return r;
 }
-// Where the menu goes for a field at r.
-function cardFor(r) {
-  const { field, width, height } = menu;
+const menuSize = () => ({ width: Math.min(MENU.width, innerWidth - 2 * MENU.margin), height: Math.min(MENU.height, innerHeight - 2 * MENU.margin) });
+// Where the menu goes for a field at r, or for a bare point.
+function cardFor(field, r) {
+  const { width, height } = menuSize();
   const below = innerHeight - r.bottom - MENU.gap - MENU.margin, above = r.top - MENU.gap - MENU.margin;
   const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : Math.max(MENU.margin, innerHeight - MENU.margin - height);
   const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl';
@@ -305,20 +310,23 @@ function cardFor(r) {
 const covers = (card, { x, y }) => x > card.left - 8 && x < card.left + card.width + 8 && y > card.top - 8 && y < card.top + card.height + 8;
 // During the wait a page could move the field so that a row lands under that cursor. Only a field that stayed put may have
 // the menu there, in a viewport with no other room for it; a wrapper drawn around the field may never bring it there.
+function fieldCard(field, click) {
+  const card = cardFor(field, drawnBox(field));
+  return click && covers(card, click) ? cardFor(field, field.getBoundingClientRect()) : card;
+}
 function placeByField() {
-  const { field, click } = menu;
-  let card = cardFor(drawnBox(field));
-  if (click && covers(card, click)) {
-    if (moved(box(field), click.box)) { close(); return; }
-    card = cardFor(field.getBoundingClientRect());
-  }
+  const { field, click, opening } = menu, pointer = waiting?.pointer;
+  if (click && covers(cardFor(field, drawnBox(field)), click) && moved(box(field), click.box)) { close(); return; }
+  const card = fieldCard(field, click);
+  // A cursor that has moved since may be heading for the menu, so only a card carried far from where the click put it is refused.
+  if (pointer && covers(card, pointer) && moved(card, opening, CARRY)) { close(); return; }
   place(card);
 }
 // Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
 function place({ left, top }) {
   const { field, frame } = menu;
   Object.assign(frame.style, { left: left + 'px', top: top + 'px' });
-  menu.placed = true; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
+  menu.placed = true; waiting = null; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
 }
 async function open(event, field) {
   if (!event.isTrusted || stopped) return;
@@ -326,11 +334,12 @@ async function open(event, field) {
   const wasOpen = menu?.field === field;
   close();
   if (wasOpen) return;
-  field.focus({ preventScroll: true }); globalThis.__keeforgeInlineField = field;
   // Enter, Space or a screen reader's press on the key button is a click with no pointer detail.
   const keyboard = event.type === 'keydown' || event.detail === 0;
   // The field's box from when its key was last drawn: the page's own listeners for this click may already have moved it.
-  await show(field, { keyboard, click: keyboard ? null : { x: event.clientX, y: event.clientY, box: buttons.get(field)?.fieldBox ?? box(field) } });
+  const click = keyboard ? null : { x: event.clientX, y: event.clientY, box: buttons.get(field)?.fieldBox ?? box(field) }, opening = fieldCard(field, click);
+  field.focus({ preventScroll: true }); globalThis.__keeforgeInlineField = field;
+  await show(field, { keyboard, click, opening });
 }
 // From the browser's context menu: the field may be one discovery rejected; without a usable one the menu says why.
 async function openForced(kind) {
@@ -338,25 +347,26 @@ async function openForced(kind) {
   close();
   const field = contextTarget?.isConnected ? contextTarget : null;
   const usable = !!field && fillDocument(undefined, undefined, false, undefined, 'forced', kind, field);
+  const point = contextPoint, opening = usable ? fieldCard(field, point) : null;
   if (usable) field.focus({ preventScroll: true });
   globalThis.__keeforgeInlineField = usable ? field : null;
   activate();
-  const point = contextPoint;
-  await show(usable ? field : null, { forced: kind, usable, point, click: point });
+  await show(usable ? field : null, { forced: kind, usable, point, click: point, opening });
 }
-async function show(field, { keyboard = false, click, forced, usable, point }) {
+async function show(field, { keyboard = false, click, opening, forced, usable, point }) {
   const current = generation;
+  waiting = {};
   try {
     const reply = await message({ type: 'openInlineMenu', ...(forced ? { forced } : {}) });
-    if (typeof reply?.token !== 'string' || stopped || !shadow) return;
+    if (typeof reply?.token !== 'string' || stopped || !shadow) { if (current === generation) waiting = null; return; }
     if (current !== generation) { message({ type: 'closeInlineMenu', token: reply.token }).catch(() => {}); return; }
-    const width = Math.min(MENU.width, innerWidth - 2 * MENU.margin), height = Math.min(MENU.height, innerHeight - 2 * MENU.margin);
+    const { width, height } = menuSize();
     const frame = document.createElement('iframe');
     frame.title = chrome.i18n.getMessage('inlineFrameTitle');
     frame.src = inlineURL + '#' + reply.token;
     // Off screen until placed: the menu page loads no row and accepts nothing before it has been fully visible.
     Object.assign(frame.style, { width: width + 'px', height: height + 'px', left: '0px', top: '-10000px' });
-    menu = { field, frame, width, height, click, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
+    menu = { field, frame, click, opening, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
     shadow.append(frame);
     menu.frameBox = box(frame);
     if (field) buttons.get(field)?.setAttribute('aria-expanded', 'true');
@@ -505,6 +515,7 @@ on('focusin', event => {
   if (target instanceof HTMLInputElement) { activate(); if (!buttons.has(target)) lastScan = -Infinity; }
   nudge();
 });
+on('pointermove', event => { if (waiting && event.isTrusted) waiting.pointer = { x: event.clientX, y: event.clientY }; });
 on('scroll', nudge); on('resize', nudge);
 on('transitionrun', event => { if (relevant(event.target)) nudge(); });
 on('animationstart', event => { if (relevant(event.target)) nudge(); });
@@ -571,7 +582,8 @@ on('keydown', event => {
       // A right-click grant opens one menu only. Firefox ignores a move of focus into another origin's frame during a key press.
       if (forced) { requestAnimationFrame(enterMenu); return; }
       // Reopened as from the keyboard: taking focus moves many fields, which must happen before the menu is placed.
-      close(); void show(field, { keyboard: true, click }); return;
+      const opening = fieldCard(field, click);
+      close(); void show(field, { keyboard: true, click, opening }); return;
     }
   }
   // Alt+Down opens the menu from a decorated field, so the button is not reachable only at the end of the tab order.

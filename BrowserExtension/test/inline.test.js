@@ -342,6 +342,36 @@ test('a field moved after the click cannot bring the menu under the cursor', asy
   typed.page.input.rect = rect(10, 120); typed.frame.dispatch('load'); typed.page.frames(12);
   assert.equal(typed.frame.isConnected, true);
 });
+test('a field that carries the menu more than 24 px onto a cursor moved during the wait gets no menu', async () => {
+  const rect = (top, left = 10) => ({ left, top, width: 240, height: 40, right: left + 240, bottom: top + 40 });
+  const move = (page, clientX, clientY, isTrusted = true) => page.fire('pointermove', { isTrusted, clientX, clientY });
+  // The card starts at 10, 76 and is 320 by 264.
+  for (const [label, to, pointer, connected] of [
+    ['moved 40 px', rect(70), [100, 360], false], ['moved 100 px', rect(130), [100, 400], false], ['moved sideways', rect(30, 60), [360, 200], false],
+    ['moved 8 px', rect(38), [100, 200], true], ['still', rect(30), [100, 200], true], ['moved 100 px, cursor elsewhere', rect(130), [500, 300], true], ['moved 100 px, cursor at rest', rect(130), null, true]
+  ]) {
+    const { page, frame } = await openContentMenu({ click: { detail: 1, clientX: 236, clientY: 50 }, placed: false });
+    if (pointer) move(page, ...pointer);
+    move(page, 5, 5, false);
+    page.input.rect = to; frame.dispatch('load'); page.frames(12);
+    assert.equal(frame.isConnected, connected, label);
+    if (connected) assert.notEqual(frame.style.top, '-10000px', label);
+  }
+  // A small move that turns the card from below the field to above it carries it just as far.
+  const turned = await openContentMenu({ click: { detail: 1, clientX: 236, clientY: 300 }, placed: false, prepare: page => { page.input.rect = rect(280); page.context.innerHeight = 598; } });
+  move(turned.page, 100, 100); turned.page.input.rect = rect(288); turned.frame.dispatch('load'); turned.page.frames(12);
+  assert.equal(turned.frame.isConnected, false);
+  // The background's answer is part of the wait.
+  const page = contentPage(); let answer; page.context.chrome.runtime.sendMessage = () => new Promise(resolve => { answer = resolve; });
+  vm.runInNewContext(await contentSource(), page.context); page.frames();
+  const root = page.html.children[0].root;
+  move(page, 100, 200);
+  root.children.find(node => node.tag === 'button').dispatch('click', { isTrusted: true, detail: 1, clientX: 236, clientY: 50, preventDefault() {} });
+  move(page, 100, 400); answer({ token: 'menu-token' }); await settle();
+  const frame = root.children.find(node => node.tag === 'iframe');
+  page.input.rect = rect(130); frame.dispatch('load'); page.context.chrome.runtime.sendMessage = async () => ({}); page.frames(12);
+  assert.equal(frame.isConnected, false);
+});
 test('in a short viewport the card may cover the click on a field that stayed put, and a wrapper cannot cause it', async () => {
   const short = height => page => { page.context.innerHeight = height; page.input.rect = { left: 10, top: 100, width: 240, height: 40, right: 250, bottom: 140 }; };
   const click = { detail: 1, clientX: 236, clientY: 120 };

@@ -392,6 +392,19 @@ try {
     check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put a login under the resting cursor`, !card && !spent && got === '', `card ${card ? 'shown' : 'closed'}, ${spent} credentials, ${got ? 'filled' : 'not filled'}`);
     await send('Target.closeTarget', { targetId: hostile.targetId });
   }
+  // The cursor moves during the wait and the page moves the field after it; [field's move, cursor below the first card's bottom].
+  for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 160, false], [8, -100, true], [0, -100, true]]) {
+    const aimed = await tab(`${secure}/inline-spy.html`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 2, mobile: false }, aimed.session); await sleep(700);
+    const key = await buttonFor(aimed.session, '#u'), field = await rect(aimed.session, '#u');
+    await evaluate(aimed.session, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 40), { capture: true, once: true })`);
+    await click(aimed.session, (key.left + key.right) / 2, (key.top + key.bottom) / 2);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.left + 100, y: field.bottom + 6 + 264 + below }, aimed.session);
+    await sleep(1200);
+    const [card] = await ui(aimed.session, 'IFRAME');
+    check(`a field moved ${by} px during the wait, with the card then over a cursor that also moved, ${kept ? 'keeps its' : 'gets no'} menu`, !!card === kept && (!card || card.top > 0), card ? 'shown' : 'closed');
+    await send('Target.closeTarget', { targetId: aimed.targetId });
+  }
   // A viewport with room neither above nor below: the card covers the key, and stays for a field that did not move.
   const low = await tab(`${secure}/inline-spy.html`);
   await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 340, deviceScaleFactor: 2, mobile: false }, low.session); await sleep(700);
