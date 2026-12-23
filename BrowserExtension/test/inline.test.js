@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { Background, prepareInlineDocument } from '../src/background.js';
 import { fillDocument } from '../src/fill.js';
 import { FakeTimers, Event } from './fakes.js';
+import { MENU } from '../tools/menu-size.mjs';
 function setup(kind = 'login', documentId = 'doc') {
   if (documentId === null) documentId = undefined;
   const sender = { id: 'self', tab: { id: 7 }, frameId: 3, documentId, url: 'https://frame.example/path', origin: 'https://frame.example' };
@@ -268,7 +269,7 @@ test('content buttons reject synthetic clicks, use their own colour, and disclos
   assert.deepEqual(JSON.parse(JSON.stringify(page.requests)), [{ type: 'openInlineMenu' }]);
   const frame = host.root.children.find(node => node.tag === 'iframe');
   assert.equal(frame.src, 'chrome-extension://self/inline.html#menu-token'); assert.equal(frame.title, 'inlineFrameTitle');
-  assert.deepEqual([frame.style.width, frame.style.height], ['320px', '264px']);
+  assert.deepEqual([frame.style.width, frame.style.height], [MENU.width + 'px', MENU.height + 'px']);
   page.runtime({ type: 'closeInlineMenu', token: 'wrong' }); assert.equal(frame.isConnected, true);
   page.runtime({ type: 'closeInlineMenu', token: 'menu-token' }, { id: 'other' }); assert.equal(frame.isConnected, true);
   page.runtime({ type: 'closeInlineMenu', token: 'menu-token', refocus: true }); assert.equal(frame.isConnected, false);
@@ -379,7 +380,7 @@ test('the content script tells the background where the cursor was when it place
   const resting = await openContentMenu(opening); assert.deepEqual(told(resting.page), ['outside'], 'resting on the key');
   const pen = await openContentMenu({ click: { ...opening.click, pointerType: 'pen' } }); assert.deepEqual(told(pen.page), ['outside'], 'a pen on the key');
   const heading = await openContentMenu({ ...opening, placed: false });
-  // The card starts at 10, 76 and is 320 by 264.
+  // The card starts at 10, 76.
   move(heading.page, 100, 200); heading.frame.dispatch('load'); heading.page.frames(8);
   assert.deepEqual(told(heading.page), ['travel'], 'already where the card appears');
   move(heading.page, 100, 200, heading.host); move(heading.page, 100, 80); assert.deepEqual(told(heading.page), ['travel']);
@@ -434,9 +435,10 @@ test('a frame drawn anywhere but on its intended card closes at once', async () 
 test('a field that carries the menu more than 24 px onto a cursor moved during the wait gets no menu', async () => {
   const rect = (top, left = 10) => ({ left, top, width: 240, height: 40, right: left + 240, bottom: top + 40 });
   const move = (page, clientX, clientY, isTrusted = true) => page.fire('pointermove', { isTrusted, clientX, clientY });
-  // The card starts at 10, 76 and is 320 by 264.
+  // The card starts at 10, 76.
+  const right = 10 + MENU.width, bottom = 76 + MENU.height;
   for (const [label, to, pointer, connected] of [
-    ['moved 40 px', rect(70), [100, 360], false], ['moved 100 px', rect(130), [100, 400], false], ['moved sideways', rect(30, 60), [360, 200], false],
+    ['moved 40 px', rect(70), [100, bottom + 20], false], ['moved 100 px', rect(130), [100, bottom + 60], false], ['moved sideways', rect(30, 60), [right + 30, 200], false],
     ['moved 8 px', rect(38), [100, 200], true], ['still', rect(30), [100, 200], true], ['moved 100 px, cursor elsewhere', rect(130), [500, 300], true], ['moved 100 px, cursor at rest', rect(130), null, true]
   ]) {
     const { page, frame } = await openContentMenu({ click: { detail: 1, clientX: 236, clientY: 50 }, placed: false });
@@ -447,8 +449,8 @@ test('a field that carries the menu more than 24 px onto a cursor moved during t
     if (connected) assert.notEqual(frame.style.top, '-10000px', label);
   }
   // A small move that turns the card from below the field to above it carries it just as far.
-  const turned = await openContentMenu({ click: { detail: 1, clientX: 236, clientY: 300 }, placed: false, prepare: page => { page.input.rect = rect(280); page.context.innerHeight = 598; } });
-  move(turned.page, 100, 100); turned.page.input.rect = rect(288); turned.frame.dispatch('load'); turned.page.frames(12);
+  const turned = await openContentMenu({ click: { detail: 1, clientX: 236, clientY: 300 }, placed: false, prepare: page => { page.input.rect = rect(280); page.context.innerHeight = 326 + MENU.height + MENU.margin; } });
+  move(turned.page, 100, 200); turned.page.input.rect = rect(288); turned.frame.dispatch('load'); turned.page.frames(12);
   assert.equal(turned.frame.isConnected, false);
   // The background's answer is part of the wait.
   const page = contentPage(); let answer; page.context.chrome.runtime.sendMessage = () => new Promise(resolve => { answer = resolve; });
@@ -456,22 +458,29 @@ test('a field that carries the menu more than 24 px onto a cursor moved during t
   const root = page.html.children[0].root;
   move(page, 100, 200);
   root.children.find(node => node.tag === 'button').dispatch('click', { isTrusted: true, detail: 1, clientX: 236, clientY: 50, preventDefault() {} });
-  move(page, 100, 400); answer({ token: 'menu-token' }); await settle();
+  move(page, 100, bottom + 60); answer({ token: 'menu-token' }); await settle();
   const frame = root.children.find(node => node.tag === 'iframe');
   page.input.rect = rect(130); frame.dispatch('load'); page.context.chrome.runtime.sendMessage = async () => ({}); page.frames(12);
   assert.equal(frame.isConnected, false);
 });
+test('a frame gets key buttons from the size that still holds the menu', async () => {
+  for (const [dw, dh, display] of [[0, 0, 'grid'], [-1, 0, 'none'], [0, -1, 'none']]) {
+    const page = contentPage(); page.context.innerWidth = MENU.minWidth + 2 * MENU.margin + dw; page.context.innerHeight = MENU.minHeight + 2 * MENU.margin + dh;
+    vm.runInNewContext(await contentSource(), page.context); page.frames();
+    assert.equal(page.html.children[0].root.children.find(node => node.tag === 'button').style.display, display, `${dw}, ${dh}`);
+  }
+});
 test('in a short viewport the card may cover the click on a field that stayed put, and a wrapper cannot cause it', async () => {
   const short = height => page => { page.context.innerHeight = height; page.input.rect = { left: 10, top: 100, width: 240, height: 40, right: 250, bottom: 140 }; };
   const click = { detail: 1, clientX: 236, clientY: 120 };
-  const still = await openContentMenu({ prepare: short(330), click });
+  const still = await openContentMenu({ prepare: short(MENU.height + 66), click });
   assert.deepEqual([still.frame.isConnected, still.frame.style.top], [true, '58px']);
-  const shifted = await openContentMenu({ prepare: short(330), click, placed: false });
+  const shifted = await openContentMenu({ prepare: short(MENU.height + 66), click, placed: false });
   shifted.page.input.rect = { ...shifted.page.input.rect, top: 97, bottom: 137 }; shifted.frame.dispatch('load'); shifted.page.frames(12);
   assert.equal(shifted.frame.isConnected, false);
   // Exactly enough room below the input, none below a wrapper drawn around it.
   const wrapped = await openContentMenu({ click, prepare: page => {
-    short(418)(page); page.context.HTMLFormElement = class {};
+    short(146 + MENU.height + MENU.margin)(page); page.context.HTMLFormElement = class {};
     const wrapper = new page.Node('div'); wrapper.rect = { left: 0, top: 90, width: 270, height: 70, right: 270, bottom: 160 }; wrapper.querySelectorAll = () => [page.input];
     page.input.parentElement = wrapper;
     page.styles.set(page.input, { boxShadow: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' }); page.styles.set(wrapper, { boxShadow: 'none', backgroundColor: 'rgb(1, 2, 3)' });

@@ -196,7 +196,7 @@ const KEY_PATH = 'M8 .75a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM8 3a1.75 1.75 0 1 0 0 3.5a
 // Sandboxed frames have an opaque origin and can never be filled.
 if (globalThis.origin === 'null') return;
 // A fixed-size menu: its size must not depend on the rows, which the page could measure by hit-testing.
-const MENU = { width: 320, height: 264, minWidth: 240, minHeight: 180, gap: 6, margin: 8 };
+const MENU = { width: 280, height: 160, minWidth: 240, minHeight: 140, gap: 6, margin: 8 };
 // Focus can start a page animation that moves the field: the menu is shown once the field has been still this long, or after limitMs.
 const REST = { frames: 3, ms: 40, limitMs: 600 };
 // How far the page may carry the card during that wait if it then lies under the cursor; a floating label moves a field about 8 px.

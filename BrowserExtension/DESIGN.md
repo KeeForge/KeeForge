@@ -56,6 +56,8 @@ Each selection stores a fresh 256-bit token on the document's isolated-world glo
 
 The extension clears its references to a credential after injection, even on failure. JavaScript strings and the browser's own message copies cannot be securely zeroed.
 
+**No related domains.** The app matches a page only against the URLs saved in each entry; another host of the same site is shown apart, as a possible match. There is no list of different domains that belong together, by owner decision (2026-12-23): a login used on several domains needs each URL in its entry.
+
 ## Finding fields
 
 The content script registers its capture listeners at `document_start`, before any page script, so a page cannot stop them. Everything else waits for the DOM and the first input. Until the user acts, it reads only field types, hints and layout, and contacts neither the background nor the app.
@@ -72,7 +74,7 @@ A newsletter box without those signs is decorated too, because cheap heuristics 
 
 Limits keep it cheap: at most 400 inputs examined at most twice a second, 20 buttons, and 100 open shadow roots observed. Geometry follows events: a mutation, scroll, resize or focus change starts a 30-frame burst, and unrelated page animation gets at most four updates a second. Fields in shadow roots attached later appear on the next mutation or when focused.
 
-Not covered: closed shadow roots, sandboxed (opaque-origin) frames, and frames smaller than the menu (256×196 CSS px), which are left to the toolbar popup.
+Not covered: closed shadow roots, sandboxed (opaque-origin) frames, and frames smaller than the menu (256×156 CSS px, margins included), which are left to the toolbar popup.
 
 ## The key button
 
@@ -84,7 +86,7 @@ One zero-sized host at the viewport origin holds a closed shadow root with fixed
 
 Clicking the key, or pressing Alt+Down (Option+Down on Mac) in the field, opens `inline.html` in a cross-origin frame inside the closed shadow root. The content script keeps the clicked field in its isolated global. The background records tab, frame, document and origin, creates the token, and replaces the tab's previous session. The first menu document to call owns the session; a call from another closes it.
 
-**What the page can learn.** Titles, user names, matches and counts stay inside the extension frame. The frame is a fixed 320×264 CSS px card, smaller only when the viewport is, and never posts to the page; closing goes through the background. The page can detect or remove the host, see where the button and card are, and see when the menu opens and closes. It cannot reach the shadow root, the frame's URL or its contents, and `window.frames` omits it. After a fill, the page can read the value, as with any password manager.
+**What the page can learn.** Titles, user names, matches and counts stay inside the extension frame. The frame is a fixed 280×160 CSS px card, whatever the rows or state and smaller only when the viewport is, and never posts to the page; closing goes through the background. The page can detect or remove the host, see where the button and card are, and see when the menu opens and closes. It cannot reach the shadow root, the frame's URL or its contents, and `window.frames` omits it. After a fill, the page can read the value, as with any password manager.
 
 **Resisting clickjacking.** Actions need a trusted event, a visible document, and the menu fully visible without a break for 300 ms, 300 ms after opening and after the rows last changed. One pixel of clipping is tolerated, because sub-pixel frame offsets clip a fraction. In Chrome, an overlay with `pointer-events: none`, a transparent host and a nearly transparent page all stopped trusted clicks and Enter from filling. Firefox cannot see those, and the owner chose one-click filling there anyway.
 
@@ -103,6 +105,8 @@ These rules judge the card's intended box. A page can draw the frame elsewhere, 
 A page could also slide a row under the cursor, so once placed the menu closes if its field or frame moves by more than a pixel, the viewport or URL changes, its host is restyled, or its frame loads a second document. A move and a click in the same animation frame remain a theoretical gap. The app's origin matching and device-owner gate still apply.
 
 **Placement.** The menu opens 6 px below or above the field as the user sees it. Many sites put a bare input inside a wrapper that draws the border or background, so an input with no border or shadow of its own takes the nearest ancestor that draws one, if it is at most 72 px wider on a side, 36 px taller on an edge and 80 px high, holds no other visible field and is not a form. An undrawn wrapper on the way may be a little narrower than the input. Otherwise the input is used. This decides placement only: the movement guard still watches the input.
+
+**Fitting the card.** Every message shows whole with its button, in every language; only a list scrolls. A plain list shows two logins and part of a third. Unlock and the password suggestion stay in view below the list, with at least one whole login above them. Only a host name far longer than usual can make the empty state scroll.
 
 **Focus.** With the mouse, the field keeps focus throughout: pressing the key button or a row does not move it, because many pages mark an empty field as an error once it loses focus. Opened from the keyboard, the frame takes focus as soon as it loads, before the field is measured. No login is selected: Enter does nothing until the user presses an arrow key or Tab in the menu. Otherwise a page could ask for keys that seem to move through its own form, and the last Enter would fill. In a menu opened with the mouse, Up or Down closes the menu and opens it again as from the keyboard, so a field that moves on losing focus comes to rest first. Tab closes the menu, and Escape closes it without reaching the page. A menu opened by right-click cannot be reopened, because its grant is spent: there the arrow key moves focus into the open menu, which closes if that moves the field. Whenever the menu closes while it has focus, the field gets the focus back.
 

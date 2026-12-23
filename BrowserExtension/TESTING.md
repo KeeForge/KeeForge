@@ -15,7 +15,7 @@
 | `fill-chrome` | `browser-check.mjs`: fill and probe against `test/pages/` in real Chrome |
 | `inline-chrome` | `inline-browser-check.mjs`: the shipped extension with the mock host, below |
 | `inline-aim` | `inline-browser-check.mjs --aim`: pages that try to bring the menu under the cursor, and taps |
-| `ui-chrome` | `screenshot-ui.mjs`: every popup and pairing state, below |
+| `ui-chrome` | `screenshot-ui.mjs`: every popup, pairing and in-page menu state, below |
 | `firefox` | `firefox-check.mjs`: buttons, menu embedding and page isolation in real Firefox |
 
 Independent stages run in parallel; `inline-chrome` and `inline-aim` run one after the other because their timing is the most load-sensitive. `CI_SERIAL=1` runs them one by one, and `tools/ci.sh build inline-chrome firefox` runs only the named stages. Logs and screenshots go to `$CI_OUT` (default `build/ci/`).
@@ -43,7 +43,7 @@ Menu actions wait 700 ms first, because a click within 300 ms of a change is ref
 
 ### UI screenshots
 
-`screenshot-ui.mjs [output-directory]` captures the real popup and pairing pages with stubbed replies, in light and dark and in every language, to `build/screenshots/` by default. It asserts that nothing overflows or clips and that text has at least 4.5:1 contrast (`layout-probe.mjs`). It does not compare pixels, because every browser or font update would break reference images. Look at the images before claiming a visual check.
+`screenshot-ui.mjs [output-directory]` captures the real popup, pairing and in-page menu pages with stubbed replies, in light and dark and in every language, to `build/screenshots/` by default. It asserts that nothing overflows or clips and that text has at least 4.5:1 contrast (`layout-probe.mjs`). `menu-<locale>-<scheme>.png` shows every menu state at the size `content.js` sets; there it also asserts that no message needs scrolling, that buttons are whole and at least 28 px, that focus rings are not clipped, and how many logins are in view. The menu runs in a temporary copy of the extension whose CSP lets an extension page frame it. It does not compare pixels, because every browser or font update would break reference images. Look at the images before claiming a visual check.
 
 ### Firefox check
 

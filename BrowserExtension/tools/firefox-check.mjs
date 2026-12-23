@@ -10,6 +10,7 @@ import { join, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { firefoxPath, extensionDir } from './chrome-cdp.mjs';
+import { MENU } from './menu-size.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 const profile = await mkdtemp(join(tmpdir(), 'keeforge-firefox-'));
@@ -85,16 +86,16 @@ try {
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
     await evaluate(context, `document.body.style.marginTop = '300px'`); await sleep(1500);
     const r = await rectOf('#u'), x = Math.round(r.right - 14), y = Math.round(r.top + r.height / 2);
-    await evaluate(context, `addEventListener('click', () => { window.moved = true; const move = () => { document.getElementById('f').style.transform = 'translate(${x - r.left - 100}px, ${y - r.bottom - 6 - 93}px)'; }; ${delay === 'capture' ? 'move()' : `setTimeout(move, ${delay})`}; }, { capture: true, once: true })`);
+    await evaluate(context, `addEventListener('click', () => { window.moved = true; const move = () => { document.getElementById('f').style.transform = 'translate(${x - r.left - 100}px, ${y - r.bottom - MENU.gap - MENU.height / 2}px)'; }; ${delay === 'capture' ? 'move()' : `setTimeout(move, ${delay})`}; }, { capture: true, once: true })`);
     await command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
     await sleep(1500);
     const shown = (await menuFrames()).length, under = await ours(x, y);
     check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put the menu under the resting cursor`, await evaluate(context, 'window.moved === true') && !shown && !under, `card ${shown ? 'shown' : 'closed'}, ${under ? 'under' : 'not under'} the cursor`);
   }
-  for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 160, false], [8, -100, true], [0, -100, true]]) {
+  for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 200, false], [8, -100, true], [0, -100, true]]) {
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
     await sleep(1500);
-    const r = await rectOf('#u'), to = { x: Math.round(r.left + 100), y: Math.round(r.bottom + 6 + 264 + below) };
+    const r = await rectOf('#u'), to = { x: Math.round(r.left + 100), y: Math.round(r.bottom + MENU.gap + MENU.height + below) };
     await evaluate(context, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 20), { capture: true, once: true }); addEventListener('pointermove', e => { window.reached = e.clientY; })`);
     await command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(r.right - 14), y: Math.round(r.top + r.height / 2) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }, { type: 'pointerMove', ...to }] }] });
     await sleep(1200);
@@ -141,6 +142,7 @@ try {
   await sleep(300); await stub(steered); await sleep(2000);
   await typeKeys(ENTER); await sleep(300);
   check('Tab, Tab, Enter, a pause and Enter fill nothing', await fills(steered) === 0 && await evaluate(steered.context, `document.hasFocus() && !!document.querySelector('.kf-login')`));
+  const aim = await evaluate(steered.context, `(() => { const r = document.querySelector('.kf-login').getBoundingClientRect(); return (r.top + r.bottom) / 2; })()`);
   await typeKeys(DOWN, ENTER); await sleep(300);
   check('an arrow key picks the first login, and Enter fills it', await fills(steered) === 1);
   const mouse = (...actions) => command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
@@ -152,7 +154,7 @@ try {
     await tap(r.right - 14, r.top + r.height / 2);
     const [tapped] = await waitFor(async () => { const frames = await menuFrames(); return frames.length && frames; }, 'menu');
     await sleep(300); await stub(tapped); await sleep(1600);
-    await tap(r.left + 150, r.bottom + 6 + 75); await sleep(300);
+    await tap(r.left + 150, r.bottom + MENU.gap + aim); await sleep(300);
     check(pointerType === 'touch' ? 'taps open the menu and fill' : 'a cursor that jumps from the key onto a login fills', await fills(tapped) === 1, `${await fills(tapped)} fills`);
   }
   for (const kind of ['dialog', 'popover', 'root', 'zoom-root', 'zoom-body', 'zoom-both', 'zoom-dialog']) {
@@ -162,7 +164,7 @@ try {
     const r = await rectOf('#u'), hosted = (x, y) => evaluate(context, `(() => { const e = document.elementFromPoint(${x}, ${y}); return !!e && getComputedStyle(e).position === 'fixed' && e.childNodes.length === 0 && e.localName === 'div'; })()`);
     const drawn = await hosted(r.right - 14, r.top + r.height / 2);
     await mouse(to(r.right - 14, r.top + r.height / 2), ...down); await sleep(1200);
-    check(`shifted ${kind}: the key is on its field and the whole card below it`, drawn && (await menuFrames()).length === 1 && await hosted(r.left + 20, r.bottom + 9) && await hosted(r.left + 20, r.bottom + 262) && !(await hosted(r.left + 20, r.bottom + 4)));
+    check(`shifted ${kind}: the key is on its field and the whole card below it`, drawn && (await menuFrames()).length === 1 && await hosted(r.left + 20, r.bottom + 9) && await hosted(r.left + 20, r.bottom + MENU.gap + MENU.height - 8) && !(await hosted(r.left + 20, r.bottom + 4)));
   }
   for (const [mode, delay] of [['root', -1], ['root', 0], ['root', 60], ['bare', -1], ['bare', 60], ['zoom', -1], ['zoom', 60]]) {
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
@@ -176,7 +178,7 @@ try {
   {
     const delay = 300;
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
-    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay}`, wait: 'complete' });
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay},${aim}`, wait: 'complete' });
     await sleep(1000);
     const r = await rectOf('#u'), [x, y] = [800, 350];
     await mouse(to(r.right - 14, r.top + r.height / 2), ...down, wait(150), to(x - 60, y), wait(16), to(x - 30, y), wait(16), to(x, y));

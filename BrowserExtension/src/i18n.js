@@ -1,5 +1,5 @@
 export const message = (key, substitutions) => chrome.i18n.getMessage(key, substitutions);
-const reasons = {
+export const reasons = {
   'host-missing': 'hostMissing', 'not-running': 'appUnavailable', 'closed': 'appUnavailable',
   'pairing-declined': 'pairDeclined', 'pairing-busy': 'pairBusy', timeout: 'timeout',
   'target-required': 'notOffered', 'bad-origin': 'badOrigin', 'no-fields': 'noFields', 'field-unusable': 'fieldUnusable', 'no-match': 'noLongerMatches',
