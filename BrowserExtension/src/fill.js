@@ -140,8 +140,10 @@ export function fillDocument(expectedOrigin, credential, codeOnly = false, expec
       const actions = all(form, 'button, input[type=submit], [role=button]').map(node => (node.textContent || node.value || '').toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')).filter(Boolean);
       return actions.length ? actions.some(action => nextStep.test(action)) : /(^|[^a-z])(log[_-]?in|sign[_-]?in)([^a-z]|$)/i.test(location.pathname ?? '');
     };
+    // The form's footer, not one inside it: a sign-in card may have its own. "Subscriber" stays, as newspapers sign those in.
+    const mailingList = input => /newsletter|mailing list|\bsubscribe\b/.test(describe(input)) || !!closest(input.form ?? input, 'footer, [role=contentinfo]');
     const firstStep = input => text(input) && !isCode(input) && (input.type === 'email' || /user|login|e-?mail|account|identifier/.test(words(input)) || labelStep(input))
-      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search')
+      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search') && !mailingList(input)
       && !fields.some(other => other !== input && other.form === input.form && (other.type === 'password' || (text(other) && !isCode(other))));
     const selected = new Set(fields.filter(input => input.type === 'password' || (text(input) && hint(input, 'username')) || (['text', 'tel', 'number', ''].includes(input.type) && isCode(input)) || firstStep(input)));
     for (const password of fields.filter(input => input.type === 'password')) {

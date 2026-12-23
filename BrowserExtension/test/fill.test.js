@@ -283,6 +283,18 @@ test('a label alone never decorates search, newsletter, coupon, address, contact
   const email = labelled('Email'), city = new Input({ form: email.form, box: { top: 900, bottom: 920, left: 10, right: 100, width: 90, height: 20 } });
   assert.deepEqual(discovered(email, city), []);
 });
+test('a lone e-mail field in the page footer, or labelled as a mailing list, is not a first step; sign-in fields there are kept', () => {
+  const footer = selector => selector.includes('footer') ? {} : null;
+  const inFooter = new Input({ form: { closest: footer }, attrs: { id: 'email-address', name: 'email-address' }, autocomplete: 'on' });
+  assert.deepEqual(discovered(inFooter), []);
+  assert.deepEqual(discovered(new Input({ type: 'email', closest: footer })), [], 'without a form');
+  for (const text of ['Sign up for our newsletter: email address', 'Join our mailing list', 'Subscribe with your email']) assert.deepEqual(discovered(new Input({ type: 'email', form: {}, labels: [{ textContent: text }] })), [], text);
+  const subscriber = new Input({ type: 'email', form: {}, labels: [{ textContent: 'Subscriber email' }] }); assert.deepEqual(discovered(subscriber), [subscriber]);
+  const card = new Input({ type: 'email', form: {}, closest: footer }); assert.deepEqual(discovered(card), [card], 'a footer inside the form');
+  const form = { closest: footer }, user = new Input({ form }), password = new Input({ type: 'password', form });
+  assert.deepEqual(discovered(user, password), [user, password]);
+  const hinted = new Input({ form: { closest: footer }, autocomplete: 'username' }); assert.deepEqual(discovered(hinted), [hinted]);
+});
 test('code fields without the one-time-code hint are recognized by name, label or placeholder, not by card or coupon words', () => {
   const kind = input => { page([input]); return fillDocument(undefined, undefined, false, undefined, 'kind', undefined, input); };
   const label = text => [{ textContent: text }];
