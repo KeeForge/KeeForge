@@ -55,6 +55,10 @@ Run the [real-device check](../prepare-release/references/candidate.md#real-devi
 and carry forward [release tour](../prepare-release/references/candidate.md#automated-release-tour) results
 only for items the fix cannot affect; rerun the rest.
 
+The [browser extension packages](../prepare-release/references/browser-extension.md) carry over unless the
+fix changed the extension's shipped files. If it did, rebuild them, and cancel any Chrome Web Store
+submission of the old package.
+
 ## Restart the soak
 
 Return to [soak guidance](../prepare-release/references/soak.md#candidate-soak) with the clock reset to this build's distribution timestamp. Prior builds' soak time

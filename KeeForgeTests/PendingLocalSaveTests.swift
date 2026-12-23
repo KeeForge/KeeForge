@@ -901,18 +901,24 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertFalse(DatabaseListStore.databases.contains { $0.id == reference.id })
     }
 
+    /// False where the test host has no usable Keychain: no entitlement for the access group, or
+    /// an authorization failure, which a development-signed Mac host gets from macOS 27.3.
+    private func storeCompositeKeyIfKeychainAllows(for databaseID: UUID) throws -> Bool {
+        do {
+            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: databaseID)
+            return true
+        } catch KeychainService.KeychainError.storeFailed(let status)
+            where [errSecMissingEntitlement, errSecAuthFailed].contains(status) {
+            return false
+        }
+    }
+
     func testRemovalRegistryFailureRetainsDataAndSameIDRetryCompletes() async throws {
         let url = try makeScratchDatabaseCopy()
         let reference = try DatabaseListStore.add(url: url)
         let cache = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
         let cached = try Data(contentsOf: cache)
-        let hasKeychain: Bool
-        do {
-            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: reference.id)
-            hasKeychain = true
-        } catch KeychainService.KeychainError.storeFailed(let status) where status == -34018 {
-            hasKeychain = false
-        }
+        let hasKeychain = try storeCompositeKeyIfKeychainAllows(for: reference.id)
         defer { KeychainService.deleteCompositeKey(for: reference.id) }
         let noRemoval = expectation(description: "No identity removal before registry publication")
         noRemoval.isInverted = true
@@ -947,13 +953,7 @@ final class PendingLocalSaveTests: XCTestCase {
         let reference = try DatabaseListStore.add(url: url)
         let cache = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: reference))
         let bytes = try Data(contentsOf: cache)
-        let hasKeychain: Bool
-        do {
-            try KeychainService.storeCompositeKey(SymmetricKey(size: .bits256), for: reference.id)
-            hasKeychain = true
-        } catch KeychainService.KeychainError.storeFailed(let status) where status == -34018 {
-            hasKeychain = false
-        }
+        let hasKeychain = try storeCompositeKeyIfKeychainAllows(for: reference.id)
         defer { KeychainService.deleteCompositeKey(for: reference.id); try? FileManager.default.removeItem(at: cache) }
         let noRemoval = expectation(description: "No identity removal after unconfirmed registry publication")
         noRemoval.isInverted = true
@@ -1436,6 +1436,49 @@ final class PendingLocalSaveTests: XCTestCase {
         XCTAssertTrue(titles.contains("New Passkey"))
         XCTAssertTrue(titles.contains("Added In Another App"))
         XCTAssertEqual(titles.filter { $0 == "New Passkey" }.count, 1, "Merging the same save twice adds it once")
+        XCTAssertFalse(PendingLocalSaveStore.hasSaves(for: reference.id))
+    }
+
+    /// AutoFill added a passkey to a shared copy older than the file: the file's later edit stays.
+    func testUnlockAddsAPendingPasskeyToTheEntryTheFileHasSinceChanged() async throws {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try TestDatabaseSupport.makeReference(for: databaseURL)
+        let id = UUID()
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func edit(_ group: KPGroup, after seconds: TimeInterval, _ change: (inout KPEntry) -> Void) {
+            guard let index = group.entries.firstIndex(where: { $0.id == id }) else { return XCTFail("Missing entry") }
+            var entry = group.entries[index]
+            entry.history.append(entry.cloneForHistory())
+            change(&entry)
+            entry.lastModificationTime = base.addingTimeInterval(seconds)
+            group.entries[index] = entry
+        }
+        let original = try makeVariantData(of: Data(contentsOf: databaseURL)) {
+            $0.entries.append(KPEntry(id: id, title: "Login", username: "old", lastModificationTime: base))
+        }
+        let changedElsewhere = try makeVariantData(of: original) {
+            edit($0, after: 60) { $0.username = "new" }
+        }
+        let pending = try makeVariantData(of: original) {
+            edit($0, after: 120) {
+                $0.customFields[PasskeyCredential.relyingPartyKey] = "example.com"
+                $0.customFields[PasskeyCredential.privateKeyPEMKey] = "PEM"
+            }
+        }
+        try changedElsewhere.write(to: databaseURL, options: .atomic)
+        try seedPendingSave(pending, for: reference)
+        try seedAcceptedSource(pending, for: reference.id)
+        let vm = DatabaseViewModel(databaseReference: reference)
+
+        await vm.unlock(password: fixturePassword)
+
+        let root = try KDBXParser.parse(
+            data: Data(contentsOf: databaseURL), password: fixturePassword, sessionKey: SymmetricKey(size: .bits256)
+        )
+        let saved = try XCTUnwrap(root.allEntries.first { $0.id == id })
+        XCTAssertEqual(saved.username, "new")
+        XCTAssertEqual(saved.customFields[PasskeyCredential.relyingPartyKey], "example.com")
+        XCTAssertNotNil(saved.passkeyPrivateKey)
         XCTAssertFalse(PendingLocalSaveStore.hasSaves(for: reference.id))
     }
 

@@ -1,0 +1,121 @@
+# Testing the extension
+
+`tools/ci.sh` is the whole automated suite and the `browser-extension` CI job. It runs against `tools/mock-host.mjs`, not the app; the bridge to the signed app is covered by Mac UI tests on the owner's test Mac.
+
+## Checks
+
+| Stage | What it runs |
+| --- | --- |
+| `versions` | Node 22 or newer, Chrome and Firefox are present |
+| `node-tests` | `node --test`; fails if any test is skipped or none ran |
+| `sync-content` | The content script's copy of `fillDocument` matches `src/fill.js` |
+| `build` | `build.sh` twice, with identical archives |
+| `check-build` | Each zip holds exactly the shipped files with the source's bytes, the right version, no development key, and every file it references |
+| `icons` | The committed PNGs match the SVGs (at most 0.1% of pixels may differ by more than 8 levels) |
+| `fill-chrome` | `browser-check.mjs`: fill and probe against `test/pages/` in real Chrome |
+| `inline-chrome` | `inline-browser-check.mjs`: the shipped extension with the mock host, below |
+| `ui-chrome` | `screenshot-ui.mjs`: every popup and pairing state, below |
+| `firefox` | `firefox-check.mjs`: buttons, menu embedding and page isolation in real Firefox |
+
+Independent stages run in parallel; `inline-chrome` runs alone because its timing is the most load-sensitive. `CI_SERIAL=1` runs them one by one, and `tools/ci.sh build inline-chrome firefox` runs only the named stages. Logs and screenshots go to `$CI_OUT` (default `build/ci/`).
+
+`tools/chrome-cdp.mjs` finds the browsers for every tool: Chromium apps in `/Applications` and `~/Applications`, then Chrome for Testing caches, then `PATH`. `CHROME` or `FIREFOX` is used exactly as given, with no fallback. `EXTENSION_DIR` points a check at another extension directory, as `ci.sh` does with the built output. Run single tools as `env -u NODE_USE_SYSTEM_CA node tools/<name>.mjs`.
+
+### Node tests
+
+They use fakes and establish nothing about a real browser. `test/vectors.json` is written by the Swift tests; never edit it from JavaScript work. `test/origin-fixtures.test.js` runs the app's origin cases from `../TestFixtures/browser-bridge/origins.json` and lists each case where the extension deliberately differs.
+
+### Inline check
+
+Loads the shipped manifest in headless Chrome over the debugging pipe, registers the mock host in a temporary profile, serves `test/pages` over loopback HTTP and HTTPS, and drives everything with trusted input. It covers:
+
+- which fields get a button, where it sits, and its colour;
+- no background or native traffic before the first click, and untrusted clicks ignored;
+- every menu state, with refresh after pairing, unlocking and launching;
+- login, code-only, user-name-only and right-click fills;
+- suggesting a password, and when a submitted login is or is not offered for saving;
+- covered, faded, moved and reloaded menus refusing or closing;
+- what a page can frame, fetch or overhear;
+- the real toolbar popup at 340 px, and overflow, clipping and contrast in each menu state.
+
+Menu actions wait 700 ms first, because a click within 300 ms of a change is refused by design. A second click is allowed at most twice per run and printed, so a menu that refuses settled clicks still fails. `SHOTS=<dir>` saves light and dark screenshots.
+
+### UI screenshots
+
+`screenshot-ui.mjs [output-directory]` captures the real popup and pairing pages with stubbed replies, in light and dark and in every language, to `build/screenshots/` by default. It asserts that nothing overflows or clips and that text has at least 4.5:1 contrast (`layout-probe.mjs`). It does not compare pixels, because every browser or font update would break reference images. Look at the images before claiming a visual check.
+
+### Firefox check
+
+Installs `build/firefox` over WebDriver BiDi. Firefox reads native-host manifests only from the real per-user folder, so this check covers no pairing or filling; the release tour does.
+
+## Against the app
+
+`KeeForgeMacUITests` and `TourUITests/Mac` run on the owner's test Mac, never in CI. They start these tools through `tools/e2e-client-launcher.sh`, which take one JSON command per line on stdin and answer with one JSON line each.
+
+| Tool | Used by | Drives |
+| --- | --- | --- |
+| `e2e-client.mjs --host <path>` | `MacBrowserBridgeUITests` | The extension's `Connection` against the real host, under Node |
+| `e2e-browser.mjs --host <path> [--browser <path>] [--domain <name>]` | `MacBrowserExtensionUITests`, release tour | The extension in headless Chrome |
+| `e2e-firefox.mjs` | Release tour | The same in Firefox, except `popup` |
+
+- **Commands** (`e2e-browser.mjs`, with an `id`; replies are `{id, done, result}` or `{id, done: false, error, message}`): `probeHost`, `start`, `openLogin`, `clickKey {field}`, `keyboardOpen {field}`, `menuState`, `waitMenu {state, title?, timeout?}`, `menuPair`, `waitPaired`, `menuUnlock`, `menuFill {title}`, `menuSuggest`, `typeInto {field, text}`, `clickButton {button}`, `fields`, `clearFields`, `closeMenu`, `popup`, `screenshot`, `quit`. `fields` reports passwords only as length and SHA-256.
+- **Menu states:** `unpaired`, `locked`, `app-unavailable`, `empty`, `error`, `loading`, `logins`.
+- **Browser:** `--browser` or `KEEFORGE_E2E_BROWSER`, else the search above. With none, `start` fails with `browser-missing`; install one with `npx @puppeteer/browsers install chrome@stable --path ~/Library/Caches/KeeForge-E2E`.
+- **Isolation:** the browser and host get only a browser's minimal environment. Chrome's native-host manifest goes in the temporary profile. Firefox's must go in `~/Library/Application Support/Mozilla/NativeMessagingHosts`, so the driver restores the one it found. The page is served as `https://<domain>` (default `alpha.example.com`) from a loopback port with a throwaway certificate.
+- **Without the app:** point `--host` at an executable wrapper of `tools/mock-host.mjs --control <dir>`.
+
+These runs use a five-minute authentication grace period, so they prove release inside it, not the owner prompt.
+
+## Mock host
+
+`tools/mock-host.mjs` is a real native-messaging host backed by `test/mock-app.js`. It allows pairing by itself, serves disposable demo logins and does no network I/O. Never use it with real vault data.
+
+| Option | Effect |
+| --- | --- |
+| `--decline`, `--busy`, `--pending` | Pairing is declined, busy, or never answered |
+| `--locked` | Matches and credentials answer `locked`, as the app does with no database unlocked |
+| `--partly-locked` | Rows plus a locked database |
+| `--empty`, `--mixed` | No logins, or several databases with exact and possible matches |
+| `--hold-credential` | A credential request waits until it times out |
+| `--unavailable` | The app is not running until `launch` |
+| `--control <dir>` | Keeps pairings in `identity.json`, reads `state.json` (`available`, `scenario`, `credentialDelay`) on every frame so a test can change state live, and logs every request to `log.jsonl` |
+
+Without `--control`, pairings last only as long as the host process. `unlock` is acknowledged but unlocks nothing.
+
+To use it in your own browser, write an executable wrapper with absolute paths to Node and `tools/mock-host.mjs`, then save this as `com.keevault.browser.json` in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/` or `~/Library/Application Support/Mozilla/NativeMessagingHosts/`. This replaces the registration KeeForge's own Settings ▸ Browsers writes, so set the browser up there again afterwards.
+
+```json
+{
+  "name": "com.keevault.browser",
+  "description": "KeeForge development mock",
+  "path": "/absolute/path/to/mock-wrapper",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://YOUR_UNPACKED_CHROME_ID/"]
+}
+```
+
+For Firefox, replace `allowed_origins` with `"allowed_extensions": ["browser-extension@keeforge.com"]`.
+
+## Owner browser walkthrough
+
+Still checked only by hand: the Touch ID or password prompt on screen, registration through Settings with the browser's real profile, a verification-code fill through the app, and store-installed copies with a distribution-signed app.
+
+Run this list in both real Chrome and Firefox, with the mock host unless an item says otherwise.
+
+- [ ] Load both build outputs; check manifest/CSP errors, popup styling, key glyph, light/dark mode, 200% zoom, screen-reader names, focus visibility, and every locale.
+- [ ] Before installing the host registration, open the popup: setup instructions appear with no ineffective setup button.
+- [ ] Start the host with `--unavailable`: Open KeeForge reconnects; Pair with KeeForge opens a tab and closes the popup. Confirm browser label and a six-digit code, then success. The mock allows immediately, so the comparison-code screen may be brief.
+- [ ] Re-register/restart with `--decline`, `--busy`, and `--pending`: verify declined, busy, and 120-second timeout reasons. A fresh mock process forgets clients; use the pairing tab directly or clear the extension's development IndexedDB before each new mock process.
+- [ ] On an HTTPS disposable form, open the menu from the key button (and with Option+Down) in user-name, first-step, password and code fields: rows, code-only and user-name-only fills, refresh after pairing, unlock and launch, close-on-fill and focus return. With the real app, verify Touch ID through the menu, a page entering the back/forward cache and a background restart while Touch ID waits, the menu inside a modal dialog, and right-to-left pages.
+- [ ] On an HTTPS disposable form, open the popup, click a login, then test Enter, Up/Down, Tab, code-only filling and Show in KeeForge. The mock supports `--mixed`, `--empty`, `--locked` and `--partly-locked` for grouping, no-logins, Unlock in KeeForge, and rows with a locked database. Like the app, `--locked` answers matches and credentials with a `locked` error (no database unlocked), and `--partly-locked` returns rows plus a `locked` count. Unlock and reveal only acknowledge; with `--control`, `state.json` switches the scenario. Verify actual window selection with the real app later.
+- [ ] With `--hold-credential`, verify Confirm in KeeForge remains while the request waits and eventually times out. With the real app, verify Touch ID success/cancellation and popup behavior when the OS moves focus.
+- [ ] Try autocomplete hints, multiple forms, framework-controlled inputs, hidden/disabled/read-only/off-screen inputs, and code fallback to a focused input. Values update without form submission.
+- [ ] Focus inputs in top, same-origin child, and cross-origin child frames; confirm displayed origin and selected frame. Cross-origin matching frames use their own origin; inaccessible frames must fail closed. An unfocused child must never receive values.
+- [ ] Navigate while a credential is pending, including same-origin reload and frame replacement; all browsers must refuse replacement. Repeat on Firefox without documentId and replace the document again between post-authentication inspection and injection.
+- [ ] Stop/restart the background between selection and matches, and between matches and filling; idle for 60 seconds too. The popup must select again and show fresh rows, with no automatic credential retry. A popup with a superseded selection must not fill.
+- [ ] Add text inputs with current-password autocomplete; no password may reach them. In the username input/change handler, change the selected password's type, hide/clip it, remove it or adopt it into another document. The password must stay untouched and filling must report failure.
+- [ ] Test clip-path, legacy clip, CSS masks, zero-size and overflow-clipped ancestors, visibility/content-visibility, inert, closed details and shadow hosts with these styles. Probe and fill must both refuse invisible targets. Partially clipped/masked targets may be refused conservatively.
+- [ ] Fill login and code fields in nested open shadow roots, focus the deepest input, and verify host/ancestor visibility checks. Closed roots must remain untouched.
+- [ ] Disconnect the native port or let a request time out, then reopen the popup and use Try Again; the connection and target selection must recover. While pairing, verify polling still shows decline, busy and timeout outcomes.
+- [ ] Browser pages, file URLs, ordinary HTTP, and pages without editable fields show a one-line reason. Loopback HTTP remains allowed by the protocol.
+- [ ] Assign/test the shortcut in each browser. It opens a visible popup and never fills on its own.

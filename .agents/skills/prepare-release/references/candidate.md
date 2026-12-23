@@ -35,6 +35,8 @@ Reference files, read on demand:
   distinction to the macOS workflow and never override a non-test failure with a local pass.
 - [xcode-cloud-setup.md](xcode-cloud-setup.md) — the one-time App Store Connect workflow configuration this process
   depends on. Read it if archives or TestFlight uploads are not appearing as expected.
+- [browser-extension.md](browser-extension.md) — whether the extension needs a store update, and how to build, record,
+  submit, and verify its packages.
 - [direct-distribution.md](direct-distribution.md) — the direct Mac build's safety contract, expected artifact-verifier
   output, appcast stage/handoff/publish commands, and the manual Sparkle rehearsal.
 
@@ -220,6 +222,8 @@ testers or the direct build is called a release candidate.
    ```
    Find the run whose `headBranch` is the RC tag and whose `headSha` is the RC commit. The run's
    overall conclusion also covers the iPhone Duo job, so read each gate job's own conclusion.
+   Read the `browser-extension` job too: it is not a manifest gate, but its failure blocks submitting
+   the [extension packages](browser-extension.md).
 3. Record the Xcode Cloud URL and every gate job URL, commit SHA, status, and conclusion in the manifest
    (`gates.xcodeCloud`, `gates.githubMac`, `gates.githubIPhone`, `gates.githubIPad`). All four must target the same RC
    commit.
@@ -302,8 +306,22 @@ never a personal one) and check the paths simulators cannot reach:
 3. Save a change, and fill once with AutoFill.
 4. Exercise each user-visible fix in this candidate.
 
-Drive it with device UI tests where possible (with a hard deadline); otherwise ask the owner for
-these few taps. Check the installed `CFBundleVersion` and the commit you built: a development build
+Steps 1 to 3, except the AutoFill fill, are scripted. With the device awake, unlocked and
+UI Automation enabled, run from the RC tag's checkout:
+
+```bash
+scripts/release-tour/upgrade.sh --from v{previous} \
+  --destination 'platform=iOS,name=<test device>' --out "$CANDIDATE/evidence/upgrade-check"
+```
+
+It builds both versions, saves a database in the shipped one, installs the candidate over it without
+deleting the app, then opens, saves and relaunches. It prints the version and build it installed
+each time and a pass/fail table (`summary.md`). It resets KeeForge's database list on the device and
+deletes the databases in its Documents folder, so copy off anything the owner still needs, and
+remove the test runner (`com.keevault.app.uitests.xctrunner`) afterwards. System AutoFill needs Face ID or a passcode, so ask
+the owner for that fill, and for any fix no device UI test reaches.
+
+Check the installed `CFBundleVersion` and the commit you built: a development build
 keeps whatever build number its tree has, so a fix-only build can look like an older candidate.
 Record the result in the manifest under `deviceChecks`.
 
@@ -313,6 +331,16 @@ Turn the version's manual test list into automated runs before asking anyone to 
 
 - Keep the list (features, changed behaviour, late changes, regressions) in a tracker for the owner,
   for example `$CANDIDATE/notes/manual-test-checklist.html`.
+- Update `TourUITests/checklist.json` for this version's items and write the missing tour tests
+  (`TourUITests/AGENTS.md`), then run the tour on the designated test machine, from the RC tag's
+  checkout. Each command prints a pass/fail table by checklist item to paste into the tracker, and
+  lists what stays manual:
+
+```bash
+scripts/release-tour/run.sh ios --out "$CANDIDATE/evidence/tour-ios"
+scripts/release-tour/run.sh mac --out "$CANDIDATE/evidence/tour-mac"   # needs an unlocked screen
+```
+
 - Drive each item that a UI test can reach: Mac items on the designated test machine, iPhone and
   iPad items on simulators of each supported OS, device-only items on the test device. Use real
   servers where the item needs one (a local WebDAV server) and an independent reader
@@ -321,6 +349,13 @@ Turn the version's manual test list into automated runs before asking anyone to 
   only the items that cannot be automated, each with the reason and the exact steps.
 - An item already covered on an earlier candidate stays covered if the candidate's changes cannot
   affect it; say which changes you compared.
+
+## Browser extension packages
+
+Decide whether either store needs a new extension version, and if so build and record its packages, as
+[browser-extension.md](browser-extension.md#build-and-record) describes. Submit nothing to a store
+here. Record the extension version and commit the release tour tested in the manifest, as
+`artifacts.browserExtension`: `version`, `commitSHA`, and per store `submit` or `not needed`.
 
 ## Verify all three artifacts, assign the App Store builds, and distribute when approved
 
@@ -365,6 +400,9 @@ Turn the version's manual test list into automated runs before asking anyone to 
    ci_scripts/build_mac_direct.sh --finalize --rc-tag rc/{version}-b{repoBuild} \
      > "$CANDIDATE/evidence/direct-finalize.log" 2>&1
    ```
+   Run `--finalize` directly in a session that can reach the login keychain, not under `timeout`
+   or another wrapper that detaches it: notarization and Sparkle signing read keychain items, and a
+   detached or locked keychain fails the notary profile check.
    Both phases write to `$CANDIDATE/direct/` by default, in the main checkout even when the build
    runs from a release worktree. The finalize phase captures the validated checkpoint's tag/SHA/tree before notarizing, so its
    final metadata stays bound to that RC through Apple and Keychain waits. It also verifies canonical

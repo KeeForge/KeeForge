@@ -824,9 +824,11 @@ fi
 echo "    appcast ${BUILT_FEED_URL}, update key present"
 
 ZIP_PATH="${OUT_DIR}/.notarization-payload.zip"
-if ! xcrun notarytool history --keychain-profile "${NOTARY_PROFILE}" >/dev/null 2>&1; then
-  echo "error: no notarytool credential profile named '${NOTARY_PROFILE}'." >&2
-  echo "Create one with: xcrun notarytool store-credentials ${NOTARY_PROFILE} \\" >&2
+if ! notary_check="$(xcrun notarytool history --keychain-profile "${NOTARY_PROFILE}" 2>&1 >/dev/null)"; then
+  echo "error: notarytool could not use the credential profile '${NOTARY_PROFILE}':" >&2
+  echo "${notary_check}" >&2
+  echo "A locked login keychain also fails here; unlock it and rerun. If the profile is missing," >&2
+  echo "create it with: xcrun notarytool store-credentials ${NOTARY_PROFILE} \\" >&2
   echo "  --apple-id <apple-id> --team-id <team-id> --password <app-specific-password>" >&2
   exit 1
 fi

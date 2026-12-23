@@ -1,6 +1,6 @@
 ---
 name: ship-release
-description: Ship an accepted, soaked KeeForge candidate across iOS, Mac App Store, and direct Mac. Verify the recorded artifact identities and soak evidence, coordinate App Store review, create the shipped tag after approval and final go, publish the exact artifacts, and reconcile released issues. Use when asked to ship or promote a soaked build; never create a replacement candidate here.
+description: Ship an accepted, soaked KeeForge candidate across iOS, Mac App Store, direct Mac, and the browser extension stores. Verify the recorded artifact identities and soak evidence, coordinate App Store review, create the shipped tag after approval and final go, publish the exact artifacts, and reconcile released issues. Use when asked to ship or promote a soaked build; never create a replacement candidate here.
 ---
 
 # Ship a KeeForge release
@@ -27,6 +27,7 @@ Record explicitly, and state it back to the user before proceeding:
   platform-specific TestFlight number identifies its binary, and neither is required to equal the
   repo build.
 - The direct Mac `CFBundleVersion`, zip hash, and notarization ID.
+- The browser extension's version, recorded packages, and the decision for each store (submit or not needed).
 - Both distribution timestamps, elapsed soak times, unique-install/crash counts, and direct install/update results.
 - Which [soak guidance](../prepare-release/references/soak.md#candidate-soak) signals, if any, are short of target.
 
@@ -72,6 +73,13 @@ versions held. `v{version}` does not exist yet.
 If Apple requests a metadata-only correction, fix only that platform's record. If Apple requests a
 code change, return to [candidate respin](../respin-release/SKILL.md) and respin all three artifacts. Never substitute a newer unsoaked
 build.
+
+## Submit the Chrome extension for review
+
+If the manifest says the Chrome Web Store needs a new extension version, submit the recorded package now with
+automatic publishing off, after the owner confirms that submission
+([ship-time steps](../prepare-release/references/browser-extension.md#submit)). Do not submit
+to Firefox Add-ons yet, and do not hold the app for either store.
 
 ## Create the shipped tag after review approval and final go
 
@@ -135,6 +143,11 @@ Once the appcast is live, bump the Homebrew cask in [KeeForge/homebrew-tap](http
 set `version` to `"{version},{repoBuild}"` and `sha256` to the zip SHA-256 from `direct-artifact.json`, run the
 `brew style` / `brew audit` / `brew livecheck` checks in its README, and push to its `main`. The cask only points at the
 published zip, so never bump it before the release is public.
+
+Then release the browser extension where the manifest calls for it: publish the approved Chrome item and
+submit the Firefox package, each after the owner confirms it, and
+[verify and record](../prepare-release/references/browser-extension.md#verify-and-record) both store copies.
+Store reviews can finish later than the app release; report any store still pending.
 
 Keep the release branch. It is where `{version}.1` will come from.
 

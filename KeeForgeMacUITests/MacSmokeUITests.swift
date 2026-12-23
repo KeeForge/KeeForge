@@ -849,6 +849,9 @@ final class MacSmokeUITests: MacUITestCase {
 /// is disclosed until it succeeds.
 @MainActor
 final class MacPasswordAuthBoundaryUITests: MacUITestCase {
+    // The Mac default, Never Ask, opens no gate to test.
+    override var extraLaunchArguments: [String] { ["-KeeForge.authenticationGracePeriod", "alwaysAsk"] }
+
     override func configureLaunch(app: XCUIApplication) throws {
         app.launchEnvironment["UI_TEST_DEVICE_OWNER_AUTH_PENDING"] = "1"
     }

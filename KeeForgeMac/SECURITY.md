@@ -962,9 +962,8 @@ Chrome, right-to-left layouts, the menu inside a modal dialog
 as drawn, the back/forward cache and a background restart while Touch ID
 waits, store-signed extensions and a distribution-signed app (including
 whether macOS container protection prompts for or refuses an unsandboxed
-process that connects to the socket), a store-installed Chromium extension (release builds
-allow the Chrome Web Store ID, but the item is not published, so no store copy
-has connected), and whether
+process that connects to the socket), a store-installed extension (both store
+listings are public, but no check has recorded a store copy connecting), and whether
 the pairing alert comes forward over a browser. The same-user peer check has no
 test with a peer of another user. Generating and saving logins are covered by
 unit tests and the KDBX compatibility gate only: the save alert on screen,

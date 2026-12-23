@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { findBrowser, findFirefox } from '../tools/chrome-cdp.mjs';
+import { menuReport } from '../tools/e2e-driver.mjs';
+
+const tool = name => new URL('../tools/' + name, import.meta.url).pathname;
 
 const home = '/Users/someone';
 const fakeFs = (executables, folders = {}) => ({ isExecutable: path => executables.includes(path), list: dir => folders[dir] ?? [] });
@@ -36,18 +40,38 @@ test('without a macOS browser the search ends with Chromium and Firefox commands
   assert.deepEqual(findFirefox({ explicit: '/missing/firefox', home, fs: fakeFs(['/usr/bin/firefox']), path }), { browser: null, searched: ['/missing/firefox'] });
 });
 
-test('the driver reports a missing browser at start-up and fails start with browser-missing', async t => {
-  const driver = spawn(process.execPath, [new URL('../tools/e2e-browser.mjs', import.meta.url).pathname, '--host', '/bin/sh', '--browser', '/missing/Chrome'], { stdio: ['pipe', 'pipe', 'inherit'] });
-  t.after(() => driver.kill());
-  const lines = createInterface({ input: driver.stdout })[Symbol.asyncIterator]();
-  const ready = JSON.parse((await lines.next()).value);
-  assert.equal(ready.event, 'driver-ready');
-  assert.equal(ready.browser, null);
-  driver.stdin.write(JSON.stringify({ id: 1, cmd: 'start' }) + '\n');
-  const reply = JSON.parse((await lines.next()).value);
-  assert.equal(reply.done, false);
-  assert.equal(reply.error, 'browser-missing');
-  assert.match(reply.message, /\/missing\/Chrome/);
-  driver.stdin.end();
-  await once(driver, 'exit');
+for (const script of ['e2e-browser.mjs', 'e2e-firefox.mjs']) {
+  test(`${script} reports a missing browser at start-up and fails start with browser-missing`, async t => {
+    const driver = spawn(process.execPath, [tool(script), '--host', '/bin/sh', '--browser', '/missing/Browser'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    t.after(() => driver.kill());
+    const lines = createInterface({ input: driver.stdout })[Symbol.asyncIterator]();
+    const ready = JSON.parse((await lines.next()).value);
+    assert.equal(ready.event, 'driver-ready');
+    assert.equal(ready.browser, null);
+    driver.stdin.write(JSON.stringify({ id: 1, cmd: 'start' }) + '\n');
+    const reply = JSON.parse((await lines.next()).value);
+    assert.equal(reply.done, false);
+    assert.equal(reply.error, 'browser-missing');
+    assert.match(reply.message, /\/missing\/Browser/);
+    driver.stdin.write(JSON.stringify({ id: 2, cmd: 'constructor' }) + '\n');
+    assert.match(JSON.parse((await lines.next()).value).message, /unknown command/);
+    driver.stdin.end();
+    await once(driver, 'exit');
+  });
+}
+
+test('the launcher starts every end-to-end driver and nothing else', () => {
+  const launcher = readFileSync(tool('e2e-client-launcher.sh'), 'utf8');
+  const allowed = [...launcher.matchAll(/\*\/BrowserExtension\/tools\/([\w-]+\.mjs)/g)].map(match => match[1]);
+  assert.deepEqual(allowed.sort(), ['e2e-browser.mjs', 'e2e-client.mjs', 'e2e-firefox.mjs']);
+  assert.equal(spawnSync('/bin/sh', [tool('e2e-client-launcher.sh'), '/tmp/other.mjs'], { stdio: 'ignore' }).status, 2);
+});
+
+test('the menu snapshot becomes one state name', () => {
+  const report = (icon, rows = [], stateHidden = false) => menuReport({ icon, rows, stateHidden, suggest: false }).state;
+  assert.equal(report('glyph-link'), 'unpaired');
+  assert.equal(report('glyph-lock'), 'locked');
+  assert.equal(report('glyph-key', [{ title: 'Alpha' }], true), 'logins');
+  assert.equal(report('kf-waiting glyph-key'), 'loading');
+  assert.equal(report('glyph-new-thing'), 'unknown');
 });

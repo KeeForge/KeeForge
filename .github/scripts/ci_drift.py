@@ -130,7 +130,7 @@ def report(probe_dir):
     def ver(p, app):
         return p["installed"].get(app, {}).get("version") if app else None
 
-    for job in ("unit-tests", "browser-extension"):
+    for job in ("repo-checks", "unit-tests", "browser-extension"):
         if jobs[job]["runs-on"] != mac["label"]:
             drift.append(f"`{job}` runs on `{jobs[job]['runs-on']}`; the newest stable macOS image is `{mac['label']}`.")
     for job in ("macos-unit-tests", "perf-gate", "ios-rc-tests"):

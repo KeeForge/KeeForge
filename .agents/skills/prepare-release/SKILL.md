@@ -1,6 +1,6 @@
 ---
 name: prepare-release
-description: Prepare the first KeeForge candidate for a new marketing version, including minor/major releases and patches or hotfixes to shipped versions. Prepare version and release notes, use the correct release branch, build and gate iOS, Mac App Store, and direct Mac artifacts, and hand off for soak. Use for a new version, version bump, release cut, patch, or initial TestFlight candidate; use respin-release for another candidate of the same version and ship-release for production publication.
+description: Prepare the first KeeForge candidate for a new marketing version, including minor/major releases and patches or hotfixes to shipped versions. Prepare version and release notes, use the correct release branch, build and gate iOS, Mac App Store, and direct Mac artifacts, build the browser extension packages, and hand off for soak. Use for a new version, version bump, release cut, patch, or initial TestFlight candidate; use respin-release for another candidate of the same version and ship-release for production publication.
 ---
 
 # Prepare a KeeForge release
@@ -24,8 +24,8 @@ an approved feature outline alone is insufficient.
 
 Both preparation paths use the same [candidate procedure](references/candidate.md): build-number
 preflight, both KDBX gates, the performance gate, immutable RC tag/manifest, hosted gates and Mac smoke,
-the real-device check, the automated release tour, exact artifact verification, and authorized
-beta distribution. Patches do not skip gates. Apply the
+the real-device check, the automated release tour, exact artifact verification, the
+[browser extension packages](references/browser-extension.md), and authorized beta distribution. Patches do not skip gates. Apply the
 [release principles](references/shared.md#release-principles) throughout: the goal is a stable
 release, and every failure is judged by its impact on users. Read [soak.md](references/soak.md) for the handoff and measurements:
 48 hours for a minor/major release, 24 hours for a patch. A respin resets that version's clock.

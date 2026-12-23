@@ -7,7 +7,7 @@ options:
     macOS: "15.0"
   xcodeVersion: "16.0"
   minimumXcodeGenVersion: "2.38"
-  postGenCommand: python3 ci_scripts/validate_architecture.py && python3 ci_scripts/validate_cloud_test_schemes.py
+  postGenCommand: python3 ci_scripts/validate_architecture.py && python3 ci_scripts/validate_cloud_test_schemes.py && python3 scripts/release-tour/tour.py check
 configFiles:
   Debug: Configs/BuildConfig.xcconfig
   Release: Configs/BuildConfig.xcconfig
@@ -122,7 +122,7 @@ targets:
         PRODUCT_NAME: KeeForge
         PRODUCT_MODULE_NAME: KeeForge
         MARKETING_VERSION: "1.24.0"
-        CURRENT_PROJECT_VERSION: "87"
+        CURRENT_PROJECT_VERSION: "94"
         CLOUD_KEYCHAIN_ACCESS_GROUP: $(AppIdentifierPrefix)com.keevault.sharedkeychain
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: "YES"
@@ -195,7 +195,7 @@ targets:
         CREATE_INFOPLIST_SECTION_IN_BINARY: "YES"
         GENERATE_INFOPLIST_FILE: "YES"
         MARKETING_VERSION: "1.24.0"
-        CURRENT_PROJECT_VERSION: "87"
+        CURRENT_PROJECT_VERSION: "94"
         ENABLE_HARDENED_RUNTIME: "YES"
         CODE_SIGN_ENTITLEMENTS: BrowserHost/BrowserHost.entitlements
         SKIP_INSTALL: "YES"
@@ -224,7 +224,7 @@ targets:
         PRODUCT_NAME: KeeForge
         PRODUCT_MODULE_NAME: KeeForge
         MARKETING_VERSION: "1.24.0"
-        CURRENT_PROJECT_VERSION: "87"
+        CURRENT_PROJECT_VERSION: "94"
         CLOUD_KEYCHAIN_ACCESS_GROUP: $(AppIdentifierPrefix)com.keevault.sharedkeychain
         GENERATE_INFOPLIST_FILE: false
         # Sparkle authenticates the direct-download channel only. Both values
@@ -309,7 +309,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFillExtension/AutoFillExtension.entitlements
         MARKETING_VERSION: "1.24.0"
-        CURRENT_PROJECT_VERSION: "87"
+        CURRENT_PROJECT_VERSION: "94"
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: "YES"
         LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
@@ -386,7 +386,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFillExtension/AutoFillExtensionMac.entitlements
         MARKETING_VERSION: "1.24.0"
-        CURRENT_PROJECT_VERSION: "87"
+        CURRENT_PROJECT_VERSION: "94"
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: "YES"
         LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
@@ -475,6 +475,27 @@ targets:
       - path: TestFixtures/compatibility/legacy-kdbx31.kdbx
         buildPhase: resources
 
+  # The release tour. Its own targets, because KeeForgeCloudUIB runs every class in KeeForgeUITests.
+  KeeForgeTourUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    templates:
+      - UITestFixtures
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.keevault.app.uitests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_TARGET_NAME: KeeForge
+    dependencies:
+      - target: KeeForge
+    sources:
+      - path: TourUITests/Shared
+      - path: TourUITests/iOS
+      - path: KeeForgeUITests/KeeForgeUITestCase.swift
+      - path: KeeForgeUITests/EntryEditUITestCase.swift
+      - path: TestFixtures/release-tour.kdbx
+        buildPhase: resources
+
   KeeForgeTests:
     type: bundle.unit-test
     platform: iOS
@@ -561,6 +582,27 @@ targets:
     sources:
       - path: KeeForgeMacUITests
         excludes: ["README.md", "AGENTS.md"]
+
+  KeeForgeMacTourUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    templates:
+      - UITestFixtures
+    settings:
+      base:
+        DEAD_CODE_STRIPPING: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: com.keevault.app.uitests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_TARGET_NAME: KeeForgeMac
+    dependencies:
+      - target: KeeForgeMac
+    sources:
+      - path: TourUITests/Shared
+      - path: TourUITests/Mac
+      - path: KeeForgeMacUITests/MacUITestCase.swift
+      - path: KeeForgeMacUITests/MacBrowserBridgeSupport.swift
+      - path: TestFixtures/release-tour.kdbx
+        buildPhase: resources
 
   KeeForgeMacTests:
     type: bundle.unit-test
@@ -750,6 +792,54 @@ schemes:
         - name: KeeForgeMacTests
           parallelizable: false
           randomExecutionOrder: true
+        - name: KeeForgeMacUITests
+          parallelizable: false
+          randomExecutionOrder: false
+
+  # The release tour (TourUITests/AGENTS.md). Never run by CI. Run it through scripts/release-tour,
+  # which selects the tests; the whole scheme would run every UI suite.
+  KeeForgeReleaseTour:
+    build:
+      preActions:
+        - script: |
+            "${SRCROOT}/ci_scripts/prepare_build_config.sh" "${SRCROOT}"
+          settingsTarget: KeeForge
+      targets:
+        KeeForge: [test]
+        KeeForgeTourUITests: [test]
+        KeeForgeUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      # A screen recording makes the app's screen protection cover it and take the taps.
+      preferredScreenCaptureFormat: screenshots
+      targets:
+        - name: KeeForgeTourUITests
+          parallelizable: false
+          randomExecutionOrder: false
+        - name: KeeForgeUITests
+          parallelizable: false
+          randomExecutionOrder: false
+
+  KeeForgeMacReleaseTour:
+    build:
+      preActions:
+        - script: |
+            "${SRCROOT}/ci_scripts/prepare_build_config.sh" "${SRCROOT}"
+          settingsTarget: KeeForgeMac
+      targets:
+        KeeForgeMac: [test]
+        KeeForgeMacTourUITests: [test]
+        KeeForgeMacUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      # A screen recording makes the app's screen protection cover it and take the taps.
+      preferredScreenCaptureFormat: screenshots
+      targets:
+        - name: KeeForgeMacTourUITests
+          parallelizable: false
+          randomExecutionOrder: false
         - name: KeeForgeMacUITests
           parallelizable: false
           randomExecutionOrder: false

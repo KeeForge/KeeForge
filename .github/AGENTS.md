@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | Every pull request, any base branch | `workflows/tests.yml` | Jobs `unit-tests` (`KeeForgeTests`, iOS simulator) and `macos-unit-tests` (each `Packages/*/scripts/coverage.sh` with its coverage floors, then `KeeForgeMacTests`). Both are required status checks. No UI tests. |
 | Every pull request, `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `browser-extension`: `BrowserExtension/tools/ci.sh` on `macos-26` (Node tests with zero skips, deterministic build, the shipped archives, icons, real headless Chrome and Firefox against the built extension, with `mock-host.mjs` standing in for the app). Not yet a required check: add `browser-extension` to the `main` and `release branches` rulesets. Not a candidate-manifest release gate. |
+| Every pull request, push to `main`, `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `repo-checks`: `ci_scripts/check.sh`, the checks that need no Xcode build. Not yet a required check: add `repo-checks` to the rulesets. |
+| Push to `main` | `workflows/tests.yml` | The pull request jobs. The owner pushes to `main` past the required checks, so this run is what tests those commits. A newer push cancels the older run. |
 | `rc/*` tag push | `workflows/tests.yml` | `macos-unit-tests` (full `KeeForgeMacTests`), plus `ios-rc-tests` (a call to `workflows/ios-rc-tests.yml`): the three RC test schemes on GitHub's `xcode-27` runner on iPhone 18 Pro and iPhone SE (3rd generation) at the newest usable iOS runtime, the two regular-width UI classes plus `LayoutSwitchUITests` on an iPad (A16), and `LayoutSwitchUITests` with a compact-layout set on an iPhone Duo. Eight jobs. No archives. `macos-unit-tests`, the six iPhone 18 Pro and SE jobs, and the iPad job are release gates (`githubMac`, `githubIPhone`, `githubIPad` in the candidate manifest); the iPhone Duo job is not. |
 | `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `perf-gate`: `ci_scripts/run_perf_gate.sh` on `xcode-27`, a few minutes. A hosted runner has no recorded baseline, so only the absolute budgets in `docs/performance-budgets.json` apply; it catches gross slowdowns. Not a candidate-manifest gate: `gates.perf` is the owner's local run against the baseline machine (`../ci_scripts/AGENTS.md`). |
 | `rc/*` tag push | Xcode Cloud **Tests (RC)** | The iOS and Mac App Store archives. No tests. |
@@ -39,7 +41,7 @@ Three repository rulesets, all with admin bypass. They live in GitHub settings, 
 - `release branches` (`refs/heads/release/**`): the same status checks, no deletion or force-push, required linear history (nothing is merged *into* a release branch), and restricted creation and updates.
 - `tags` (`~ALL`): restricted creation, update, and deletion, so only admins push `rc/*` and `v*`.
 
-`CODEOWNERS` owns `/.github/` and `/ci_scripts/`. A PR therefore cannot rewrite its own required gate or the Xcode Cloud scripts without owner approval. This matters because a skipped required job counts as passing.
+`CODEOWNERS` owns CI, the build and developer scripts, `project.yml`, and the repo-wide instructions coding agents follow (the root `AGENTS.md` and `CLAUDE.md`, `REVIEW.md`, skills). A PR therefore cannot rewrite its own required gate, the Xcode Cloud scripts, or the repo-wide agent rules without owner approval. Folder `AGENTS.md` files are left out on purpose: ordinary PRs must update them. This matters because a skipped required job counts as passing.
 
 ## Gotchas
 
