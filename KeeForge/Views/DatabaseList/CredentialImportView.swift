@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// Import Passkeys: the passkeys another app exported to KeeForge through the
-/// system's credential exchange, and the group they go into. Presented by
+/// Import Items: the passwords, verification codes, notes, cards
+/// and passkeys another app exported to KeeForge through the system's
+/// credential exchange, and the group they go into. Presented by
 /// `PasskeyImportCoordinator` on the destination database; the export is read
-/// once, when the screen appears, and its private keys are dropped when the
-/// screen goes away or the database locks.
-struct PasskeyImportView: View {
+/// once, when the screen appears, and its secrets are dropped when the screen
+/// goes away or the database locks.
+struct CredentialImportView: View {
     let session: DatabaseViewModel
     let onFinished: () -> Void
 
-    @State private var model: PasskeyImportViewModel
+    @State private var model: CredentialImportViewModel
     @State private var showGroupPicker = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(macOS)
@@ -22,17 +23,20 @@ struct PasskeyImportView: View {
                   onFinished: onFinished)
     }
 
-    init(session: DatabaseViewModel, model: PasskeyImportViewModel, onFinished: @escaping () -> Void) {
+    init(session: DatabaseViewModel, model: CredentialImportViewModel, onFinished: @escaping () -> Void) {
         self.session = session
         self.onFinished = onFinished
         _model = State(initialValue: model)
     }
 
-    static func makeModel(session: DatabaseViewModel, loader: @escaping PasskeyImportViewModel.Loader) -> PasskeyImportViewModel {
-        PasskeyImportViewModel(
+    static func makeModel(session: DatabaseViewModel, loader: @escaping CredentialImportViewModel.Loader) -> CredentialImportViewModel {
+        CredentialImportViewModel(
             destinationGroupID: initialDestination(in: session),
             existingPasskeys: { [weak session] in
                 PasskeyImport.identities(of: session?.passkeyEntries ?? [])
+            },
+            duplicateCandidates: { [weak session] in
+                session?.importDuplicateCandidates ?? []
             },
             importOperation: { [weak session] drafts, groupID in
                 guard let session else {
@@ -64,20 +68,29 @@ struct PasskeyImportView: View {
                     summarySection(summary)
                 } else if let preview = model.preview {
                     previewSection(preview)
-                    if preview.items.isEmpty == false {
-                        itemsSection(preview.items)
+                    if preview.likelyDuplicateItems.isEmpty == false {
+                        duplicatesSection(preview.likelyDuplicateItems.count)
                     }
-                    if preview.skippedPasskeys.isEmpty == false {
-                        skippedSection(preview.skippedPasskeys)
+                    if model.itemsToImport.isEmpty == false {
+                        itemsSection(model.itemsToImport)
                     }
-                    if preview.items.isEmpty == false {
+                    if preview.passkeys.items.isEmpty == false {
+                        passkeysSection(preview.passkeys.items)
+                    }
+                    if preview.items.skippedItems.isEmpty == false {
+                        skippedItemsSection(preview.items.skippedItems)
+                    }
+                    if preview.passkeys.skippedPasskeys.isEmpty == false {
+                        skippedSection(preview.passkeys.skippedPasskeys)
+                    }
+                    if model.hasAnythingToImport {
                         destinationSection
                     }
                 }
             }
             .macGroupedForm()
             .disabled(model.isLoading || model.isImporting)
-            .navigationTitle("Import Passkeys")
+            .navigationTitle("Import Items")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let errorMessage = model.errorMessage {
@@ -89,9 +102,9 @@ struct PasskeyImportView: View {
             }
             .overlay {
                 if model.isImporting {
-                    progressBadge("Importing Passkeys")
+                    progressBadge("Importing Entries")
                 } else if model.isLoading {
-                    progressBadge("Reading Passkeys")
+                    progressBadge("Reading Export")
                 }
             }
             .toolbar {
@@ -152,19 +165,29 @@ struct PasskeyImportView: View {
 
     // MARK: - Sections
 
-    private func previewSection(_ preview: PasskeyImportPreview) -> some View {
+    private func previewSection(_ preview: CredentialImportPreview) -> some View {
         Section {
             if preview.sourceName.isEmpty == false {
                 LabeledContent("Exported By", value: preview.sourceName)
                     .accessibilityIdentifier("passkey-import.source")
             }
+            LabeledContent("Entries to Import") {
+                Text(model.itemsToImport.count, format: .number)
+                    .accessibilityIdentifier("passkey-import.entry-count")
+            }
             LabeledContent("Passkeys to Import") {
-                Text(preview.items.count, format: .number)
+                Text(preview.passkeys.items.count, format: .number)
                     .accessibilityIdentifier("passkey-import.import-count")
             }
-            if preview.skippedPasskeys.isEmpty == false {
+            if preview.items.skippedItems.isEmpty == false {
+                LabeledContent("Items That Can’t Be Imported") {
+                    Text(preview.items.skippedItems.count, format: .number)
+                        .accessibilityIdentifier("passkey-import.skipped-item-count")
+                }
+            }
+            if preview.passkeys.skippedPasskeys.isEmpty == false {
                 LabeledContent("Passkeys That Can’t Be Imported") {
-                    Text(preview.skippedPasskeys.count, format: .number)
+                    Text(preview.passkeys.skippedPasskeys.count, format: .number)
                         .accessibilityIdentifier("passkey-import.skipped-count")
                 }
             }
@@ -178,21 +201,52 @@ struct PasskeyImportView: View {
             Text("Preview")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if preview.items.isEmpty {
-                    Text("There are no new passkeys to import.")
+                if model.hasAnythingToImport == false {
+                    Text("There is nothing new to import.")
                 }
                 if preview.otherCredentialCount > 0 {
-                    Text("KeeForge imports only passkeys. The export’s passwords, verification codes and other items are not imported.")
+                    Text("KeeForge imports passwords, verification codes, notes, custom fields, credit cards and passkeys. The export’s other items, such as Wi-Fi networks and SSH keys, are not imported.")
                 }
             }
         }
     }
 
-    private func itemsSection(_ items: [PasskeyImportPreview.Item]) -> some View {
+    private func duplicatesSection(_ count: Int) -> some View {
+        Section {
+            LabeledContent("Likely Duplicates") {
+                Text(count, format: .number)
+                    .accessibilityIdentifier("passkey-import.duplicate-count")
+            }
+            Toggle("Skip Likely Duplicates", isOn: $model.skipsLikelyDuplicates)
+                .accessibilityIdentifier("passkey-import.skip-duplicates")
+        } footer: {
+            Text("These items have the same website and user name as an entry already in this database, or as an earlier item of the export.")
+        }
+    }
+
+    private func itemsSection(_ items: [ItemImportPreview.Item]) -> some View {
+        Section("Entries") {
+            ForEach(items.indices, id: \.self) { index in
+                importRow(title: items[index].title, subtitle: items[index].detail, detail: "")
+                    .accessibilityIdentifier("passkey-import.entry")
+            }
+        }
+    }
+
+    private func passkeysSection(_ items: [PasskeyImportPreview.Item]) -> some View {
         Section("Passkeys") {
             ForEach(items.indices, id: \.self) { index in
-                passkeyRow(title: items[index].title, relyingPartyID: items[index].relyingPartyID, detail: items[index].userName)
+                importRow(title: items[index].title, subtitle: items[index].relyingPartyID, detail: items[index].userName)
                     .accessibilityIdentifier("passkey-import.item")
+            }
+        }
+    }
+
+    private func skippedItemsSection(_ skipped: [ItemImportPreview.SkippedItem]) -> some View {
+        Section("Items That Can’t Be Imported") {
+            ForEach(skipped.indices, id: \.self) { index in
+                importRow(title: skipped[index].title, subtitle: "", detail: skipped[index].reason.title)
+                    .accessibilityIdentifier("passkey-import.skipped-item-row")
             }
         }
     }
@@ -200,23 +254,26 @@ struct PasskeyImportView: View {
     private func skippedSection(_ skipped: [PasskeyImportPreview.SkippedPasskey]) -> some View {
         Section("Passkeys That Can’t Be Imported") {
             ForEach(skipped.indices, id: \.self) { index in
-                passkeyRow(title: skipped[index].title, relyingPartyID: skipped[index].relyingPartyID,
-                           detail: skipped[index].reason.title)
+                importRow(title: skipped[index].title, subtitle: skipped[index].relyingPartyID,
+                          detail: skipped[index].reason.title)
                     .accessibilityIdentifier("passkey-import.skipped-row")
             }
         }
     }
 
-    /// Every string here comes from the other app, so it is shown verbatim.
-    private func passkeyRow(title: String, relyingPartyID: String, detail: String) -> some View {
+    /// Every string here but a skip reason comes from the other app, so it is
+    /// shown verbatim.
+    private func importRow(title: String, subtitle: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: title)
                 .lineLimit(2)
-            Text(verbatim: relyingPartyID)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if subtitle.isEmpty == false {
+                Text(verbatim: subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             if detail.isEmpty == false {
                 Text(verbatim: detail)
                     .font(.caption)
@@ -273,7 +330,7 @@ struct PasskeyImportView: View {
                 if session.isReadOnly {
                     Text(session.readOnlyExplanation)
                 } else {
-                    Text("Imported passkeys are added as new entries. Existing entries are not changed.")
+                    Text("Imported items are added as new entries. Existing entries are not changed.")
                 }
                 if isBlockedByOpenEditor {
                     Text("Finish editing the open entry first.")
@@ -283,7 +340,7 @@ struct PasskeyImportView: View {
         }
     }
 
-    private func summarySection(_ summary: PasskeyImportViewModel.Summary) -> some View {
+    private func summarySection(_ summary: CredentialImportViewModel.Summary) -> some View {
         Section {
             LabeledContent("Imported") {
                 Text(summary.importedCount, format: .number)
@@ -346,8 +403,8 @@ struct PasskeyImportView: View {
         return options.first?.id ?? UUID()
     }
 
-    nonisolated private static func readExport(token: UUID) async throws -> ExchangedPasskeyBatch {
-        guard #available(iOS 26.4, macOS 26.4, *) else { throw PasskeyImportViewModel.LoadFailure.systemUpdateRequired }
+    nonisolated private static func readExport(token: UUID) async throws -> ExchangedCredentialBatch {
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw CredentialImportViewModel.LoadFailure.systemUpdateRequired }
         return try await CredentialExchange.importBatch(token: token)
     }
 }

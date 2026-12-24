@@ -17,7 +17,7 @@ Name the owner before changing a workflow. Views render, collect input, and forw
 - `MacDatabasesLauncherViewModel` and launcher settings hold no session. Its sheet blocks a new request while it is creating or connecting. Remove is refused, when asked and again on confirmation, while that database has unsaved work or a write in flight; it goes through `DatabaseListViewModel` with the captured reference, and a list failure is never reported as a removal.
 - `AppRoutingCoordinator` (iOS) and `MacApplicationRouting` (Mac policy, applied by `MacWindowCoordinator`) own launch order, queued opens and destinations, but no windows: the adapter performs window restoration, which always comes before a queued or automatic open. An Open/Close destination applies only after the source session locks; Keep Editing or a replaced source drops it.
 - `TOTPEnrollmentCoordinator`: a parked link expires after five minutes. A bound destination is looked up by database ID, never window focus, and its replacement or retirement discards the link; lock and unlock of the same session parks and resumes it. On Mac only the inline editor's save consumes the link (`handOffToEditor`).
-- `PasskeyImportCoordinator` binds by database ID and lock cycle. A lock before the sheet appears parks the import; afterwards a lock, another database or an enrollment ends it, because the export can be read only once. `PasskeyExportViewModel` authenticates the device owner on every export, whatever the grace period, and decrypts only when the system flow asks.
+- `PasskeyImportCoordinator` binds by database ID and lock cycle. A lock before the sheet appears parks the import; afterwards a lock, another database or an enrollment ends it, because the export can be read only once. `CredentialImportViewModel` skips likely duplicate items (same website and user name as `PasswordImport` judges them) unless the user turns that off, and never skips a passkey that way. `PasskeyExportViewModel` authenticates the device owner on every export, whatever the grace period, and decrypts only when the system flow asks.
 
 ## Invariants
 
@@ -128,7 +128,7 @@ Unit classes in `../../KeeForgeTests/` are named `<Type>Tests`. Cover success, f
 - `cancelUnlockAttempt` spans `DatabaseViewModelTests`, `DatabaseViewModelCloudSyncTests` and `HardwareKeyUnlockTests`.
 - `DatabaseOpenFailure`: `DatabaseViewModelTests`, `MacDatabaseOpenPageTests` (every failure code's page) and `FeedbackSubmissionServiceTests`. `DatabaseOpeningSteps`: `DatabaseOpeningStepTests`.
 - `PasswordImportViewModelTests` is in `PasswordImportTests.swift`; `CloudFileBrowserViewModelTests` covers `CloudFileBrowserSession` and `CloudFolderBrowserViewModel`, and its file also holds `MacRemoteBrowserModelTests`.
-- Passkey format mapping and validation: `PasskeyExchangeTests`, `CredentialExchangeTests`. AutoFill hook delivery: `DatabaseListViewModelTests`.
+- Credential exchange format mapping and validation: `PasskeyExchangeTests`, `ItemExchangeTests`, `CredentialExchangeTests`. AutoFill hook delivery: `DatabaseListViewModelTests`.
 - Mac panels through the unlock form: `MacFilePanelsTests`. Launcher forms: `MacDatabasesSheetsTests`. Supply encoded credential fixtures in model tests; Keychain round trips stay in the credential-store tests.
 - Editor save/reopen and failed-write retry: `KDBXCompatibilityTests`. Held completion in the real UI: `SaveConflictMergeUITests`.
 

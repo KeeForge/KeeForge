@@ -19,14 +19,6 @@ struct ExchangedPasskey: Sendable, Equatable {
     var carriesExtensionState = false
 }
 
-/// What another app handed over: its passkeys, and how many credentials of
-/// other kinds it sent along, which KeeForge does not import.
-struct ExchangedPasskeyBatch: Sendable {
-    let sourceName: String
-    let passkeys: [ExchangedPasskey]
-    let otherCredentialCount: Int
-}
-
 /// Passkeys received from another app, read into entries before anything
 /// touches the database. Holds private keys in plaintext: keep it only as long
 /// as the import screen is open.
@@ -63,7 +55,6 @@ struct PasskeyImportPreview: Sendable {
     let sourceName: String
     let items: [Item]
     let skippedPasskeys: [SkippedPasskey]
-    let otherCredentialCount: Int
 }
 
 enum PasskeyImport {
@@ -96,7 +87,7 @@ enum PasskeyImport {
         })
     }
 
-    static func preview(of batch: ExchangedPasskeyBatch, existing: Set<Identity>) -> PasskeyImportPreview {
+    static func preview(of batch: ExchangedCredentialBatch, existing: Set<Identity>) -> PasskeyImportPreview {
         var seen = existing
         var items: [PasskeyImportPreview.Item] = []
         var skipped: [PasskeyImportPreview.SkippedPasskey] = []
@@ -141,8 +132,7 @@ enum PasskeyImport {
         return PasskeyImportPreview(
             sourceName: String(batch.sourceName.prefix(maximumSourceNameLength)),
             items: items,
-            skippedPasskeys: skipped,
-            otherCredentialCount: batch.otherCredentialCount
+            skippedPasskeys: skipped
         )
     }
 

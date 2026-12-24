@@ -190,7 +190,7 @@ struct AppRootView: View {
         if let activeSession = sessionStore.activeSession,
            let importSession = routingSession,
            routing.passkeyImport.canShowImport(id: pending.id, session: importSession) {
-            PasskeyImportView(session: activeSession, token: pending.token) {
+            CredentialImportView(session: activeSession, token: pending.token) {
                 routing.passkeyImport.finishImport(id: pending.id)
             }
             .onAppear {
