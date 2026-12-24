@@ -3,7 +3,7 @@ import XCTest
 @testable import KeeForge
 
 @MainActor
-final class PasskeyImportViewModelTests: XCTestCase {
+final class CredentialImportViewModelTests: XCTestCase {
     private final class ImportRecorder {
         var calls: [(drafts: [EntryDraftPayload], groupID: UUID)] = []
         var outcome: DatabaseViewModel.PasswordImportOutcome = .saved
@@ -20,7 +20,7 @@ final class PasskeyImportViewModelTests: XCTestCase {
             self.holds = holds
         }
 
-        func read(_ batch: ExchangedPasskeyBatch?) async throws -> ExchangedPasskeyBatch {
+        func read(_ batch: ExchangedCredentialBatch?) async throws -> ExchangedCredentialBatch {
             reads += 1
             if holds {
                 await withCheckedContinuation { gate = $0 }
@@ -49,7 +49,7 @@ final class PasskeyImportViewModelTests: XCTestCase {
 
         let reads = await reader.reads
         XCTAssertEqual(reads, 1)
-        XCTAssertEqual(model.preview?.items.count, 2)
+        XCTAssertEqual(model.preview?.passkeys.items.count, 2)
         XCTAssertTrue(model.hasFinishedLoading)
         XCTAssertFalse(model.isLoading)
         XCTAssertNil(model.errorMessage)
@@ -65,8 +65,8 @@ final class PasskeyImportViewModelTests: XCTestCase {
 
         await model.load()
 
-        XCTAssertEqual(model.preview?.items.count, 1)
-        XCTAssertEqual(model.preview?.skippedPasskeys.map(\.reason), [.alreadyInDatabase])
+        XCTAssertEqual(model.preview?.passkeys.items.count, 1)
+        XCTAssertEqual(model.preview?.passkeys.skippedPasskeys.map(\.reason), [.alreadyInDatabase])
     }
 
     func testAFailedReadReportsAnErrorAndIsNotRetried() async throws {
@@ -85,20 +85,21 @@ final class PasskeyImportViewModelTests: XCTestCase {
     }
 
     func testASystemThatCannotReportExtensionStateAsksForAnUpdate() async {
-        let model = PasskeyImportViewModel(
+        let model = CredentialImportViewModel(
             destinationGroupID: groupID,
             existingPasskeys: { [] },
+            duplicateCandidates: { [] },
             importOperation: { _, _ in
                 XCTFail("Nothing may be imported")
                 return .saved
             },
-            loader: { throw PasskeyImportViewModel.LoadFailure.systemUpdateRequired }
+            loader: { throw CredentialImportViewModel.LoadFailure.systemUpdateRequired }
         )
 
         await model.load()
 
         XCTAssertNil(model.preview)
-        XCTAssertEqual(model.errorMessage, String(localized: "Importing passkeys needs a newer system version. Update this device, then export the passkeys again."))
+        XCTAssertEqual(model.errorMessage, String(localized: "Importing from another app needs a newer system version. Update this device, then export the items again."))
         XCTAssertTrue(model.hasFinishedLoading)
         XCTAssertFalse(model.canImport)
     }
@@ -170,7 +171,7 @@ final class PasskeyImportViewModelTests: XCTestCase {
         XCTAssertEqual(model.errorMessage, String(localized: "The selected group no longer exists. Choose another group."))
         recorder.error = DatabaseViewModel.PasswordImportFailure.sessionUnavailable
         await model.performImport()
-        XCTAssertEqual(model.errorMessage, String(localized: "Unlock the database to import passkeys."))
+        XCTAssertEqual(model.errorMessage, String(localized: "Unlock the database to import the items."))
     }
 
     func testNothingToImportDisablesImport() async throws {
@@ -185,17 +186,125 @@ final class PasskeyImportViewModelTests: XCTestCase {
         XCTAssertTrue(recorder.calls.isEmpty)
     }
 
+    func testImportAddsItemsAndPasskeysTogether() async throws {
+        let recorder = ImportRecorder()
+        let model = makeViewModel(
+            batch: batch([passkey()], items: [login("Mail", url: "https://mail.example", userName: "ada")]),
+            recorder: recorder
+        )
+        await model.load()
+
+        XCTAssertEqual(model.itemsToImport.map(\.title), ["Mail"])
+        XCTAssertTrue(model.canImport)
+        await model.performImport()
+
+        XCTAssertEqual(recorder.calls.first?.drafts.map(\.title), ["Mail", "Example"])
+        XCTAssertEqual(model.summary, .init(importedCount: 2, skippedCount: 0, outcome: .saved))
+        XCTAssertNil(model.preview, "the passwords are dropped once they are in the database")
+    }
+
+    func testLikelyDuplicatesAreSkippedUnlessTheUserKeepsThem() async throws {
+        let recorder = ImportRecorder()
+        let items = [
+            login("Stored", url: "https://Stored.example", userName: "ada"),
+            login("New", url: "https://new.example", userName: "ada"),
+            login("New again", url: "https://new.example", userName: "ada"),
+        ]
+        let model = makeViewModel(
+            batch: batch([], items: items),
+            existingLogins: [.init(title: "Other title", username: "ada", url: "https://stored.example")],
+            recorder: recorder
+        )
+        await model.load()
+
+        XCTAssertEqual(model.preview?.likelyDuplicateItems, [0, 2])
+        XCTAssertEqual(model.itemsToImport.map(\.title), ["New"])
+        model.skipsLikelyDuplicates = false
+        XCTAssertEqual(model.itemsToImport.map(\.title), ["Stored", "New", "New again"])
+        model.skipsLikelyDuplicates = true
+
+        await model.performImport()
+
+        XCTAssertEqual(recorder.calls.first?.drafts.map(\.title), ["New"])
+        XCTAssertEqual(model.summary, .init(importedCount: 1, skippedCount: 2, outcome: .saved))
+    }
+
+    func testOnlyDuplicatesLeaveNothingToImportUntilTheyAreKept() async throws {
+        let model = makeViewModel(
+            batch: batch([], items: [login("Stored", url: "https://stored.example", userName: "ada")]),
+            existingLogins: [.init(title: "Stored", username: "ada", url: "https://stored.example")]
+        )
+        await model.load()
+
+        XCTAssertFalse(model.hasAnythingToImport)
+        XCTAssertFalse(model.canImport)
+        model.skipsLikelyDuplicates = false
+        XCTAssertTrue(model.hasAnythingToImport)
+        XCTAssertTrue(model.canImport)
+    }
+
+    func testSkippedItemsAreCountedAndNeverImported() async throws {
+        let recorder = ImportRecorder()
+        let twoLogins = ExchangedItem(title: "Two", logins: [.init(userName: "a", password: "1"), .init(userName: "b", password: "2")])
+        let model = makeViewModel(
+            batch: batch([], items: [twoLogins, login("Mail", url: "https://mail.example", userName: "ada")]),
+            recorder: recorder
+        )
+        await model.load()
+
+        XCTAssertEqual(model.preview?.items.skippedItems.map(\.reason), [.severalOfAKind])
+        await model.performImport()
+
+        XCTAssertEqual(recorder.calls.first?.drafts.map(\.title), ["Mail"])
+        XCTAssertEqual(model.summary, .init(importedCount: 1, skippedCount: 1, outcome: .saved))
+    }
+
+    func testImportThroughTheSessionAddsNewEntriesAndLeavesExistingOnesAlone() async throws {
+        let key = SymmetricKey(size: .bits256)
+        var stored = KPEntry(title: "Stored", username: "ada", password: try EncryptedValue.encrypt("old", using: key),
+                             url: "https://stored.example")
+        stored.lastModificationTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let database = KPGroup(name: "Database", entries: [stored])
+        let root = KPGroup(name: "Root", groups: [database])
+        let session = try await TestDatabaseSupport.makeUnlockedSession(root: root, key: key, bundle: Bundle(for: Self.self))
+        defer { session.lockRequest(force: true) }
+        let exported = batch([passkey()], items: [
+            login("Stored", url: "https://stored.example", userName: "ada"),
+            ExchangedItem(title: "Card", cards: [.init(number: "4111111111111111", verificationNumber: "123")]),
+        ])
+        let model = CredentialImportView.makeModel(session: session, loader: { exported })
+        await model.load()
+        XCTAssertEqual(model.destinationGroupID, database.id)
+
+        await model.performImport()
+
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.summary, .init(importedCount: 2, skippedCount: 1, outcome: .saved))
+        XCTAssertEqual(session.currentRootGroup?.entries.count, 0)
+        let entries = try XCTUnwrap(session.currentRootGroup?.groups.first?.entries)
+        XCTAssertEqual(entries.map(\.title).sorted(), ["Card", "Example", "Stored"])
+        let kept = try XCTUnwrap(entries.first { $0.title == "Stored" })
+        XCTAssertEqual(try kept.password.decrypt(using: key), "old")
+        XCTAssertEqual(kept.lastModificationTime, stored.lastModificationTime)
+        let card = try XCTUnwrap(entries.first { $0.title == "Card" })
+        XCTAssertEqual(card.customFields["CardNumber"], "4111111111111111")
+        XCTAssertTrue(card.protectedStringKeys.isSuperset(of: ["CardNumber", "CVV"]))
+        XCTAssertNotNil(entries.first { $0.title == "Example" }?.passkeyCredential)
+    }
+
     // MARK: - Helpers
 
     private func makeViewModel(
         reader: ExportReader = ExportReader(),
-        batch: ExchangedPasskeyBatch?,
+        batch: ExchangedCredentialBatch?,
         existing: Set<PasskeyImport.Identity> = [],
+        existingLogins: [PasswordImport.LoginIdentity] = [],
         recorder: ImportRecorder = ImportRecorder()
-    ) -> PasskeyImportViewModel {
-        PasskeyImportViewModel(
+    ) -> CredentialImportViewModel {
+        CredentialImportViewModel(
             destinationGroupID: groupID,
             existingPasskeys: { existing },
+            duplicateCandidates: { existingLogins },
             importOperation: { drafts, groupID in
                 recorder.calls.append((drafts, groupID))
                 if let error = recorder.error {
@@ -216,7 +325,11 @@ final class PasskeyImportViewModelTests: XCTestCase {
         )
     }
 
-    private func batch(_ passkeys: [ExchangedPasskey]) -> ExchangedPasskeyBatch {
-        ExchangedPasskeyBatch(sourceName: "Other App", passkeys: passkeys, otherCredentialCount: 0)
+    private func batch(_ passkeys: [ExchangedPasskey], items: [ExchangedItem] = []) -> ExchangedCredentialBatch {
+        ExchangedCredentialBatch(sourceName: "Other App", passkeys: passkeys, items: items, otherCredentialCount: 0)
+    }
+
+    private func login(_ title: String, url: String, userName: String) -> ExchangedItem {
+        ExchangedItem(title: title, urls: [url], logins: [.init(userName: userName, password: "pw-\(title)")])
     }
 }

@@ -22,7 +22,7 @@ enum PasskeyImportAlert: String, Identifiable {
 }
 
 /// Routes another app's credential export, which the system delivers to
-/// KeeForge as a token, to the Import Passkeys screen of an unlocked database.
+/// KeeForge as a token, to the import screen of an unlocked database.
 ///
 /// The token waits at most `PendingPasskeyImport.lifetime` for a database to
 /// unlock. Once the screen has appeared it has read the export, so a lock,
@@ -182,18 +182,18 @@ extension PasskeyImportAlert {
     var title: String {
         switch self {
         case .unlockNeeded:
-            String(localized: "Unlock to Import Passkeys")
+            String(localized: "Unlock to Import")
         case .expired:
-            String(localized: "Passkey Import Expired")
+            String(localized: "Import Expired")
         }
     }
 
     var message: String {
         switch self {
         case .unlockNeeded:
-            String(localized: "Unlock the database you want to add the passkeys to. The import opens once it is unlocked.")
+            String(localized: "Unlock the database you want to add the items to. The import opens once it is unlocked.")
         case .expired:
-            String(localized: "The passkeys were not imported because no database was unlocked in time. Export them again from the other app.")
+            String(localized: "The items were not imported because no database was unlocked in time. Export them again from the other app.")
         }
     }
 }

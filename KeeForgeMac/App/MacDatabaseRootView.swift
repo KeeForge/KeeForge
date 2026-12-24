@@ -141,7 +141,7 @@ private struct MacIncomingPresentation: ViewModifier {
     @ViewBuilder
     private func passkeyImportSheet(_ pending: PendingPasskeyImport) -> some View {
         if passkeyImport.canShowImport(id: pending.id, session: routingSession) {
-            PasskeyImportView(session: session, token: pending.token) {
+            CredentialImportView(session: session, token: pending.token) {
                 passkeyImport.finishImport(id: pending.id)
             }
             .onAppear { passkeyImport.importDidAppear(id: pending.id, session: routingSession) }

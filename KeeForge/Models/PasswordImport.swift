@@ -43,15 +43,8 @@ struct PasswordImportPreview: Sendable {
     /// Rows that look like a login the database already holds, or one an
     /// earlier row of the same file already adds.
     func likelyDuplicateRows(existing: [PasswordImport.LoginIdentity]) -> Set<Int> {
-        var seen = Set(existing.map(PasswordImport.DuplicateKey.init))
-        var duplicates: Set<Int> = []
-        for item in items {
-            let key = PasswordImport.DuplicateKey(PasswordImport.LoginIdentity(item.draft))
-            if seen.insert(key).inserted == false {
-                duplicates.insert(item.row)
-            }
-        }
-        return duplicates
+        let indices = PasswordImport.likelyDuplicates(items.map { PasswordImport.LoginIdentity($0.draft) }, existing: existing)
+        return Set(indices.map { items[$0].row })
     }
 }
 
@@ -102,9 +95,21 @@ enum PasswordImport {
         }
     }
 
+    /// Indices of `candidates` that match an `existing` login or an earlier candidate.
+    static func likelyDuplicates(_ candidates: [LoginIdentity], existing: [LoginIdentity]) -> Set<Int> {
+        var seen = Set(existing.map(DuplicateKey.init))
+        var duplicates: Set<Int> = []
+        for (index, candidate) in candidates.enumerated() {
+            if seen.insert(DuplicateKey(candidate)).inserted == false {
+                duplicates.insert(index)
+            }
+        }
+        return duplicates
+    }
+
     /// Same website and user name. The title only decides when there is no
     /// website, where the user name alone would match far too much.
-    fileprivate struct DuplicateKey: Hashable {
+    private struct DuplicateKey: Hashable {
         let url: String
         let username: String
         let title: String?
