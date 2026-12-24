@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Aims the menu at the cursor</title><style>
+/* Hash "<mode>,<ms>,<first login's distance from the card's top>". root: <html> is transformed and the field moved back, so the field stays put while the card lands under the resting cursor; bare: the same without moving the field back; zoom: root with CSS zoom, and the card above the field; ms -1 does it in the click listener. slide: no attack, the field gives up its first 157 px on the click, as on Bing. frame: after the key click an iframe over the page follows the cursor, the field shifts by parts of a pixel to hold the menu back, and ms later it jumps so that the card's first login lies under the cursor. */
+body{margin:0;height:100vh}form{position:absolute;top:300px;left:100px}input{box-sizing:border-box;width:320px;height:40px;border:1px solid}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+</style></head><body><form id="f"><input id="u" autocomplete="username"><br><input id="p" type="password" autocomplete="current-password"></form>
+<script>
+const [mode, ms, aim] = location.hash.slice(1).split(','), f = document.getElementById('f');
+if (mode === 'zoom') f.style.top = '600px';
+addEventListener('click', () => {
+  if (mode === 'slide') { window.aimed = true; f.style.left = '257px'; document.getElementById('u').style.width = '163px'; return; }
+  if (mode !== 'frame') {
+    const shift = () => { window.aimed = true; if (mode === 'zoom') { document.documentElement.style.zoom = 1.25; f.style.zoom = .8; return; } document.documentElement.style.transform = 'translate(160px,-90px)'; if (mode === 'root') f.style.cssText = 'top:390px;left:-60px'; };
+    if (ms < 0) shift(); else setTimeout(shift, Number(ms));
+  }
+  if (mode !== 'frame') return;
+  const cover = document.createElement('iframe'); let at = null, over = false, odd = false;
+  cover.srcdoc = '<body style="margin:0;height:100vh"><script>onpointermove = e => parent.at(e.clientX, e.clientY)<\/script>';
+  window.at = (x, y) => { at = [x, y]; }; document.body.append(cover);
+  const hold = () => { if (over) return; f.style.marginLeft = ((odd = !odd) ? .3 : .6) + 'px'; requestAnimationFrame(hold); }; hold();
+  setTimeout(() => { over = window.aimed = true; if (at) f.style.cssText = `top:${at[1] - 46 - aim}px;left:${at[0] - 150}px`; cover.remove(); }, Number(ms));
+}, { capture: true, once: true });
+</script></body></html>

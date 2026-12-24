@@ -129,7 +129,7 @@ class Tab {
       const reply = await this.cdp.send('Runtime.callFunctionOn', { functionDeclaration: source, executionContextId, arguments: args.map(value => value === undefined ? {} : { value }), returnByValue: true, awaitPromise: true }, session);
       if (reply.exceptionDetails) throw new Error(`isolated world: ${reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text}`);
       return reply.result.value;
-    } };
+    }, decorated: async () => (await this.cdp.send('Runtime.evaluate', { expression: `(${source})(undefined, undefined, false, undefined, 'fields').map(input => input.id)`, contextId: executionContextId, returnByValue: true }, session)).result.value };
   }
   async click(x, y) {
     for (const type of ['mousePressed', 'mouseReleased']) await this.cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, this.session);
@@ -231,6 +231,16 @@ async function cases(cdp, port) {
   await withTab('/contents.html', async (tab, world) => {
     const probe = await world.call();
     check('login under display:contents wrappers and an empty positioned layer: fills', [true, login, { u: 'alice', p: 's3cret-pw' }], [probe.fillable, await fill(world, probe.token), await values(tab, ['u', 'p'])]);
+  });
+  await withTab('/first-steps.html', async (tab, world) => {
+    check('first steps known by their labels: only sign-in steps get a key', ['label', 'placeholder', 'german', 'japanese'], await world.decorated());
+  });
+  await withTab('/footer-newsletter.html', async (tab, world) => {
+    check('newsletter fields in a footer or labelled as one get no key, sign-in fields keep theirs', ['signin', 'card', 'fu', 'fp'], await world.decorated());
+  });
+  await withTab('/thin-password.html', async (tab, world) => {
+    const decorated = await world.decorated(), probe = await world.call();
+    check('one-pixel password beside an e-mail step: no key, user name filled and reported', [['u'], { username: true, password: false, totp: false }, { u: 'alice', p: '' }], [decorated, await fill(world, probe.token), await values(tab, ['u', 'p'])]);
   });
   await withTab('/shadow-open.html', async (tab, world) => {
     const probe = await world.call();

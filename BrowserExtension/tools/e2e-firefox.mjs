@@ -66,10 +66,11 @@ async function click(x, y) {
   await bidi('input.releaseActions', { context });
 }
 // Clicks an element of a child frame through BiDi's element origin, which Firefox maps into the top-level viewport.
+// The pointer reaches it in two steps: the menu refuses one it first sees at the point of the click.
 async function clickIn(ctx, selector) {
   const r = await bidi('script.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)})`, target: { context: ctx }, awaitPromise: false, resultOwnership: 'root' });
   if (r.type === 'exception' || !r.result.sharedId) throw Error(`no ${selector} in frame`);
-  await bidi('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: 0, y: 0, origin: { type: 'element', element: { sharedId: r.result.sharedId } } }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+  await bidi('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: 0, y: -12, origin: { type: 'element', element: { sharedId: r.result.sharedId } } }, { type: 'pointerMove', x: 0, y: 0, origin: { type: 'element', element: { sharedId: r.result.sharedId } } }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
   await bidi('input.releaseActions', { context: ctx });
 }
 async function keys(ctx, sequence) {
@@ -259,7 +260,7 @@ async function clickButton({ button, waitPath, timeout = 10 }) {
 
 async function closeMenu() {
   if (!(await menuOpen())) { menu = null; return { closed: true }; }
-  await keys(menu.context, [{ type: 'keyDown', value: KEY.Escape }, { type: 'keyUp', value: KEY.Escape }]).catch(() => {});
+  await keys(context, [{ type: 'keyDown', value: KEY.Escape }, { type: 'keyUp', value: KEY.Escape }]).catch(() => {});
   await waitFor(async () => !(await menuOpen()), 'menu closes on Escape');
   menu = null;
   return { closed: true };

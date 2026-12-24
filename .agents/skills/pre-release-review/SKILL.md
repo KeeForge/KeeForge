@@ -58,7 +58,9 @@ For each affected behavior, assess concrete risks and the assertions that cover 
   prove outcomes; mocks that bypass the relevant behavior; CI selection and skips
   (the `browser-extension` job checks the extension against a mock host only; the bridge
   against the signed app is covered only by `MacBrowserBridgeUITests` and
-  `MacBrowserExtensionUITests`, available on the owner's test Mac and not release gates);
+  `MacBrowserExtensionUITests`, available on the owner's test Mac and not release gates;
+  the extension updates separately from the app, so check the new extension with the
+  previous app and the reverse);
   UI interactions that unit tests cannot establish.
 
 Explicitly assess compatibility coverage when creation, edits, parsing/writing, or any
