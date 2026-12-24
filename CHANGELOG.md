@@ -37,6 +37,7 @@
 - On iPhone and iPad, iOS no longer quits KeeForge when a save, an upload or a new database is still being written after you leave the app and runs past the time iOS allows in the background. The work pauses instead and continues when you return; an upload cut off while it was being sent is kept for recovery as before.
 - KeeForge no longer freezes when you return to it, or change the master key, while another save to the same local database is still finishing.
 - When KeeForge can't read a database's local save record, Database Details shows one Local Save Recovery section with Try Again, instead of two, and offers Discard only when it can work. A recovery problem found while opening a database is no longer titled "Couldn't Merge Changes".
+- KeeForge recognizes the first additional URL that KeePassXC adds to an entry, a field named `KP2A_URL` (#408). It is shown and edited as one of the entry's URLs, and AutoFill and the browser extension match it. Before, only numbered fields such as `KP2A_URL_1` counted.
 
 ## v1.24.0 (2026-12-22)
 
