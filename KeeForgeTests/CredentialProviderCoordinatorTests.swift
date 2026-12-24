@@ -288,6 +288,82 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         )
     }
 
+    /// The whole path through a real file: unlock, add the passkey to a login
+    /// with a code, a protected field and history, and reopen what was saved.
+    func test_passkeyRegistration_addsThePasskeyToAnExistingEntryInTheSavedFile() async throws {
+        let (coordinator, presenter) = makeCoordinator()
+        let database = try seedResolvableDefaultDatabase()
+        let original = try makeFixtureWithRichTwitterEntry()
+        try seedDatabaseBytes(original, for: database)
+        defer {
+            try? FileManager.default.removeItem(at: DatabaseListStore.databaseBackupDirectoryURL(for: database))
+        }
+        coordinator.memoryBudgetOverride = 512 * 1024 * 1024
+        coordinator.prepareInterface(forPasskeyRegistration: ASPasskeyCredentialRequest(
+            credentialIdentity: ASPasskeyCredentialIdentity(
+                relyingPartyIdentifier: "example.test",
+                userName: "alice@example.test",
+                credentialID: Data(),
+                userHandle: Data("user-handle".utf8),
+                recordIdentifier: nil
+            ),
+            clientDataHash: Data(repeating: 7, count: 32),
+            userVerificationPreference: .preferred,
+            supportedAlgorithms: [.ES256]
+        ))
+        coordinator.presentationDidBecomeActive()
+        let creatorPresented = expectation(description: "creator presented")
+        presenter.onPasskeyCreatorPresented = { creatorPresented.fulfill() }
+        try XCTUnwrap(presenter.unlockPrompt).onSubmitPassword("testpassword123")
+        await fulfillment(of: [creatorPresented], timeout: 60)
+        let creator = try XCTUnwrap(presenter.passkeyCreator)
+        let choices = try XCTUnwrap(creator.context.existingEntries)
+        let twitter = try XCTUnwrap(choices.allEntries.first { $0.title == "Twitter" })
+
+        let outcome = await creator.onSave(.existingEntry(id: twitter.id))
+
+        guard case .completed = outcome else { return XCTFail("Expected the save to complete, got \(outcome)") }
+        #if os(iOS)
+        let savedFile = try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: database))
+        #else
+        let savedFile = DatabaseListStore.cacheLocation(for: database)
+        #endif
+        let sessionKey = SymmetricKey(size: .bits256)
+        func entries(of data: Data) throws -> [KPEntry] {
+            try KDBXParser.parse(data: data, password: "testpassword123", sessionKey: sessionKey).allEntries
+        }
+        let before = try entries(of: original)
+        let after = try entries(of: Data(contentsOf: savedFile))
+        XCTAssertEqual(after.map(\.id), before.map(\.id), "No entry is added, removed or moved")
+        let saved = try XCTUnwrap(after.first { $0.id == twitter.id })
+
+        let passkey = try XCTUnwrap(saved.passkeyCredential)
+        let registration = try XCTUnwrap(presenter.completedRegistration)
+        XCTAssertEqual(passkey.credentialIDData, registration.credentialID)
+        XCTAssertEqual(passkey.relyingParty, "example.test")
+        let signingKey = try PasskeyCrypto.privateKey(fromPEM: passkey.privateKeyPEM(using: sessionKey))
+        let publicKeyX = Data(signingKey.publicKey.x963Representation.dropFirst(1).prefix(32))
+        XCTAssertNotNil(registration.attestationObject.range(of: publicKeyX))
+
+        XCTAssertEqual(saved.customFields.filter { !PasskeyCredential.allFieldKeys.contains($0.key) }, twitter.customFields)
+        XCTAssertEqual(saved.title, twitter.title)
+        XCTAssertEqual(saved.username, twitter.username)
+        XCTAssertEqual(saved.url, twitter.url)
+        XCTAssertEqual(saved.notes, twitter.notes)
+        XCTAssertEqual(saved.tags, twitter.tags)
+        XCTAssertEqual(saved.otpURL, twitter.otpURL)
+        XCTAssertEqual(try saved.password.decrypt(using: sessionKey), "twitterpass123")
+        XCTAssertEqual(try saved.totpConfig?.secret.decrypt(using: sessionKey), "JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(saved.protectedStringKeys, twitter.protectedStringKeys.union([
+            PasskeyCredential.credentialIDKey,
+            PasskeyCredential.privateKeyPEMKey,
+            PasskeyCredential.userHandleKey,
+        ]))
+        XCTAssertEqual(saved.history.count, twitter.history.count + 1)
+        XCTAssertTrue(saved.history.allSatisfy { !$0.hasPasskey })
+        assertCleanedUp(coordinator)
+    }
+
     /// A file changed since unlock refuses the save, but the user asked for
     /// a fill: it completes with the entry as opened and writes nothing.
     func test_searchSelectedEntry_addURL_conflictStillFillsAndWritesNothing() async throws {

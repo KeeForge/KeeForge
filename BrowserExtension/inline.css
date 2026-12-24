@@ -2,24 +2,42 @@
 html, body { height: 100%; overflow: hidden; }
 /* Fills the fixed-size frame so the visibility observer sees all of it; the list scrolls inside. */
 #viewport { display: flex; flex-direction: column; height: 100vh; border: 1px solid var(--kf-border); border-radius: 10px; background: var(--kf-bg); overflow: hidden; }
-header { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border-bottom: 1px solid var(--kf-border); flex: none; }
-.brand { width: 20px; height: 20px; flex: none; }
+header { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--kf-border); flex: none; }
+.brand { width: 18px; height: 18px; flex: none; }
 #site { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 #secure { width: 11px; height: 11px; margin-inline-end: -4px; color: var(--kf-muted); mask-image: url('images/lock.svg'); }
-#panel { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-#state { padding: 22px 20px 16px; }
-#content { padding: 0 6px 6px; }
-#content:empty { display: none; }
-#content > button { display: block; margin: 0 auto 16px; }
-#content > ul + button { margin-top: 8px; }
+#panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+
+/* A state is centred as a whole: the glyph beside its text, the button under them. */
+#state { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: auto; padding: 6px 14px; text-align: start; }
+/* The longest Japanese message fits only below that language's usual line height. */
+#state p { margin: 0; max-width: none; line-height: 1.4; }
+#state .kf-state-icon { width: 20px; height: 20px; margin: 0; }
+#state .kf-waiting { flex: none; width: 18px; height: 18px; margin: 0; border-width: 2px; }
+#state + #content { margin-bottom: auto; }
+#content > .kf-primary { display: block; margin: 0 auto 8px; }
+
+/* Two whole rows and part of the next, so that the list is seen to scroll. */
+#state[hidden] + #content { margin: 0; padding: 4px 6px; }
 ul { list-style: none; margin: 0; padding: 0; }
-#content > ul:first-child { padding-top: 6px; }
-h2.kf-section { margin-top: 6px; border-top: 1px solid var(--kf-border); padding-top: 10px; }
-h2.kf-section + h3.kf-section { padding-top: 2px; }
-/* Without visibility tracking (Firefox) a fill needs a second click on a button placed at a random offset. */
+.kf-login { gap: 8px; }
+.kf-avatar { width: 26px; height: 26px; }
+.kf-icon-button { width: 28px; height: 28px; }
+.kf-section { padding: 2px 8px; }
+ul + .kf-section { margin-top: 4px; border-top: 1px solid var(--kf-border); padding-top: 4px; }
+/* Unlock stays in view under the list while other databases are locked. */
+#content > .kf-secondary { position: sticky; bottom: 4px; display: block; width: 100%; margin-top: 4px; box-shadow: 0 0 0 4px var(--kf-bg); }
+#content > .kf-secondary:focus-visible { outline-offset: -2px; }
+#panel:has(.kf-secondary) { scroll-padding-bottom: 36px; }
+#content:has(.kf-secondary) .kf-login { padding-block: 4px; }
+/* With the suggestion below as well, a database's heading and first row still fit above Unlock. */
+#panel:has(+ #footer:not([hidden])) #content:has(.kf-secondary) { padding-top: 0; }
+#panel:has(+ #footer:not([hidden])) #content:has(.kf-secondary) :is(.kf-login, .kf-section) { padding-block: 1px; }
+
 /* The new-password suggestion stays one quiet row under the list, outside its scroll. */
-#footer { flex: none; padding: 4px 6px; border-top: 1px solid var(--kf-border); }
+#footer { flex: none; padding: 2px 6px; border-top: 1px solid var(--kf-border); }
 #footer[hidden] { display: none; }
-.kf-suggest { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 10px; border: 0; border-radius: var(--kf-radius); background: transparent; color: var(--kf-fg); font-weight: 500; text-align: start; }
+.kf-suggest { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 2px 8px; border: 0; border-radius: var(--kf-radius); background: transparent; color: var(--kf-fg); font-weight: 500; text-align: start; }
 .kf-suggest:hover { background: var(--kf-hover); }
+.kf-suggest:focus-visible { outline-offset: -2px; }
 .kf-suggest .kf-icon { flex: none; width: 14px; height: 14px; color: var(--kf-accent); }

@@ -3,8 +3,8 @@
 # shipped archive, icons, then real headless Chrome and Firefox against build/chrome and build/firefox.
 # Usage: tools/ci.sh [stage ...]. Logs and screenshots go to $CI_OUT (default build/ci). Exits nonzero if any stage fails.
 # With no stages named, independent stages run in parallel lanes (CI_SERIAL=1 runs them one by one): the quick static
-# checks beside the build, then, once the build passes, inline-chrome alone (its click and visibility timing is the most
-# load-sensitive) beside fill-chrome, ui-chrome and firefox. Each browser check uses its own profile and ephemeral ports.
+# checks beside the build, then, once the build passes, inline-chrome and inline-aim in turn (their click and visibility timing
+# is the most load-sensitive) beside fill-chrome, ui-chrome and firefox. Each browser check uses its own profile and ephemeral ports.
 set -uo pipefail
 set -m # each stage gets its own process group, so a timeout also stops its browsers and mock hosts
 extension_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,7 +66,7 @@ versions() {
   echo "$firefox"; "$firefox" --version || return 1
 }
 
-all_stages=(versions node-tests sync-content build check-build icons fill-chrome inline-chrome ui-chrome firefox)
+all_stages=(versions node-tests sync-content build check-build icons fill-chrome inline-chrome inline-aim ui-chrome firefox)
 only="${*:-}"
 
 if [ -z "$only" ] && [ -z "${CI_LANE:-}" ] && [ "${CI_SERIAL:-}" != 1 ]; then
@@ -74,10 +74,10 @@ if [ -z "$only" ] && [ -z "${CI_LANE:-}" ] && [ "${CI_SERIAL:-}" != 1 ]; then
   start=$SECONDS
   lane versions node-tests sync-content icons & static=$!
   if lane build check-build; then
-    lane inline-chrome & inline=$!
+    lane inline-chrome inline-aim & inline=$!
     lane fill-chrome ui-chrome firefox; wait "$inline"
   else
-    for name in fill-chrome inline-chrome ui-chrome firefox; do printf 'FAIL  %-14s %4ss  %s\n' "$name" 0 "not run: the build failed" > "$out/$name.result"; done
+    for name in fill-chrome inline-chrome inline-aim ui-chrome firefox; do printf 'FAIL  %-14s %4ss  %s\n' "$name" 0 "not run: the build failed" > "$out/$name.result"; done
   fi
   wait "$static"
   for name in "${all_stages[@]}"; do
@@ -100,8 +100,9 @@ stage check-build     30 node tools/check-build.mjs
 stage icons           60 node tools/render-icons.mjs --check
 stage fill-chrome    120 env EXTENSION_DIR=build/chrome node tools/browser-check.mjs
 stage inline-chrome  300 env EXTENSION_DIR=build/chrome SHOTS="$out/inline-shots" node tools/inline-browser-check.mjs
+stage inline-aim     240 env EXTENSION_DIR=build/chrome SHOTS="$out/aim-shots" node tools/inline-browser-check.mjs --aim
 stage ui-chrome      300 env EXTENSION_DIR=build/chrome node tools/screenshot-ui.mjs "$out/ui-shots"
-stage firefox        120 env EXTENSION_DIR=build/firefox node tools/firefox-check.mjs
+stage firefox        240 env EXTENSION_DIR=build/firefox node tools/firefox-check.mjs
 
 [ -n "${CI_LANE:-}" ] && { [ "${#failed[@]}" -eq 0 ]; exit; }
 echo

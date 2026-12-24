@@ -518,6 +518,11 @@ enum PendingUploadQueue {
             guard (current.journalVersion == nil && current.binding == nil) || current.binding?.isRecognized == true else { return false }
             guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil
                 || (retiringUnresolved && CloudJournalDecision.state(of: current) == .unresolved) else { return false }
+            let payload = queueDirectoryURL(for: current.databaseId, environment: environment)
+                .appendingPathComponent(storedMarker.id.uuidString + ".kdbx")
+            let ownsPayload = if let intendedPath = current.intendedPayloadPath {
+                intendedPath == (try makeRelativeAppGroupPath(for: payload, environment: environment))
+            } else { false }
             do {
                 try environment.removeItem(storedMarker.fileURL)
                 try environment.synchronizeRetirementDirectory(storedMarker.fileURL.deletingLastPathComponent())
@@ -525,9 +530,7 @@ enum PendingUploadQueue {
                 try? environment.writeMarkerAtomically(data, storedMarker.fileURL)
                 throw error
             }
-            let payload = queueDirectoryURL(for: current.databaseId, environment: environment)
-                .appendingPathComponent(storedMarker.id.uuidString + ".kdbx")
-            if current.intendedPayloadPath == (try makeRelativeAppGroupPath(for: payload, environment: environment)),
+            if ownsPayload,
                !listMarkers(for: current.databaseId, environment: environment).contains(where: { $0.marker.intendedPayloadPath == current.intendedPayloadPath }) {
                 try? environment.removeItem(payload)
             }

@@ -23,6 +23,9 @@ export class MockApp {
     this.entries = ['locked', 'empty'].includes(scenario) ? [] : scenario === 'mixed' ? this.mixed : [this.demoEntry];
     this.lockedCount = ['locked', 'partly-locked'].includes(scenario) ? 1 : 0;
   }
+  // Overridden by a mock that answers by site (tools/site-sweep/sweep-host.mjs).
+  entriesFor() { return this.entries; }
+  loginFor() { return { username: 'demo', password: 'mock-password' }; }
   connect(send) { return new MockSession(this, send); }
 }
 export class MockSession {
@@ -69,14 +72,14 @@ export class MockSession {
       case 'matches':
         if (this.app.scenario === 'locked') { reply = { id: request.id, ok: false, error: 'locked' }; break; }
         this.offered.add(request.origin);
-        Object.assign(reply, { entries: this.app.entries, locked: this.app.lockedCount }); break;
+        Object.assign(reply, { entries: this.app.entriesFor(request.origin), locked: this.app.lockedCount }); break;
       case 'credential':
         if (this.app.scenario === 'locked') reply = { id: request.id, ok: false, error: 'locked' };
-        else if (!this.offered.has(request.origin) || !this.app.entries.some(entry => entry.entry === request.entry && entry.db === request.db)) reply = { id: request.id, ok: false, error: 'not-offered' };
+        else if (!this.offered.has(request.origin) || !this.app.entriesFor(request.origin).some(entry => entry.entry === request.entry && entry.db === request.db)) reply = { id: request.id, ok: false, error: 'not-offered' };
         else if (request.totp) {
-          if (this.app.entries.find(entry => entry.entry === request.entry && entry.db === request.db).hasTotp) reply.totp = '123456';
+          if (this.app.entriesFor(request.origin).find(entry => entry.entry === request.entry && entry.db === request.db).hasTotp) reply.totp = '123456';
           else reply = { id: request.id, ok: false, error: 'unavailable' };
-        } else Object.assign(reply, { username: 'demo', password: 'mock-password' });
+        } else Object.assign(reply, this.app.loginFor(request));
         break;
       case 'generate':
         if (this.app.scenario === 'locked') reply = { id: request.id, ok: false, error: 'locked' };

@@ -317,7 +317,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
         let creator = try XCTUnwrap(presenter.passkeyCreator)
 
-        let outcome = await creator.onSave("My Passkey")
+        let outcome = await creator.onSave(.newEntry(title: "My Passkey"))
 
         guard case .completed = outcome else {
             return XCTFail("Expected the save to complete, got \(outcome)")
@@ -404,7 +404,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
         let creator = try XCTUnwrap(presenter.passkeyCreator)
 
-        let outcome = await creator.onSave("My Passkey")
+        let outcome = await creator.onSave(.newEntry(title: "My Passkey"))
 
         guard case .showWarningAndCancel(let message) = outcome else {
             return XCTFail("Expected the committed warning, got \(outcome)")
@@ -442,7 +442,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
         let creator = try XCTUnwrap(presenter.passkeyCreator)
 
-        let outcome = await creator.onSave("My Passkey")
+        let outcome = await creator.onSave(.newEntry(title: "My Passkey"))
 
         guard case .showWarningAndCancel(let message) = outcome else {
             return XCTFail("Expected the conflict warning, got \(outcome)")
@@ -477,7 +477,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
         let creator = try XCTUnwrap(presenter.passkeyCreator)
 
-        let outcome = await creator.onSave("My Passkey")
+        let outcome = await creator.onSave(.newEntry(title: "My Passkey"))
 
         guard case .showError = outcome else {
             return XCTFail("Expected the error outcome, got \(outcome)")
@@ -514,7 +514,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
         let creator = try XCTUnwrap(presenter.passkeyCreator)
 
-        let refused = await creator.onSave("My Passkey")
+        let refused = await creator.onSave(.newEntry(title: "My Passkey"))
 
         guard case .showError(let message) = refused else {
             return XCTFail("Expected the upload explanation, got \(refused)")
@@ -523,7 +523,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         XCTAssertNil(presenter.completedRegistration)
         XCTAssertTrue(presenter.cancelledErrorCodes.isEmpty, "The creator stays open so Save can be tried again")
 
-        guard case .completed = await creator.onSave("My Passkey") else {
+        guard case .completed = await creator.onSave(.newEntry(title: "My Passkey")) else {
             return XCTFail("Expected the retry to complete the registration")
         }
         XCTAssertNotNil(presenter.completedRegistration)
@@ -560,7 +560,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         coordinator.parsedRootGroup = replacementRoot
         coordinator.activeDatabaseReference = reference
 
-        let outcome = await oldCreator.onSave("Old Passkey")
+        let outcome = await oldCreator.onSave(.newEntry(title: "Old Passkey"))
 
         guard case .completed = outcome else {
             return XCTFail("An obsolete callback must not present an alert, got \(outcome)")
@@ -572,7 +572,189 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         coordinator.cancelRequest(code: .userCanceled)
     }
 
+    // MARK: - Adding to an existing entry
+
+    func test_afterUnlock_offersEntriesWithoutPasskeyData_matchesFirst() throws {
+        let (coordinator, presenter) = makeCoordinator()
+        let sessionKey = SymmetricKey(size: .bits256)
+        seedUnlockedVaultState(coordinator, sessionKey: sessionKey)
+        let matching = KPEntry(title: "Example", username: "alice", url: "https://example.com/login")
+        let unrelated = KPEntry(title: "No website or password")
+        let binned = KPEntry(title: "Binned", url: "https://example.com")
+        let hidden = KPEntry(title: "Hidden", url: "https://example.com")
+        let bin = KPGroup(name: "Recycle Bin", entries: [binned])
+        let hiddenGroup = KPGroup(name: "Hidden", entries: [hidden], searchingEnabled: .disabled)
+        coordinator.parsedRootGroup = KPGroup(
+            name: "Root",
+            entries: [],
+            groups: [
+                KPGroup(name: "MyDatabase", entries: [
+                    matching,
+                    unrelated,
+                    try makePasskeyEntry(privateKey: P256.Signing.PrivateKey(), sessionKey: sessionKey),
+                    KPEntry(
+                        title: "Incomplete passkey",
+                        url: "https://example.com",
+                        customFields: [PasskeyCredential.relyingPartyKey: "example.com"]
+                    ),
+                    KPEntry(
+                        title: "Private key only",
+                        url: "https://example.com",
+                        passkeyPrivateKey: try EncryptedValue.encrypt("unreadable", using: sessionKey)
+                    ),
+                ]),
+                hiddenGroup,
+                bin,
+            ],
+            recycleBinUUID: bin.id
+        )
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+
+        let choices = try XCTUnwrap(presenter.passkeyCreator?.context.existingEntries)
+        XCTAssertEqual(choices.matches.map(\.id), [matching.id])
+        XCTAssertTrue(choices.possibleMatches.isEmpty)
+        XCTAssertEqual(choices.allEntries.map(\.id), [matching.id, unrelated.id])
+    }
+
+    func test_afterUnlock_relatedHostIsOnlyAPossibleMatch() throws {
+        let (coordinator, presenter) = makeCoordinator()
+        seedUnlockedVaultState(coordinator)
+        let related = KPEntry(title: "Accounts", url: "https://accounts.example.com")
+        seedEntries([related, KPEntry(title: "Lookalike", url: "https://example.com.evil.test")], in: coordinator)
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+
+        let choices = try XCTUnwrap(presenter.passkeyCreator?.context.existingEntries)
+        XCTAssertTrue(choices.matches.isEmpty)
+        XCTAssertEqual(choices.possibleMatches.map(\.id), [related.id])
+        XCTAssertEqual(choices.allEntries.count, 2)
+    }
+
+    func test_afterUnlock_withoutAnEligibleEntry_offersOnlyANewEntry() throws {
+        let (coordinator, presenter) = makeCoordinator()
+        let sessionKey = SymmetricKey(size: .bits256)
+        seedUnlockedVaultState(coordinator, sessionKey: sessionKey)
+        seedEntries([try makePasskeyEntry(privateKey: P256.Signing.PrivateKey(), sessionKey: sessionKey)], in: coordinator)
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+
+        XCTAssertNil(try XCTUnwrap(presenter.passkeyCreator).context.existingEntries)
+    }
+
+    func test_saveToExistingEntry_addsOnlyThePasskeyThenCompletesRegistration() async throws {
+        let (coordinator, presenter) = makeCoordinator()
+        let sessionKey = SymmetricKey(size: .bits256)
+        seedUnlockedVaultState(coordinator, sessionKey: sessionKey)
+        coordinator.activeDatabaseReference = try TestDatabaseSupport.makeReference(
+            for: makeTemporaryFileURL(name: "target.kdbx")
+        )
+        let original = KPEntry(
+            title: "Bank",
+            username: "alice",
+            password: try EncryptedValue.encrypt("fake-password", using: sessionKey),
+            url: "https://unrelated.test",
+            notes: "Keep me",
+            customFields: ["PIN": "0000", "Region": "EU"],
+            protectedStringKeys: ["PIN", "Notes"]
+        )
+        let other = KPEntry(title: "Other")
+        seedEntries([original, other], in: coordinator)
+        let recorder = Recorder()
+        coordinator.saveEnvironment = makeRecordingEnvironment(recorder)
+        presenter.onCompleteRegistrationRequest = { _ in recorder.events.append("completeRegistration") }
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+        let creator = try XCTUnwrap(presenter.passkeyCreator)
+
+        guard case .completed = await creator.onSave(.existingEntry(id: original.id)) else {
+            return XCTFail("Expected the save to complete")
+        }
+
+        XCTAssertEqual(recorder.events, ["saveDraft", "populate", "completeRegistration"])
+        let savedEntries = try XCTUnwrap(recorder.savedRootGroups.first).allEntries
+        XCTAssertEqual(savedEntries.map(\.id), [original.id, other.id], "No entry is created")
+        let saved = try XCTUnwrap(savedEntries.first)
+        XCTAssertEqual(saved.title, "Bank")
+        XCTAssertEqual(saved.username, "alice")
+        XCTAssertEqual(try saved.password.decrypt(using: sessionKey), "fake-password")
+        XCTAssertEqual(saved.url, "https://unrelated.test")
+        XCTAssertTrue(saved.additionalURLs.isEmpty, "The site must not start matching the entry's password")
+        XCTAssertEqual(saved.notes, "Keep me")
+        XCTAssertEqual(saved.customFields["PIN"], "0000")
+        XCTAssertEqual(saved.customFields["Region"], "EU")
+        XCTAssertEqual(saved.customFields[PasskeyCredential.usernameKey], "alice@example.com")
+        XCTAssertNil(saved.customFields[PasskeyCredential.privateKeyPEMKey])
+        XCTAssertEqual(saved.protectedStringKeys, [
+            "PIN", "Notes",
+            PasskeyCredential.credentialIDKey,
+            PasskeyCredential.privateKeyPEMKey,
+            PasskeyCredential.userHandleKey,
+        ])
+        XCTAssertEqual(saved.history.count, 1)
+        XCTAssertNil(saved.history.first?.passkeyPrivateKey)
+        XCTAssertEqual(saved.passkeyCredential?.credentialIDData, presenter.completedRegistration?.credentialID)
+        assertCleanedUp(coordinator)
+    }
+
+    func test_saveToExistingEntry_thatStoresAPasskey_isRefusedWithoutSaving() async throws {
+        let (coordinator, presenter) = makeCoordinator()
+        let sessionKey = SymmetricKey(size: .bits256)
+        seedUnlockedVaultState(coordinator, sessionKey: sessionKey)
+        coordinator.activeDatabaseReference = try TestDatabaseSupport.makeReference(
+            for: makeTemporaryFileURL(name: "target.kdbx")
+        )
+        let withPasskey = try makePasskeyEntry(privateKey: P256.Signing.PrivateKey(), sessionKey: sessionKey)
+        seedEntries([withPasskey, KPEntry(title: "Login")], in: coordinator)
+        let recorder = Recorder()
+        coordinator.saveEnvironment = makeRecordingEnvironment(recorder)
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+        let creator = try XCTUnwrap(presenter.passkeyCreator)
+
+        for id in [withPasskey.id, UUID()] {
+            guard case .showError = await creator.onSave(.existingEntry(id: id)) else {
+                return XCTFail("Expected a refusal")
+            }
+        }
+
+        XCTAssertTrue(recorder.events.isEmpty)
+        XCTAssertNil(presenter.completedRegistration)
+        XCTAssertTrue(presenter.cancelledErrorCodes.isEmpty, "The creator stays open for another choice")
+    }
+
+    func test_saveToExistingEntry_conflict_doesNotCompleteOrChangeTheOpenTree() async throws {
+        let (coordinator, presenter) = makeCoordinator()
+        seedUnlockedVaultState(coordinator)
+        coordinator.activeDatabaseReference = try TestDatabaseSupport.makeReference(
+            for: makeTemporaryFileURL(name: "target.kdbx")
+        )
+        let entry = KPEntry(title: "Login", url: "https://example.com")
+        seedEntries([entry], in: coordinator)
+        let recorder = Recorder()
+        coordinator.saveEnvironment = makeRecordingEnvironment(recorder, saveDraft: { _, _, _, _ in .conflict })
+        coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
+        XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
+
+        let outcome = await (try XCTUnwrap(presenter.passkeyCreator)).onSave(.existingEntry(id: entry.id))
+
+        guard case .showWarningAndCancel = outcome else {
+            return XCTFail("Expected the conflict warning, got \(outcome)")
+        }
+        XCTAssertNil(presenter.completedRegistration)
+        XCTAssertTrue(recorder.populatedEntryTitles.isEmpty)
+        XCTAssertEqual(coordinator.parsedRootGroup?.allEntries.first?.hasPasskey, false)
+    }
+
     // MARK: - Helpers
+
+    private func seedEntries(_ entries: [KPEntry], in coordinator: CredentialProviderCoordinator) {
+        coordinator.parsedRootGroup = KPGroup(name: "Root", groups: [KPGroup(name: "MyDatabase", entries: entries)])
+        coordinator.parsedEntries = entries
+    }
 
     private func assertLateSaveIsIgnored(
         startsReplacementRequest: Bool,
@@ -601,7 +783,7 @@ final class CredentialProviderRegistrationTests: XCTestCase {
         coordinator.pendingPasskeyRegistrationRequest = makeRegistrationRequest()
         XCTAssertTrue(coordinator.handlePendingPasskeyRegistrationIfNeeded())
         let creator = try XCTUnwrap(presenter.passkeyCreator)
-        let saveTask = Task { await creator.onSave("Old Passkey") }
+        let saveTask = Task { await creator.onSave(.newEntry(title: "Old Passkey")) }
         await fulfillment(of: [saveStarted], timeout: 2)
 
         coordinator.cancelRequest(code: .userCanceled)

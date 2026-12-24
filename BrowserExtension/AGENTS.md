@@ -33,8 +33,10 @@ Owns the Manifest V3 extension for Chrome and Firefox: its UI, field discovery a
 - A session belongs to one browser-supplied tab, frame, document and origin, and one unpredictable token. A new one replaces the tab's previous one, and closing revokes it. Popup selection closes the menu before replacing the pin.
 - Authenticate every menu call by extension ID, exact inline-page URL, tab and token. The first inline document to call owns the session; a call from another closes it.
 - Actions require trusted events, a visible document, and 300 ms since opening, since the rows last changed, and of unbroken full visibility (one pixel of tolerance). Require visibility v2's `isVisible` where it exists. One click fills in every browser, by owner decision, although Firefox has no v2.
-- Close the menu when its field or frame moves by more than a pixel, the viewport or URL changes, its host is restyled, or its frame loads a second document. A top-level inline page is inert.
+- Keep the menu frame off screen until its field has been still for a moment, then place it once, beside the drawn box around the input; it never follows the field. That box may be an ancestor only slightly larger than the input, never a form or a group of fields. Never show it over the point of the opening click if the field has moved since, nor over a cursor moved during the wait if the card was carried more than 24 px, nor anywhere but on the card those rules judged: a transform added after the click draws the frame elsewhere. When a transformed ancestor displaces the host, show the host in the top layer rather than correcting coordinates, because a dialog would still clip the card. Undo inherited CSS `zoom` on the host, so that every length we set is a viewport pixel. Close it when it, or once placed its field, moves by more than a pixel, the viewport or URL changes, its host is restyled, or its frame loads a second document. A top-level inline page is inert.
+- Inside the menu, refuse mouse and pen clicks until the pointer has moved 8 px there, unless the content script saw it outside the placed card (never from a child frame, which its parent can move). If the cursor was out of sight (in a child frame or another window) while the page carried the card over 24 px, refuse until it is seen outside. The menu asks the background before each such click. A touch contact counts if it began in the settled menu; an empty pointer type (keyboard, assistive technology) needs only the usual gates.
 - Accept a right-click fill only against the background's grant: same tab, frame, origin and kind, used once within 10 seconds.
+- Opening or clicking the menu with the mouse must not take focus from the field. Only keyboard use moves focus into the frame, and never onto a row: the user picks one with an arrow key or Tab.
 - Do not recreate identical rows or disturb keyboard focus on each poll.
 
 ## Filling
@@ -65,7 +67,7 @@ Owns the Manifest V3 extension for Chrome and Firefox: its UI, field discovery a
 
 ## Tests
 
-- Run `tools/ci.sh` before handing off; [TESTING.md](TESTING.md) maps its stages. Changes to the menu, content script, manifest or CSP must pass `inline-chrome` and `firefox`: Node tests do not establish real-browser behaviour.
+- Run `tools/ci.sh` before handing off; [TESTING.md](TESTING.md) maps its stages. Changes to the menu, content script, manifest or CSP must pass `inline-chrome`, `inline-aim` and `firefox`: Node tests do not establish real-browser behaviour.
 - Keep browser discovery and shared Chrome helpers in `tools/chrome-cdp.mjs`, driver code in `tools/e2e-driver.mjs`, and the drivers' command list in TESTING.md. Keep the tools `ci.sh` runs free of macOS-only paths.
 - Browser launchers must close Chrome's stdio pipes after it exits: its crash handler and updater inherit stderr and outlive it, which hangs Node.
 - The end-to-end tools never return a password, only its length and SHA-256, and write native-host manifests only to a temporary profile, or restore what they replaced.

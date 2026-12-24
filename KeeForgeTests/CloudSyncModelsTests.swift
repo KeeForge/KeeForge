@@ -28,21 +28,21 @@ final class CloudSyncModelsTests: XCTestCase {
         let remote = makeRemoteMetadata(contentHash: "remote-hash", modifiedDate: Date(timeIntervalSince1970: 200))
         let cached = makeCloudSyncMetadata(remoteContentHash: "remote-hash", remoteModifiedAt: Date(timeIntervalSince1970: 200))
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: false))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: false, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenContentHashDiffers() {
         let remote = makeRemoteMetadata(contentHash: "new-hash", modifiedDate: Date(timeIntervalSince1970: 300))
         let cached = makeCloudSyncMetadata(remoteContentHash: "old-hash", remoteModifiedAt: Date(timeIntervalSince1970: 200))
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testDoesNotRequireDownloadWhenContentHashMatches() {
         let remote = makeRemoteMetadata(contentHash: "same-hash", modifiedDate: Date(timeIntervalSince1970: 300))
         let cached = makeCloudSyncMetadata(remoteContentHash: "same-hash", remoteModifiedAt: Date(timeIntervalSince1970: 100))
 
-        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenRevisionDiffersWithoutHash() {
@@ -55,7 +55,7 @@ final class CloudSyncModelsTests: XCTestCase {
         var cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: Date(timeIntervalSince1970: 300))
         cached.remoteRev = "rev-A"
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadFallsBackToRevWhenCachedHashMissing() {
@@ -70,10 +70,10 @@ final class CloudSyncModelsTests: XCTestCase {
         var cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: Date(timeIntervalSince1970: 100))
         cached.remoteRev = "rev-A"
 
-        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
 
         cached.remoteRev = "rev-B"
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenHashesUseDifferentTaggedAlgorithms() {
@@ -92,22 +92,22 @@ final class CloudSyncModelsTests: XCTestCase {
         )
         cached.remoteRev = "rev-A"
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testRequiresDownloadWhenCachedModifiedDateMissingAndNoHash() {
         let remote = makeRemoteMetadata(contentHash: nil, modifiedDate: Date(timeIntervalSince1970: 300))
         let cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: nil)
 
-        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
-    func testDoesNotRequireDownloadWhenModifiedDateMatchesWithoutHash() {
+    func testRequiresDownloadWhenOnlyModifiedDateMatches() {
         let modifiedDate = Date(timeIntervalSince1970: 300)
         let remote = makeRemoteMetadata(contentHash: nil, modifiedDate: modifiedDate)
         let cached = makeCloudSyncMetadata(remoteContentHash: nil, remoteModifiedAt: modifiedDate)
 
-        XCTAssertFalse(remote.requiresDownload(comparedTo: cached, cacheExists: true))
+        XCTAssertTrue(remote.requiresDownload(comparedTo: cached, cacheExists: true, revisionIdentifiesContent: true))
     }
 
     func testWarningTextPrefersDisconnectedState() {

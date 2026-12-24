@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Shifted containers</title><style>
+/* The hash picks what is zoomed by CSS (zoom-root, zoom-body, zoom-both, zoom-dialog) or moved by a transform: dialog (centred by translate, with the browser's own overflow), popover, or root. The bare ::backdrop rule must not paint behind the extension's own element. */
+body{margin:0;height:100vh;font:16px system-ui}input{box-sizing:border-box;display:block;width:320px;height:40px;margin:12px 0;border:1px solid}
+dialog,[popover]{position:fixed;inset:auto;left:50%;top:40%;margin:0;padding:16px;border:1px solid;transform:translate(-50%,-50%)}::backdrop{background:rgb(255 0 0/.4)!important}
+.root{transform:translate(40px,30px)}.root form{margin:200px 0 0 200px}
+html.zoom-root,html.zoom-both,.zoom-body body,.zoom-both body{zoom:.9}[class^=zoom] form{margin:200px 0 0 200px}.zoom-dialog dialog{zoom:1.25}.zoom-dialog form{margin:0}
+</style></head><body><template id="t"><form id="f"><input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"></form></template>
+<script>
+const hash = location.hash.slice(1), kind = hash === 'zoom-dialog' ? 'dialog' : hash, form = document.getElementById('t').content.firstElementChild;
+document.documentElement.className = hash;
+if (kind === 'root' || kind.startsWith('zoom')) { document.body.append(form); }
+else { const box = document.createElement(kind === 'dialog' ? 'dialog' : 'div'); if (kind === 'popover') box.popover = 'manual'; box.append(form); document.body.append(box); if (kind === 'dialog') box.showModal(); else box.showPopover(); }
+</script></body></html>

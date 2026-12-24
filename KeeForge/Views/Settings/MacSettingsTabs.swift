@@ -393,6 +393,7 @@ struct MacAutoFillSettingsTab: View {
 struct MacServersSettingsTab: View {
     let settings: AppSettingsViewModel
     let disconnect: (CloudAccount) -> Void
+    @State private var certificateAccount: CloudAccount?
 
     var body: some View {
         MacSettingsForm {
@@ -414,6 +415,10 @@ struct MacServersSettingsTab: View {
                                         Text(account.providerKind?.displayName ?? account.provider).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
+                                    if WebDAVClientCertificateView.manager(for: account) != nil {
+                                        Button("Client Certificate…") { certificateAccount = account }
+                                            .accessibilityIdentifier("settings.cloud.certificate.button")
+                                    }
                                     Button("Sign Out") { disconnect(account) }
                                         .accessibilityIdentifier("settings.cloud.signout.button")
                                 }
@@ -423,6 +428,9 @@ struct MacServersSettingsTab: View {
                     settingsCaption("Signing out stops future syncs but keeps cached databases available until you remove them.")
                 }
             }
+        }
+        .sheet(item: $certificateAccount) { account in
+            WebDAVClientCertificateView(account: account)
         }
     }
 }

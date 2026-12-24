@@ -44,6 +44,25 @@ final class MacConnectServerModelTests: XCTestCase {
             === (CloudProviderRegistry.provider(for: CloudProviderKind.ftp.rawValue) as AnyObject))
     }
 
+    func testDismissedErrorKeepsTheFormAndTheSameErrorShowsAgain() async {
+        for kind in MacConnectServerModel.serverTypes {
+            let model = MacConnectServerModel(serverType: kind, prefill: false)
+            model.webDAV.username = "alex"
+            model.ftp.username = "alex"
+            _ = await model.connect()
+            let message = model.errorMessage
+            XCTAssertNotNil(message)
+
+            model.errorMessage = nil
+
+            XCTAssertNil(model.webDAV.errorMessage)
+            XCTAssertNil(model.ftp.errorMessage)
+            XCTAssertEqual(kind == .ftp ? model.ftp.username : model.webDAV.username, "alex")
+            _ = await model.connect()
+            XCTAssertEqual(model.errorMessage, message)
+        }
+    }
+
     func testConnectionYieldsAccountAndEndDropsLateSuccessAndFailure() async {
         let recentKey = "KeeForge.macRecentServer.\(CloudProviderKind.webDAV.rawValue)"
         let savedRecent = SharedVaultStore.cloudAccountDefaults.object(forKey: recentKey)

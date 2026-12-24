@@ -1,6 +1,6 @@
 # KeeForgeMacUITests
 
-**Scope:** an XCUITest smoke suite for the native macOS app (scheme `KeeForgeMac`), plus two opt-in capture classes, `MacScreenshotAuditUITests` and `MacAppStoreScreenshots`, that skip unless their environment variable is set. It is a thin layer by design; see "macOS tests" in `../AGENTS.md`. The fix workflow, launch environment, and fixtures are shared with `../KeeForgeUITests/AGENTS.md`.
+**Scope:** an XCUITest smoke suite for the native macOS app (scheme `KeeForgeMac`), plus three opt-in classes, the captures `MacScreenshotAuditUITests` and `MacAppStoreScreenshots` and the site sweep `MacSiteSweepUITests`, that skip unless their environment variable is set. It is a thin layer by design; see "macOS tests" in `../AGENTS.md`. The fix workflow, launch environment, and fixtures are shared with `../KeeForgeUITests/AGENTS.md`.
 
 ## Running
 
@@ -28,6 +28,8 @@ xcodebuild test -project KeeForge.xcodeproj -scheme KeeForgeMac \
 - The extension suite needs a Chromium-family browser: `TEST_RUNNER_KEEFORGE_E2E_BROWSER` (an executable; never falls back), else one in `/Applications` or `~/Applications`, else Chrome for Testing installed with `npx @puppeteer/browsers install chrome@stable --path ~/Library/Caches/KeeForge-E2E`. None is a failure, never a skip.
 - Both fail first, naming the cause, when a system alert covers the app, the launcher is missing, or the host does not answer within 10 seconds. A failure of the extension suite attaches the driver transcript and a CDP page screenshot; screenshots never use `screencapture`.
 - The bridge does not skip the device-owner gate under `-ui-testing`: it denies a fill when the owner cannot be authenticated. Both suites launch with a five-minute grace period, which makes each unlock the authentication, so they prove the release inside the grace period, not the Touch ID prompt.
+
+- `MacSiteSweepUITests` skips unless `TEST_RUNNER_SITE_SWEEP=1` is set. It checks the app's `matches` and `credential` replies for every login origin in `../BrowserExtension/tools/site-sweep/sites.json` against `entries.json`, attaches the result as `app-sweep`, and fills the live Instagram page in Chrome through `site-sweep/sweep.mjs` without submitting it (`../docs/specs/2026-12-22-extension-site-sweep.md`).
 
 ### What this suite cannot check
 
@@ -94,7 +96,7 @@ When adding a test, say in its or its class's comment why a unit test cannot rea
 
 ## Fixtures
 
-The bundle holds only the shared `UITestFixtures` set listed in `../KeeForgeUITests/AGENTS.md`; override `databaseFixtures` to choose. `kitchen-sink.kdbx` is the only one whose sidebar has a Tags section and, before any delete, a Recycle Bin.
+The bundle holds the shared `UITestFixtures` set listed in `../KeeForgeUITests/AGENTS.md`, plus the site sweep's `sites-main.kdbx`, `sites-hard.kdbx`, `sites.json` and `entries.json`; override `databaseFixtures` to choose. `kitchen-sink.kdbx` is the only one whose sidebar has a Tags section and, before any delete, a Recycle Bin.
 
 ## See also
 

@@ -579,6 +579,7 @@ struct DisplaySettingsView: View {
 private struct CloudAccountsSettingsView: View {
     let settings: AppSettingsViewModel
     @State private var pendingCloudAccountSignOut: CloudAccount?
+    @State private var certificateAccount: CloudAccount?
 
     var body: some View {
         Form {
@@ -629,6 +630,11 @@ private struct CloudAccountsSettingsView: View {
                             }
                             .accessibilityIdentifier("settings.cloud.signout.button")
                         }
+
+                        if WebDAVClientCertificateView.manager(for: account) != nil {
+                            Button("Client Certificate…") { certificateAccount = account }
+                                .accessibilityIdentifier("settings.cloud.certificate.button")
+                        }
                     }
                 }
             } header: {
@@ -640,6 +646,9 @@ private struct CloudAccountsSettingsView: View {
                     Text("Signing out disconnects future syncs but keeps cached cloud databases available until you remove them.")
                 }
             }
+        }
+        .sheet(item: $certificateAccount) { account in
+            WebDAVClientCertificateView(account: account)
         }
     }
 }

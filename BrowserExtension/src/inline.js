@@ -7,6 +7,10 @@ const footer = document.querySelector('#footer'), stateBlock = document.querySel
 const opened = performance.now();
 // Clickjacking: an action needs the menu fully visible for VISIBLE_MS without a break, and its rows unchanged for SETTLE_MS.
 const VISIBLE_MS = 300, SETTLE_MS = 300;
+// A page can put the menu under a cursor at rest, so unless the content script knows that the mouse was elsewhere, it must travel
+// this far in the visible menu before it may click.
+const TRAVEL = 8;
+let firstSeen = null, travelled = false, contact = false;
 let visibleSince = null, renderedAt = opened, busy = false, current = true, loading = false, last = '', kind = 'login', failure = null;
 const visibilityV2 = 'isVisible' in IntersectionObserverEntry.prototype;
 const observer = new IntersectionObserver(entries => {
@@ -14,16 +18,37 @@ const observer = new IntersectionObserver(entries => {
   // Sub-pixel frame offsets clip a fraction of a pixel, so allow one pixel rather than an exact ratio of 1.
   const box = entry.boundingClientRect, shown = entry.intersectionRect;
   const visible = entry.isIntersecting && shown.width >= box.width - 1 && shown.height >= box.height - 1 && (!visibilityV2 || entry.isVisible === true);
-  if (!visible) visibleSince = null;
+  if (!visible) { visibleSince = null; firstSeen = null; travelled = contact = false; }
   else if (visibleSince === null) visibleSince = performance.now();
   if (visible) void refresh();
 }, { threshold: [0.95, 1], ...(visibilityV2 ? { trackVisibility: true, delay: 100 } : {}) });
-observer.observe(document.querySelector('#viewport'));
-const allowed = event => {
+// With visibility v2, reports come at least 100 ms apart. One made off screen, where the frame waits to be placed, would delay
+// the first that matters, so tracking starts when the frame comes on screen.
+const viewport = document.querySelector('#viewport');
+if (visibilityV2) new IntersectionObserver((entries, arrival) => { if (entries.at(-1).isIntersecting) { arrival.disconnect(); observer.observe(viewport); } }).observe(viewport);
+else observer.observe(viewport);
+const settled = () => {
   const now = performance.now();
-  return embedded && current && event.isTrusted && !busy && document.visibilityState === 'visible' && visibleSince !== null
+  return embedded && current && !busy && document.visibilityState === 'visible' && visibleSince !== null
     && now - visibleSince >= VISIBLE_MS && now - opened >= SETTLE_MS && now - renderedAt >= SETTLE_MS;
 };
+// A press without a move before it, as from a still cursor or pen, may be the first event. A finger has no position until it
+// touches: its contact counts if it begins in the settled menu. A pen may hover, so it is held to the mouse's rules.
+for (const type of ['pointermove', 'pointerdown']) document.addEventListener(type, ({ isTrusted, pointerType, clientX: x, clientY: y }) => {
+  if (!isTrusted) return;
+  if (pointerType === 'touch') { if (type === 'pointerdown') contact = settled(); return; }
+  if (visibleSince === null) return;
+  firstSeen ??= { x, y };
+  if (Math.hypot(x - firstSeen.x, y - firstSeen.y) >= TRAVEL) travelled = true;
+});
+async function allowed(event) {
+  if (!event.isTrusted || !settled()) return false;
+  // Only a click from the keyboard or assistive technology has an empty pointer type.
+  if (event.pointerType === '') return true;
+  if (event.pointerType === 'touch') { const began = contact; contact = false; return began; }
+  const moved = travelled, { pointer } = await send('pointer').catch(() => ({}));
+  return (pointer === 'outside' || (pointer === 'travel' && moved)) && settled();
+}
 // Nothing is ever posted to the embedding page: size is fixed and closing goes through the background.
 const close = refocus => { if (embedded && current && token) chrome.runtime.sendMessage({ type: 'inlineMenu', token, action: 'close', refocus }).catch(() => {}); };
 async function send(action, fields = {}) {
@@ -42,7 +67,7 @@ function primary(label, action, fields = {}) {
   node.addEventListener('click', event => void act(event, action, fields)); return node;
 }
 async function act(event, action, fields = {}) {
-  if (!allowed(event)) return;
+  if (!await allowed(event)) return;
   if (action === 'state') { failure = null; last = ''; void refresh(); return; }
   busy = true;
   if (action === 'fill') showState('confirm', message('confirm'));
@@ -112,6 +137,8 @@ async function refresh() {
   } catch { showState('error', reason('unavailable')); }
   finally { loading = false; }
 }
+// A press must not take focus from the page's field: many pages mark an empty field as an error, and moving it closes the menu.
+document.addEventListener('mousedown', event => event.preventDefault());
 document.addEventListener('keydown', event => {
   if (!event.isTrusted) return;
   if (event.key === 'Escape') { close(true); return; }
@@ -122,6 +149,7 @@ document.addEventListener('keydown', event => {
   const index = rows.indexOf(document.activeElement), step = event.key === 'ArrowDown' ? 1 : -1;
   rows[index < 0 ? (step > 0 ? 0 : rows.length - 1) : (index + step + rows.length) % rows.length].focus();
 });
+// No row takes focus by itself: a page could then ask for Tab, Tab, Enter and Enter, and the last would fill.
 window.addEventListener('focus', () => void refresh());
 document.addEventListener('visibilitychange', () => void refresh());
 if (embedded && token) { showState('loading', message('loading')); void refresh(); setInterval(() => void refresh(), 1000); }

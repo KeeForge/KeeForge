@@ -35,8 +35,8 @@ class TourCloudUITestCase: TourUITestCase {
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'cloud.browser.file.row' AND label CONTAINS[c] %@", file)).firstMatch
         guard row.waitForExistence(timeout: 30) else {
-            let error = app.staticTexts["webdav.connect.error"]
-            throw TourFailure("\(file) is not in the server's list; error: \(error.exists ? error.label : "none")")
+            let error = app.alerts.firstMatch
+            throw TourFailure("\(file) is not in the server's list; error: \(error.exists ? error.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ") : "none")")
         }
         tapElement(row)
         try need(app.secureTextFields["unlock.password.field"], "unlock screen", timeout: 90)

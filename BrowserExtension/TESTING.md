@@ -14,10 +14,11 @@
 | `icons` | The committed PNGs match the SVGs (at most 0.1% of pixels may differ by more than 8 levels) |
 | `fill-chrome` | `browser-check.mjs`: fill and probe against `test/pages/` in real Chrome |
 | `inline-chrome` | `inline-browser-check.mjs`: the shipped extension with the mock host, below |
-| `ui-chrome` | `screenshot-ui.mjs`: every popup and pairing state, below |
+| `inline-aim` | `inline-browser-check.mjs --aim`: pages that try to bring the menu under the cursor, and taps |
+| `ui-chrome` | `screenshot-ui.mjs`: every popup, pairing and in-page menu state, below |
 | `firefox` | `firefox-check.mjs`: buttons, menu embedding and page isolation in real Firefox |
 
-Independent stages run in parallel; `inline-chrome` runs alone because its timing is the most load-sensitive. `CI_SERIAL=1` runs them one by one, and `tools/ci.sh build inline-chrome firefox` runs only the named stages. Logs and screenshots go to `$CI_OUT` (default `build/ci/`).
+Independent stages run in parallel; `inline-chrome` and `inline-aim` run one after the other because their timing is the most load-sensitive. `CI_SERIAL=1` runs them one by one, and `tools/ci.sh build inline-chrome firefox` runs only the named stages. Logs and screenshots go to `$CI_OUT` (default `build/ci/`).
 
 `tools/chrome-cdp.mjs` finds the browsers for every tool: Chromium apps in `/Applications` and `~/Applications`, then Chrome for Testing caches, then `PATH`. `CHROME` or `FIREFOX` is used exactly as given, with no fallback. `EXTENSION_DIR` points a check at another extension directory, as `ci.sh` does with the built output. Run single tools as `env -u NODE_USE_SYSTEM_CA node tools/<name>.mjs`.
 
@@ -42,7 +43,7 @@ Menu actions wait 700 ms first, because a click within 300 ms of a change is ref
 
 ### UI screenshots
 
-`screenshot-ui.mjs [output-directory]` captures the real popup and pairing pages with stubbed replies, in light and dark and in every language, to `build/screenshots/` by default. It asserts that nothing overflows or clips and that text has at least 4.5:1 contrast (`layout-probe.mjs`). It does not compare pixels, because every browser or font update would break reference images. Look at the images before claiming a visual check.
+`screenshot-ui.mjs [output-directory]` captures the real popup, pairing and in-page menu pages with stubbed replies, in light and dark and in every language, to `build/screenshots/` by default. It asserts that nothing overflows or clips and that text has at least 4.5:1 contrast (`layout-probe.mjs`). `menu-<locale>-<scheme>.png` shows every menu state at the size `content.js` sets; there it also asserts that no message needs scrolling, that buttons are whole and at least 28 px, that focus rings are not clipped, and how many logins are in view. The menu runs in a temporary copy of the extension whose CSP lets an extension page frame it. It does not compare pixels, because every browser or font update would break reference images. Look at the images before claiming a visual check.
 
 ### Firefox check
 
@@ -54,17 +55,27 @@ Installs `build/firefox` over WebDriver BiDi. Firefox reads native-host manifest
 
 | Tool | Used by | Drives |
 | --- | --- | --- |
-| `e2e-client.mjs --host <path>` | `MacBrowserBridgeUITests` | The extension's `Connection` against the real host, under Node |
+| `e2e-client.mjs --host <path>` | `MacBrowserBridgeUITests`, `MacSiteSweepUITests` | The extension's `Connection` against the real host, under Node |
+| `site-sweep/sweep.mjs --browser chrome\|firefox --out <dir> --serve --host <path>` | `MacSiteSweepUITests` | The built extension on live login pages, below |
 | `e2e-browser.mjs --host <path> [--browser <path>] [--domain <name>]` | `MacBrowserExtensionUITests`, release tour | The extension in headless Chrome |
 | `e2e-firefox.mjs` | Release tour | The same in Firefox, except `popup` |
 
 - **Commands** (`e2e-browser.mjs`, with an `id`; replies are `{id, done, result}` or `{id, done: false, error, message}`): `probeHost`, `start`, `openLogin`, `clickKey {field}`, `keyboardOpen {field}`, `menuState`, `waitMenu {state, title?, timeout?}`, `menuPair`, `waitPaired`, `menuUnlock`, `menuFill {title}`, `menuSuggest`, `typeInto {field, text}`, `clickButton {button}`, `fields`, `clearFields`, `closeMenu`, `popup`, `screenshot`, `quit`. `fields` reports passwords only as length and SHA-256.
+- **Commands of `e2e-client.mjs`** beyond connecting and pairing: `request {type, fields}` sends one protocol request, `menu {entries}` returns the groups the menu and popup make of a `matches` reply, and `build-extension` runs `build.sh`, because the sweep loads `build/chrome`, which is not in the source tree the tests are built from.
 - **Menu states:** `unpaired`, `locked`, `app-unavailable`, `empty`, `error`, `loading`, `logins`.
 - **Browser:** `--browser` or `KEEFORGE_E2E_BROWSER`, else the search above. With none, `start` fails with `browser-missing`; install one with `npx @puppeteer/browsers install chrome@stable --path ~/Library/Caches/KeeForge-E2E`.
 - **Isolation:** the browser and host get only a browser's minimal environment. Chrome's native-host manifest goes in the temporary profile. Firefox's must go in `~/Library/Application Support/Mozilla/NativeMessagingHosts`, so the driver restores the one it found. The page is served as `https://<domain>` (default `alpha.example.com`) from a loopback port with a throwaway certificate.
 - **Without the app:** point `--host` at an executable wrapper of `tools/mock-host.mjs --control <dir>`.
 
 These runs use a five-minute authentication grace period, so they prove release inside it, not the owner prompt.
+
+## Site sweep
+
+`site-sweep/sweep.mjs` opens the built extension on live login pages in headless Chrome or Firefox and records which steps work: finding the fields, placing the key, the menu, its logins and the fill. It never submits a form or answers a bot check, and it fills with the browser offline. It is run by hand, never in CI, and its results change with the sites. Run `tools/build.sh` first.
+
+- `node tools/site-sweep/sweep.mjs --browser chrome --out <dir> [--sites a,b]` visits the sites in `sites.json` with a mock host that serves `entries.json`. `<dir>` gets `results.jsonl` and screenshots; keep it in the main checkout's `scratch/`.
+- `--host <path>` uses the real host. Someone must then press Allow in the app, and `entries.json` must describe its open databases. `--serve` takes commands on stdin, as `MacSiteSweepUITests` does.
+- A site that fails is a lead, not a test. Reproduce the cause as a page in `test/pages/` with a check in the suite above. The [spec](../docs/specs/2026-12-22-extension-site-sweep.md) has the design.
 
 ## Mock host
 

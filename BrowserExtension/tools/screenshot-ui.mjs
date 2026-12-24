@@ -1,16 +1,28 @@
 #!/usr/bin/env node
 // Uses the shipped pages and renderers; only runtime replies and locale lookup are stubbed.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { launchChrome, delay } from './ui-chrome.mjs';
 import { extensionDir } from './chrome-cdp.mjs';
 import { layoutProbe } from './layout-probe.mjs';
+import { MENU } from './menu-size.mjs';
+import { reasons } from '../src/i18n.js';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = resolve(process.argv[2] || join(root, 'build/screenshots'));
 await mkdir(out, { recursive: true });
-const browser = await launchChrome();
 const records = [];
+// The menu runs only in a frame, and its CSP allows only web pages as parents. A copy that also allows the extension's own
+// pages lets one of them hold every state at once, with replies stubbed.
+const copy = await mkdtemp(join(tmpdir(), 'keeforge-ui-'));
+for (const part of ['manifest.json', '_locales', 'images', 'src', ...['popup', 'pair', 'inline'].flatMap(page => [page + '.html', page + '.css']), 'theme.css']) await cp(join(extensionDir(root), part), join(copy, part), { recursive: true });
+const manifest = JSON.parse(await readFile(join(copy, 'manifest.json'), 'utf8')), policy = manifest.content_security_policy;
+policy.extension_pages = policy.extension_pages.replace('frame-ancestors ', "frame-ancestors 'self' ");
+await writeFile(join(copy, 'manifest.json'), JSON.stringify(manifest));
+await writeFile(join(copy, 'stub.js'), 'chrome.i18n.getMessage = parent.chrome.i18n.getMessage; chrome.i18n.getUILanguage = parent.chrome.i18n.getUILanguage; chrome.runtime.sendMessage = request => parent.menuReply(location.hash.slice(1), request);');
+await writeFile(join(copy, 'inline.html'), (await readFile(join(copy, 'inline.html'), 'utf8')).replace('<script type="module"', '<script src="stub.js"></script>$&'));
+const browser = await launchChrome();
 const entries = [
   { entry: '1', db: 'a', dbName: 'Personal', title: 'Example account', username: 'alex@example.com', hasTotp: true, exact: true },
   { entry: '2', db: 'b', dbName: 'Work', title: 'A very long work account title that must truncate safely', username: 'alexandra.long-account-name@example.com', hasTotp: false, exact: true },
@@ -44,6 +56,49 @@ function stub({ state, locale, messages, count = 0 }) {
     window.close = () => {};
   })();`;
 }
+// Every state of the in-page menu: the reply it is drawn from and, for a list, how many rows must be wholly in view.
+const host = 'https://accounts.example.com', longHost = 'https://sign-in.customer-identity.accounts.internal.example.co.uk:8443';
+const oneDb = entries.map(entry => ({ ...entry, db: 'a', dbName: 'Personal', exact: true }));
+const list = (rows, extra = {}) => ({ ok: true, origin: host, kind: 'login', locked: 0, entries: rows, ...extra });
+const menuStates = {
+  logins: { reply: list(oneDb), rows: 2, more: true }, grouped: { reply: list(entries), rows: 1, more: true }, code: { reply: list(oneDb, { kind: 'code' }), rows: 2, more: true },
+  'partly-locked': { reply: list(oneDb, { locked: 1 }), rows: 2 }, suggestion: { reply: list(oneDb, { kind: 'new', generate: true }), rows: 1 },
+  'suggestion-partly-locked': { reply: list(entries, { kind: 'new', generate: true, locked: 1 }), rows: 1 },
+  confirm: { reply: list(oneDb), click: true }, loading: { reply: null }, locked: { reply: { ok: false, error: 'locked', origin: host } },
+  empty: { reply: list([]) }, 'empty-long-host': { reply: list([], { origin: longHost }) }, 'empty-suggestion': { reply: list([], { origin: longHost, kind: 'new', generate: true }) },
+  ...Object.fromEntries(['unpaired', 'pairing', 'app-unavailable', 'host-missing', 'error'].map(state => [state, { reply: { state, origin: host } }])),
+  ...Object.fromEntries(Object.keys(reasons).filter(code => code !== 'locked').map(code => [`error-${code}`, { reply: { ok: false, error: code, origin: host } }]))
+};
+const menuNames = Object.keys(menuStates), columns = 5, gutter = 12;
+const cell = i => ({ x: gutter + (i % columns) * (MENU.width + gutter), y: gutter + Math.floor(i / columns) * (MENU.height + gutter), width: MENU.width, height: MENU.height });
+const menuReply = `window.menuReply = async (name, { action }) => {
+  if (action === 'pointer') return { ok: true, pointer: 'outside' };
+  const reply = ${JSON.stringify(Object.fromEntries(menuNames.map(name => [name, menuStates[name].reply])))}[name];
+  return action === 'state' && reply ? structuredClone(reply) : new Promise(() => {});
+};`;
+// Runs in a menu frame. Only a list may scroll; every button is whole, big enough and has room for its focus ring.
+const menuProbe = ({ rows, more, click }, confirming) => `(() => {
+  const found = [], panel = document.querySelector('#panel'), box = e => e.getBoundingClientRect(), p = box(panel), listed = ${!!rows};
+  const inside = (r, by) => r.top >= by.top - .5 && r.bottom <= by.bottom + .5 && r.left >= by.left - .5 && r.right <= by.right + .5;
+  if (innerWidth !== ${MENU.width} || innerHeight !== ${MENU.height}) found.push('drawn at ' + innerWidth + 'x' + innerHeight);
+  if (listed === !document.querySelector('.kf-login')) found.push('rows do not match the state');
+  if (${!!click} !== (document.querySelector('#status').textContent === ${JSON.stringify(confirming)})) found.push('confirm state mismatch');
+  if (!listed && panel.scrollHeight > panel.clientHeight) found.push('state overflows: ' + panel.scrollHeight + ' > ' + panel.clientHeight);
+  if (document.documentElement.scrollHeight > innerHeight) found.push('page overflows');
+  const unlock = document.querySelector('#content > .kf-secondary'), bottom = unlock ? box(unlock).top - 4 : p.bottom, logins = [...document.querySelectorAll('.kf-row')].map(box);
+  const whole = logins.filter(r => r.bottom <= bottom + .5).length;
+  if (whole < ${rows || 0}) found.push(whole + ' whole rows');
+  if (${!!more} && !logins.some(r => r.top < bottom - 8 && r.bottom > bottom + .5)) found.push('no part of a further row in view');
+  for (const b of document.querySelectorAll('#content > button, #footer button')) if (!inside(box(b), b.closest('#footer') ? document.documentElement.getBoundingClientRect() : p)) found.push(b.className + ' is not wholly in view');
+  for (const b of document.querySelectorAll('button')) {
+    const { width, height } = box(b); if (width < 28 || height < 28) found.push(b.className + ' is ' + width + 'x' + height);
+    b.focus(); const s = getComputedStyle(b), ring = s.outlineStyle === 'none' ? 0 : Math.max(0, parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth)), r = box(b);
+    if (!b.matches(':focus-visible')) found.push('no focus ring to check on ' + b.className);
+    if (!inside({ top: r.top - ring, bottom: r.bottom + ring, left: r.left - ring, right: r.right + ring }, b.closest('#panel') ? p : document.documentElement.getBoundingClientRect())) found.push(b.className + ' focus ring is clipped');
+  }
+  document.activeElement.blur(); panel.scrollTop = 0;
+  return found;
+})()`;
 async function settle(tab, ready) {
   for (let i = 0; i < 100; ++i) { if (await tab.evaluate(`document.readyState === 'complete' && !!(${ready})`).catch(() => false)) return; await delay(30); }
   throw new Error(`Page never became ready: ${ready}`);
@@ -57,7 +112,7 @@ async function screenshot(name, tab, check, layout = true) {
   records.push({ file: `${name}.png`, check });
 }
 try {
-  const { id } = await browser.send('Extensions.loadUnpacked', { path: extensionDir(root) });
+  const { id } = await browser.send('Extensions.loadUnpacked', { path: copy });
   console.log(`Loaded extension ${id}`);
   for (const scheme of ['light', 'dark']) {
     for (const locale of ['en', 'de', 'ja', 'ru', 'fr', 'es', 'it', 'zh_CN', 'zh_TW']) {
@@ -78,6 +133,37 @@ try {
           await screenshot(`popup-${state}-${locale}-${scheme}`, tab, state === 'matches' ? 'Row hierarchy, truncation, group spacing, code and reveal actions, keyboard focus.' : 'State glyph, readable wrapped copy, primary action and unclipped panel.');
         } finally { await tab.close(); }
       }
+      const sheet = await browser.tab();
+      try {
+        const size = { width: gutter + columns * (MENU.width + gutter), height: gutter + Math.ceil(menuNames.length / columns) * (MENU.height + gutter) };
+        await sheet.call('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 2, mobile: false });
+        await sheet.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+        await sheet.call('Page.addScriptToEvaluateOnNewDocument', { source: stub({ state: 'matches', locale, messages }) + menuReply });
+        await sheet.call('Page.navigate', { url: `chrome-extension://${id}/popup.html` });
+        await settle(sheet, "document.querySelector('.login')");
+        await sheet.evaluate(`(() => { document.body.style.cssText = 'width:auto;height:100vh'; document.body.replaceChildren(...${JSON.stringify(menuNames)}.map((name, i) => { const f = document.createElement('iframe'), c = ${JSON.stringify(menuNames.map((_, i) => cell(i)))}[i]; f.src = 'inline.html#' + name; f.style.cssText = 'position:fixed;border:0;border-radius:10px;left:' + c.x + 'px;top:' + c.y + 'px;width:' + c.width + 'px;height:' + c.height + 'px'; return f; })); })()`);
+        // Drawn, and shown long enough for a click to count.
+        await settle(sheet, `Array.from(frames).every(f => f.document.readyState === 'complete' && (f.location.hash === '#loading' || f.document.querySelector('.login') || f.document.querySelector('#state-icon').className !== 'kf-waiting'))`); await delay(500);
+        const { frameTree } = await sheet.call('Page.getFrameTree');
+        const at = cell(menuNames.indexOf('confirm')), [px, py] = [at.x + 60, at.y + 60];
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await sheet.call('Input.dispatchMouseEvent', { type, x: px, y: py, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) });
+        await sheet.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 }); await delay(100);
+        const shots = join(out, `menu-${locale}-${scheme}`);
+        await writeFile(`${shots}.png`, Buffer.from((await sheet.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        records.push({ file: `menu-${locale}-${scheme}.png`, check: 'Every menu state at its real size: whole message and button, two rows and part of a third, footer and Unlock in view.' });
+        for (const { frame } of frameTree.childFrames) {
+          const name = new URL(frame.url + (frame.urlFragment ?? '')).hash.slice(1), label = `menu-${name}-${locale}-${scheme}`;
+          const { executionContextId } = await sheet.call('Page.createIsolatedWorld', { frameId: frame.id });
+          for (const probe of [layoutProbe, menuProbe(menuStates[name], messages.confirm.message)]) {
+            const { result, exceptionDetails } = await sheet.call('Runtime.evaluate', { expression: probe, contextId: executionContextId, returnByValue: true });
+            if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
+            for (const problem of result.value) { problems.push(`${label}: ${problem}`); console.log(`FAIL ${label}: ${problem}`); }
+          }
+          if (name.startsWith('error-') && name !== 'error-disabled') continue;
+          const { data } = await sheet.call('Page.captureScreenshot', { format: 'png', clip: { ...cell(menuNames.indexOf(name)), scale: 1 } });
+          await writeFile(join(out, `${label}.png`), Buffer.from(data, 'base64')); records.push({ file: `${label}.png`, check: 'One menu state at its real size.' });
+        }
+      } finally { await sheet.close(); }
       if (locale !== 'en' && !['de', 'ja', 'ru'].includes(locale)) continue;
       for (const state of locale === 'en' ? pairStates : ['comparison', 'busy']) {
         const tab = await browser.tab();
@@ -156,4 +242,4 @@ try {
   await writeFile(join(out, 'screenshots.json'), JSON.stringify(records, null, 2) + '\n');
   console.log(`${records.length} screenshots saved to ${out}; ${records.length - 4 - new Set(problems.map(p => p.split(':')[0])).size} of ${records.length - 4} page captures passed the layout and contrast checks`);
   if (problems.length) process.exitCode = 1;
-} finally { await browser.close(); }
+} finally { await browser.close(); await rm(copy, { recursive: true, force: true }); }

@@ -94,7 +94,8 @@ export const chromeArgs = profile => [
 ];
 
 // Starts Chrome with the debugging pipe on fds 3/4. Every pending call is rejected once Chrome exits.
-export function startChrome(executable, args, { env } = {}) {
+// `onEvent({ method, params, sessionId })` receives protocol events.
+export function startChrome(executable, args, { env, onEvent } = {}) {
   const child = spawn(executable, [...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], ...(env ? { env } : {}) });
   let stderr = '', buffer = '', nextId = 0, exitInfo = null;
   const pending = new Map();
@@ -104,6 +105,7 @@ export function startChrome(executable, args, { env } = {}) {
     buffer += chunk;
     for (let end; (end = buffer.indexOf('\0')) >= 0;) {
       const message = JSON.parse(buffer.slice(0, end)); buffer = buffer.slice(end + 1);
+      if (message.method) { onEvent?.(message); continue; }
       const waiter = message.id && pending.get(message.id);
       if (waiter) { clearTimeout(waiter.timer); pending.delete(message.id); message.error ? waiter.reject(Error(waiter.method + ': ' + message.error.message)) : waiter.resolve(message.result); }
     }
@@ -169,8 +171,9 @@ export function pageTools(send, { onAttach = async () => {} } = {}) {
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
   }
   async function key(session, keyName, code = keyName) {
+    // Enter activates a button only when it carries its text.
     // A key that closes its own target (Escape in the menu frame) may never be acknowledged; do not wait on it.
-    for (const type of ['keyDown', 'keyUp']) await Promise.race([send('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[keyName] }, session).catch(() => {}), sleep(2000)]);
+    for (const type of ['keyDown', 'keyUp']) await Promise.race([send('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40 }[keyName], ...(keyName === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }, session).catch(() => {}), sleep(2000)]);
   }
   async function nodes(session) {
     const tree = await send('DOM.getDocument', { depth: -1, pierce: true }, session);
@@ -199,10 +202,15 @@ export function pageTools(send, { onAttach = async () => {} } = {}) {
     return attach(target.targetId);
   }
   const text = session => evaluate(session, 'document.body.innerText');
+  // A person's pointer comes in over the edge; the menu refuses one it first sees at the point of the click.
+  async function clickInside(session, frame, [x, y]) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: frame.left + x, y: frame.top + 4 }, session);
+    await click(session, frame.left + x, frame.top + y);
+  }
   async function menuClick(page, menu, selector) {
     const [frame] = await ui(page.session, 'IFRAME');
     const point = await evaluate(menu, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-    await click(page.session, frame.left + point[0], frame.top + point[1]);
+    await clickInside(page.session, frame, point);
   }
   // Positive actions retry: a click inside the visibility window is refused by design. Returns the clicks needed.
   async function menuAct(page, menu, selector, done, label, report = console.log) {
@@ -213,5 +221,5 @@ export function pageTools(send, { onAttach = async () => {} } = {}) {
     throw Error('menu action had no effect: ' + label);
   }
   const values = session => evaluate(session, `Object.fromEntries([...document.querySelectorAll('input')].map(i => [i.id, i.value]))`);
-  return { evaluate, waitFor, attach, attachWorker, tab, click, key, nodes, ui, visibleButtons, rect, buttonFor, menus, openMenu, text, menuClick, menuAct, values };
+  return { evaluate, waitFor, attach, attachWorker, tab, click, key, nodes, ui, visibleButtons, rect, buttonFor, menus, openMenu, text, clickInside, menuClick, menuAct, values };
 }

@@ -59,7 +59,10 @@ final class MacConnectServerModel {
 
     var isConnecting: Bool { webDAV.isConnecting || ftp.isConnecting }
     var showsFTPWarnings: Bool { ftp.allowsUnencryptedFTP }
-    var errorMessage: String? { serverType == .webDAV ? webDAV.errorMessage : ftp.errorMessage }
+    var errorMessage: String? {
+        get { serverType == .webDAV ? webDAV.errorMessage : ftp.errorMessage }
+        set { if serverType == .webDAV { webDAV.errorMessage = newValue } else { ftp.errorMessage = newValue } }
+    }
 
     func connect() async -> CloudAccount? {
         guard !ended, !isConnecting else { return nil }

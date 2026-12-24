@@ -41,8 +41,13 @@ public enum WebDAVError: Error, Equatable, Sendable {
     /// The server certificate is expired, not yet valid, untrusted, or has an
     /// unknown root.
     case serverCertificateInvalid(URLError.Code)
-    /// The server rejected or demanded a client certificate.
-    case clientCertificateRequired(URLError.Code)
+    /// The server demands a client certificate and none was presented.
+    case clientCertificateRequired
+    /// The server refused the client certificate it was presented.
+    case clientCertificateRejected
+    /// The server asked for a client certificate, then the connection was lost.
+    /// Whether it refused the certificate, or its absence, cannot be told.
+    case connectionLostAfterClientCertificateRequest
     /// App Transport Security refused a plain `http` connection.
     case secureConnectionRequired(URLError.Code)
     /// `userCancelledAuthentication`: the system gave up on the credentials.
@@ -87,7 +92,7 @@ public enum WebDAVError: Error, Equatable, Sendable {
              .serverCertificateNotYetValid:
             self = .serverCertificateInvalid(error.code)
         case .clientCertificateRejected, .clientCertificateRequired:
-            self = .clientCertificateRequired(error.code)
+            self = .clientCertificateRequired
         case .appTransportSecurityRequiresSecureConnection:
             self = .secureConnectionRequired(error.code)
         case .notConnectedToInternet,

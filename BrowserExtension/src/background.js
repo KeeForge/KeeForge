@@ -168,6 +168,12 @@ export class Background {
     this.menus.set(tabId, session);
     return { token: session.menuToken };
   }
+  // The session of a menu, for the content script that opened it.
+  openerSession(message, sender) {
+    const session = this.menus.get(sender.tab?.id);
+    requireThat(sender.id === this.api.runtime.id && session && session.frameId === sender.frameId && session.documentId === sender.documentId && message.token === session.menuToken, 'target-required');
+    return session;
+  }
   menuSession(message, sender) {
     const session = this.menus.get(sender.tab?.id);
     const inlineURLs = [this.api.runtime.getURL('inline.html'), this.api.runtime.getURL('') + 'inline.html'];
@@ -185,6 +191,8 @@ export class Background {
   }
   async handleMenu(message, sender) {
     const session = this.menuSession(message, sender);
+    // Where the content script last knew the mouse or pen to be; the menu asks before each of their clicks.
+    if (message.action === 'pointer') return { ok: true, pointer: session.pointer };
     // Closing needs no target check; the content script is told through the browser, never through the page.
     if (message.action === 'close') { await this.closeMenu(session, message.refocus === true); return { ok: true }; }
     return this.use(async () => {
@@ -301,9 +309,12 @@ export class Background {
       else if (message?.type === 'loginOutcome') operation = () => this.serialTab(sender.tab?.id, () => this.use(() => this.loginOutcome(message, sender)));
       else if (message?.type === 'inlineMenu') operation = () => this.handleMenu(message, sender);
       else if (message?.type === 'closeInlineMenu') operation = async () => {
-        const session = this.menus.get(sender.tab?.id);
-        requireThat(sender.id === this.api.runtime.id && session && session.frameId === sender.frameId && session.documentId === sender.documentId && message.token === session.menuToken, 'target-required');
-        await this.closeMenu(session); return { ok: true };
+        await this.closeMenu(this.openerSession(message, sender)); return { ok: true };
+      };
+      else if (message?.type === 'menuPointer') operation = async () => {
+        const session = this.openerSession(message, sender);
+        requireThat(['outside', 'travel', 'cross'].includes(message.pointer), 'target-required');
+        session.pointer = message.pointer; return { ok: true };
       };
       else {
         if (sender.id !== this.api.runtime.id || !['popup.html', 'pair.html'].some(page => sender.url === root + page)) return false;

@@ -140,11 +140,9 @@ enum CloudSyncCoordinator {
         if !pending.isEmpty {
             let snapshot = try await CloudDatabaseSaver.downloadRemoteSnapshot(provider: provider, metadata: metadata, progress: progress)
             updatedReference.updateCloudSyncMetadata { learned in
-                if let observed = snapshot.metadata {
-                    learned.remoteContentHash = observed.contentHash
-                    learned.remoteModifiedAt = observed.modifiedDate
-                    learned.remoteRev = observed.rev
-                }
+                learned.remoteContentHash = snapshot.metadata?.contentHash
+                learned.remoteModifiedAt = snapshot.metadata?.modifiedDate
+                learned.remoteRev = snapshot.metadata?.rev
                 learned.lastSyncedAt = nil
             }
             return CloudSyncResolution(reference: updatedReference, localURL: cacheURL, data: snapshot.data,
@@ -167,13 +165,13 @@ enum CloudSyncCoordinator {
                 fileId: metadata.fileId,
                 deadline: boundProbe ? probeDeadline : nil
             )
-            let needsDownload = remoteMetadata.requiresDownload(comparedTo: metadata, cacheExists: cacheExists)
+            let needsDownload = remoteMetadata.requiresDownload(
+                comparedTo: metadata,
+                cacheExists: cacheExists,
+                revisionIdentifiesContent: provider.revisionIdentifiesContent(remoteMetadata.rev)
+            )
 
-            // Prefer the metadata the download reported: it describes the
-            // bytes now in the cache, not the head from before the transfer
-            // (see `CloudProvider.download`). nil means the provider cannot
-            // say, so the pre-download reading stands.
-            var syncedMetadata = remoteMetadata
+            var syncedMetadata: CloudFileMetadata? = remoteMetadata
             var downloadedData: Data?
             if needsDownload {
                 // Overlapping sync-downs would pin one inode and fail each other's publish.
@@ -199,16 +197,14 @@ enum CloudSyncCoordinator {
                     throw error
                 }
                 await cacheDownloadLock.release(cacheKey, publishedCacheID: copy.cacheID)
-                if let downloadedMetadata = copy.metadata {
-                    syncedMetadata = downloadedMetadata
-                }
+                syncedMetadata = copy.metadata ?? revisionReadBeforeDownload(remoteMetadata, provider: provider)
                 downloadedData = copy.data
             }
 
             updatedReference.updateCloudSyncMetadata { cloudMetadata in
-                cloudMetadata.remoteContentHash = syncedMetadata.contentHash
-                cloudMetadata.remoteModifiedAt = syncedMetadata.modifiedDate
-                cloudMetadata.remoteRev = syncedMetadata.rev
+                cloudMetadata.remoteContentHash = syncedMetadata?.contentHash
+                cloudMetadata.remoteModifiedAt = syncedMetadata?.modifiedDate
+                cloudMetadata.remoteRev = syncedMetadata?.rev
                 cloudMetadata.lastSyncedAt = PendingUploadQueue.listMarkers(for: reference.id).isEmpty ? .now : nil
                 cloudMetadata.lastSyncIssue = nil
             }
@@ -281,6 +277,15 @@ enum CloudSyncCoordinator {
 
         let data = try CoordinatedFileReader.readData(from: cacheURL)
         return CloudSyncResolution(reference: updatedReference, localURL: cacheURL, data: data, status: status)
+    }
+
+    /// Stands in for a transfer that reports nothing (OneDrive). A write in between only makes this revision older
+    /// than the bytes, so the next open downloads again. Content can return to an earlier hash, so the hash is dropped.
+    private static func revisionReadBeforeDownload(
+        _ probe: CloudFileMetadata, provider: CloudProvider
+    ) -> CloudFileMetadata? {
+        guard provider.revisionIdentifiesContent(probe.rev) else { return nil }
+        return CloudFileMetadata(modifiedDate: probe.modifiedDate, contentHash: nil, size: probe.size, rev: probe.rev)
     }
 
     /// What a sync-down published: the bytes it installed, the metadata
