@@ -22,7 +22,8 @@ function fillDocument(expectedOrigin, credential, codeOnly = false, expectedToke
     if (!(input instanceof HTMLInputElement) || !input.isConnected || input.ownerDocument !== document || input.disabled || input.matches(':disabled') || (input.readOnly && !allowReadOnly) || input.hidden) return false;
     let box = input.getBoundingClientRect();
     let left = Math.max(0, box.left), top = Math.max(0, box.top), right = Math.min(innerWidth, box.right), bottom = Math.min(innerHeight, box.bottom);
-    if (!input.getClientRects().length || box.width <= 0 || box.height <= 0) return false;
+    // Sites keep a one-pixel password field beside an e-mail step; nobody can see or type in a box this thin.
+    if (!input.getClientRects().length || box.width < 4 || box.height < 4) return false;
     for (let node = input; node; node = parent(node)) {
       const style = getComputedStyle(node);
       if (prop(node, 'hidden') || prop(node, 'inert') || (prop(node, 'localName') === 'details' && !node.open) || style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) || style.contentVisibility === 'hidden' || Number(style.opacity) === 0) return false;
@@ -129,8 +130,23 @@ function fillDocument(expectedOrigin, credential, codeOnly = false, expectedToke
     const attributes = node => node ? ['id', 'name', 'class', 'action'].map(name => (getAttribute ?? node.getAttribute)?.call(node, name) ?? '').join(' ') : '';
     const closest = (node, selector) => (member('closest')?.value ?? node.closest)?.call(node, selector);
     const words = input => `${attributes(input)} ${input.autocomplete || ''}`.toLowerCase();
-    const firstStep = input => text(input) && !isCode(input) && (input.type === 'email' || /user|login|e-?mail|account|identifier/.test(words(input)))
-      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search')
+    const all = (node, selector) => [...((member('querySelectorAll')?.value ?? node.querySelectorAll)?.call(node, selector) ?? [])];
+    const named = /e-?mail|user[\s_-]?(name|id)|log[\s_-]?in|benutzername|utilisateur|courriel|correo|usuario|nome utente|почт|имя пользователя|логин|メール|ユーザー|邮箱|郵箱|邮件|郵件|用户名|使用者名稱/;
+    const unrelated = /search|query|newsletter|subscri|coupon|promo|offer|discount|contact|message|feedback|checkout|shipping|delivery|billing|receipt|guest|\border|invit|friend|recipient|recovery|new e-?mail/;
+    // Exact, because "Subscribe", "Sign up", "Apply" and "Send" are what tell other lone fields from a sign-in.
+    const nextStep = /^(continue|next|log ?in|sign ?in|weiter|einloggen|continuer|suivant|se connecter|continuar|siguiente|iniciar sesión|continua|avanti|accedi|продолжить|далее|войти|続ける|続行|次へ|ログイン|继续|下一步|登录|繼續|登入)$/;
+    // A label says less than an attribute, so the form must also lead to a next step and hold no other text field, even off screen.
+    const labelStep = input => {
+      const form = input.form;
+      if (!form || !named.test(describe(input)) || unrelated.test(`${describe(input)} ${words(input)} ${attributes(form).toLowerCase()}`)
+        || inputs.some(other => other !== input && other.form === form && text(other) && other.getClientRects().length) || all(form, 'textarea, select').length) return false;
+      const actions = all(form, 'button, input[type=submit], [role=button]').map(node => (node.textContent || node.value || '').toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')).filter(Boolean);
+      return actions.length ? actions.some(action => nextStep.test(action)) : /(^|[^a-z])(log[_-]?in|sign[_-]?in)([^a-z]|$)/i.test(location.pathname ?? '');
+    };
+    // The form's footer, not one inside it: a sign-in card may have its own. "Subscriber" stays, as newspapers sign those in.
+    const mailingList = input => /newsletter|mailing list|\bsubscribe\b/.test(describe(input)) || !!closest(input.form ?? input, 'footer, [role=contentinfo]');
+    const firstStep = input => text(input) && !isCode(input) && (input.type === 'email' || /user|login|e-?mail|account|identifier/.test(words(input)) || labelStep(input))
+      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search') && !mailingList(input)
       && !fields.some(other => other !== input && other.form === input.form && (other.type === 'password' || (text(other) && !isCode(other))));
     const selected = new Set(fields.filter(input => input.type === 'password' || (text(input) && hint(input, 'username')) || (['text', 'tel', 'number', ''].includes(input.type) && isCode(input)) || firstStep(input)));
     for (const password of fields.filter(input => input.type === 'password')) {
@@ -180,11 +196,17 @@ const KEY_PATH = 'M8 .75a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM8 3a1.75 1.75 0 1 0 0 3.5a
 // Sandboxed frames have an opaque origin and can never be filled.
 if (globalThis.origin === 'null') return;
 // A fixed-size menu: its size must not depend on the rows, which the page could measure by hit-testing.
-const MENU = { width: 320, height: 264, minWidth: 240, minHeight: 180, gap: 6, margin: 8 };
+const MENU = { width: 280, height: 160, minWidth: 240, minHeight: 140, gap: 6, margin: 8 };
+// Focus can start a page animation that moves the field: the menu is shown once the field has been still this long, or after limitMs.
+const REST = { frames: 3, ms: 40, limitMs: 600 };
+// How far the page may carry the card during that wait if it then lies under the cursor; a floating label moves a field about 8 px.
+const CARRY = 24;
+// From a click until its menu is placed or closed: how long the field has been still, and the last place the cursor moved to.
+let waiting = null;
 const HOST_STYLE = 'all:initial!important;position:fixed!important;top:0!important;left:0!important;width:0!important;height:0!important;overflow:visible!important;pointer-events:none!important;z-index:2147483647!important';
 const inlineURL = chrome.runtime.getURL('inline.html');
 const inputs = document.getElementsByTagName('input');
-let host = null, shadow = null, hostStyle = '', observer = null, gate = null, active = false;
+let host = null, shadow = null, hostStyle = '', hostZoom = 1, observer = null, gate = null, active = false;
 // The last field the user right-clicked, and where: the browser's KeeForge menu item acts on it.
 let contextTarget = null, contextPoint = null;
 let buttons = new Map(), menu = null, scheduled = false, burst = 0, lastScan = -Infinity, pendingScan = 0, throttle = 0, fields = [], generation = 0, stopped = false;
@@ -208,7 +230,7 @@ globalThis.__keeforgePrepareInline = forced => {
 const flatParent = node => node.assignedSlot || node.parentElement || node.getRootNode?.().host || null;
 const inside = (ancestor, node) => { for (; node; node = flatParent(node)) if (node === ancestor) return true; return false; };
 const box = node => { const r = node.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
-const moved = (a, b) => ['left', 'top', 'width', 'height'].some(key => Math.abs(a[key] - b[key]) > 1);
+const moved = (a, b, tolerance = 1) => ['left', 'top', 'width', 'height'].some(key => Math.abs(a[key] - b[key]) > tolerance);
 // The menu and buttons must sit in the field's top layer: a modal dialog makes everything outside it inert.
 function layerFor(candidates) {
   const modal = document.querySelector(':modal') || document.fullscreenElement;
@@ -225,31 +247,126 @@ function tone(field) {
   return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark') ? 'dark' : 'light';
 }
 function close(notify = true, refocus = false) {
-  ++generation;
+  ++generation; waiting = null;
   const previous = menu; menu = null;
   if (!previous) return;
+  // Removing a focused frame would leave the focus nowhere.
+  refocus ||= shadow?.activeElement === previous.frame;
   previous.frame.remove(); if (previous.field) buttons.get(previous.field)?.setAttribute('aria-expanded', 'false');
   if (refocus && previous.field?.isConnected) previous.field.focus({ preventScroll: true });
   if (notify) message({ type: 'closeInlineMenu', token: previous.token }).catch(() => {});
 }
-// Anything that moves the menu or its field after opening could slide a row under the cursor: close instead.
+// Anything that moves the menu, or its field once the menu is shown, could slide a row under the cursor: close instead.
 function check() {
   if (!menu) return;
   let replaced = false;
   if (menu.loads) { try { const doc = menu.frame.contentDocument; replaced = !!doc && doc.URL.split('#')[0] !== inlineURL; } catch {} }
   const fieldGone = menu.forced ? menu.usable && !fillDocument(undefined, undefined, false, undefined, 'forced', menu.forced, menu.field) : !fillDocument(undefined, undefined, false, undefined, 'visible', undefined, menu.field);
   if (replaced || location.href !== menu.href || innerWidth !== menu.viewport[0] || innerHeight !== menu.viewport[1] || host.style.cssText !== hostStyle || !menu.frame.isConnected
-    || fieldGone || (menu.field && moved(box(menu.field), menu.fieldBox)) || moved(box(menu.frame), menu.frameBox)) close();
+    || fieldGone || (!menu.placed && menu.frameBox.top + menu.frameBox.height > 0) || (menu.fieldBox && moved(box(menu.field), menu.fieldBox)) || moved(box(menu.frame), menu.frameBox)) close();
 }
-function watch() { if (!menu || stopped) return; check(); if (menu) requestAnimationFrame(watch); }
+// Only for the keyboard: taking focus from an empty field makes many pages mark it as an error.
+function enterMenu() { menu?.frame.focus({ preventScroll: true }); }
+function watch() { if (!menu || stopped) return; check(); if (menu && !menu.placed) settle(); if (menu) requestAnimationFrame(watch); }
+// Looks at the field once a frame from the click on, so that this wait overlaps the background's answer and the frame's load.
+function rested(field) {
+  // In another window, such as a popup over this page, the cursor is out of sight.
+  if (!document.hasFocus()) waiting.pointer = null;
+  const now = performance.now(), current = box(field), { rest } = waiting;
+  waiting.limit ??= now + REST.limitMs;
+  if (!rest || moved(current, rest.box, 0)) waiting.rest = { box: current, since: now, frames: 0 };
+  else ++rest.frames;
+  return (waiting.rest.frames >= REST.frames && now - waiting.rest.since >= REST.ms) || now >= waiting.limit;
+}
+function settle() {
+  // A keyboard opening takes focus once the frame loads, which can move the field again.
+  if (menu.keyboard && !menu.loads) return;
+  if (!menu.field) place(cardFor(null, menu.point)); else if (rested(menu.field)) placeByField();
+}
+// The field as drawn: many sites put a bare input inside a wrapper that has the border or background. Only the nearest drawn
+// ancestor counts, and only while it is little larger than the input and holds no other field; otherwise the input itself.
+const DRAWN = { side: 72, edge: 36, height: 80 };
+function drawnBox(field) {
+  const r = field.getBoundingClientRect();
+  const painted = colour => !/^transparent$|^rgba\(.*, 0\)$|\/ 0\)$/.test(colour);
+  const outlined = style => style.boxShadow !== 'none' || ['Top', 'Right', 'Bottom', 'Left'].some(side => parseFloat(style[`border${side}Width`]) > 0 && painted(style[`border${side}Color`]));
+  if (outlined(getComputedStyle(field))) return r;
+  // Another field the user can see; sites also keep hidden inputs beside the real one, for browsers to fill.
+  const seen = other => {
+    const o = other.getBoundingClientRect();
+    if (other === field || o.width < 4 || o.height < 4 || !other.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    return !(other instanceof HTMLInputElement) || other.disabled || other.readOnly || fillDocument(undefined, undefined, false, undefined, 'visible', undefined, other);
+  };
+  for (let node = flatParent(field); node && node !== document.body && !(node instanceof HTMLFormElement); node = flatParent(node)) {
+    const b = node.getBoundingClientRect(), style = getComputedStyle(node), drawn = outlined(style) || painted(style.backgroundColor);
+    if (style.display === 'contents') continue;
+    const sides = [r.left - b.left, b.right - r.right], edges = [r.top - b.top, b.bottom - r.bottom];
+    // The input may stick out of a wrapper that draws nothing, on the way to the one that does.
+    if ((drawn && Math.min(...sides, ...edges) < -1) || Math.max(...sides) > DRAWN.side || Math.max(...edges) > DRAWN.edge || b.height > Math.max(DRAWN.height, r.height)) break;
+    if ([...node.querySelectorAll('input:not([type=hidden]),select,textarea')].some(seen)) break;
+    if (drawn) return b;
+  }
+  return r;
+}
+const menuSize = () => ({ width: Math.min(MENU.width, innerWidth - 2 * MENU.margin), height: Math.min(MENU.height, innerHeight - 2 * MENU.margin) });
+// Where the menu goes for a field at r, or for a bare point.
+function cardFor(field, r) {
+  const { width, height } = menuSize();
+  const below = innerHeight - r.bottom - MENU.gap - MENU.margin, above = r.top - MENU.gap - MENU.margin;
+  const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : Math.max(MENU.margin, innerHeight - MENU.margin - height);
+  const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl';
+  const left = Math.max(MENU.margin, Math.min(rtl ? r.right - width : r.left, innerWidth - width - MENU.margin));
+  return { left, top, width, height };
+}
+// The cursor may still rest where the user clicked, with a second click coming. Eight pixels allow for a hand's drift.
+const covers = (card, { x, y }) => x > card.left - 8 && x < card.left + card.width + 8 && y > card.top - 8 && y < card.top + card.height + 8;
+// During the wait a page could move the field so that a row lands under that cursor. Only a field that stayed put may have
+// the menu there, in a viewport with no other room for it; a wrapper drawn around the field may never bring it there.
+function fieldCard(field, click) {
+  const card = cardFor(field, drawnBox(field));
+  return click && covers(card, click) ? cardFor(field, field.getBoundingClientRect()) : card;
+}
+function placeByField() {
+  const { field, click, opening } = menu, { pointer } = waiting;
+  if (click && covers(cardFor(field, drawnBox(field)), click) && moved(box(field), click.box)) { close(); return; }
+  const card = fieldCard(field, click);
+  // A cursor that has moved since may be heading for the menu, so only a card carried far from where the click put it is refused.
+  const carried = moved(card, opening, CARRY);
+  if (pointer && covers(card, pointer) && carried) { close(); return; }
+  place(card, carried);
+}
+// A mouse or pen has a position without touching, a finger does not.
+const hovers = event => ['mouse', 'pen'].includes(event.pointerType);
+// Runs once per menu. From here on the menu never follows the field: check() closes it when either moves.
+function place(card, carried = false) {
+  const { field, frame } = menu;
+  Object.assign(frame.style, { left: card.left + 'px', top: card.top + 'px' });
+  const { pointer } = waiting;
+  menu.placed = true; waiting = null; menu.fieldBox = field && box(field); menu.frameBox = box(frame);
+  // A transform on <html> or on a dialog carries the frame away from the card the rules above were applied to.
+  if (moved(menu.frameBox, card)) { close(); return; }
+  tellPointer(pointer?.hovers && !covers(card, pointer) ? 'outside' : carried ? 'cross' : 'travel');
+}
+// Tells the menu what a mouse or pen must do before it may click: nothing if it was seen outside the placed card, as it has then
+// normally come in by moving; travel in the menu if it may have been there; or, if the page also carried the card far, be seen outside first.
+// A parent page can move this frame under a still cursor, so only the top page's menu is told so.
+function tellPointer(pointer) {
+  if (pointer === 'outside' && globalThis.top !== globalThis.window) pointer = 'travel';
+  if (menu.pointer === pointer) return;
+  menu.pointer = pointer; message({ type: 'menuPointer', token: menu.token, pointer }).catch(() => {});
+}
 async function open(event, field) {
   if (!event.isTrusted || stopped) return;
   event.preventDefault();
   const wasOpen = menu?.field === field;
   close();
   if (wasOpen) return;
+  // Enter, Space or a screen reader's press on the key button is a click with no pointer detail.
+  const keyboard = event.type === 'keydown' || event.detail === 0;
+  // The field's box from when its key was last drawn: the page's own listeners for this click may already have moved it.
+  const click = keyboard ? null : { x: event.clientX, y: event.clientY, box: buttons.get(field)?.fieldBox ?? box(field) }, opening = fieldCard(field, click);
   field.focus({ preventScroll: true }); globalThis.__keeforgeInlineField = field;
-  await show(field);
+  await show(field, { keyboard, click, pointer: hovers(event) ? { ...click, hovers: true } : null, opening });
 }
 // From the browser's context menu: the field may be one discovery rejected; without a usable one the menu says why.
 async function openForced(kind) {
@@ -257,33 +374,32 @@ async function openForced(kind) {
   close();
   const field = contextTarget?.isConnected ? contextTarget : null;
   const usable = !!field && fillDocument(undefined, undefined, false, undefined, 'forced', kind, field);
+  const point = contextPoint, opening = usable ? fieldCard(field, point) : null;
   if (usable) field.focus({ preventScroll: true });
   globalThis.__keeforgeInlineField = usable ? field : null;
   activate();
-  const point = contextPoint;
-  await show(usable ? field : null, kind, usable, point);
+  await show(usable ? field : null, { forced: kind, usable, point, click: point, opening });
 }
-async function show(field, forced, usable, point) {
-  const current = generation;
+async function show(field, { keyboard = false, click, pointer = null, opening, forced, usable, point }) {
+  const current = generation, wait = waiting = { pointer };
+  const look = () => { if (waiting !== wait || menu || stopped) return; rested(field); requestAnimationFrame(look); };
+  if (field && !keyboard) look();
   try {
     const reply = await message({ type: 'openInlineMenu', ...(forced ? { forced } : {}) });
-    if (typeof reply?.token !== 'string' || stopped || !shadow) return;
+    if (typeof reply?.token !== 'string' || stopped || !shadow) { if (current === generation) waiting = null; return; }
     if (current !== generation) { message({ type: 'closeInlineMenu', token: reply.token }).catch(() => {}); return; }
-    const r = field ? field.getBoundingClientRect() : { left: point.x, right: point.x, top: point.y, bottom: point.y }, width = Math.min(MENU.width, innerWidth - 2 * MENU.margin), height = Math.min(MENU.height, innerHeight - 2 * MENU.margin);
-    const below = innerHeight - r.bottom - MENU.gap - MENU.margin, above = r.top - MENU.gap - MENU.margin;
-    const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : Math.max(MENU.margin, innerHeight - MENU.margin - height);
-    const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl';
-    const left = Math.max(MENU.margin, Math.min(rtl ? r.right - width : r.left, innerWidth - width - MENU.margin));
+    const { width, height } = menuSize();
     const frame = document.createElement('iframe');
     frame.title = chrome.i18n.getMessage('inlineFrameTitle');
     frame.src = inlineURL + '#' + reply.token;
-    Object.assign(frame.style, { width: width + 'px', height: height + 'px', left: left + 'px', top: top + 'px' });
-    menu = { field, frame, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
+    // Off screen until placed: the menu page loads no row and accepts nothing before it has been fully visible.
+    Object.assign(frame.style, { width: width + 'px', height: height + 'px', left: '0px', top: '-10000px' });
+    menu = { field, frame, keyboard, click, opening, point: point && { left: point.x, right: point.x, top: point.y, bottom: point.y }, token: reply.token, loads: 0, href: location.href, viewport: [innerWidth, innerHeight], ...(forced ? { forced, usable } : {}) };
     shadow.append(frame);
-    menu.fieldBox = field && box(field); menu.frameBox = box(frame);
+    menu.frameBox = box(frame);
     if (field) buttons.get(field)?.setAttribute('aria-expanded', 'true');
     // The frame loads once; a second load means something navigated it.
-    frame.addEventListener('load', () => { if (menu?.frame !== frame) return; if (++menu.loads > 1) close(); else frame.focus(); });
+    frame.addEventListener('load', () => { if (menu?.frame !== frame) return; if (++menu.loads > 1) close(); else if (keyboard) enterMenu(); });
     watch();
   } catch { close(); }
 }
@@ -293,11 +409,17 @@ function trailingEdge(field, r, rtl, size) {
   const hits = typeof root.elementsFromPoint === 'function' ? root.elementsFromPoint.bind(root) : () => [];
   const y = r.top + r.height / 2;
   let edge = rtl ? r.left + 4 : r.right - 4;
-  for (let i = 0; i < 3; ++i) {
-    const hit = hits(rtl ? edge + size / 2 : edge - size / 2, y).find(node => node !== host);
-    if (!hit || hit === field || hit.contains(field)) break;
+  // A control small enough to be the site's own, not a label or an overlay across the field.
+  const control = x => {
+    const hit = hits(x, y).find(node => node !== host);
+    if (!hit || hit === field || hit.contains(field)) return null;
     const c = hit.getBoundingClientRect();
-    if (c.width > r.width / 2 || c.height > r.height * 1.5) break;
+    return c.width > r.width / 2 || c.height > r.height * 1.5 ? null : c;
+  };
+  // Both ends and the middle of the key's place: a control may cover only part of it. A control's icon can be hit before its button.
+  for (let i = 0; i < 6; ++i) {
+    const c = [1, size / 2, size - 1].map(inset => control(rtl ? edge + inset : edge - inset)).find(Boolean);
+    if (!c) break;
     edge = rtl ? c.right + 4 : c.left - 4;
   }
   return rtl ? edge : edge - size;
@@ -305,11 +427,13 @@ function trailingEdge(field, r, rtl, size) {
 function createHost() {
   host = document.createElement('div');
   // Zero-sized: a viewport-wide overlay would count as occluding every child frame's menu for visibility tracking.
-  host.style.cssText = HOST_STYLE; hostStyle = host.style.cssText;
+  styleHost(1);
   shadow = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   // Colours are theme.css's muted tokens; the menu page draws its own border and background.
-  style.textContent = `button{all:initial;box-sizing:border-box;position:fixed;display:grid;place-items:center;pointer-events:auto;cursor:pointer;border-radius:5px;color:#6b6b70;background:transparent;transition:background-color .12s}
+  // The host may be a popover, and pages style every ::backdrop.
+  style.textContent = `:host::backdrop{display:none!important}
+button{all:initial;box-sizing:border-box;position:fixed;display:grid;place-items:center;pointer-events:auto;cursor:pointer;border-radius:5px;color:#6b6b70;background:transparent;transition:background-color .12s}
 button[data-tone=dark]{color:#a1a1a7}
 button:hover,button[aria-expanded=true]{background:color-mix(in srgb,currentColor 16%,transparent)}
 button:focus-visible{outline:2px solid #3070cc;outline-offset:1px}
@@ -333,20 +457,35 @@ function scan() {
       button.setAttribute('aria-label', label); button.title = label; button.setAttribute('aria-expanded', 'false'); button.setAttribute('aria-keyshortcuts', 'Alt+ArrowDown');
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true'); path.setAttribute('d', KEY_PATH); svg.append(path); button.append(svg);
-      button.addEventListener('click', event => void open(event, field)); shadow.append(button); buttons.set(field, button);
+      button.addEventListener('mousedown', event => event.preventDefault()); button.addEventListener('click', event => void open(event, field)); shadow.append(button); buttons.set(field, button);
     }
     button.dataset.tone = tone(field);
   }
+}
+function styleHost(zoom) {
+  hostZoom = zoom; host.style.cssText = zoom === 1 ? HOST_STYLE : `${HOST_STYLE};zoom:${zoom}!important`; hostStyle = host.style.cssText;
+}
+// Keeps our pixels the viewport's: the boxes we measure are in those.
+function straighten() {
+  // CSS zoom is inherited, even into the top layer.
+  const zoom = host.currentCSSZoom ?? 1;
+  if (Math.abs(zoom - 1) > 0.001) { close(); const own = hostZoom / zoom; styleHost(Math.abs(own - 1) < 0.001 ? 1 : own); }
+  // A transformed page, dialog or popover displaces fixed elements inside it, and may clip them. The top layer escapes both.
+  const { left, top } = host.getBoundingClientRect();
+  if (Math.abs(left) < 0.5 && Math.abs(top) < 0.5) return;
+  close(); host.popover = 'manual';
+  try { host.showPopover(); } catch {}
 }
 function update() {
   scheduled = false;
   if (stopped || !active) return;
   if (!alive()) { stop(); return; }
-  if (host.style.cssText !== hostStyle) { close(); host.style.cssText = HOST_STYLE; hostStyle = host.style.cssText; }
+  if (host.style.cssText !== hostStyle) { close(); styleHost(1); }
   // Discovery runs at most twice a second; positions follow every frame of a burst.
   const since = performance.now() - lastScan;
   if (since >= 500 || !host.isConnected) scan();
   else if (!pendingScan) pendingScan = setTimeout(() => { pendingScan = 0; schedule(); }, 500 - since);
+  straighten();
   // A frame too small for the menu gets no buttons; the toolbar popup still works there.
   const small = innerWidth < MENU.minWidth + 2 * MENU.margin || innerHeight < MENU.minHeight + 2 * MENU.margin;
   for (const [field, button] of buttons) {
@@ -354,6 +493,7 @@ function update() {
     const size = Math.max(16, Math.min(20, r.height - 4));
     const left = trailingEdge(field, r, rtl, size);
     const hidden = small || !fillDocument(undefined, undefined, false, undefined, 'visible', undefined, field) || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth || left < r.left || left + size > r.right;
+    button.fieldBox = box(field);
     Object.assign(button.style, { left: left + 'px', top: (r.top + (r.height - size) / 2) + 'px', width: size + 'px', height: size + 'px', display: hidden ? 'none' : 'grid' });
   }
   check();
@@ -420,6 +560,13 @@ on('focusin', event => {
   if (target instanceof HTMLInputElement) { activate(); if (!buttons.has(target)) lastScan = -Infinity; }
   nudge();
 });
+on('pointermove', event => {
+  if (!event.isTrusted) return;
+  const pointer = { x: event.clientX, y: event.clientY, hovers: hovers(event) };
+  if (waiting) waiting.pointer = pointer; else if (menu && pointer.hovers && event.target !== host && !covers(menu.frameBox, pointer)) tellPointer('outside');
+});
+// A cursor that enters a child frame, in a closed shadow root too, fires pointerover here but no pointermove: it is out of sight.
+on('pointerover', event => { if (waiting && event.isTrusted && event.target !== host) waiting.pointer = null; });
 on('scroll', nudge); on('resize', nudge);
 on('transitionrun', event => { if (relevant(event.target)) nudge(); });
 on('animationstart', event => { if (relevant(event.target)) nudge(); });
@@ -427,7 +574,7 @@ on('toggle', () => { lastScan = -Infinity; nudge(); }); on('fullscreenchange', (
 on('contextmenu', event => {
   if (!event.isTrusted) return;
   const target = event.composedPath()[0];
-  contextTarget = target instanceof HTMLInputElement ? target : null; contextPoint = { x: event.clientX, y: event.clientY };
+  contextTarget = target instanceof HTMLInputElement ? target : null; contextPoint = { x: event.clientX, y: event.clientY, box: contextTarget && box(contextTarget) };
 });
 const forget = () => { contextTarget = null; contextPoint = null; };
 // After a trusted submit of a form with a password, the page shows whether the sign-in went through: it navigates or the
@@ -474,8 +621,22 @@ on('input', event => {
 });
 on('pagehide', () => { close(); forget(); outcome(true); }); on('popstate', () => { close(); forget(); }); on('hashchange', () => { close(); forget(); });
 on('keydown', event => {
-  if (!event.isTrusted) return;
-  if (event.key === 'Escape' && menu) { close(true, true); return; }
+  if (!event.isTrusted || event.isComposing) return;
+  // These keys are the menu's while it is open; the page must not also act on them (Escape would close its dialog).
+  const take = () => { event.preventDefault(); event.stopImmediatePropagation(); };
+  if (event.key === 'Escape' && menu) { take(); close(true, true); return; }
+  if (menu?.field && event.composedPath()[0] === menu.field && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (event.key === 'Tab') { close(); return; }
+    if (menu.placed && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      take();
+      const { field, forced, click } = menu;
+      // A right-click grant opens one menu only. Firefox ignores a move of focus into another origin's frame during a key press.
+      if (forced) { requestAnimationFrame(enterMenu); return; }
+      // Reopened as from the keyboard: taking focus moves many fields, which must happen before the menu is placed.
+      const opening = fieldCard(field, click);
+      close(); void show(field, { keyboard: true, click, opening }); return;
+    }
+  }
   // Alt+Down opens the menu from a decorated field, so the button is not reachable only at the end of the tab order.
   const field = event.composedPath()[0];
   if (event.key === 'ArrowDown' && event.altKey && !event.ctrlKey && !event.metaKey && buttons.get(field)?.style.display === 'grid') void open(event, field);

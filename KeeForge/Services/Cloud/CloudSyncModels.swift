@@ -119,22 +119,20 @@ struct CloudFileMetadata: Equatable, Sendable {
         self.rev = rev
     }
 
-    func requiresDownload(comparedTo cached: CloudSyncMetadata, cacheExists: Bool) -> Bool {
+    func requiresDownload(
+        comparedTo cached: CloudSyncMetadata, cacheExists: Bool, revisionIdentifiesContent: Bool
+    ) -> Bool {
         guard cacheExists else { return true }
 
         if let contentHash, let cachedHash = cached.remoteContentHash {
             return contentHash != cachedHash
         }
 
-        if let rev, let cachedRev = cached.remoteRev {
+        if revisionIdentifiesContent, let rev, let cachedRev = cached.remoteRev {
             return rev != cachedRev
         }
 
-        guard let cachedModifiedAt = cached.remoteModifiedAt else {
-            return true
-        }
-
-        return modifiedDate != cachedModifiedAt
+        return true
     }
 }
 

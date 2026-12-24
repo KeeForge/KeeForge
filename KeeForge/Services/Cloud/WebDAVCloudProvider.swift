@@ -1,5 +1,6 @@
 import AuthenticationServices
 import Foundation
+import os
 import RemoteFileTransports
 
 /// WebDAV cloud provider. Stateless: the per-account `WebDAVCredential` is
@@ -7,23 +8,32 @@ import RemoteFileTransports
 /// single shared instance safely serves all accounts.
 ///
 /// `fileId` is the decoded, server-relative path (e.g. `/Vaults/personal.kdbx`);
-/// the base URL lives with the credential. `rev` is the ETag verbatim.
-final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
+/// the base URL lives with the credential.
+final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCertificateManaging, Sendable {
     static let shared = WebDAVCloudProvider()
 
     let id = CloudProviderKind.webDAV.rawValue
     let displayName = CloudProviderKind.webDAV.displayName
     let iconName = CloudProviderKind.webDAV.iconName
 
+    /// Serves every account without a client certificate.
     private let client: WebDAVClient
+    /// Builds the client for one account's certificate and server, so no other account can use its connections.
+    private let identityClient: @Sendable (WebDAVClientIdentity, URL) -> WebDAVClient
     private let credentialLoader: @Sendable (String) -> WebDAVCredential?
+    /// Held while stored credentials change, so a write based on what was read cannot undo a sign-out.
+    private let storageLock = OSAllocatedUnfairLock()
 
     init(client: WebDAVClient = WebDAVClient(transport: WebDAVClient.liveTransport()),
+         identityClient: @escaping @Sendable (WebDAVClientIdentity, URL) -> WebDAVClient = {
+             WebDAVClient(transport: WebDAVClient.liveTransport(presenting: $0, to: $1))
+         },
          credentialLoader: @escaping @Sendable (String) -> WebDAVCredential? = { accountId in
              guard let data = CloudTokenStore.tokenData(provider: CloudProviderKind.webDAV.rawValue, accountId: accountId) else { return nil }
              return try? JSONDecoder().decode(WebDAVCredential.self, from: data)
          }) {
         self.client = client
+        self.identityClient = identityClient
         self.credentialLoader = credentialLoader
     }
 
@@ -41,8 +51,10 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
     }
 
     func signOut(accountId: String) {
-        _ = CloudTokenStore.deleteToken(provider: id, accountId: accountId)
-        CloudAccountStore.remove(provider: id, accountId: accountId)
+        storageLock.withLock {
+            _ = CloudTokenStore.deleteToken(provider: id, accountId: accountId)
+            CloudAccountStore.remove(provider: id, accountId: accountId)
+        }
     }
 
     /// Manual connect: normalize the URL, probe with credentials, persist the
@@ -53,33 +65,76 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
             allowsUnencryptedHTTP: configuration.allowsUnencryptedHTTP
         )
         let username = configuration.username
+        let accountId = WebDAVURL.accountId(normalizedBaseURL: baseURL, username: username)
 
         let credential = WebDAVCredential(
             serverURL: baseURL.absoluteString,
             username: username,
-            password: configuration.password
+            password: configuration.password,
+            clientCertificate: configuration.clientCertificate ?? self.credential(for: accountId)?.clientCertificate
         )
 
-        // Probe the collection root to validate credentials + WebDAV support.
-        let response = try await send { try await $0.probe(url: baseURL, credential: credential.basic) }
-        if let error = CloudProviderError.webDAVStatus(response.statusCode, isPropfind: true) {
-            throw error
-        }
-
-        let accountId = WebDAVURL.accountId(normalizedBaseURL: baseURL, username: username)
-
-        guard let payload = try? JSONEncoder().encode(credential),
-              CloudTokenStore.setTokenData(payload, provider: id, accountId: accountId) else {
-            throw CloudProviderError.unknown(String(localized: "Could not securely store the WebDAV credentials."))
-        }
+        try await probeRoot(credential)
 
         let account = CloudAccount(
             id: accountId,
             displayName: WebDAVURL.displayName(normalizedBaseURL: baseURL, username: username),
             provider: id
         )
-        CloudAccountStore.upsert(account)
+        try storageLock.withLock {
+            var saved = credential
+            if configuration.clientCertificate == nil {
+                // The probe took a while: keep a certificate replaced or removed since.
+                saved.clientCertificate = self.credential(for: accountId)?.clientCertificate
+            }
+            try store(saved, accountId: accountId)
+            CloudAccountStore.upsert(account)
+        }
         return account
+    }
+
+    /// Probes the collection root to validate credentials + WebDAV support.
+    private func probeRoot(_ credential: WebDAVCredential) async throws {
+        let context = try context(for: credential)
+        let response = try await send(context) { try await $0.probe(url: context.baseURL, credential: context.credential) }
+        if let error = CloudProviderError.webDAVStatus(response.statusCode, isPropfind: true) {
+            throw error
+        }
+    }
+
+    private func store(_ credential: WebDAVCredential, accountId: String) throws {
+        guard let payload = try? JSONEncoder().encode(credential),
+              CloudTokenStore.setTokenData(payload, provider: id, accountId: accountId) else {
+            throw CloudProviderError.unknown(String(localized: "Could not securely store the WebDAV credentials."))
+        }
+    }
+
+    // MARK: - Client certificate
+
+    func clientCertificateDetails(accountId: String) async throws -> WebDAVClientCertificateDetails? {
+        guard let credential = credential(for: accountId) else { throw CloudProviderError.notAuthenticated }
+        return try credential.clientCertificate.map { WebDAVClientCertificateDetails(try $0.identity()) }
+    }
+
+    func setClientCertificate(_ certificate: WebDAVClientCertificate, accountId: String) async throws {
+        guard var candidate = credential(for: accountId) else { throw CloudProviderError.notAuthenticated }
+        candidate.clientCertificate = certificate
+        try await probeRoot(candidate)
+        // The probe took a while: keep a password changed since, and an account signed out since.
+        try updateClientCertificate(certificate, accountId: accountId)
+    }
+
+    func removeClientCertificate(accountId: String) async throws {
+        try updateClientCertificate(nil, accountId: accountId)
+    }
+
+    private func updateClientCertificate(_ certificate: WebDAVClientCertificate?, accountId: String) throws {
+        try Task.checkCancellation()
+        try storageLock.withLock {
+            guard var credential = credential(for: accountId) else { throw CloudProviderError.notAuthenticated }
+            credential.clientCertificate = certificate
+            try store(credential, accountId: accountId)
+        }
     }
 
     // MARK: - Listing
@@ -88,7 +143,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         let context = try resolveContext(accountId: accountId)
         let listURL = Self.url(forFolderPath: path, base: context.baseURL)
 
-        let response = try await send { try await $0.propfindList(url: listURL, credential: context.credential) }
+        let response = try await send(context) { try await $0.propfindList(url: listURL, credential: context.credential) }
         if let error = CloudProviderError.webDAVStatus(response.statusCode, isPropfind: true) {
             throw error
         }
@@ -113,7 +168,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         let context = try resolveContext(accountId: accountId)
         let fileURL = Self.url(forFileId: fileId, base: context.baseURL)
 
-        let response = try await send { try await $0.get(url: fileURL, credential: context.credential) }
+        let response = try await send(context) { try await $0.get(url: fileURL, credential: context.credential) }
         if let error = CloudProviderError.webDAVStatus(response.statusCode) {
             throw error
         }
@@ -148,7 +203,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         // local HTTP WebDAV servers accept PROPFIND but leave HEAD requests
         // unanswered; on a first open that prevented KeeForge from ever
         // reaching the GET that creates the shared cached copy.
-        let probe = try await send { try await $0.probe(url: fileURL, credential: context.credential) }
+        let probe = try await send(context) { try await $0.probe(url: fileURL, credential: context.credential) }
         if let error = CloudProviderError.webDAVStatus(probe.statusCode, isPropfind: true) {
             throw error
         }
@@ -172,11 +227,12 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
     // MARK: - Upload
 
-    func revisionIdentifiesContent(_ revision: String?) -> Bool { Self.strongIfMatchValue(from: revision).map { $0.hasPrefix("\"") && $0.hasSuffix("\"") } == true }
+    func revisionIdentifiesContent(_ revision: String?) -> Bool {
+        Self.strongIfMatchValue(from: revision) != nil
+    }
 
     func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        guard let tag = Self.strongIfMatchValue(from: expectedRev), tag.hasPrefix("\""), tag.hasSuffix("\"") else { return .preflightOnly }
-        return .serverConditional
+        revisionIdentifiesContent(expectedRev) ? .serverConditional : .preflightOnly
     }
 
     func upload(
@@ -193,11 +249,9 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         }
         let fileURL = Self.url(forFileId: fileId, base: context.baseURL)
 
-        // Only send If-Match for strong ETags. Weak (W/"…") and lastmod-derived
-        // revs are unreliable conditionals, so we upload unconditionally.
         let ifMatch = Self.strongIfMatchValue(from: expectedRev)
 
-        let response = try await send {
+        let response = try await send(context) {
             try await $0.put(
                 url: fileURL,
                 credential: context.credential,
@@ -208,7 +262,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
         if response.statusCode == 412 {
             // URLSession may retry PUT after a lost response.
-            let freshRev = try? await freshRev(fileURL: fileURL, credential: context.credential)
+            let freshRev = try? await freshRev(fileURL: fileURL, context: context)
             throw CloudUploadFailure(underlying: .conflict(remoteRev: freshRev), outcome: .uncertain)
         }
 
@@ -218,24 +272,7 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
         progress(1)
 
-        // A PUT response may omit the ETag; if so, do a follow-up HEAD for an
-        // authoritative rev to avoid a spurious re-download on the next open.
-        if let rev = Self.rev(from: response) {
-            return CloudFileMetadata(
-                modifiedDate: Self.date(fromLastModified: response.lastModified) ?? .now,
-                contentHash: nil,
-                size: Int64(data.count),
-                rev: rev
-            )
-        }
-
-        let head = try? await client.head(url: fileURL, credential: context.credential)
-        return CloudFileMetadata(
-            modifiedDate: Self.date(fromLastModified: head?.lastModified) ?? .now,
-            contentHash: nil,
-            size: Int64(data.count),
-            rev: head.flatMap { Self.rev(from: $0) }
-        )
+        return Self.uploadMetadata(from: response, byteCount: data.count)
     }
 
     // MARK: - Create
@@ -254,12 +291,12 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
         // URLSession may resend a PUT whose response was lost, so a 412 cannot prove the name
         // was taken before this write. Only a name found before any PUT proves the conflict.
-        if let probe = try? await client.probe(url: fileURL, credential: context.credential), probe.statusCode == 207,
+        if let probe = try? await context.client.probe(url: fileURL, credential: context.credential), probe.statusCode == 207,
            let existing = try? WebDAVPropfindParser.parse(data: probe.data, requestURL: fileURL, includeSelf: true), !existing.isEmpty {
             throw CloudUploadFailure(underlying: .conflict(remoteRev: nil), outcome: .rejected)
         }
 
-        let response = try await send {
+        let response = try await send(context) {
             try await $0.put(
                 url: fileURL,
                 credential: context.credential,
@@ -278,33 +315,26 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
         progress(1)
 
-        let rev: String?
-        let modifiedDate: Date
-        if let putRev = Self.rev(from: response) {
-            rev = putRev
-            modifiedDate = Self.date(fromLastModified: response.lastModified) ?? .now
-        } else {
-            let head = try? await client.head(url: fileURL, credential: context.credential)
-            rev = head.flatMap { Self.rev(from: $0) }
-            modifiedDate = Self.date(fromLastModified: head?.lastModified) ?? .now
-        }
-
+        let metadata = Self.uploadMetadata(from: response, byteCount: data.count)
         let normalizedPath = Self.serverRelativePath(from: path)
         let file = CloudFile(
             id: normalizedPath,
             name: WebDAVPropfindParser.lastComponent(of: normalizedPath),
             path: normalizedPath,
             isFolder: false,
-            modifiedDate: modifiedDate,
-            size: Int64(data.count)
-        )
-        let metadata = CloudFileMetadata(
-            modifiedDate: modifiedDate,
-            contentHash: nil,
-            size: Int64(data.count),
-            rev: rev
+            modifiedDate: metadata.modifiedDate,
+            size: metadata.size
         )
         return CloudCreatedFile(file: file, metadata: metadata)
+    }
+
+    private static func uploadMetadata(from response: WebDAVClient.Response, byteCount: Int) -> CloudFileMetadata {
+        CloudFileMetadata(
+            modifiedDate: date(fromLastModified: response.lastModified) ?? .now,
+            contentHash: nil,
+            size: Int64(byteCount),
+            rev: rev(eTag: response.eTag, lastModified: nil)
+        )
     }
 
     // MARK: - Transport
@@ -312,10 +342,14 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
     /// Runs one client operation, turning what it throws into the provider
     /// error the user sees. Status codes are mapped by the caller.
     private func send(
+        _ context: AccountContext,
         _ operation: (WebDAVClient) async throws -> WebDAVClient.Response
     ) async throws -> WebDAVClient.Response {
         do {
-            return try await operation(client)
+            return try await operation(context.client)
+        } catch let error as WebDAVError where context.identity?.isExpired() == true
+            && [.clientCertificateRejected, .connectionLostAfterClientCertificateRequest].contains(error) {
+            throw CloudProviderError.unknown(String(localized: "The client certificate for this server has expired. Choose a new one when you connect, or in KeeForge's settings."))
         } catch {
             throw CloudProviderError.webDAVTransport(error)
         }
@@ -326,16 +360,34 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
     private struct AccountContext {
         let baseURL: URL
         let credential: WebDAVClient.Credential
+        let client: WebDAVClient
+        let identity: WebDAVClientIdentity?
     }
 
     private func resolveContext(accountId: String) throws -> AccountContext {
         guard let credential = credential(for: accountId) else {
             throw CloudProviderError.notAuthenticated
         }
+        return try context(for: credential)
+    }
+
+    private func context(for credential: WebDAVCredential) throws -> AccountContext {
         guard let baseURL = URL(string: credential.serverURL) else {
             throw CloudProviderError.invalidConfiguration
         }
-        return AccountContext(baseURL: baseURL, credential: credential.basic)
+        guard let certificate = credential.clientCertificate else {
+            return AccountContext(baseURL: baseURL, credential: credential.basic, client: client, identity: nil)
+        }
+        guard baseURL.scheme == "https" else {
+            throw CloudProviderError.unknown(String(localized: "A client certificate needs an https:// server address."))
+        }
+        let identity = try certificate.identity()
+        return AccountContext(
+            baseURL: baseURL,
+            credential: credential.basic,
+            client: identityClient(identity, baseURL),
+            identity: identity
+        )
     }
 
     private func credential(for accountId: String) -> WebDAVCredential? {
@@ -360,8 +412,8 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
         }
     }
 
-    private func freshRev(fileURL: URL, credential: WebDAVClient.Credential) async throws -> String? {
-        let head = try await send { try await $0.head(url: fileURL, credential: credential) }
+    private func freshRev(fileURL: URL, context: AccountContext) async throws -> String? {
+        let head = try await send(context) { try await $0.head(url: fileURL, credential: context.credential) }
         return Self.rev(from: head)
     }
 
@@ -427,28 +479,31 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, Sendable {
 
     // MARK: - Rev / ETag semantics
 
-    /// Computes a `rev` from a response: prefer strong `ETag`, fall back to
-    /// `OC-ETag`, then `"lastmod:" + Last-Modified`, then nil.
+    /// OC-ETag is a separate server property and cannot authorize HTTP If-Match.
     static func rev(from response: WebDAVClient.Response) -> String? {
-        rev(eTag: response.eTag ?? response.ocETag, lastModified: response.lastModified)
+        rev(eTag: response.eTag, lastModified: response.lastModified)
     }
 
     static func rev(eTag: String?, lastModified: String?) -> String? {
-        if let eTag, !eTag.isEmpty {
-            return eTag
-        }
+        // Some servers (WsgiDAV) send getetag unquoted; a malformed tag counts as missing.
+        if let eTag, strongIfMatchValue(from: eTag) != nil || isWeakETag(eTag) { return eTag }
         if let lastModified, !lastModified.isEmpty {
             return "lastmod:" + lastModified
         }
         return nil
     }
 
-    /// Returns an `If-Match` value only for strong ETags. Weak (`W/"…"`),
-    /// lastmod-derived, and empty revs return nil (upload unconditionally).
+    private static func isWeakETag(_ tag: String) -> Bool {
+        tag.hasPrefix("W/") && strongIfMatchValue(from: String(tag.dropFirst(2))) != nil
+    }
+
     static func strongIfMatchValue(from expectedRev: String?) -> String? {
-        guard let rev = expectedRev, !rev.isEmpty else { return nil }
-        if rev.hasPrefix("lastmod:") { return nil }
-        if rev.hasPrefix("W/") || rev.hasPrefix("w/") { return nil }
+        // RFC 9110 §8.8.3 permits a comma inside one opaque tag, but never a list here.
+        guard let rev = expectedRev else { return nil }
+        let bytes = rev.utf8
+        guard bytes.count >= 2, bytes.first == 0x22, bytes.last == 0x22,
+              bytes.dropFirst().dropLast().allSatisfy({ $0 == 0x21 || (0x23...0x7e).contains($0) || $0 >= 0x80 })
+        else { return nil }
         return rev
     }
 

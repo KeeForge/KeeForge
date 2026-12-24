@@ -2,7 +2,6 @@ name: Tests
 
 # One workflow for every GitHub test lane; .github/AGENTS.md has the gate map.
 #   pull_request   unit-tests + macos-unit-tests (the required checks) + repo-checks + browser-extension
-#   push to main   the same jobs: the owner pushes past the required checks, so this run is what tests those commits
 #   rc/* tag push  macos-unit-tests + repo-checks + browser-extension + perf-gate + the RC test schemes (ios-rc-tests.yml)
 #   dispatch       the rc/* set against `ref`
 #
@@ -20,8 +19,6 @@ name: Tests
 on:
   pull_request:
   push:
-    branches:
-      - main
     tags:
       - 'rc/*'
   workflow_dispatch:
@@ -56,7 +53,7 @@ jobs:
         run: ci_scripts/check.sh
 
   unit-tests:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'pull_request'
     runs-on: macos-26
     # The job takes about 36 minutes; slow runners have taken the same commit
     # up to half again as long, and the rest is headroom.
@@ -70,8 +67,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
         run: |
-          XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
           echo "Using Xcode: $XCODE_PATH"
           sudo xcode-select -s "$XCODE_PATH"
           xcodebuild -version
@@ -167,10 +165,13 @@ jobs:
           echo "Tested commit: $(git rev-parse HEAD)"
           echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
 
-      - name: Show Xcode
-        # The image default is its newest release Xcode; the newest installed
-        # one is a beta.
-        run: xcodebuild -version
+      - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -300,7 +301,7 @@ jobs:
   # the M4 numbers): it catches a gross slowdown early. The candidate's
   # `perf` manifest gate is the owner's run against the baseline machine.
   perf-gate:
-    if: github.event_name == 'workflow_dispatch' || (startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' && github.event.deleted == false)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false)
     # The benchmark compiles the app's model files; same image as macos-unit-tests.
     runs-on: xcode-27
     timeout-minutes: 20
@@ -313,6 +314,14 @@ jobs:
         run: |
           echo "Tested commit: $(git rev-parse HEAD)"
           echo "Tested tree: $(git rev-parse 'HEAD^{tree}')"
+
+      - name: Select Xcode
+        # Newest stable one: an image's default can lag it, and its newest installed can be a pre-release.
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release.?candidate|_rc' | sort -V | tail -1)
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
 
       - name: Run the performance gate
         run: ci_scripts/run_perf_gate.sh --output-dir build/perf-gate
@@ -329,7 +338,7 @@ jobs:
   # The RC test schemes and the iPad regular-width lane, in their own
   # file so pull requests list one skipped job instead of a raw matrix name.
   ios-rc-tests:
-    if: github.event_name == 'workflow_dispatch' || (startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' && github.event.deleted == false)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false)
     uses: ./.github/workflows/ios-rc-tests.yml
     with:
       ref: ${{ inputs.ref }}

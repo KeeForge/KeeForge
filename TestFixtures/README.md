@@ -15,6 +15,7 @@ Sample databases and key files used by unit tests, UI tests, the KDBX compatibil
 | `release-tour.kdbx` | `testpassword123` | KDBX 4, AES-256-CBC | `release_tour.py` |
 | `challenge-response.kdbx` | `challenge-response` + YubiKey response | KDBX 4.0, AES-256-CBC, Argon2d (2 iterations, 1 MiB) | `challenge_response.py` |
 | `challenge-response-aeskdf.kdbx` | `challenge-response` + YubiKey response | KDBX 4, AES-KDF (1000 rounds) | `challenge_response.py` |
+| `sites-main.kdbx`, `sites-hard.kdbx` | `testpassword123` | KDBX 4, AES-256-CBC, AES-KDF, written by KeePassXC | `make-databases.mjs` (see below) |
 | `compatibility/legacy-kdbx31.kdbx` | `testpassword123` | KDBX 3.1 | none |
 | `compatibility/foreign-chacha20.kdbx` | `foreign-chacha20` | KDBX 4, ChaCha20 | `foreign_ciphers.py` |
 | `compatibility/foreign-twofish.kdbx` | `foreign-twofish` | KDBX 4, Twofish | `foreign_ciphers.py` |
@@ -142,6 +143,14 @@ Databases whose composite key includes a YubiKey HMAC-SHA1 challenge-response, b
 - Neither is in the external compatibility gate: `keepassxc-cli` would need a real YubiKey.
 - `challenge-response.kdbx` drives `ChallengeResponseKeyTests` and `HardwareKeyUnlockTests`; the AES-KDF variant drives `ChallengeResponseKeyTests`.
 
+### `sites-main.kdbx` and `sites-hard.kdbx`
+
+Made-up logins for the browser extension's site sweep (`../docs/specs/2026-12-22-extension-site-sweep.md`). No user name or password belongs to an account, and only `KeeForgeMacUITests` bundles the files, for `MacSiteSweepUITests`.
+
+- `sites-main.kdbx`: one entry per site in `../BrowserExtension/tools/site-sweep/sites.json`, titled with the site's name, with its home page as the URL.
+- `sites-hard.kdbx`: second accounts, an entry for the login host of each site with a sign-in step on another domain, a sibling subdomain (only a possible match), an entry with no URL, and look-alike addresses that must not match.
+- `../BrowserExtension/tools/site-sweep/entries.json` lists every entry of both with its UUID, and the titles expected as exact, possible and forbidden for each site.
+
 ### `compatibility/`
 
 Fixtures for the KDBX compatibility matrix and the external opener gate.
@@ -248,9 +257,10 @@ Registered names: `autofill-store-alpha`, `autofill-store-bravo`, `kitchen-sink`
 Fixtures without a generator:
 
 - The `Merge/` set is rebuilt by `scripts/generate-merge-fixtures.sh`.
+- `sites-main.kdbx` and `sites-hard.kdbx`: `KEEPASSXC_CLI=/Applications/KeePassXC.app/Contents/MacOS/keepassxc-cli node BrowserExtension/tools/site-sweep/make-databases.mjs`, which also rewrites `entries.json`.
 - `test.kdbx`, `demo.kdbx`, `demo-keyfile.kdbx`, `autofill-union.kdbx`, `compatibility/legacy-kdbx31.kdbx`, and every key file are one-off artifacts described above.
 
 ## Notes
 
 - One file per content: no fixture is a byte-identical copy of another. Every bundled database is described once by a `KDBXTestFixture` descriptor in `../KeeForgeTests/Support/KDBXTreeAssertions.swift`. The compatibility harness points at that descriptor (`KDBXCompatibilitySupport.Fixture.Source.bundled(_:)`) instead of keeping a private copy under `compatibility/`, and its fixture IDs stay stable when the file it reads moves.
-- A new fixture that tests depend on must be wired into `../project.yml`. Fixtures shared by more than one target live in the `UnitTestFixtures` and `UITestFixtures` `targetTemplates`; a target lists only its own extras (`KeeForgeUITests` does, `KeeForgeMacUITests` does not).
+- A new fixture that tests depend on must be wired into `../project.yml`. Fixtures shared by more than one target live in the `UnitTestFixtures` and `UITestFixtures` `targetTemplates`; a target lists only its own extras (`KeeForgeUITests` and `KeeForgeMacUITests` do).

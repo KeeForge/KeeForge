@@ -71,6 +71,8 @@ struct PasswordInputRow<Actions: View>: View {
             }
             .textContentType(usesPasswordAutoFill ? .newPassword : nil)
             .passwordInputStyle(contentType: usesPasswordAutoFill ? .password : nil)
+            // Without its title as placeholder, the field would have no name.
+            .accessibilityLabel(Text(verbatim: title), isEnabled: prompt != nil)
             .accessibilityIdentifier(fieldAccessibilityIdentifier)
 
             Button {

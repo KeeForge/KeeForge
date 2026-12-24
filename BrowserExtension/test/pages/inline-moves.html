@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Fields that move with focus</title><style>
+/* The hash picks what focus does to a field: float slides it, grow thickens it, error adds a line on leaving it empty and recentres the form, prefix takes room beside it while unfocused. */
+:root{color-scheme:light dark;font:16px system-ui}form{position:absolute;top:40%;left:100px;transform:translateY(-50%);width:400px}.b{display:flex;margin:14px 0;flex-wrap:wrap}input{box-sizing:border-box;flex:1;min-width:0;height:48px;padding:0 14px;border:1px solid GrayText;outline:0;font:inherit}.b span,.b em{display:none}
+.float input{transition:transform .15s ease-out}.float input:focus{transform:translateY(8px)}
+.grow input:focus{border-width:2px;margin:-1px;height:50px}
+.error .bad em{display:block;width:100%;color:red}
+.prefix input:not(:focus):placeholder-shown+span{display:block;order:-1;width:157px}
+.restless input{animation:drift .4s linear infinite alternate}@keyframes drift{from{transform:none}to{transform:translateX(60px)}}
+</style></head><body><form id="f"><h1>Sign in</h1><div class="b"><input id="u" autocomplete="username" placeholder=" "><span>Email or phone</span><em>Enter your email</em></div><div class="b"><input id="p" type="password" autocomplete="current-password" placeholder=" "><span>Password</span><em>Enter your password</em></div></form>
+<script>document.documentElement.className = location.hash.slice(1); window.blurs = 0; for (const i of document.querySelectorAll('input')) i.onblur = () => { ++blurs; i.parentNode.classList.toggle('bad', !i.value); };</script></body></html>

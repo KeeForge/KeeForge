@@ -35,6 +35,9 @@ If that version already has an RC, continue with `respin-release` instead.
 
 Run [KDBX gates](candidate.md#regenerate-and-run-the-kdbx-gates), the [performance gate](candidate.md#run-the-performance-gate), [RC tag and manifest](candidate.md#commit-push-and-tag-the-candidate), [candidate gates](candidate.md#wait-for-all-cloud-gates-and-local-mac-smoke), and [artifact verification and beta distribution](candidate.md#verify-all-three-artifacts-assign-the-app-store-builds-and-distribute-when-approved) exactly as for a minor release. The KDBX and performance gates are not optional for patches.
 
+Decide whether the patch needs a store update for the browser extension, and build its packages, using
+[browser-extension.md](browser-extension.md). Most patches do not change it.
+
 Merge the candidate bookkeeping back using [merge-back guidance](merge-back.md).
 
 ## Shortened soak

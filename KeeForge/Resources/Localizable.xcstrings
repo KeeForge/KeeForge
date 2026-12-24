@@ -6244,6 +6244,58 @@
         }
       }
     },
+    "A client certificate needs an https:// server address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für ein Client-Zertifikat ist eine https://-Serveradresse erforderlich."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un certificado de cliente necesita una dirección de servidor https://."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un certificat client nécessite une adresse de serveur https://."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un certificato client richiede un indirizzo server https://."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クライアント証明書には https:// のサーバアドレスが必要です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для клиентского сертификата нужен адрес сервера https://."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客户端证书需要 https:// 服务器地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端憑證需要 https:// 伺服器位址。"
+          }
+        }
+      }
+    },
     "A cloud creation for this location is already awaiting recovery. Open Cloud Recovery." : {
       "localizations" : {
         "de" : {
@@ -8298,6 +8350,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 KeeForge 延伸功能加入 Chrome 或 Firefox，即可一鍵填寫登入資訊、註冊時建立強密碼，並將新的登入資訊存入 KeeForge。在「設定」→「瀏覽器」中開啟。"
+          }
+        }
+      }
+    },
+    "Add to Existing Entry…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu vorhandenem Eintrag hinzufügen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir a una entrada existente…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter à une entrée existante…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi a una voce esistente…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既存のエントリに追加…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить в существующую запись…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加到现有条目…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入現有項目…"
           }
         }
       }
@@ -14550,6 +14654,58 @@
         }
       }
     },
+    "Certificate:" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zertifikat:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificado:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificat :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificato:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書："
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сертификат:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證："
+          }
+        }
+      }
+    },
     "Change Encryption Settings…" : {
       "localizations" : {
         "de" : {
@@ -16007,6 +16163,58 @@
         }
       }
     },
+    "Choose Another Entry…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anderen Eintrag auswählen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir otra entrada…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une autre entrée…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli un'altra voce…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のエントリを選択…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрать другую запись…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择其他条目…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇其他項目…"
+          }
+        }
+      }
+    },
     "Choose Another File…" : {
       "localizations" : {
         "de" : {
@@ -16055,6 +16263,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇其他檔案…"
+          }
+        }
+      }
+    },
+    "Choose Certificate File…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zertifikatsdatei auswählen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir archivo de certificado…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir un fichier de certificat…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli file del certificato…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書ファイルを選択…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрать файл сертификата…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择证书文件…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇憑證檔案…"
           }
         }
       }
@@ -16211,6 +16471,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇其他檔案"
+          }
+        }
+      }
+    },
+    "Choose Entry" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eintrag auswählen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir entrada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une entrée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli voce"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エントリを選択"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрать запись"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择条目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇項目"
           }
         }
       }
@@ -17737,6 +18049,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按一下以錄製包含 ⌘、⌥ 或 ⌃ 的快速鍵；按 Esc 取消。"
+          }
+        }
+      }
+    },
+    "Client Certificate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client-Zertifikat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificado de cliente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificat client"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificato client"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クライアント証明書"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Клиентский сертификат"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客户端证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端憑證"
+          }
+        }
+      }
+    },
+    "Client Certificate…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client-Zertifikat …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificado de cliente…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificat client…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificato client…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クライアント証明書…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Клиентский сертификат…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客户端证书…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端憑證…"
           }
         }
       }
@@ -21481,54 +21897,106 @@
         }
       }
     },
-    "Could not establish a secure connection. The server requires a client certificate, which KeeForge does not support." : {
+    "Could not establish a secure connection. The server rejected the client certificate. Choose one that this server accepts when you connect, or in KeeForge's settings." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es konnte keine sichere Verbindung hergestellt werden. Der Server verlangt ein Client-Zertifikat, das von KeeForge nicht unterstützt wird."
+            "value" : "Es konnte keine sichere Verbindung hergestellt werden. Der Server hat das Client-Zertifikat abgelehnt. Wähle beim Verbinden oder in den Einstellungen von KeeForge eines aus, das dieser Server akzeptiert."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo establecer una conexión segura. El servidor requiere un certificado de cliente, que KeeForge no admite."
+            "value" : "No se pudo establecer una conexión segura. El servidor rechazó el certificado de cliente. Elige uno que este servidor acepte al conectarte o en los ajustes de KeeForge."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d'établir une connexion sécurisée. Le serveur exige un certificat client, ce que KeeForge ne prend pas en charge."
+            "value" : "Impossible d'établir une connexion sécurisée. Le serveur a refusé le certificat client. Choisissez-en un que ce serveur accepte lors de la connexion ou dans les réglages de KeeForge."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossibile stabilire una connessione sicura. Il server richiede un certificato client, che KeeForge non supporta."
+            "value" : "Impossibile stabilire una connessione sicura. Il server ha rifiutato il certificato client. Scegline uno accettato da questo server quando ti connetti o nelle impostazioni di KeeForge."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "安全な接続を確立できませんでした。サーバはクライアント証明書を要求していますが、KeeForge は対応していません。"
+            "value" : "安全な接続を確立できませんでした。サーバがクライアント証明書を拒否しました。このサーバが受け入れる証明書を、接続時または KeeForge の設定で選択してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось установить безопасное соединение. Сервер требует клиентский сертификат, который KeeForge не поддерживает."
+            "value" : "Не удалось установить безопасное соединение. Сервер отклонил клиентский сертификат. Выберите сертификат, который принимает этот сервер, при подключении или в настройках KeeForge."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法建立安全连接。服务器要求客户端证书，而 KeeForge 不支持。"
+            "value" : "无法建立安全连接。服务器拒绝了客户端证书。请在连接时或在 KeeForge 的设置中选择此服务器接受的证书。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法建立安全連線。伺服器要求用戶端憑證，KeeForge 不支援此功能。"
+            "value" : "無法建立安全連線。伺服器拒絕了用戶端憑證。請在連線時或在 KeeForge 的設定中選擇此伺服器接受的憑證。"
+          }
+        }
+      }
+    },
+    "Could not establish a secure connection. The server requires a client certificate. Choose one when you connect, or in KeeForge's settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es konnte keine sichere Verbindung hergestellt werden. Der Server verlangt ein Client-Zertifikat. Wähle eines beim Verbinden oder in den Einstellungen von KeeForge aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo establecer una conexión segura. El servidor requiere un certificado de cliente. Elige uno al conectarte o en los ajustes de KeeForge."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d'établir une connexion sécurisée. Le serveur exige un certificat client. Choisissez-en un lors de la connexion ou dans les réglages de KeeForge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile stabilire una connessione sicura. Il server richiede un certificato client. Scegline uno quando ti connetti o nelle impostazioni di KeeForge."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安全な接続を確立できませんでした。サーバはクライアント証明書を要求しています。接続時または KeeForge の設定で選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось установить безопасное соединение. Сервер требует клиентский сертификат. Выберите его при подключении или в настройках KeeForge."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法建立安全连接。服务器要求客户端证书。请在连接时或在 KeeForge 的设置中选择一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法建立安全連線。伺服器要求用戶端憑證。請在連線時或在 KeeForge 的設定中選擇一個。"
           }
         }
       }
@@ -21997,6 +22465,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法附加照片"
+          }
+        }
+      }
+    },
+    "Couldn’t Connect" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung fehlgeschlagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo conectar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion impossible"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile collegarsi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続できませんでした"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось подключиться"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連接"
           }
         }
       }
@@ -23881,6 +24401,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "建立新資料庫"
+          }
+        }
+      }
+    },
+    "Create New Entry Instead" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stattdessen neuen Eintrag erstellen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear una entrada nueva en su lugar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer plutôt une nouvelle entrée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea invece una nuova voce"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代わりに新規エントリを作成"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать новую запись вместо этого"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改为新建条目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改為新增項目"
           }
         }
       }
@@ -32402,6 +32974,58 @@
         }
       }
     },
+    "Entries that already have a passkey aren’t listed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einträge, die bereits einen Passkey haben, werden nicht aufgeführt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las entradas que ya tienen una llave de acceso no aparecen en la lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les entrées qui ont déjà une clé d'accès ne sont pas répertoriées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le voci che hanno già una passkey non sono elencate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すでにパスキーがあるエントリは表示されません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записи, в которых уже есть ключ входа, не показаны."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有通行密钥的条目不会列出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有通行金鑰的項目不會列出。"
+          }
+        }
+      }
+    },
     "Entries to Import" : {
       "localizations" : {
         "de" : {
@@ -32554,6 +33178,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "含驗證碼的項目會顯示在這裡。"
+          }
+        }
+      }
+    },
+    "Entry" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eintrag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voce"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エントリ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запись"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "条目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "項目"
           }
         }
       }
@@ -42138,6 +42814,58 @@
         }
       }
     },
+    "KeeForge adds the passkey to this entry and leaves everything else in it unchanged." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge fügt den Passkey zu diesem Eintrag hinzu und lässt alles andere darin unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge añade la llave de acceso a esta entrada y deja sin cambios todo lo demás."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge ajoute la clé d'accès à cette entrée et laisse tout le reste inchangé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge aggiunge la passkey a questa voce e lascia invariato tutto il resto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge はこのエントリにパスキーを追加します。エントリのほかの内容は変更されません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge добавит ключ входа в эту запись и оставит всё остальное в ней без изменений."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 会将通行密钥添加到此条目，条目中的其他内容保持不变。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 會將通行金鑰加入此項目，項目中的其他內容保持不變。"
+          }
+        }
+      }
+    },
     "KeeForge adds this passkey to the database file the next time you unlock the database in the app." : {
       "localizations" : {
         "de" : {
@@ -42398,6 +43126,110 @@
         }
       }
     },
+    "KeeForge can't open the stored certificate. Choose it again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge kann das gespeicherte Zertifikat nicht öffnen. Wähle es erneut aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no puede abrir el certificado guardado. Vuelve a elegirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge ne peut pas ouvrir le certificat enregistré. Choisissez-le à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non riesce ad aprire il certificato salvato. Sceglilo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている証明書を開けません。もう一度選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не может открыть сохранённый сертификат. Выберите его ещё раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法打开已存储的证书。请重新选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法打開已儲存的憑證。請重新選擇。"
+          }
+        }
+      }
+    },
+    "KeeForge can't read this certificate file. Choose a PKCS #12 file (.p12 or .pfx)." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge kann diese Zertifikatsdatei nicht lesen. Wähle eine PKCS-#12-Datei (.p12 oder .pfx) aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no puede leer este archivo de certificado. Elige un archivo PKCS #12 (.p12 o .pfx)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge ne peut pas lire ce fichier de certificat. Choisissez un fichier PKCS #12 (.p12 ou .pfx)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non riesce a leggere questo file del certificato. Scegli un file PKCS #12 (.p12 o .pfx)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この証明書ファイルを読み込めません。PKCS #12 ファイル（.p12 または .pfx）を選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не может прочитать этот файл сертификата. Выберите файл PKCS #12 (.p12 или .pfx)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法读取此证书文件。请选择 PKCS #12 文件（.p12 或 .pfx）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法讀取此憑證檔案。請選擇 PKCS #12 檔案（.p12 或 .pfx）。"
+          }
+        }
+      }
+    },
     "KeeForge can't read this cloud creation record. Export its encrypted copy if you need it, then discard the record." : {
       "localizations" : {
         "de" : {
@@ -42560,6 +43392,58 @@
         }
       }
     },
+    "KeeForge can't sync with a server that requires this certificate until you choose one again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge kann mit einem Server, der dieses Zertifikat verlangt, erst wieder synchronisieren, wenn du erneut eines auswählst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no podrá sincronizar con un servidor que requiera este certificado hasta que vuelvas a elegir uno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge ne pourra pas se synchroniser avec un serveur qui exige ce certificat tant que vous n'en aurez pas choisi un à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non potrà sincronizzare con un server che richiede questo certificato finché non ne scegli di nuovo uno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この証明書を要求するサーバとは、もう一度証明書を選択するまで同期できません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не сможет синхронизироваться с сервером, которому нужен этот сертификат, пока вы снова не выберете сертификат."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你重新选择证书之前，KeeForge 无法与要求此证书的服务器同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你重新選擇憑證之前，KeeForge 無法與要求此憑證的伺服器同步。"
+          }
+        }
+      }
+    },
     "KeeForge can't tell which copy on this device holds the change saved through AutoFill, so nothing was merged. The change may already be in this database; otherwise look for it in the backups in Database Details and export that backup to merge it in another KeePass app. Once the change is merged, use Discard Pending Upload in the database list to clear the conflict." : {
       "localizations" : {
         "de" : {
@@ -42660,6 +43544,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "KeeForge 無法判斷此裝置上的哪個副本包含透過自動填寫儲存的變更，因此未進行任何合併。該變更可能已在此資料庫中；否則，請在資料庫設定的備份中尋找，匯出該備份，並在其他 KeePass App 中合併。合併變更後，請使用「資料庫」選單中的「捨棄待處理的上傳」來解決衝突。"
+          }
+        }
+      }
+    },
+    "KeeForge checks the certificate with the server before saving it. It is kept in the Keychain on this device and presented only to this server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge prüft das Zertifikat vor dem Sichern mit dem Server. Es wird im Schlüsselbund auf diesem Gerät aufbewahrt und nur diesem Server vorgelegt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge comprueba el certificado con el servidor antes de guardarlo. Se conserva en el llavero de este dispositivo y solo se presenta a este servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge vérifie le certificat auprès du serveur avant de l'enregistrer. Il est conservé dans le trousseau de cet appareil et présenté uniquement à ce serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge verifica il certificato con il server prima di salvarlo. Viene conservato nel portachiavi di questo dispositivo e presentato solo a questo server."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書は保存前にサーバで確認されます。このデバイスのキーチェーンに保管され、このサーバにのみ提示されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge проверяет сертификат на сервере перед сохранением. Он хранится в связке ключей на этом устройстве и предъявляется только этому серверу."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 会在保存前与服务器核实证书。证书保存在此设备的钥匙串中，并且仅向此服务器出示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 會在儲存前與伺服器核實憑證。憑證保存在此裝置的鑰匙圈中，且只會向此伺服器出示。"
           }
         }
       }
@@ -52424,6 +53360,58 @@
         }
       }
     },
+    "New Certificate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neues Zertifikat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevo certificado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveau certificat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuovo certificato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい証明書"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новый сертификат"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新憑證"
+          }
+        }
+      }
+    },
     "New Database" : {
       "localizations" : {
         "de" : {
@@ -52992,6 +53980,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此裝置上沒有備份。"
+          }
+        }
+      }
+    },
+    "No client certificate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Client-Zertifikat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin certificado de cliente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun certificat client"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun certificato client"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クライアント証明書なし"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет клиентского сертификата"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无客户端证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無用戶端憑證"
           }
         }
       }
@@ -56504,6 +57544,58 @@
         }
       }
     },
+    "Only for servers that ask for a client certificate (mutual TLS). KeeForge keeps it in the Keychain on this device and presents it only to this server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur für Server, die ein Client-Zertifikat verlangen (Mutual TLS). KeeForge bewahrt es im Schlüsselbund auf diesem Gerät auf und legt es nur diesem Server vor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo para servidores que piden un certificado de cliente (TLS mutuo). KeeForge lo conserva en el llavero de este dispositivo y solo lo presenta a este servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uniquement pour les serveurs qui demandent un certificat client (TLS mutuel). KeeForge le conserve dans le trousseau de cet appareil et le présente uniquement à ce serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo per i server che chiedono un certificato client (TLS reciproco). KeeForge lo conserva nel portachiavi di questo dispositivo e lo presenta solo a questo server."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クライアント証明書を要求するサーバ（相互 TLS）でのみ必要です。KeeForge はこのデバイスのキーチェーンに保管し、このサーバにのみ提示します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только для серверов, которые запрашивают клиентский сертификат (взаимный TLS). KeeForge хранит его в связке ключей на этом устройстве и предъявляет только этому серверу."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅适用于要求客户端证书（双向 TLS）的服务器。KeeForge 将其保存在此设备的钥匙串中，并且仅向此服务器出示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅適用於要求用戶端憑證（雙向 TLS）的伺服器。KeeForge 會將其保存在此裝置的鑰匙圈中，且只會向此伺服器出示。"
+          }
+        }
+      }
+    },
     "Open" : {
       "localizations" : {
         "de" : {
@@ -58748,6 +59840,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "密碼片語選項"
+          }
+        }
+      }
+    },
+    "Passphrase:" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frase de contraseña:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phrase secrète :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスフレーズ："
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Парольная фраза:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码短语："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密碼片語："
           }
         }
       }
@@ -63101,6 +64245,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除附件 %@"
+          }
+        }
+      }
+    },
+    "Remove Client Certificate?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client-Zertifikat entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar el certificado de cliente?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le certificat client ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovere il certificato client?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クライアント証明書を削除しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить клиентский сертификат?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除客户端证书？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除用戶端憑證？"
           }
         }
       }
@@ -76649,6 +77845,58 @@
         }
       }
     },
+    "The client certificate for this server has expired. Choose a new one when you connect, or in KeeForge's settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Client-Zertifikat für diesen Server ist abgelaufen. Wähle beim Verbinden oder in den Einstellungen von KeeForge ein neues aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El certificado de cliente de este servidor ha caducado. Elige uno nuevo al conectarte o en los ajustes de KeeForge."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le certificat client pour ce serveur a expiré. Choisissez-en un nouveau lors de la connexion ou dans les réglages de KeeForge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il certificato client per questo server è scaduto. Scegline uno nuovo quando ti connetti o nelle impostazioni di KeeForge."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバのクライアント証明書は有効期限が切れています。接続時または KeeForge の設定で新しい証明書を選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Срок действия клиентского сертификата для этого сервера истёк. Выберите новый при подключении или в настройках KeeForge."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器的客户端证书已过期。请在连接时或在 KeeForge 的设置中选择新证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此伺服器的用戶端憑證已過期。請在連線時或在 KeeForge 的設定中選擇新憑證。"
+          }
+        }
+      }
+    },
     "The cloud copy has changed since this database was last synced. Nothing was lost. Choose Sync Now in the Database menu to get the latest copy, then choose Merge Changes again." : {
       "localizations" : {
         "de" : {
@@ -77183,6 +78431,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "雲端登入流程在 KeeForge 開啟資料庫之前已被取消。"
+          }
+        }
+      }
+    },
+    "The connection was lost after the server asked for a client certificate. Try again. If this keeps happening, choose a certificate that this server accepts when you connect, or in KeeForge's settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung wurde unterbrochen, nachdem der Server ein Client-Zertifikat angefordert hatte. Versuche es erneut. Wenn das weiterhin passiert, wähle beim Verbinden oder in den Einstellungen von KeeForge ein Zertifikat aus, das dieser Server akzeptiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se perdió la conexión después de que el servidor pidiera un certificado de cliente. Inténtalo de nuevo. Si sigue ocurriendo, elige un certificado que este servidor acepte al conectarte o en los ajustes de KeeForge."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été perdue après que le serveur a demandé un certificat client. Réessayez. Si cela se reproduit, choisissez un certificat que ce serveur accepte lors de la connexion ou dans les réglages de KeeForge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connessione si è interrotta dopo che il server ha chiesto un certificato client. Riprova. Se il problema persiste, scegli un certificato accettato da questo server quando ti connetti o nelle impostazioni di KeeForge."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがクライアント証明書を要求した後に接続が切れました。もう一度お試しください。繰り返し発生する場合は、このサーバが受け入れる証明書を、接続時または KeeForge の設定で選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Соединение было потеряно после того, как сервер запросил клиентский сертификат. Повторите попытку. Если это повторяется, выберите сертификат, который принимает этот сервер, при подключении или в настройках KeeForge."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器要求提供客户端证书后，连接中断。请重试。如果问题持续出现，请在连接时或在 KeeForge 的设置中选择此服务器接受的证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器要求提供用戶端憑證後，連線中斷。請再試一次。如果問題持續發生，請在連線時或在 KeeForge 的設定中選擇此伺服器接受的憑證。"
           }
         }
       }
@@ -80059,6 +81359,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法開啟此資料庫的另一個副本。它可能使用了不同的主金鑰，或是較舊的 KDBX 3.1 檔案。請改為重新載入資料庫，或將變更儲存為衝突副本。"
+          }
+        }
+      }
+    },
+    "The passphrase doesn't open this certificate file. Check it and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Passphrase öffnet diese Zertifikatsdatei nicht. Prüfe sie und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La frase de contraseña no abre este archivo de certificado. Compruébala e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La phrase secrète n'ouvre pas ce fichier de certificat. Vérifiez-la et réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La passphrase non apre questo file del certificato. Controllala e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このパスフレーズでは証明書ファイルを開けません。確認してもう一度お試しください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Парольная фраза не открывает этот файл сертификата. Проверьте её и повторите попытку."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此密码短语无法打开该证书文件。请检查后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此密碼片語無法打開該憑證檔案。請檢查後重試。"
           }
         }
       }
@@ -85121,6 +86473,58 @@
         }
       }
     },
+    "This file has no certificate with a private key. Export both together as a PKCS #12 file." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei enthält kein Zertifikat mit privatem Schlüssel. Exportiere beides zusammen als PKCS-#12-Datei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este archivo no contiene un certificado con clave privada. Exporta ambos juntos como archivo PKCS #12."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce fichier ne contient pas de certificat avec une clé privée. Exportez les deux ensemble dans un fichier PKCS #12."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo file non contiene un certificato con chiave privata. Esporta entrambi insieme come file PKCS #12."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファイルには秘密鍵付きの証明書がありません。両方をまとめて PKCS #12 ファイルとして書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом файле нет сертификата с закрытым ключом. Экспортируйте их вместе в файл PKCS #12."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件不包含带私钥的证书。请将两者一起导出为 PKCS #12 文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此檔案不包含帶私密金鑰的憑證。請將兩者一起輸出為 PKCS #12 檔案。"
+          }
+        }
+      }
+    },
     "This file is not a text file KeeForge can read." : {
       "localizations" : {
         "de" : {
@@ -86181,6 +87585,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此名稱已保留給內建欄位。"
+          }
+        }
+      }
+    },
+    "This passkey can't be added to that entry. Choose another entry or create a new one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Passkey kann nicht zu diesem Eintrag hinzugefügt werden. Wähle einen anderen Eintrag aus oder erstelle einen neuen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta llave de acceso no se puede añadir a esa entrada. Elige otra entrada o crea una nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette clé d'accès ne peut pas être ajoutée à cette entrée. Choisissez une autre entrée ou créez-en une nouvelle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa passkey non può essere aggiunta a quella voce. Scegli un'altra voce o creane una nuova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このパスキーをそのエントリに追加できません。別のエントリを選択するか、新規エントリを作成してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот ключ входа нельзя добавить в эту запись. Выберите другую запись или создайте новую."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将此通行密钥添加到该条目。请选择其他条目或新建条目。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將此通行金鑰加入該項目。請選擇其他項目或新增項目。"
           }
         }
       }

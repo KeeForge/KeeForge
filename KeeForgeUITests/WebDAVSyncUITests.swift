@@ -205,11 +205,11 @@ final class WebDAVShowAllFilesUITests: WebDAVSyncBaseUITests {
         let showAllFiles = app.switches["cloud.browser.show-all-files.toggle"]
         XCTAssertTrue(showAllFiles.waitForExistence(timeout: 5), "Show All Files toggle did not appear")
         // On iOS 26 a plain synthesized tap did not reliably flip this switch; a finger-length press does.
-        showAllFiles.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).press(forDuration: 0.15)
+        showAllFiles.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).press(forDuration: 0.15)
 
         XCTAssertTrue(extensionlessRow.waitForExistence(timeout: 15), "vault.bin did not appear after showing all files")
-        // The row's plain-style button only takes taps on its text, not the empty row center.
-        extensionlessRow.staticTexts["vault.bin"].firstMatch.tap()
+        // The whole row opens the file, not only its text.
+        extensionlessRow.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertTrue(
             app.secureTextFields["unlock.password.field"].waitForExistence(timeout: 15),
             "Selecting vault.bin did not open its unlock screen"
@@ -235,8 +235,15 @@ final class WebDAVConnectErrorUITests: WebDAVSyncBaseUITests {
         openConnectForm()
         fillAndSubmitConnectForm()
 
-        let errorLabel = app.staticTexts["webdav.connect.error"]
-        XCTAssertTrue(errorLabel.waitForExistence(timeout: 15), "Connect error was not surfaced")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 15), "Connect error was not surfaced")
+        alert.buttons.firstMatch.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "The alert should be dismissible")
+
+        // The same failure again must alert again.
+        tapElement(app.buttons["webdav.connect.submit"])
+        XCTAssertTrue(alert.waitForExistence(timeout: 15), "A repeated connect error was not surfaced")
+        alert.buttons.firstMatch.tap()
 
         // The form must remain presented after a failed connect.
         XCTAssertTrue(app.textFields["webdav.connect.server-field"].exists, "Connect form should stay up after a failed connect")

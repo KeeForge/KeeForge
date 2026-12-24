@@ -15,7 +15,7 @@
 ### Target membership
 
 - `MacLockMonitor`, `MacWindowCloseGuard`, `MacQuickAccessController`, `MacGlobalHotKey`, and `LocalSocketServer` are excluded from the iOS app in `../../../project.yml`, and `LocalSocketServer` stays off both AutoFill allow-lists. Other Mac-only files compile everywhere behind `#if os(macOS)`.
-- `SoftwareUpdateService` (Sparkle) compiles only with `KEEFORGE_DIRECT_DOWNLOAD`, and `StoreKitManager` only without it. `SoftwareUpdateServiceTests` therefore builds only with `project-direct.yml`.
+- `SoftwareUpdateService` (Sparkle) compiles only with `KEEFORGE_DIRECT_DOWNLOAD`, and `StoreKitManager` only without it. `SoftwareUpdateServiceTests` therefore builds only with `project-direct.yml`. `AppDelegate` creates `SoftwareUpdateService.shared` at launch, because the daily update check runs only once it exists.
 - `SettingsService`, `FaviconService`, and `ClipboardService` are on the AutoFill allow-lists and must stay extension-safe on both platforms. That is why `SettingsService.MacHotKey` is an AppKit-free value type.
 
 ### Settings storage

@@ -20,7 +20,8 @@ export function fillDocument(expectedOrigin, credential, codeOnly = false, expec
     if (!(input instanceof HTMLInputElement) || !input.isConnected || input.ownerDocument !== document || input.disabled || input.matches(':disabled') || (input.readOnly && !allowReadOnly) || input.hidden) return false;
     let box = input.getBoundingClientRect();
     let left = Math.max(0, box.left), top = Math.max(0, box.top), right = Math.min(innerWidth, box.right), bottom = Math.min(innerHeight, box.bottom);
-    if (!input.getClientRects().length || box.width <= 0 || box.height <= 0) return false;
+    // Sites keep a one-pixel password field beside an e-mail step; nobody can see or type in a box this thin.
+    if (!input.getClientRects().length || box.width < 4 || box.height < 4) return false;
     for (let node = input; node; node = parent(node)) {
       const style = getComputedStyle(node);
       if (prop(node, 'hidden') || prop(node, 'inert') || (prop(node, 'localName') === 'details' && !node.open) || style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) || style.contentVisibility === 'hidden' || Number(style.opacity) === 0) return false;
@@ -127,8 +128,23 @@ export function fillDocument(expectedOrigin, credential, codeOnly = false, expec
     const attributes = node => node ? ['id', 'name', 'class', 'action'].map(name => (getAttribute ?? node.getAttribute)?.call(node, name) ?? '').join(' ') : '';
     const closest = (node, selector) => (member('closest')?.value ?? node.closest)?.call(node, selector);
     const words = input => `${attributes(input)} ${input.autocomplete || ''}`.toLowerCase();
-    const firstStep = input => text(input) && !isCode(input) && (input.type === 'email' || /user|login|e-?mail|account|identifier/.test(words(input)))
-      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search')
+    const all = (node, selector) => [...((member('querySelectorAll')?.value ?? node.querySelectorAll)?.call(node, selector) ?? [])];
+    const named = /e-?mail|user[\s_-]?(name|id)|log[\s_-]?in|benutzername|utilisateur|courriel|correo|usuario|nome utente|почт|имя пользователя|логин|メール|ユーザー|邮箱|郵箱|邮件|郵件|用户名|使用者名稱/;
+    const unrelated = /search|query|newsletter|subscri|coupon|promo|offer|discount|contact|message|feedback|checkout|shipping|delivery|billing|receipt|guest|\border|invit|friend|recipient|recovery|new e-?mail/;
+    // Exact, because "Subscribe", "Sign up", "Apply" and "Send" are what tell other lone fields from a sign-in.
+    const nextStep = /^(continue|next|log ?in|sign ?in|weiter|einloggen|continuer|suivant|se connecter|continuar|siguiente|iniciar sesión|continua|avanti|accedi|продолжить|далее|войти|続ける|続行|次へ|ログイン|继续|下一步|登录|繼續|登入)$/;
+    // A label says less than an attribute, so the form must also lead to a next step and hold no other text field, even off screen.
+    const labelStep = input => {
+      const form = input.form;
+      if (!form || !named.test(describe(input)) || unrelated.test(`${describe(input)} ${words(input)} ${attributes(form).toLowerCase()}`)
+        || inputs.some(other => other !== input && other.form === form && text(other) && other.getClientRects().length) || all(form, 'textarea, select').length) return false;
+      const actions = all(form, 'button, input[type=submit], [role=button]').map(node => (node.textContent || node.value || '').toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')).filter(Boolean);
+      return actions.length ? actions.some(action => nextStep.test(action)) : /(^|[^a-z])(log[_-]?in|sign[_-]?in)([^a-z]|$)/i.test(location.pathname ?? '');
+    };
+    // The form's footer, not one inside it: a sign-in card may have its own. "Subscriber" stays, as newspapers sign those in.
+    const mailingList = input => /newsletter|mailing list|\bsubscribe\b/.test(describe(input)) || !!closest(input.form ?? input, 'footer, [role=contentinfo]');
+    const firstStep = input => text(input) && !isCode(input) && (input.type === 'email' || /user|login|e-?mail|account|identifier/.test(words(input)) || labelStep(input))
+      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search') && !mailingList(input)
       && !fields.some(other => other !== input && other.form === input.form && (other.type === 'password' || (text(other) && !isCode(other))));
     const selected = new Set(fields.filter(input => input.type === 'password' || (text(input) && hint(input, 'username')) || (['text', 'tel', 'number', ''].includes(input.type) && isCode(input)) || firstStep(input)));
     for (const password of fields.filter(input => input.type === 'password')) {
