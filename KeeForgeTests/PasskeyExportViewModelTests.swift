@@ -180,7 +180,7 @@ final class PasskeyExportViewModelTests: XCTestCase {
 
     /// The entries the import's save path builds from these passkeys.
     private func makeEntries(from passkeys: [ExchangedPasskey], sessionKey: SymmetricKey) throws -> [KPEntry] {
-        let batch = ExchangedPasskeyBatch(sourceName: "Other App", passkeys: passkeys, otherCredentialCount: 0)
+        let batch = ExchangedCredentialBatch(sourceName: "Other App", passkeys: passkeys, items: [], otherCredentialCount: 0)
         let drafts = PasskeyImport.preview(of: batch, existing: []).items.map(\.draft)
         XCTAssertEqual(drafts.count, passkeys.count)
         let root = KPGroup(name: "Root")

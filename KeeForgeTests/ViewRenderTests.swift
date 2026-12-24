@@ -514,8 +514,8 @@ final class ViewRenderTests: XCTestCase {
                              userHandle: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), privateKey: privateKey,
                              carriesExtensionState: carriesExtensionState)
         }
-        let storedBatch = ExchangedPasskeyBatch(sourceName: "", passkeys: [passkey("Example", "example.com", "ada@example.com")],
-                                                otherCredentialCount: 0)
+        let storedBatch = ExchangedCredentialBatch(sourceName: "", passkeys: [passkey("Example", "example.com", "ada@example.com")],
+                                                  items: [], otherCredentialCount: 0)
         let root = KPGroup(name: "Personal", groups: [KPGroup(name: "Work")])
         let stored = try DatabaseDraft(rootGroup: root, meta: KPMeta(), sessionKey: key)
             .creatingEntries(PasskeyImport.preview(of: storedBatch, existing: []).items.map(\.draft), inGroup: root.id)
@@ -523,17 +523,25 @@ final class ViewRenderTests: XCTestCase {
         let session = try await TestDatabaseSupport.makeUnlockedSession(root: stored, key: key, bundle: Bundle(for: Self.self))
         defer { session.lockRequest(force: true) }
 
-        let batch = ExchangedPasskeyBatch(sourceName: "Example Passwords", passkeys: [
+        let batch = ExchangedCredentialBatch(sourceName: "Example Passwords", passkeys: [
             passkey("Example Shop", "shop.example.net", "ada"),
             passkey("Example Mail", "mail.example.org", "ada@example.org"),
             passkey("Legacy", "legacy.example.org", "ada", privateKey: P384.Signing.PrivateKey().derRepresentation),
             passkey("Example Notes", "notes.example.com", "ada", carriesExtensionState: true),
+        ], items: [
+            ExchangedItem(title: "Example Bank", urls: ["https://bank.example.com"],
+                          logins: [.init(userName: "ada", password: "correct horse battery staple")],
+                          codes: [.init(secret: Data("12345678901234567890".utf8), period: 30, digits: 6, algorithm: .sha1)]),
+            ExchangedItem(title: "Travel Card", cards: [.init(number: "4111111111111111", holderName: "Ada Example",
+                                                                expiry: "2030-04", verificationNumber: "123")]),
+            ExchangedItem(title: "Example", urls: ["https://example.com"], logins: [.init(userName: "ada@example.com", password: "pw")]),
+            ExchangedItem(title: "Two Logins", logins: [.init(userName: "a", password: "1"), .init(userName: "b", password: "2")]),
         ], otherCredentialCount: 4)
         // The view's own read could not resume while the render blocks the main actor.
-        let importModel = PasskeyImportView.makeModel(session: session, loader: { batch })
+        let importModel = CredentialImportView.makeModel(session: session, loader: { batch })
         await importModel.load()
         try renderScreens([
-            ("Import preview", AnyView(PasskeyImportView(session: session, model: importModel, onFinished: {}))),
+            ("Import preview", AnyView(CredentialImportView(session: session, model: importModel, onFinished: {}))),
             ("Export row", AnyView(NavigationStack { Form { Section { PasskeyExportRow(session: session) } } })),
         ], named: "passkey-exchange")
     }

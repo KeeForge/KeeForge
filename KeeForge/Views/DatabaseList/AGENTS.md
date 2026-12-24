@@ -1,10 +1,10 @@
 # DatabaseList Views
 
-**Scope:** the database list, creation, the per-database details hub, master-key and encryption changes, password import, passkey import and export, export to Files, and the save-conflict alerts. Folder-wide UI rules are in `../AGENTS.md`; read it first.
+**Scope:** the database list, creation, the per-database details hub, master-key and encryption changes, password import, credential import, passkey export, export to Files, and the save-conflict alerts. Folder-wide UI rules are in `../AGENTS.md`; read it first.
 
 ## Ownership
 
-- `DatabaseListView`, `DatabaseDetailsView`, `DatabaseCreationView`, `MasterKeyChangeView` and `EncryptionSettingsView` are iOS only. The Mac uses native sheets and alerts over this folder's view models (`../../../KeeForgeMac/App/`); of this folder's views it uses only the `.databaseExporter` bridge, `PasskeyImportView` and the shared local-recovery content.
+- `DatabaseListView`, `DatabaseDetailsView`, `DatabaseCreationView`, `MasterKeyChangeView` and `EncryptionSettingsView` are iOS only. The Mac uses native sheets and alerts over this folder's view models (`../../../KeeForgeMac/App/`); of this folder's views it uses only the `.databaseExporter` bridge, `CredentialImportView` and the shared local-recovery content.
 - `DatabaseDetailsView` is one screen with two contexts. From the list it gets the app's `DatabaseListViewModel` and an `onSelectKeyFile` closure (the list owns that importer). From an unlocked database it gets `sessionViewModel`, creates its own list view model, and must install the `autoFillEnabledRefreshHandler` bridge itself.
 - With a session, nickname, read-only, and sync-policy edits route through the session so it refreshes its own copy of the reference.
 - On macOS, Change Master Key and Change Encryption Settings are reached only from a window's live session. The launcher's settings have no session and offer neither.
@@ -39,7 +39,7 @@
 ### Import and export
 
 - `PasswordImportView` discards its preview on disappearance and on lock, and blocks leaving while importing. The Mac's `MacPasswordImportSheet` rechecks the workspace import guard on confirmation and discards plaintext on import, shell cancellation, and lock; the CSV is read once in place and never copied.
-- `PasskeyImportView` (iOS and Mac) reads the export once, discards its preview on disappearance, lock and shell cancellation, and blocks leaving while importing; Import is refused read-only and, on Mac, while an inline editor is open. Passkey export confirms in an alert naming the database before `PasskeyExportViewModel` authenticates; no screen shows a private key.
+- `CredentialImportView` (iOS and Mac) reads the export once, discards its preview on disappearance, lock and shell cancellation, and blocks leaving while importing; Import is refused read-only and, on Mac, while an inline editor is open. Passkey export confirms in an alert naming the database before `PasskeyExportViewModel` authenticates; no screen shows a private key or a password. Every title, website and user name the import screen lists comes from the other app and is shown verbatim.
 
 ### Save conflict
 
