@@ -1368,6 +1368,34 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         }
     }
 
+    /// AutoFill saves and uploads right after the read, while the unlock still publishes its keys.
+    func testASaveDuringReadKeyPublicationKeepsItsLocalHeadButNotItsRevision() async throws {
+        let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        let reference = try makeStoredManualReference(fileID: "/Vaults/late-head.kdbx", autoFillEnabled: false)
+        let head = UUID()
+        var io = DatabaseListStore.KeyCommitPublicationIO()
+        io.didFinish = {
+            guard var saved = DatabaseListStore.databases.first(where: { $0.id == reference.id }) else { return }
+            saved.updateCloudSyncMetadata {
+                $0.localHeadOperationID = head
+                $0.remoteRev = "rev-C"
+            }
+            DatabaseListStore.testUpsert(saved)
+        }
+        let vm = DatabaseViewModel(databaseReference: reference, cloudSyncOperation: { observed, _ in
+            CloudSyncResolution(reference: observed, localURL: DatabaseListStore.cacheLocation(for: observed),
+                                data: bytes, status: .current)
+        }, localReadPublicationIO: io, quickUnlockKeyPersistOperation: { _, _, _ in true })
+        defer { vm.lock() }
+
+        await vm.unlock(password: fixturePassword)
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertEqual(DatabaseListStore.databases.first { $0.id == reference.id }?.expectedCloudRevision, "rev-C")
+        XCTAssertEqual(vm.databaseReference.cloudSyncMetadata?.localHeadOperationID, head)
+        XCTAssertEqual(vm.databaseReference.expectedCloudRevision, "rev-A")
+    }
+
     func testOldCloudOpenResolutionCannotOverwriteAConfirmedRekeyOrResurrectRemoval() async throws {
         let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
         for removeAfterRekey in [false, true] {

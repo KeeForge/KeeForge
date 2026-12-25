@@ -5987,7 +5987,11 @@ final class DatabaseViewModel {
            current.cloudSyncMetadata?.keyEpoch == reference.cloudSyncMetadata?.keyEpoch {
             databaseReference = current
             // A revision published since the read is not the open tree's; saving under it would skip the conflict.
-            databaseReference.source = opened.source
+            databaseReference.updateCloudSyncMetadata {
+                $0.remoteRev = opened.cloudSyncMetadata?.remoteRev
+                $0.remoteContentHash = opened.cloudSyncMetadata?.remoteContentHash
+                $0.remoteModifiedAt = opened.cloudSyncMetadata?.remoteModifiedAt
+            }
         }
         return true
     }
