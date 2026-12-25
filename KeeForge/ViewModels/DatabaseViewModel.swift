@@ -2088,24 +2088,18 @@ final class DatabaseViewModel {
             .map { PasswordImport.LoginIdentity(title: $0.title, username: $0.username, url: $0.url) }
     }
 
-    /// The same entries' Wi-Fi network names and possible SSH key files too,
-    /// for the credential exchange import, which also brings those.
+    /// The same entries' Wi-Fi network names and attachments too, for the
+    /// credential exchange import, which also brings networks and SSH keys.
     var credentialImportDuplicateCandidates: ItemImportDuplicateCandidates {
         _ = contentRevision
         let entries = entryIndex.values.filter { recycleBinEntryIDs.contains($0.id) == false }
-        let pool = currentBinaryPool
         return ItemImportDuplicateCandidates(
             logins: entries.map { PasswordImport.LoginIdentity(title: $0.title, username: $0.username, url: $0.url) },
             wifiNetworkNames: entries.compactMap { entry in
                 entry.customFields[ItemImport.wifiFieldKeys.ssid].flatMap { $0.isEmpty ? nil : $0 }
             },
-            // The size check comes first: decoding a pool item copies its bytes.
-            sshKeyFiles: entries.flatMap(\.attachments).compactMap { attachment in
-                guard let raw = pool?.rawFields, raw.indices.contains(attachment.ref),
-                      raw[attachment.ref].count <= OpenSSHKeyFile.maximumFileLength + 1
-                else { return nil }
-                return pool?[attachment.ref]?.data
-            }
+            attachmentRefs: entries.flatMap(\.attachments).map(\.ref),
+            attachmentPool: currentBinaryPool
         )
     }
 

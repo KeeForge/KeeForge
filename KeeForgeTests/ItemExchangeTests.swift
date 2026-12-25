@@ -242,7 +242,10 @@ final class ItemExchangeTests: XCTestCase {
 
         let duplicates = preview.likelyDuplicates(existing: .init(
             wifiNetworkNames: ["Home"],
-            sshKeyFiles: [Data(keys.ed25519OpenSSHFile.utf8), Data("not a key".utf8)]
+            attachmentRefs: [0, 1, 1, 9],
+            attachmentPool: BinaryPool(rawFields: [
+                Data([0x01]) + Data("not a key".utf8), Data([0x01]) + Data(keys.ed25519OpenSSHFile.utf8),
+            ])
         ))
 
         XCTAssertEqual(duplicates, [0, 3, 4, 6], "network names match exactly; a login is never matched against a network")

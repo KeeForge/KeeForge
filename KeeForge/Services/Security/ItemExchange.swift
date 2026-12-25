@@ -124,7 +124,7 @@ struct ItemImportPreview: Sendable {
     /// item by website and user name.
     func likelyDuplicates(existing: ItemImportDuplicateCandidates) -> Set<Int> {
         var networks = Set(existing.wifiNetworkNames)
-        var keys = Set(existing.sshKeyFiles.compactMap(OpenSSHKeyFile.publicKeyBlob(of:)))
+        var keys = existing.sshPublicKeyBlobs
         var logins: [(index: Int, identity: PasswordImport.LoginIdentity)] = []
         var duplicates: Set<Int> = []
         for (index, item) in items.enumerated() {
@@ -148,9 +148,22 @@ struct ItemImportPreview: Sendable {
 struct ItemImportDuplicateCandidates: Sendable {
     var logins: [PasswordImport.LoginIdentity] = []
     var wifiNetworkNames: [String] = []
-    /// Attachments that may be OpenSSH key files. Only their public keys are
-    /// read, off the main actor.
-    var sshKeyFiles: [Data] = []
+    var attachmentRefs: [Int] = []
+    var attachmentPool: BinaryPool?
+
+    /// Public keys of the attachments that are OpenSSH key files. Reads their
+    /// bytes, private keys included: call it off the main actor.
+    var sshPublicKeyBlobs: Set<Data> {
+        guard let attachmentPool else { return [] }
+        return Set(Set(attachmentRefs).compactMap { ref in
+            // The size check comes first: decoding a pool item copies its bytes.
+            guard attachmentPool.rawFields.indices.contains(ref),
+                  attachmentPool.rawFields[ref].count <= OpenSSHKeyFile.maximumFileLength + 1,
+                  let file = attachmentPool[ref]?.data
+            else { return nil }
+            return OpenSSHKeyFile.publicKeyBlob(of: file)
+        })
+    }
 }
 
 enum ItemImport {

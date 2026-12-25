@@ -242,11 +242,13 @@ lock, or a change of database. File ▸
 Export to Another App… is enabled only for an unlocked window with something to
 export and no sheet or inline editor. On macOS 26.4 it exports every entry
 outside the recycle bin, never history or attachments: user name, password,
-websites, verification code, notes, card, Wi-Fi network and custom fields,
-concealed where KeeForge protects them, and its passkey; before 26.4 only
+websites, verification code, notes, card, Wi-Fi network, custom fields
+(concealed where KeeForge protects them) and its passkey; before 26.4 only
 passkeys. SSH keys are attachments and never leave. A protected
-URL leaves as a concealed field, never as a website; a protected user name or
-notes leave as plain values. Entries
+URL leaves as a concealed field, never as a website. Card numbers, CVVs, PINs and
+passphrases always leave concealed; a protected user name, notes, card holder,
+card type or date, or network name or security type leaves as a plain value,
+because the format fixes the type of those fields. Entries
 with a field reference are skipped and counted rather than resolved, so nothing
 from another entry or the recycle bin leaves with them. It confirms in a window
 alert that names what leaves, then asks for Touch ID or the Mac password on
