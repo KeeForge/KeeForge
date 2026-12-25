@@ -41,6 +41,8 @@
 
 ### Durable cloud journal
 
+- Removal checks the app’s live attempts and any held attempt lease after reading the journal under the commit lock. Detachment uses marker CAS so a concurrent acknowledgement cannot be overwritten.
+
 - App saves publish an immutable encrypted payload and durable intent before replacing the shared cache. A successful local save means cached and queued, not remote delivery. Local/AutoFill replacement truth and revocation remain owned by the local saver.
 - `CloudJournalDecision` is the extension-safe pure admission/transition policy; adapters supply storage and provider observations and execute the effects it declares. Dispatch requires a durable attempt UUID; only an actual response confirms delivery. Generic errors, remote equality, changed revisions and missing files never settle an uncertain attempt or authorize retransmission.
 - Marker generations are CAS protected. Confirmed delivery verifies the exact cache/head/epoch, reconfirms cache and registry durability, transfers predecessor ancestry and durably removes the marker before deleting its payload. Failure retains recovery evidence; confirmed reconciliation never uploads again. A conflicted confirmed delivery stays owned by confirmation recovery: discard cannot retire it, only verified local reconciliation can.
