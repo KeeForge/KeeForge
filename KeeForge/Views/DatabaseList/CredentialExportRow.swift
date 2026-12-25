@@ -2,19 +2,20 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Database Details' Export Passkeys…: a confirmation, then the system's
-/// credential exchange, where the user picks the app that receives them.
-struct PasskeyExportRow: View {
-    @State private var model: PasskeyExportViewModel
+/// Database Details' Export to Another App…: a confirmation, then the
+/// system's credential exchange, where the user picks the app that receives
+/// the entries.
+struct CredentialExportRow: View {
+    @State private var model: CredentialExportViewModel
     @State private var isConfirming = false
 
     private enum ExportAlert {
         case confirmation
-        case result(PasskeyExportViewModel.Result)
+        case result(CredentialExportViewModel.Result)
     }
 
     init(session: DatabaseViewModel) {
-        _model = State(initialValue: PasskeyExportViewModel(session: session))
+        _model = State(initialValue: CredentialExportViewModel(session: session))
     }
 
     var body: some View {
@@ -22,7 +23,7 @@ struct PasskeyExportRow: View {
             isConfirming = true
         } label: {
             HStack {
-                Label("Export Passkeys…", systemImage: "person.badge.key")
+                Label("Export to Another App…", systemImage: "square.and.arrow.up.on.square")
                 if model.isExporting {
                     Spacer()
                     ProgressView()
@@ -30,7 +31,7 @@ struct PasskeyExportRow: View {
             }
         }
         .disabled(model.canExport == false)
-        .accessibilityIdentifier("database-details.export-passkeys")
+        .accessibilityIdentifier("database-details.export-to-another-app")
         // One alert for both steps: sibling alerts on one view collide.
         .alert(alertTitle, isPresented: isAlertPresented, presenting: currentAlert) { alert in
             switch alert {
@@ -43,7 +44,7 @@ struct PasskeyExportRow: View {
                         await model.export(from: Self.presentationAnchor())
                     }
                 }
-                .accessibilityIdentifier("passkey-export.confirm")
+                .accessibilityIdentifier("credential-export.confirm")
                 Button("Cancel", role: .cancel) {}
             case .result:
                 Button("OK") {}

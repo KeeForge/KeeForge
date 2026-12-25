@@ -97,23 +97,23 @@ final class TourPasskeyExportUITests: TourUITestCase {
 
     func testExportConfirmation() {
         unlockSuccessfully()
-        step("passkeys", "Export Passkeys asks for confirmation") {
+        step("passkeys", "Export to Another App asks for confirmation") {
             openDatabaseDetailsFromVault()
-            let export = any("database-details.export-passkeys")
+            let export = any("database-details.export-to-another-app")
             guard #available(iOS 26, *) else {
                 try need(any("database-details.import-passwords"), "Import Passwords")
                 app.swipeUp()
                 try check(!export.exists, "offered where the system cannot exchange credentials")
                 return "not offered before iOS 26, which has no credential exchange"
             }
-            try scrolledIntoView(export, "Export Passkeys in Database Details")
+            try scrolledIntoView(export, "Export to Another App in Database Details")
             tapElement(export)
-            let confirm = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Export' AND identifier != 'database-details.export-passkeys'"))
+            let confirm = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Export' AND identifier != 'database-details.export-to-another-app'"))
             try check(poll { confirm.allElementsBoundByIndex.contains(where: \.isHittable) }, "no confirmation: \(alertTexts())")
-            attachScreen("passkey export confirmation")
+            attachScreen("export to another app confirmation")
             let cancel = app.buttons["Cancel"].firstMatch
             if cancel.exists { cancel.tap() }
-            return "one passkey offered; the system picker beyond it needs a person"
+            return "the export was offered; the system picker beyond it needs a person"
         }
     }
 }

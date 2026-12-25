@@ -1,6 +1,6 @@
 # DatabaseList Views
 
-**Scope:** the database list, creation, the per-database details hub, master-key and encryption changes, password import, credential import, passkey export, export to Files, and the save-conflict alerts. Folder-wide UI rules are in `../AGENTS.md`; read it first.
+**Scope:** the database list, creation, the per-database details hub, master-key and encryption changes, password import, credential import and export, export to Files, and the save-conflict alerts. Folder-wide UI rules are in `../AGENTS.md`; read it first.
 
 ## Ownership
 
@@ -39,7 +39,7 @@
 ### Import and export
 
 - `PasswordImportView` discards its preview on disappearance and on lock, and blocks leaving while importing. The Mac's `MacPasswordImportSheet` rechecks the workspace import guard on confirmation and discards plaintext on import, shell cancellation, and lock; the CSV is read once in place and never copied.
-- `CredentialImportView` (iOS and Mac) reads the export once, discards its preview on disappearance, lock and shell cancellation, and blocks leaving while importing; Import is refused read-only and, on Mac, while an inline editor is open. Passkey export confirms in an alert naming the database before `PasskeyExportViewModel` authenticates; no screen shows a private key or a password. Every title, website and user name the import screen lists comes from the other app and is shown verbatim.
+- `CredentialImportView` (iOS and Mac) reads the export once, discards its preview on disappearance, lock and shell cancellation, and blocks leaving while importing; Import is refused read-only and, on Mac, while an inline editor is open. Export to Another App confirms in an alert naming the database and what leaves it before `CredentialExportViewModel` authenticates; no screen shows a private key or a password. Every title, website and user name the import screen lists comes from the other app and is shown verbatim.
 
 ### Save conflict
 

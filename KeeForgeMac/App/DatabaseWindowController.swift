@@ -43,7 +43,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
     private let requestClose: @MainActor (NSWindow) -> Void
     private var closeObserver: NSObjectProtocol?
     private var databaseExportTask: Task<Void, Never>?
-    private var passkeyExportTask: Task<Void, Never>?
+    private var credentialExportTask: Task<Void, Never>?
 
     /// Menu validation and dispatch act only while this is the command target; set by the coordinator.
     var isCommandTarget: @MainActor () -> Bool = { true }
@@ -338,19 +338,19 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
             self?.databaseExportTask = nil
         }
     }
-    /// File ▸ Export Passkeys…: a confirmation on the window, then the system's credential exchange.
-    @objc func exportPasskeys(_ sender: Any?) {
-        guard workspaceCommands.canExportPasskeys, passkeyExportTask == nil, let window, window.attachedSheet == nil else { return }
-        let model = PasskeyExportViewModel(session: session)
-        passkeyExportTask = Task { [weak self] in
-            defer { self?.passkeyExportTask = nil }
+    /// File ▸ Export to Another App…: a confirmation on the window, then the system's credential exchange.
+    @objc func exportToAnotherApp(_ sender: Any?) {
+        guard workspaceCommands.canExportToAnotherApp, credentialExportTask == nil, let window, window.attachedSheet == nil else { return }
+        let model = CredentialExportViewModel(session: session)
+        credentialExportTask = Task { [weak self] in
+            defer { self?.credentialExportTask = nil }
             let alert = NSAlert()
             alert.messageText = model.confirmationTitle
             alert.informativeText = model.confirmationMessage
             alert.addButton(withTitle: model.confirmationButtonTitle)
             alert.addButton(withTitle: String(localized: "Cancel"))
             guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
-                  self?.workspaceCommands.canExportPasskeys == true else { return }
+                  self?.workspaceCommands.canExportToAnotherApp == true else { return }
             await model.export(from: window)
             guard let result = model.result, window.isVisible else { return }
             let resultAlert = NSAlert()
@@ -406,7 +406,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         case #selector(discardPendingUpload): return workspaceCommands.canDiscardPendingUpload
         case #selector(importPasswords): return workspaceCommands.canImportPasswords
         case #selector(exportDatabase): return workspaceCommands.canExportDatabase
-        case #selector(exportPasskeys): return passkeyExportTask == nil && workspaceCommands.canExportPasskeys
+        case #selector(exportToAnotherApp): return credentialExportTask == nil && workspaceCommands.canExportToAnotherApp
         case #selector(showDatabaseSettings): return workspaceCommands.canShowDatabaseSettings
         case #selector(changeMasterKey): return workspaceCommands.canChangeMasterKey
         default: return false

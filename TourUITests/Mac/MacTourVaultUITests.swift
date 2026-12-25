@@ -147,8 +147,8 @@ final class MacTourListsUITests: MacTourUITestCase {
             try check(poll { meters() > group }, "\(meters()) meters in All Entries")
             return "\(group) in Logins, \(meters()) in All Entries"
         }
-        step("passkeys", "Export Passkeys asks for confirmation") {
-            chooseMenuItem("Export Passkeys…", inMenu: "File")
+        step("passkeys", "Export to Another App asks for confirmation") {
+            chooseMenuItem("Export to Another App…", inMenu: "File")
             let sheet = try need(databaseWindow.sheets.firstMatch, "the confirmation")
             let shown = texts(in: sheet)
             let buttons = sheet.buttons.allElementsBoundByIndex.map(\.title)

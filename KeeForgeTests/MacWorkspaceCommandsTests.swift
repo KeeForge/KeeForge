@@ -298,11 +298,12 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         XCTAssertFalse(commands.canRunPasswordImport)
     }
 
-    func testExportPasskeysNeedsPasskeysAndAQuietUnlockedWindow() async throws {
-        guard PasskeyExportViewModel.isAvailable else { throw XCTSkip("Credential exchange needs macOS 26") }
+    func testExportToAnotherAppNeedsSomethingToExportAndAQuietUnlockedWindow() async throws {
+        guard CredentialExportViewModel.isAvailable else { throw XCTSkip("Credential exchange needs macOS 26") }
         let (session, presentation, tree) = try await makeSession()
         let commands = MacWorkspaceCommands(session: session, presentation: presentation)
-        XCTAssertFalse(commands.canExportPasskeys, "No passkeys to export")
+        XCTAssertEqual(commands.canExportToAnotherApp, CredentialExportViewModel.availableScope == .everything,
+                       "Logins only before macOS 26.4, which exports passkeys alone")
 
         let passkey = ExchangedPasskey(
             itemTitle: "Example", relyingPartyID: "example.com", userName: "alice", userDisplayName: "Alice",
@@ -313,17 +314,17 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         let drafts = PasskeyImport.preview(of: batch, existing: []).items.map(\.draft)
         session.draft = try XCTUnwrap(session.draft).creatingEntries(drafts, inGroup: tree.work.id)
         XCTAssertEqual(session.passkeyEntries.count, 1)
-        XCTAssertTrue(commands.canExportPasskeys)
+        XCTAssertTrue(commands.canExportToAnotherApp)
 
         presentation.beginNewEntry(in: session)
-        XCTAssertFalse(commands.canExportPasskeys, "Not with the editor open")
+        XCTAssertFalse(commands.canExportToAnotherApp, "Not with the editor open")
         presentation.closeEntryEditor()
         presentation.isShowingDatabaseDetails = true
-        XCTAssertFalse(commands.canExportPasskeys, "Not under a sheet")
+        XCTAssertFalse(commands.canExportToAnotherApp, "Not under a sheet")
         presentation.isShowingDatabaseDetails = false
-        XCTAssertTrue(commands.canExportPasskeys)
+        XCTAssertTrue(commands.canExportToAnotherApp)
         session.lockRequest(force: true)
-        XCTAssertFalse(commands.canExportPasskeys)
+        XCTAssertFalse(commands.canExportToAnotherApp)
     }
 
     func testImportIsRefusedDuringAnInFlightSave() async throws {
@@ -422,7 +423,7 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         XCTAssertFalse(commands.canDiscardPendingUpload, file: file, line: line)
         XCTAssertFalse(commands.canShowDatabaseSettings, file: file, line: line)
         XCTAssertFalse(commands.canChangeMasterKey, file: file, line: line)
-        XCTAssertFalse(commands.canExportPasskeys, file: file, line: line)
+        XCTAssertFalse(commands.canExportToAnotherApp, file: file, line: line)
     }
 
     private func makeSession(readOnly: Bool = false,
