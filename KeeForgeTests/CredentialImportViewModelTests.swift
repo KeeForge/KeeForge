@@ -88,7 +88,7 @@ final class CredentialImportViewModelTests: XCTestCase {
         let model = CredentialImportViewModel(
             destinationGroupID: groupID,
             existingPasskeys: { [] },
-            duplicateCandidates: { [] },
+            duplicateCandidates: { ItemImportDuplicateCandidates() },
             importOperation: { _, _ in
                 XCTFail("Nothing may be imported")
                 return .saved
@@ -292,6 +292,44 @@ final class CredentialImportViewModelTests: XCTestCase {
         XCTAssertNotNil(entries.first { $0.title == "Example" }?.passkeyCredential)
     }
 
+    func testNetworksAndKeysTheDatabaseHoldsAreDuplicatesAndNewOnesAreImported() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let keys = SSHKeyImportTestKeys.self
+        let storedKey = KPEntry(title: "Laptop", attachments: [KPAttachment(name: "id_ed25519", ref: 0)])
+        let storedNetwork = KPEntry(title: "Home Wi-Fi", customFields: ["SSID": "Home"], customFieldOrder: ["SSID"])
+        let database = KPGroup(name: "Database", entries: [storedKey, storedNetwork])
+        let root = KPGroup(name: "Root", groups: [database])
+        let pool = BinaryPool(rawFields: [Data([0x01]) + Data(keys.ed25519OpenSSHFile.utf8)])
+        let session = try await TestDatabaseSupport.makeUnlockedSession(root: root, key: key, binaryPool: pool,
+                                                                        bundle: Bundle(for: Self.self))
+        defer { session.lockRequest(force: true) }
+        let exported = batch([], items: [
+            ExchangedItem(title: "Home", wifiNetworks: [.init(ssid: "Home", passphrase: "new")]),
+            ExchangedItem(title: "Office", wifiNetworks: [.init(ssid: "Office", securityType: "wpa3-personal", passphrase: "office")]),
+            ExchangedItem(title: "Laptop", sshKeys: [.init(privateKey: keys.ed25519.pkcs8)]),
+            ExchangedItem(title: "Server", sshKeys: [.init(privateKey: keys.p256.pkcs8, comment: "deploy")]),
+        ])
+        let model = CredentialImportView.makeModel(session: session, loader: { exported })
+        await model.load()
+        XCTAssertEqual(model.preview?.likelyDuplicateItems, [0, 2])
+
+        await model.performImport()
+
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.summary, .init(importedCount: 2, skippedCount: 2, outcome: .saved))
+        let entries = try XCTUnwrap(session.currentRootGroup?.groups.first?.entries)
+        XCTAssertEqual(entries.map(\.title).sorted(), ["Home Wi-Fi", "Laptop", "Office", "Server"])
+        let office = try XCTUnwrap(entries.first { $0.title == "Office" })
+        XCTAssertEqual(try office.password.decrypt(using: key), "office")
+        XCTAssertEqual(office.customFields["SSID"], "Office")
+        let server = try XCTUnwrap(entries.first { $0.title == "Server" })
+        let attachment = try XCTUnwrap(server.attachments.first)
+        XCTAssertEqual(attachment.name, "id_ecdsa")
+        let file = try XCTUnwrap(session.attachmentBytes(for: attachment))
+        XCTAssertEqual(OpenSSHKeyFile.publicKeyBlob(of: file), keys.p256.publicKeyData)
+        XCTAssertEqual(session.credentialImportDuplicateCandidates.wifiNetworkNames.sorted(), ["Home", "Office"])
+    }
+
     // MARK: - Helpers
 
     private func makeViewModel(
@@ -304,7 +342,7 @@ final class CredentialImportViewModelTests: XCTestCase {
         CredentialImportViewModel(
             destinationGroupID: groupID,
             existingPasskeys: { existing },
-            duplicateCandidates: { existingLogins },
+            duplicateCandidates: { ItemImportDuplicateCandidates(logins: existingLogins) },
             importOperation: { drafts, groupID in
                 recorder.calls.append((drafts, groupID))
                 if let error = recorder.error {

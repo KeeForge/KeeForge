@@ -2088,6 +2088,21 @@ final class DatabaseViewModel {
             .map { PasswordImport.LoginIdentity(title: $0.title, username: $0.username, url: $0.url) }
     }
 
+    /// The same entries' Wi-Fi network names and attachments too, for the
+    /// credential exchange import, which also brings networks and SSH keys.
+    var credentialImportDuplicateCandidates: ItemImportDuplicateCandidates {
+        _ = contentRevision
+        let entries = entryIndex.values.filter { recycleBinEntryIDs.contains($0.id) == false }
+        return ItemImportDuplicateCandidates(
+            logins: entries.map { PasswordImport.LoginIdentity(title: $0.title, username: $0.username, url: $0.url) },
+            wifiNetworkNames: entries.compactMap { entry in
+                entry.customFields[ItemImport.wifiFieldKeys.ssid].flatMap { $0.isEmpty ? nil : $0 }
+            },
+            attachmentRefs: entries.flatMap(\.attachments).map(\.ref),
+            attachmentPool: currentBinaryPool
+        )
+    }
+
     nonisolated static func stageImportedEntries(
         _ base: DatabaseDraft,
         _ drafts: [EntryDraftPayload],

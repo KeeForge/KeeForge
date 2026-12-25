@@ -1179,6 +1179,34 @@ final class DatabaseDraftTests: XCTestCase {
         XCTAssertEqual(base.pendingEdits.count, 1, "the draft it was called on is left alone")
     }
 
+    func test_creatingEntries_storesNewAttachmentsLikeOneCreateEntryPerDraft() throws {
+        let tree = try makeSyntheticTree(includeRecycleBin: false)
+        let existing = Data([0x01]) + Data("already stored".utf8)
+        let base = DatabaseDraft(rootGroup: tree.rootGroup, meta: tree.meta, sessionKey: sessionKey, binaryPoolFields: [existing])
+        let drafts = [
+            EntryDraftPayload(title: "Key", attachments: [.new(name: "id_ed25519", data: Data("key file".utf8))]),
+            EntryDraftPayload(title: "Copy", attachments: [.new(name: "copy", data: Data("already stored".utf8)),
+                                                           .new(name: "again", data: Data("key file".utf8))]),
+            EntryDraftPayload(title: "None"),
+        ]
+
+        let bulk = try base.creatingEntries(drafts, inGroup: tree.parentGroupID)
+        let sequential = try drafts.reduce(base) { try $0.apply(.createEntry(parentGroupID: tree.parentGroupID, draft: $1)) }
+
+        XCTAssertEqual(bulk.binaryPoolFields, sequential.binaryPoolFields)
+        XCTAssertEqual(bulk.binaryPoolFields, [existing, Data([0x01]) + Data("key file".utf8)])
+        let entries = try XCTUnwrap(findGroup(withID: tree.parentGroupID, in: bulk.rootGroup)).entries
+        let sequentialEntries = try XCTUnwrap(findGroup(withID: tree.parentGroupID, in: sequential.rootGroup)).entries
+        XCTAssertEqual(entries.map(\.attachments), sequentialEntries.map(\.attachments))
+        XCTAssertEqual(entries.first { $0.title == "Copy" }?.attachments.map(\.ref), [0, 1], "identical bytes reuse the pool item")
+        XCTAssertEqual(base.binaryPoolFields, [existing], "the draft it was called on is left alone")
+
+        let withoutPool = DatabaseDraft(rootGroup: tree.rootGroup, meta: tree.meta, sessionKey: sessionKey)
+        XCTAssertThrowsError(try withoutPool.creatingEntries(drafts, inGroup: tree.parentGroupID)) {
+            XCTAssertEqual($0 as? DatabaseDraft.DraftError, .attachmentPoolUnavailable)
+        }
+    }
+
     func test_creatingEntries_missingGroupThrowsAndLeavesTheDraftUnchanged() throws {
         let tree = try makeSyntheticTree(includeRecycleBin: false)
         let draft = DatabaseDraft(rootGroup: tree.rootGroup, meta: tree.meta, sessionKey: sessionKey)

@@ -9,7 +9,7 @@ struct CredentialImportPreview: Sendable {
     /// Indices of `items.items` that look like an entry the database already
     /// holds, or like an earlier item of the export.
     let likelyDuplicateItems: Set<Int>
-    /// Credentials of kinds KeeForge does not import, such as Wi-Fi networks.
+    /// Credentials of kinds KeeForge does not import, such as addresses.
     let otherCredentialCount: Int
 
     var sourceName: String { passkeys.sourceName }
@@ -51,7 +51,7 @@ final class CredentialImportViewModel {
     var destinationGroupID: UUID
 
     private let existingPasskeys: @MainActor () -> Set<PasskeyImport.Identity>
-    private let duplicateCandidates: @MainActor () -> [PasswordImport.LoginIdentity]
+    private let duplicateCandidates: @MainActor () -> ItemImportDuplicateCandidates
     private let importOperation: ImportOperation
     private let loader: Loader
     private var loadID = 0
@@ -60,7 +60,7 @@ final class CredentialImportViewModel {
     init(
         destinationGroupID: UUID,
         existingPasskeys: @escaping @MainActor () -> Set<PasskeyImport.Identity>,
-        duplicateCandidates: @escaping @MainActor () -> [PasswordImport.LoginIdentity],
+        duplicateCandidates: @escaping @MainActor () -> ItemImportDuplicateCandidates,
         importOperation: @escaping ImportOperation,
         loader: @escaping Loader
     ) {
@@ -199,7 +199,7 @@ extension ItemImportPreview.SkipReason {
     var title: String {
         switch self {
         case .severalOfAKind:
-            String(localized: "Holds more than one password, verification code or card")
+            String(localized: "Holds more than one password, verification code, card, Wi-Fi network or SSH key")
         case .unsupportedVerificationCode:
             String(localized: "Verification code KeeForge can’t generate")
         case .invalidText:
@@ -208,6 +208,8 @@ extension ItemImportPreview.SkipReason {
             String(localized: "No login data")
         case .fieldReference:
             String(localized: "Contains a field reference ({REF:…})")
+        case .unsupportedSSHKey:
+            String(localized: "Unsupported or invalid SSH key")
         }
     }
 }
