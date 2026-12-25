@@ -45,6 +45,9 @@ public enum FTPClientError: Error, Equatable, Sendable {
     case malformedReply(String)
     case connectionClosed
     case timedOut
+    /// The server sent more than the client buffers for one file, listing, or
+    /// reply.
+    case responseTooLarge
     /// A command argument contained CR, LF, or NUL.
     case illegalArgument
     /// The live connector cannot address this port (port 0).
@@ -61,6 +64,13 @@ public struct FTPClient: Sendable {
     public let connector: Connector
     /// Bounds every connect, send, and receive.
     public let timeout: Duration
+    let maxFileBytes: Int
+    let maxListingBytes: Int
+
+    /// The most one file or listing may hold, as for WebDAV: every transfer is
+    /// buffered in memory, and only the server decides when it ends.
+    public static let maxFileBytes = Int(WebDAVClient.maxBodyResponseBytes)
+    public static let maxListingBytes = Int(WebDAVClient.maxPropfindResponseBytes)
 
     /// A client over live TCP connections (Network.framework).
     public init(timeout: Duration = .seconds(30)) {
@@ -68,8 +78,16 @@ public struct FTPClient: Sendable {
     }
 
     public init(connector: @escaping Connector, timeout: Duration = .seconds(30)) {
+        self.init(connector: connector, timeout: timeout,
+                  maxFileBytes: Self.maxFileBytes, maxListingBytes: Self.maxListingBytes)
+    }
+
+    /// Tests lower the caps to exercise them without huge transfers.
+    init(connector: @escaping Connector, timeout: Duration, maxFileBytes: Int, maxListingBytes: Int) {
         self.connector = connector
         self.timeout = timeout
+        self.maxFileBytes = maxFileBytes
+        self.maxListingBytes = maxListingBytes
     }
 
     /// Connects, logs in, switches to binary, runs `body`, and sends QUIT. On
@@ -247,10 +265,7 @@ public final class FTPSession {
             throw FTPClientError.unexpectedReply(start)
         }
 
-        var bytes = Data()
-        while let chunk = try await timed({ try await dataConnection.receive() }) {
-            bytes.append(chunk)
-        }
+        let bytes = try await receiveAll(from: dataConnection, limit: client.maxFileBytes)
         dataConnection.close()
 
         let done = try await readReply()
@@ -331,10 +346,7 @@ public final class FTPSession {
             throw FTPClientError.unexpectedReply(start)
         }
 
-        var bytes = Data()
-        while let chunk = try await timed({ try await dataConnection.receive() }) {
-            bytes.append(chunk)
-        }
+        let bytes = try await receiveAll(from: dataConnection, limit: client.maxListingBytes)
         dataConnection.close()
 
         let done = try await readReply()
@@ -344,6 +356,20 @@ public final class FTPSession {
             .split(whereSeparator: \.isNewline)
             .map(String.init)
             .filter { !$0.isEmpty }
+    }
+
+    private func receiveAll(from dataConnection: any FTPByteStream, limit: Int) async throws -> Data {
+        var bytes = Data()
+        while let chunk = try await timed({ try await dataConnection.receive() }) {
+            guard bytes.count + chunk.count <= limit else {
+                dataConnection.close()
+                // The reply to the cut-off transfer would otherwise answer the next command.
+                do { _ = try await readReply() } catch { control.close() }
+                throw FTPClientError.responseTooLarge
+            }
+            bytes.append(chunk)
+        }
+        return bytes
     }
 
     private func openDataConnection() async throws -> any FTPByteStream {
@@ -404,8 +430,14 @@ public final class FTPSession {
         }
 
         var lines = [Self.text(afterCodeIn: first)]
+        var length = first.utf8.count
         while true {
             let line = try await readLine()
+            length += line.utf8.count
+            guard length <= Self.maximumReplyLength else {
+                control.close()
+                throw FTPClientError.responseTooLarge
+            }
             if line == codeText || line.hasPrefix(codeText + " ") {
                 lines.append(Self.text(afterCodeIn: line))
                 return FTPReply(code: code, lines: lines)
@@ -454,6 +486,7 @@ public final class FTPSession {
     }
 
     private static let maximumLineLength = 64 * 1024
+    private static let maximumReplyLength = 1024 * 1024
     private static let uploadChunkSize = 64 * 1024
 }
 

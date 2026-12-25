@@ -324,6 +324,79 @@ final class FTPSessionTests: XCTestCase {
         }
     }
 
+    // MARK: - Size limits
+
+    private func limitedSession<T: Sendable>(
+        maxFileBytes: Int = 1_000,
+        maxListingBytes: Int = 1_000,
+        _ body: (FTPSession) async throws -> T
+    ) async throws -> T {
+        let client = FTPClient(
+            connector: server.makeClient().connector, timeout: .seconds(5),
+            maxFileBytes: maxFileBytes, maxListingBytes: maxListingBytes
+        )
+        return try await client.withSession(
+            host: "nas.local", port: FakeFTPServer.controlPort, username: "alex", password: "secret", body
+        )
+    }
+
+    func testDefaultLimitsMatchWebDAV() {
+        let client = FTPClient()
+        XCTAssertEqual(client.maxFileBytes, 512 * 1024 * 1024)
+        XCTAssertEqual(client.maxListingBytes, 64 * 1024 * 1024)
+    }
+
+    func testAFileIsReadUpToTheLimitAndNoFurther() async throws {
+        server.setFile("fits.kdbx", data: Data(count: 1_000))
+        server.setFile("large.kdbx", data: Data(count: 1_001))
+
+        let fitting = try await limitedSession { try await $0.retrieve("fits.kdbx") }
+        XCTAssertEqual(fitting.count, 1_000)
+        await assertThrows(.responseTooLarge) {
+            try await limitedSession { try await $0.retrieve("large.kdbx") }
+        }
+    }
+
+    func testAnOversizedListingIsRefused() async {
+        for index in 0..<20 { server.setFile("database-\(index).kdbx", data: Data()) }
+        for machineListing in [true, false] {
+            server.supportsMachineListing = machineListing
+            await assertThrows(.responseTooLarge) {
+                try await limitedSession(maxListingBytes: 200) { try await $0.listCurrentDirectory() }
+            }
+        }
+    }
+
+    func testTheSessionStaysInStepAfterAnOversizedFile() async throws {
+        server.setFile("large.kdbx", data: Data(count: 1_001))
+        server.setFile("upload.tmp", data: Data([1]))
+
+        try await limitedSession { session in
+            await assertThrows(.responseTooLarge) { try await session.retrieve("large.kdbx") }
+            try await session.delete("upload.tmp")
+            let size = try await session.stat("large.kdbx")?.size
+            XCTAssertEqual(size, 1_001)
+        }
+        XCTAssertNil(server.file("upload.tmp"))
+    }
+
+    func testTheControlConnectionClosesWhenAnOversizedFileIsNeverAnswered() async throws {
+        let control = ScriptedStream(Array(
+            "220 Ready\r\n331 Password\r\n230 Logged in\r\n200 UTF8\r\n200 Binary\r\n229 (|||4000|)\r\n150 Opening\r\n".utf8
+        ))
+        let data = ScriptedStream(Array(repeating: 1, count: 1_001))
+        let client = FTPClient(
+            connector: { _, port in port == FakeFTPServer.controlPort ? control : data },
+            timeout: .seconds(5), maxFileBytes: 1_000, maxListingBytes: 1_000
+        )
+
+        try? await client.withSession(host: "h", port: FakeFTPServer.controlPort, username: "u", password: "p") { session in
+            await assertThrows(.responseTooLarge) { try await session.retrieve("large.kdbx") }
+            XCTAssertTrue(control.isClosed)
+            XCTAssertTrue(data.isClosed)
+        }
+    }
+
     func testRenameAndDelete() async throws {
         server.setFile("a.tmp", data: Data([1]))
         try await session { try await $0.rename("a.tmp", to: "a.kdbx") }
@@ -387,6 +460,16 @@ final class FTPSessionTests: XCTestCase {
         }
     }
 
+    func testAReplyWithoutEndIsRefused() async {
+        let line = "220-" + String(repeating: "x", count: 60_000) + "\r\n"
+        let stream = ScriptedStream(Array(String(repeating: line, count: 20).utf8), chunkSize: 32 * 1024)
+        let client = FTPClient(connector: { _, _ in stream }, timeout: .seconds(5))
+        await assertThrows(.responseTooLarge) {
+            try await client.withSession(host: "h", port: 21, username: "u", password: "p") { _ in () }
+        }
+        XCTAssertTrue(stream.isClosed)
+    }
+
     func testAConnectionClosedMidReplyIsConnectionClosed() async {
         let (client, _) = scripted("220-Welcome\r\n")
         await assertThrows(.connectionClosed) {
@@ -416,9 +499,12 @@ final class ScriptedStream: FTPByteStream, @unchecked Sendable {
     private var pending: [UInt8]
     private var sent = Data()
     private var closed = false
+    private let chunkSize: Int
 
-    init(_ serverBytes: [UInt8]) {
+    /// Small chunks by default, so replies split across reads are exercised too.
+    init(_ serverBytes: [UInt8], chunkSize: Int = 7) {
         pending = serverBytes
+        self.chunkSize = chunkSize
     }
 
     var sentLines: [String] {
@@ -437,11 +523,10 @@ final class ScriptedStream: FTPByteStream, @unchecked Sendable {
         lock.withLock { sent.append(data) }
     }
 
-    /// Small chunks, so replies split across reads are exercised too.
     func receive() async throws -> Data? {
         lock.withLock {
             guard !pending.isEmpty else { return nil }
-            let chunk = pending.prefix(7)
+            let chunk = pending.prefix(chunkSize)
             pending.removeFirst(chunk.count)
             return Data(chunk)
         }
