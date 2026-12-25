@@ -369,8 +369,10 @@ parse; the attempt joins it before success or failure is reported and before rea
 keys publish or pending saves merge. It keeps the lease, current-reference,
 coordination and owner checks and the exact re-read of the original, and only then
 leaves a cache that already holds those exact bytes unwritten. A cloud read's
-metadata CAS likewise overlaps the parse; a lock or reference change before the
-join cancels the attempt, so bytes read for one reference never open under another.
+metadata CAS likewise overlaps the parse; a lock, or a change of the file, key, key
+file, hardware key or local save before the join cancels the attempt, so bytes read
+for one file and key never open under another. A list refresh of anything else, such
+as the nickname, is kept, and the session's revision stays the one it read.
 
 An early session update from a known local rekey receipt does not advance the
 registry observation used to remove legacy metadata. Cleanup uses the captured

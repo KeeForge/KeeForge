@@ -5986,6 +5986,8 @@ final class DatabaseViewModel {
            databaseReference.hardwareKey == current.hardwareKey,
            current.cloudSyncMetadata?.keyEpoch == reference.cloudSyncMetadata?.keyEpoch {
             databaseReference = current
+            // A revision published since the read is not the open tree's; saving under it would skip the conflict.
+            databaseReference.source = opened.source
         }
         return true
     }
@@ -6275,15 +6277,23 @@ final class DatabaseViewModel {
         let cycle: Int
     }
 
-    /// Bytes read for one reference never open under another: a lock or a
-    /// reference change since the read cancels the attempt. A list refresh
-    /// that only echoed this write back is not a change.
+    /// Bytes read for one file and key never open under another: a lock, a
+    /// change of either or a local save since the read cancels the attempt. The list may
+    /// refresh anything else meanwhile, but the sync metadata stays the
+    /// read's, so a newer revision is never paired with these bytes.
     private func applyCloudReadReference(_ pending: PendingCloudReadReference?) async throws {
         guard let pending else { return }
         let reference = await pending.task.value
         guard pending.cycle == lockCycleID,
-              databaseReference == pending.observed || databaseReference == reference else { throw CancellationError() }
-        databaseReference = reference
+              Self.opensSameCloudFile(databaseReference, as: pending.observed) else { throw CancellationError() }
+        databaseReference.source = reference.source
+    }
+
+    nonisolated private static func opensSameCloudFile(_ current: DatabaseReference, as observed: DatabaseReference) -> Bool {
+        PendingLocalSaveStore.PreferenceObservation(observed).matches(current)
+            && observed.hardwareKey == current.hardwareKey
+            && observed.cloudSyncMetadata?.keyEpoch == current.cloudSyncMetadata?.keyEpoch
+            && observed.cloudSyncMetadata?.localHeadOperationID == current.cloudSyncMetadata?.localHeadOperationID
     }
 
     nonisolated private static func publishCloudReadMetadata(
@@ -6330,7 +6340,8 @@ final class DatabaseViewModel {
             } else {
                 try await syncCloudCopyForOpenShowingProgress()
             }
-            guard observedCycle == lockCycleID, databaseReference == observedReference else { throw CancellationError() }
+            guard observedCycle == lockCycleID,
+                  Self.opensSameCloudFile(databaseReference, as: observedReference) else { throw CancellationError() }
             guard activeUnlockAttempt == attempt else { throw CancellationError() }
             visibleCloudSyncProgressID = nil
             cloudSyncProgress = nil
