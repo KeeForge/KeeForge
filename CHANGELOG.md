@@ -31,6 +31,7 @@
 - OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
 - When a WebDAV server returns an invalid file version tag, KeeForge checks that the file on the server is unchanged before saving over it.
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
+- Opening a cloud or WebDAV database no longer fails with the error `cloud.unexpected` when the database list refreshes at the same moment (#449).
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - On iPhone and iPad, tapping anywhere in a file's row opens it when you choose a database from a cloud or server account. Before, only taps on the file's name or path worked.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.

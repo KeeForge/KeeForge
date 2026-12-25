@@ -1295,6 +1295,107 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertEqual(effects.value, initialEffects)
     }
 
+    /// A list refresh while the file is already being decrypted (#449).
+    func testAListRefreshDuringACloudUnlockKeepsTheUnlock() async throws {
+        let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        let reference = try makeStoredManualReference(fileID: "/Vaults/list-refresh.kdbx", autoFillEnabled: false)
+        let writing = XCTestExpectation(description: "The read's metadata write is held")
+        writing.assertForOverFulfill = false
+        let gate = CloudPublicationTestGate()
+        var io = DurableFileWriteIO()
+        let synchronize = io.synchronizeFile
+        io.synchronizeFile = { descriptor in
+            writing.fulfill()
+            guard gate.wait() else { throw POSIXError(.ETIMEDOUT) }
+            gate.release()
+            try synchronize(descriptor)
+        }
+        let vm = DatabaseViewModel(databaseReference: reference, cloudMetadataWriteIO: io, cloudSyncOperation: { observed, _ in
+            DatabaseListStore.setNickname("Renamed", for: observed.id)
+            var learned = observed
+            learned.updateCloudSyncMetadata { $0.remoteRev = "rev-B" }
+            return CloudSyncResolution(reference: learned, localURL: DatabaseListStore.cacheLocation(for: observed),
+                                       data: bytes, status: .current)
+        }, quickUnlockKeyPersistOperation: { _, _, _ in false })
+        defer { vm.lock() }
+
+        let opening = Task { await vm.unlock(password: fixturePassword) }
+        await fulfillment(of: [writing], timeout: 30)
+        vm.reconcileReference(reference)
+        XCTAssertEqual(vm.databaseReference.nickname, "Renamed")
+        gate.release()
+        await opening.value
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertEqual(vm.databaseReference.nickname, "Renamed")
+        XCTAssertEqual(vm.databaseReference.expectedCloudRevision, "rev-B")
+    }
+
+    /// The same refresh while the file is still being fetched. A revision
+    /// published meanwhile is not the one these bytes have, so it is not adopted.
+    func testAReferenceChangeDuringACloudReadEndsTheUnlockOnlyForAnotherKeyOrFile() async throws {
+        let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        let changes: [(name: String, opens: Bool, apply: @Sendable (inout DatabaseReference) -> Void)] = [
+            ("nickname", true, { $0.nickname = "Renamed" }),
+            ("uploaded revision", true, { $0.updateCloudSyncMetadata { $0.remoteRev = "rev-C" } }),
+            ("master key", false, { $0.lastMasterKeyChangeAt = Date(timeIntervalSince1970: 2_000) }),
+            ("key epoch", false, { $0.updateCloudSyncMetadata { $0.keyEpoch = UUID() } }),
+            ("local save", false, { $0.updateCloudSyncMetadata { $0.localHeadOperationID = UUID() } }),
+            ("key file", false, { $0.keyFileFilename = "other.key" }),
+        ]
+        for change in changes {
+            let reference = try makeStoredManualReference(fileID: "/Vaults/\(change.name).kdbx", autoFillEnabled: false)
+            let session = CloudUnlockSessionBox()
+            let vm = DatabaseViewModel(databaseReference: reference, cloudSyncOperation: { observed, _ in
+                var changed = observed
+                change.apply(&changed)
+                DatabaseListStore.testUpsert(changed)
+                await session.reconcile(changed)
+                return CloudSyncResolution(reference: observed, localURL: DatabaseListStore.cacheLocation(for: observed),
+                                           data: bytes, status: .current)
+            }, quickUnlockKeyPersistOperation: { _, _, _ in false })
+            session.viewModel = vm
+            await vm.unlock(password: fixturePassword)
+            if change.opens {
+                XCTAssertEqual(vm.state, .unlocked, change.name)
+                XCTAssertEqual(vm.databaseReference.expectedCloudRevision, "rev-A", change.name)
+                XCTAssertNotNil(vm.databaseReference.lastOpenedAt, change.name)
+            } else {
+                XCTAssertNil(vm.rootGroup, change.name)
+                XCTAssertNotEqual(vm.state, .unlocked, change.name)
+            }
+            vm.lock()
+        }
+    }
+
+    /// AutoFill saves and uploads right after the read, while the unlock still publishes its keys.
+    func testASaveDuringReadKeyPublicationKeepsItsLocalHeadButNotItsRevision() async throws {
+        let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        let reference = try makeStoredManualReference(fileID: "/Vaults/late-head.kdbx", autoFillEnabled: false)
+        let head = UUID()
+        var io = DatabaseListStore.KeyCommitPublicationIO()
+        io.didFinish = {
+            guard var saved = DatabaseListStore.databases.first(where: { $0.id == reference.id }) else { return }
+            saved.updateCloudSyncMetadata {
+                $0.localHeadOperationID = head
+                $0.remoteRev = "rev-C"
+            }
+            DatabaseListStore.testUpsert(saved)
+        }
+        let vm = DatabaseViewModel(databaseReference: reference, cloudSyncOperation: { observed, _ in
+            CloudSyncResolution(reference: observed, localURL: DatabaseListStore.cacheLocation(for: observed),
+                                data: bytes, status: .current)
+        }, localReadPublicationIO: io, quickUnlockKeyPersistOperation: { _, _, _ in true })
+        defer { vm.lock() }
+
+        await vm.unlock(password: fixturePassword)
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertEqual(DatabaseListStore.databases.first { $0.id == reference.id }?.expectedCloudRevision, "rev-C")
+        XCTAssertEqual(vm.databaseReference.cloudSyncMetadata?.localHeadOperationID, head)
+        XCTAssertEqual(vm.databaseReference.expectedCloudRevision, "rev-A")
+    }
+
     func testOldCloudOpenResolutionCannotOverwriteAConfirmedRekeyOrResurrectRemoval() async throws {
         let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
         for removeAfterRekey in [false, true] {
@@ -3546,6 +3647,12 @@ private final class PendingFlag: @unchecked Sendable {
         get { lock.withLock { storedValue } }
         set { lock.withLock { storedValue = newValue } }
     }
+}
+
+@MainActor
+private final class CloudUnlockSessionBox {
+    weak var viewModel: DatabaseViewModel?
+    func reconcile(_ reference: DatabaseReference) { viewModel?.reconcileReference(reference) }
 }
 
 private final class CloudPublicationTestGate: @unchecked Sendable {
