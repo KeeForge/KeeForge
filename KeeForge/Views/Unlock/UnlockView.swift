@@ -18,6 +18,7 @@ struct UnlockView: View {
     @State private var showRemoveMissingConfirmation = false
     @State private var copiedErrorDetails = false
     @State private var isPasswordVisible = false
+    @AppStorage(SettingsService.hideKeyFileNameDefaultsKey) private var hidesKeyFileName = false
     @FocusState private var passwordFocused: Bool
     @ScaledMetric(relativeTo: .body) private var keyFileNameMinimumWidth: CGFloat = 100
     @ScaledMetric(relativeTo: .body) private var unlockFieldHeight = Theme.Size.unlockField
@@ -204,7 +205,7 @@ struct UnlockView: View {
             HStack(spacing: Theme.Spacing.iconText) {
                 Label {
                     keyFileValue
-                        .frame(idealWidth: keyFileName == nil ? nil : keyFileNameMinimumWidth)
+                        .frame(idealWidth: keyFileName == nil || hidesKeyFileName ? nil : keyFileNameMinimumWidth)
                 } icon: {
                     Image(systemName: "doc")
                         .foregroundStyle(.tint)
@@ -409,8 +410,8 @@ struct UnlockView: View {
     @ViewBuilder
     private var keyFileValue: some View {
         if let keyFileName {
-            Text(keyFileName)
-                .lineLimit(1)
+            Text(UnlockKeyFileSelection.displayName(for: keyFileName, isHidden: hidesKeyFileName))
+                .lineLimit(hidesKeyFileName ? nil : 1)
                 .truncationMode(.middle)
         } else {
             Text("None selected")
@@ -657,7 +658,8 @@ struct UnlockView: View {
                     keyFileData = data
                     keyFileName = url.lastPathComponent
                 case .failure(let error):
-                    selectionAlert = DocumentPickerService.fileAccessFailureAlert(for: error)
+                    selectionAlert = UnlockKeyFileSelection.readFailureAlert(
+                        for: error, hidesFileName: hidesKeyFileName)
                 }
             }
         case .failure(let error):

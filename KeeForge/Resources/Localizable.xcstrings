@@ -39664,6 +39664,110 @@
         }
       }
     },
+    "Hide key file name" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name der Schlüsseldatei ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar el nombre del archivo de clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le nom du fichier de clé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascondi il nome del file chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーファイル名を非表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрывать имя файла ключа"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏密钥文件名"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏金鑰檔案名稱"
+          }
+        }
+      }
+    },
+    "Hide Key File Name" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name der Schlüsseldatei ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar el nombre del archivo de clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le nom du fichier de clé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascondi il nome del file chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーファイル名を非表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрывать имя файла ключа"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏密钥文件名"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏金鑰檔案名稱"
+          }
+        }
+      }
+    },
     "Hide master password" : {
       "localizations" : {
         "de" : {
@@ -47209,6 +47313,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "金鑰檔案偏好設定"
+          }
+        }
+      }
+    },
+    "Key file selected" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüsseldatei ausgewählt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivo de clave seleccionado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier de clé sélectionné"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File chiave selezionato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーファイル選択済み"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файл ключа выбран"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选择密钥文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已選取金鑰檔案"
           }
         }
       }
@@ -72689,6 +72845,58 @@
         }
       }
     },
+    "Shows “Key file selected” instead of the file name. Change Master Key still shows the name." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt „Schlüsseldatei ausgewählt“ statt des Dateinamens. Unter „Master-Schlüssel ändern“ ist der Name weiterhin sichtbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra «Archivo de clave seleccionado» en lugar del nombre del archivo. «Cambiar clave maestra» sigue mostrando el nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche « Fichier de clé sélectionné » au lieu du nom du fichier. « Modifier la clé principale » affiche toujours le nom."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra “File chiave selezionato” al posto del nome del file. “Cambia chiave principale” mostra ancora il nome."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイル名の代わりに「キーファイル選択済み」と表示します。「マスターキーを変更」では引き続き名前が表示されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вместо имени файла отображается «Файл ключа выбран». В окне «Изменить мастер-ключ» имя по-прежнему видно."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示“已选择密钥文件”，而不是文件名。“更改主密钥”中仍会显示文件名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示「已選取金鑰檔案」，而不是檔案名稱。「更改主金鑰」中仍會顯示檔案名稱。"
+          }
+        }
+      }
+    },
     "Shows why this database needs attention" : {
       "localizations" : {
         "de" : {
@@ -80194,6 +80402,58 @@
         }
       }
     },
+    "The key file could not be read." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Schlüsseldatei konnte nicht gelesen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el archivo de clave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier de clé n'a pas pu être lu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile leggere il file chiave."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーファイルを読み込めませんでした。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать файл ключа."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取密钥文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取金鑰檔案。"
+          }
+        }
+      }
+    },
     "The key-file preference was not changed. The database master key is unchanged. Review Database Details before trying again." : {
       "localizations" : {
         "de" : {
@@ -82243,6 +82503,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "兩個副本儲存附件的方式不同，合併後附件可能指向錯誤的檔案。請改為重新載入資料庫，或將變更儲存為衝突副本。"
+          }
+        }
+      }
+    },
+    "The unlock screen shows “Key file selected” instead of the file name. Database Details still shows the name." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Entsperrbildschirm zeigt „Schlüsseldatei ausgewählt“ statt des Dateinamens. In den Datenbankdetails ist der Name weiterhin sichtbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La pantalla de desbloqueo muestra «Archivo de clave seleccionado» en lugar del nombre del archivo. Detalles de la base de datos sigue mostrando el nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'écran de déverrouillage affiche « Fichier de clé sélectionné » au lieu du nom du fichier. Les Détails de la base de données affichent toujours le nom."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La schermata di sblocco mostra “File chiave selezionato” al posto del nome del file. Dettagli del database mostra ancora il nome."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロック解除画面には、ファイル名の代わりに「キーファイル選択済み」と表示されます。「データベースの詳細」では引き続き名前が表示されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На экране разблокировки вместо имени файла отображается «Файл ключа выбран». В сведениях о базе данных имя по-прежнему видно."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁屏幕会显示“已选择密钥文件”，而不是文件名。数据库详细信息中仍会显示文件名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解鎖畫面會顯示「已選取金鑰檔案」，而不是檔案名稱。資料庫詳細資訊中仍會顯示檔案名稱。"
           }
         }
       }
@@ -90555,6 +90867,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解鎖 KeeForge 以使用自動填寫"
+          }
+        }
+      }
+    },
+    "Unlock screen:" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperrbildschirm:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pantalla de desbloqueo:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écran de déverrouillage :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schermata di sblocco:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロック解除画面："
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экран разблокировки:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁屏幕："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解鎖畫面："
           }
         }
       }

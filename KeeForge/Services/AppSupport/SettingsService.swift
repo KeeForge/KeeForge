@@ -25,6 +25,7 @@ enum SettingsService {
         static let macBackgroundLockDelay = "KeeForge.macBackgroundLockDelay"
         static let macLockPolicy = "KeeForge.macLockPolicy"
         static let blockScreenCapture = "KeeForge.blockScreenCapture"
+        static let hideKeyFileName = "KeeForge.hideKeyFileName"
         static let passwordGeneratorOptions = "KeeForge.passwordGeneratorOptions"
         static let macMenuBarQuickAccess = "KeeForge.macMenuBarQuickAccess"
         static let macQuickSearchShortcut = "KeeForge.macQuickSearchShortcut"
@@ -36,6 +37,7 @@ enum SettingsService {
 
     static let appearanceModeDefaultsKey = Key.appearanceMode
     static let appAccentColorDefaultsKey = Key.appAccentColor
+    static let hideKeyFileNameDefaultsKey = Key.hideKeyFileName
 
     private static var sharedDefaults: UserDefaults {
         AppGroupContainer.defaults
@@ -442,6 +444,16 @@ enum SettingsService {
         }
         set {
             UserDefaults.standard.set(newValue, forKey: Key.searchProtectedFields)
+        }
+    }
+
+    /// Display only: the name stays in the database list, and Database Details and the key-change screens show it.
+    static var hideKeyFileName: Bool {
+        get {
+            UserDefaults.standard.bool(forKey: Key.hideKeyFileName)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Key.hideKeyFileName)
         }
     }
 

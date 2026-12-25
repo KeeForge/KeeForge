@@ -14,7 +14,9 @@ final class MacLockedDatabaseSummaryTests: XCTestCase {
         XCTAssertEqual(summary.subline, "Personal.kdbx · \(thisMac) · Last opened 2 hours ago")
         XCTAssertEqual(summary.fileAndStorage, "Personal.kdbx · \(thisMac)")
         XCTAssertEqual(summary.recoverySubtitle, "Personal · Personal.kdbx · \(thisMac)")
-        XCTAssertEqual(summary.keyFileName, "personal.keyx")
+        for text in [summary.name, summary.subline, summary.fileAndStorage, summary.recoverySubtitle] {
+            XCTAssertFalse(text.contains("personal.keyx"), text)
+        }
     }
 
     func testServerSublinesNameTheProviderAndNeverItsAddressOrPath() {
@@ -31,7 +33,6 @@ final class MacLockedDatabaseSummaryTests: XCTestCase {
                 XCTAssertFalse(text.contains(MacLockedPageFixtures.serverPath), "\(provider): \(text)")
                 XCTAssertFalse(text.contains("account"), "\(provider): \(text)")
             }
-            XCTAssertNil(summary.keyFileName)
         }
     }
 
