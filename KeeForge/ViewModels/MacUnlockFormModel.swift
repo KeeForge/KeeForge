@@ -196,7 +196,8 @@ final class MacUnlockFormModel {
         case .success(let data):
             keyFile = KeyFile(name: url.lastPathComponent, data: data, isAssociated: false, url: url)
         case .failure(let error):
-            selectionAlert = DocumentPickerService.fileAccessFailureAlert(for: error)
+            selectionAlert = UnlockKeyFileSelection.readFailureAlert(
+                for: error, hidesFileName: SettingsService.hideKeyFileName)
         }
     }
 

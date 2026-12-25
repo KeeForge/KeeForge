@@ -137,6 +137,12 @@ final class AppSettingsViewModel {
             capturePolicyDidChange()
         }
     }
+    var hideKeyFileName = SettingsService.hideKeyFileName {
+        didSet {
+            guard !isReloading, oldValue != hideKeyFileName else { return }
+            SettingsService.hideKeyFileName = hideKeyFileName
+        }
+    }
     private(set) var cloudAccounts: [CloudAccount] = []
     var macServerAccounts: [CloudAccount] {
         cloudAccounts.filter { $0.providerKind == .webDAV || $0.providerKind == .ftp }
@@ -241,6 +247,7 @@ final class AppSettingsViewModel {
         macBackgroundLockDelay = SettingsService.macBackgroundLockDelay
         macLockPolicy = SettingsService.macLockPolicy
         blockScreenCapture = SettingsService.blockScreenCapture
+        hideKeyFileName = SettingsService.hideKeyFileName
         cloudAccounts = loadCloudAccounts()
     }
 

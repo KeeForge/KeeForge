@@ -192,6 +192,32 @@ final class ViewRenderTests: XCTestCase {
         try render(cards, named: "unlock-failure-cards")
     }
 
+    // MARK: Unlock form
+
+    func testUnlockKeyFileName() throws {
+        let saved = SettingsService.hideKeyFileName
+        defer { SettingsService.hideKeyFileName = saved }
+        let keyFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("personal.keyx")
+        try Data(repeating: 1, count: 32).write(to: keyFileURL)
+        defer { try? FileManager.default.removeItem(at: keyFileURL) }
+        var reference = reference("Personal")
+        reference.source = .local
+        reference.keyFileFilename = keyFileURL.lastPathComponent
+        reference.keyFileBookmarkData = try SecurityScopedBookmarkManager.makeBookmarkData(for: keyFileURL, readOnly: true)
+        reference.bookmarkData = reference.keyFileBookmarkData
+
+        for hidesName in [false, true] {
+            SettingsService.hideKeyFileName = hidesName
+            let session = DatabaseViewModel(databaseReference: reference)
+            try renderScreens(
+                [(hidesName ? "Name hidden" : "Name shown", AnyView(NavigationStack {
+                    UnlockView(viewModel: session, onBackToDatabaseList: {})
+                }))],
+                named: hidesName ? "unlock-key-file-hidden" : "unlock-key-file-shown"
+            )
+        }
+    }
+
     // MARK: Opening
 
     func testDatabaseOpeningSteps() throws {
@@ -351,6 +377,7 @@ final class ViewRenderTests: XCTestCase {
                     quickUnlockPasswordInterval: .constant(.never),
                     autoUnlockWithFaceID: .constant(false),
                     blockScreenCapture: .constant(blockScreenCapture),
+                    hideKeyFileName: .constant(blockScreenCapture),
                     searchProtectedFields: .constant(blockScreenCapture),
                     biometricType: .faceID
                 )

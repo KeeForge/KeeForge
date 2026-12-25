@@ -43,4 +43,19 @@ final class UnlockKeyFileSelection {
         revision = UUID()
         isLoading = false
     }
+
+    /// What a locked database shows for its selected key file.
+    static func displayName(for filename: String, isHidden: Bool) -> String {
+        isHidden ? String(localized: "Key file selected") : filename
+    }
+
+    /// The system's own read errors quote the file name.
+    static func readFailureAlert(for error: Error, hidesFileName: Bool) -> DocumentPickerService.SelectionAlert {
+        let alert = DocumentPickerService.fileAccessFailureAlert(for: error)
+        guard hidesFileName else { return alert }
+        return DocumentPickerService.SelectionAlert(
+            title: alert.title,
+            message: String(localized: "The key file could not be read.")
+        )
+    }
 }

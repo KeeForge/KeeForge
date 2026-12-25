@@ -203,15 +203,17 @@
       }
     },
     {
-      "name": "additional URL fields are KP2A_URL_ custom fields, unprotected and non-empty",
+      "name": "additional URL fields are KP2A_URL and KP2A_URL_ custom fields, unprotected and non-empty",
       "origin": "https://example.com",
-      "note": "KP2A_URL with no suffix is not an additional URL field: the prefix is KP2A_URL_ with the underscore; titles and notes are never read",
+      "note": "KP2A_URL with no suffix is the first additional URL field, as KeePassXC writes it; any other suffix needs the underscore; titles and notes are never read",
       "databases": [
         {
           "id": "A",
           "entries": [
             {"id": "kp2a", "url": "https://other.com", "fields": {"KP2A_URL_1": "https://example.com"}},
             {"id": "protected", "url": "https://other.com", "fields": {"KP2A_URL_1": "https://example.com"}, "protected": ["KP2A_URL_1"]},
+            {"id": "kp2a-unnumbered", "url": "https://other.com", "fields": {"KP2A_URL": "https://example.com"}},
+            {"id": "unnumbered-protected", "url": "https://other.com", "fields": {"KP2A_URL": "https://example.com"}, "protected": ["KP2A_URL"]},
             {
               "id": "other-field",
               "url": "https://other.com",
@@ -219,7 +221,8 @@
                 "URL": "https://example.com",
                 "Website": "https://example.com",
                 "AndroidApp": "https://example.com",
-                "KP2A_URL": "https://example.com",
+                "KP2A_URLS": "https://example.com",
+                "kp2a_url": "https://example.com",
                 "kp2a_url_1": "https://example.com"
               }
             },
@@ -233,6 +236,7 @@
         "locked": 0,
         "rows": [
           {"entry": "kp2a", "db": "A", "exact": true},
+          {"entry": "kp2a-unnumbered", "db": "A", "exact": true},
           {"entry": "kp2a-empty", "db": "A", "exact": false}
         ]
       }

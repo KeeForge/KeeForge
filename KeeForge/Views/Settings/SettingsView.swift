@@ -77,6 +77,7 @@ struct SettingsView: View {
                     quickUnlockPasswordInterval: $settings.quickUnlockPasswordInterval,
                     autoUnlockWithFaceID: $settings.autoUnlockWithFaceID,
                     blockScreenCapture: $settings.blockScreenCapture,
+                    hideKeyFileName: $settings.hideKeyFileName,
                     searchProtectedFields: $settings.searchProtectedFields,
                     biometricType: biometricType
                 )
@@ -196,6 +197,7 @@ struct SecuritySettingsView: View {
     @Binding var quickUnlockPasswordInterval: SettingsService.QuickUnlockPasswordInterval
     @Binding var autoUnlockWithFaceID: Bool
     @Binding var blockScreenCapture: Bool
+    @Binding var hideKeyFileName: Bool
     @Binding var searchProtectedFields: Bool
     let biometricType: BiometricService.BiometricType
 
@@ -271,6 +273,13 @@ struct SecuritySettingsView: View {
                     .accessibilityIdentifier("settings.block-screen-capture.toggle")
             } footer: {
                 Text("Covers KeeForge while your screen is recorded, shared, mirrored, or shown with AirPlay. When off, anything KeeForge shows can be recorded or seen on the other screen. KeeForge stays covered in the app switcher either way.")
+            }
+
+            Section {
+                Toggle("Hide Key File Name", isOn: $hideKeyFileName)
+                    .accessibilityIdentifier("settings.security.hide-key-file-name-toggle")
+            } footer: {
+                Text("The unlock screen shows “Key file selected” instead of the file name. Database Details still shows the name.")
             }
         }
         .navigationTitle("Security")

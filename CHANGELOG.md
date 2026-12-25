@@ -10,6 +10,7 @@
 - On iPhone, iPad and Mac with iOS 26.4 or macOS 26.4, export your passwords with their websites, verification codes, notes, custom fields and credit cards to another password manager through the system's credential exchange, together with your passkeys (#407). Export Passkeys… is now Export to Another App… in Database Details on iPhone and iPad and in the File menu on Mac: confirm, authenticate with Face ID, Touch ID or your device password, then pick the app that receives them. Each entry goes over as one item. Entries in the recycle bin, earlier versions and attachments aren't exported, and entries with a field reference ({REF:…}) are skipped and counted. With iOS 26 or macOS 26 before 26.4, only passkeys are exported, as before.
 - When you create a passkey with AutoFill, you can add it to an entry you already have instead of creating a new one (#432). Choose Add to Existing Entry…: entries for the website come first, and you can search all the others. Only the passkey is added; the entry's other fields stay as they are. Entries that already have a passkey aren't listed.
 - Connect to WebDAV and Nextcloud servers that require a client certificate (mutual TLS) (#409). Choose a PKCS #12 file (.p12 or .pfx) and its passphrase in the connect form, or later with Client Certificate… next to the account in Settings, where you can also see when it expires, replace it, or remove it. KeeForge keeps it in the Keychain on your device and presents it only to that server. The messages for a server that asks for a certificate no longer call the connection offline or its TLS outdated.
+- Hide the key file's name while a database is locked (#442). Turn on Hide Key File Name in Settings → Security, and the unlock screen shows "Key file selected" instead. It's off by default, and the name still appears in Database Details on iPhone and iPad and in Change Master Key.
 
 ### Changes
 
@@ -39,6 +40,7 @@
 - On iPhone and iPad, iOS no longer quits KeeForge when a save, an upload or a new database is still being written after you leave the app and runs past the time iOS allows in the background. The work pauses instead and continues when you return; an upload cut off while it was being sent is kept for recovery as before.
 - KeeForge no longer freezes when you return to it, or change the master key, while another save to the same local database is still finishing.
 - When KeeForge can't read a database's local save record, Database Details shows one Local Save Recovery section with Try Again, instead of two, and offers Discard only when it can work. A recovery problem found while opening a database is no longer titled "Couldn't Merge Changes".
+- KeeForge recognizes the first additional URL that KeePassXC adds to an entry, a field named `KP2A_URL` (#408). It is shown and edited as one of the entry's URLs, and AutoFill and the browser extension match it. Before, only numbered fields such as `KP2A_URL_1` counted.
 
 ## v1.24.0 (2026-12-22)
 

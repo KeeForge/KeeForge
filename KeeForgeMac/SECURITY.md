@@ -399,7 +399,7 @@ search show it as the concealed mask, the detail view shows it as a protected
 field, and Copy Username or Copy URL waits on the same prompt and rechecks as
 Copy Password. Ungated paths resolve only unprotected targets
 ([FieldReferenceResolver](../KeeForge/Models/FieldReferenceResolver.swift)).
-A protected `KP2A_URL_*` field is a protected custom field, not a website: the
+A protected `KP2A_URL` or `KP2A_URL_*` field is a protected custom field, not a website: the
 live detail, a History version and its comparison show it concealed with gated
 reveal and copy, and it is never opened, listed as a website, used for AutoFill
 matching or published as a suggestion ([KPEntry.additionalURLFields](../KeeForge/Models/Entry.swift)). With

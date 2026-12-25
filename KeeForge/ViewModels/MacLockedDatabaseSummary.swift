@@ -11,14 +11,12 @@ struct MacLockedDatabaseSummary: Equatable {
     let fileAndStorage: String
     /// `name · file · storage`, under the recovery page's title.
     let recoverySubtitle: String
-    let keyFileName: String?
 
     init(reference: DatabaseReference, lastOpened: String?) {
         name = reference.displayName
         fileAndStorage = Self.fileAndStorage(for: reference)
         subline = Self.joined([fileAndStorage, lastOpened].compactMap(\.self))
         recoverySubtitle = Self.joined([reference.displayName, fileAndStorage])
-        keyFileName = reference.keyFileFilename
     }
 
     static func storageName(for reference: DatabaseReference) -> String {

@@ -179,6 +179,12 @@ struct MacSecuritySettingsTab: View {
                 settingsCaption("Asks macOS to keep KeeForge's windows out of screenshots and screen recordings.", indented: true)
             }
             MacSettingsSeparator()
+            MacSettingsRow("Unlock screen:") {
+                Toggle("Hide key file name", isOn: $settings.hideKeyFileName)
+                    .accessibilityIdentifier("settings.security.hide-key-file-name-toggle")
+                settingsCaption("Shows “Key file selected” instead of the file name. Change Master Key still shows the name.", indented: true)
+            }
+            MacSettingsSeparator()
             MacSettingsRow("Reveal and copy:") {
                 Picker("Authentication Grace Period", selection: $settings.authenticationGracePeriod) {
                     ForEach(SettingsService.AuthenticationGracePeriod.allCases, id: \.self) { Text($0.title).tag($0) }

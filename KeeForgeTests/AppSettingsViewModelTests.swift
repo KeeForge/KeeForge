@@ -8,7 +8,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         "autoUnlockWithFaceID", "quickUnlockPasswordInterval",
         "showWebsiteIcons", "showDatabaseUsageStats", "showPasswordStrengthInLists", "showWhatsNewAfterUpdates", "appearanceMode", "appAccentColor",
         "quickAutoFillEnabled", "autoFillCopyTOTP", "sortOrder", "sortAscending",
-        "macLockPolicy", "macBackgroundLockDelay", "blockScreenCapture", "searchProtectedFields",
+        "macLockPolicy", "macBackgroundLockDelay", "blockScreenCapture", "searchProtectedFields", "hideKeyFileName",
     ].map { "KeeForge.\($0)" }
     private var savedStandard: [String: Any] = [:]
     private var savedShared: [String: Any] = [:]
@@ -114,6 +114,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         DatabaseViewModel.persistSortOrder(.modifiedDate)
         DatabaseViewModel.persistSortAscending(false)
         SettingsService.showPasswordStrengthInLists = true
+        SettingsService.hideKeyFileName = true
         accounts = [CloudAccount(id: "account", displayName: "Account", provider: "dropbox")]
 
         model.reload()
@@ -127,6 +128,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         XCTAssertEqual(model.sortOrder, .modifiedDate)
         XCTAssertFalse(model.sortAscending)
         XCTAssertTrue(model.showPasswordStrengthInLists)
+        XCTAssertTrue(model.hideKeyFileName)
         XCTAssertEqual(model.cloudAccounts, accounts)
         XCTAssertEqual(effects, 0)
     }
@@ -277,6 +279,21 @@ final class AppSettingsViewModelTests: XCTestCase {
         model.showPasswordStrengthInLists = false
         XCTAssertFalse(SettingsService.showPasswordStrengthInLists)
         XCTAssertEqual(sessions.map(\.showsPasswordStrengthInLists), [false, false])
+    }
+
+    func testHideKeyFileNameIsOffByDefaultAndPersistsOnlyForThisApp() {
+        let model = AppSettingsViewModel()
+        XCTAssertFalse(model.hideKeyFileName)
+
+        model.hideKeyFileName = true
+        XCTAssertTrue(SettingsService.hideKeyFileName)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: SettingsService.hideKeyFileNameDefaultsKey))
+        #if os(iOS)
+        XCTAssertNil(AppGroupContainer.defaults.object(forKey: SettingsService.hideKeyFileNameDefaultsKey))
+        #endif
+
+        model.hideKeyFileName = false
+        XCTAssertFalse(SettingsService.hideKeyFileName)
     }
 
     func testSettingsEffectsReachEverySessionOpenedAfterConnecting() async throws {
