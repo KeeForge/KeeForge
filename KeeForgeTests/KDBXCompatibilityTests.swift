@@ -1407,6 +1407,35 @@ final class KDBXCompatibilityTests: XCTestCase {
         XCTAssertEqual(reloaded.history.first?.additionalURLs, ["https://second.example"])
     }
 
+    /// KeePassXC writes the first further URL as `KP2A_URL`, without a number.
+    @MainActor
+    func test_unnumberedAdditionalURL_survivesAnEditAndKeepsItsNameAndProtection() throws {
+        for isProtected in [false, true] {
+            let entry = KPEntry(
+                title: "KeePassXC Sites",
+                password: try EncryptedValue.encrypt("password", using: entrySessionKey),
+                url: "https://first.example",
+                customFields: ["KP2A_URL": "https://second.example"],
+                protectedStringKeys: isProtected ? ["KP2A_URL"] : []
+            )
+            let original = DatabaseDraft(rootGroup: KPGroup(name: "Root", entries: [entry]), meta: KPMeta(), sessionKey: entrySessionKey)
+            let parsed = try writeAndReload(original)
+            let additionalURLs = isProtected ? [] : ["https://second.example"]
+            XCTAssertEqual(parsed.additionalURLs, additionalURLs)
+
+            let viewModel = EntryEditViewModel(editing: parsed, sessionKey: entrySessionKey)
+            viewModel.title = "Edited"
+            let reloaded = try writeAndReload(
+                original.apply(.updateEntry(entryID: entry.id, draft: viewModel.entryDraftPayload))
+            )
+
+            XCTAssertEqual(reloaded.title, "Edited")
+            XCTAssertEqual(reloaded.additionalURLs, additionalURLs)
+            XCTAssertEqual(reloaded.customFields, ["KP2A_URL": "https://second.example"])
+            XCTAssertEqual(reloaded.protectedStringKeys.contains("KP2A_URL"), isProtected)
+        }
+    }
+
     @MainActor
     func test_reusingARenamedProtectedFieldsNameDoesNotProtectTheNewField() throws {
         let entry = KPEntry(

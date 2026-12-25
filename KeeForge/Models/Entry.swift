@@ -108,11 +108,12 @@ struct KPEntry: Identifiable, Sendable {
         self.attachments = attachments
     }
 
-    /// Additional URLs from non-empty KeePass2Android KP2A_URL_* custom fields, sorted by key. A
-    /// protected one is a protected custom field instead: never shown, copied, opened or matched as a URL.
+    /// Additional URLs, sorted by key: non-empty KP2A_URL_* custom fields, KeePass2Android's names, and
+    /// KP2A_URL, KeePassXC's name for the first one. A protected one is a protected custom field
+    /// instead: never shown, copied, opened or matched as a URL.
     var additionalURLFields: [(key: String, value: String)] {
         customFields
-            .filter { $0.key.hasPrefix("KP2A_URL_") && !$0.value.isEmpty && !protectedStringKeys.contains($0.key) }
+            .filter { ($0.key == "KP2A_URL" || $0.key.hasPrefix("KP2A_URL_")) && !$0.value.isEmpty && !protectedStringKeys.contains($0.key) }
             .sorted { $0.key < $1.key }
             .map { (key: $0.key, value: $0.value) }
     }

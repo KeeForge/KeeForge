@@ -469,6 +469,24 @@ final class EntryEditViewModelTests: XCTestCase {
         )
     }
 
+    func testAnUnnumberedAdditionalURLIsAURLRowAndKeepsItsFieldName() {
+        let entry = KPEntry(title: "Sites", customFields: ["KP2A_URL": "https://second.example"])
+        let viewModel = EntryEditViewModel(editing: entry, sessionKey: sessionKey)
+
+        XCTAssertEqual(viewModel.additionalURLs.map(\.key), ["KP2A_URL"])
+        XCTAssertTrue(viewModel.customFields.isEmpty)
+        XCTAssertFalse(viewModel.isDirty)
+        XCTAssertEqual(viewModel.entryDraftPayload.customFields, entry.customFields)
+
+        viewModel.additionalURLs[0].value = "https://changed.example"
+        viewModel.addAdditionalURL()
+        viewModel.additionalURLs[1].value = "https://third.example"
+        XCTAssertEqual(
+            viewModel.entryDraftPayload.customFields,
+            ["KP2A_URL": "https://changed.example", "KP2A_URL_1": "https://third.example"]
+        )
+    }
+
     func testRemovingOrClearingAnAdditionalURLDropsOnlyItsField() {
         let entry = KPEntry(
             title: "Sites",

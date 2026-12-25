@@ -581,6 +581,27 @@ final class KDBXParserTests: XCTestCase {
         ])
     }
 
+    /// KeePassXC names an entry's first additional URL `KP2A_URL`, with no number.
+    func testUnnumberedKP2AURLIsTheFirstAdditionalURL() {
+        var entry = KPEntry(
+            title: "KeePassXC",
+            customFields: [
+                "KP2A_URL_1": "https://two.example.com",
+                "KP2A_URL": "https://one.example.com",
+                "KP2A_URLS": "https://other-field.example.com",
+                "kp2a_url": "https://other-case.example.com",
+            ]
+        )
+        XCTAssertEqual(entry.additionalURLs, ["https://one.example.com", "https://two.example.com"])
+
+        entry.protectedStringKeys = ["KP2A_URL"]
+        XCTAssertEqual(entry.additionalURLs, ["https://two.example.com"])
+
+        entry.protectedStringKeys = []
+        entry.customFields["KP2A_URL"] = ""
+        XCTAssertEqual(entry.additionalURLs, ["https://two.example.com"])
+    }
+
     // MARK: - Crypto Tests
 
     // MARK: - KDBX 3.1 Compatibility
