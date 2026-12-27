@@ -274,7 +274,8 @@ function rested(field) {
   if (!document.hasFocus()) waiting.pointer = null;
   const now = performance.now(), current = box(field), { rest } = waiting;
   waiting.limit ??= now + REST.limitMs;
-  if (!rest || moved(current, rest.box, 0)) waiting.rest = { box: current, since: now, frames: 0 };
+  // A busy browser can take several frames to start the animation that focus triggers; until then the field only looks still.
+  if (!rest || moved(current, rest.box, 0) || field.getAnimations().some(animation => animation.pending)) waiting.rest = { box: current, since: now, frames: 0 };
   else ++rest.frames;
   return (waiting.rest.frames >= REST.frames && now - waiting.rest.since >= REST.ms) || now >= waiting.limit;
 }
