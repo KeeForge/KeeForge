@@ -6,6 +6,14 @@ enum PasswordVisualStyle {
     static let segmentCount = 4
 }
 
+extension View {
+    /// The system hyphenates text at a line break, which reads as part of the value.
+    /// "zxx" marks it as no language, so nothing is hyphenated. Editable fields ignore this.
+    func unhyphenated() -> some View {
+        typesettingLanguage(Locale.Language(identifier: "zxx"))
+    }
+}
+
 struct PasswordDisplayText: View {
     let password: String
     var isProminent = false
@@ -21,6 +29,7 @@ struct PasswordDisplayText: View {
     var body: some View {
         Text(styledPassword)
             .font(font ?? (isProminent && PlatformDesign.followsIOSDesign ? Theme.Font.password : .body.monospaced()))
+            .unhyphenated()
             .accessibilityLabel(Text(verbatim: password))
     }
 
