@@ -433,7 +433,8 @@ public final class FTPSession {
         var length = first.utf8.count
         while true {
             let line = try await readLine()
-            length += line.utf8.count
+            // Plus the line ending, so empty lines count too.
+            length += line.utf8.count + 1
             guard length <= Self.maximumReplyLength else {
                 control.close()
                 throw FTPClientError.responseTooLarge

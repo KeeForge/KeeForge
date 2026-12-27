@@ -470,6 +470,17 @@ final class FTPSessionTests: XCTestCase {
         XCTAssertTrue(stream.isClosed)
     }
 
+    func testAReplyOfEndlessEmptyLinesIsRefused() async {
+        let stream = ScriptedStream(
+            Array(("220-Welcome\r\n" + String(repeating: "\n", count: 1024 * 1024)).utf8), chunkSize: 32 * 1024
+        )
+        let client = FTPClient(connector: { _, _ in stream }, timeout: .seconds(5))
+        await assertThrows(.responseTooLarge) {
+            try await client.withSession(host: "h", port: 21, username: "u", password: "p") { _ in () }
+        }
+        XCTAssertTrue(stream.isClosed)
+    }
+
     func testAConnectionClosedMidReplyIsConnectionClosed() async {
         let (client, _) = scripted("220-Welcome\r\n")
         await assertThrows(.connectionClosed) {
