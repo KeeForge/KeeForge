@@ -97,6 +97,8 @@ Apple renames some of these, and KeeForge follows Apple:
 | clipboard | Zwischenablage | presse-papiers | portapapeles | appunti | буфер обмена | クリップボード | 剪贴板 | 剪貼板 |
 | screen capture | Bildschirmaufnahme | capture d'écran | captura de pantalla | acquisizione dello schermo | запись экрана | 画面キャプチャ | 屏幕捕捉 | 螢幕擷取 |
 | SSH agent | SSH-Agent | agent SSH | agente SSH | agente SSH | SSH-агент | SSH エージェント | SSH 代理 | SSH 代理程式 |
+| SSH key | SSH-Schlüssel | clé SSH | clave SSH | chiave SSH | SSH-ключ | SSH 鍵 | SSH 密钥 | SSH 金鑰 |
+| Wi-Fi network | WLAN-Netzwerk | réseau Wi-Fi | red Wi-Fi | rete Wi-Fi | сеть Wi-Fi | Wi-Fi ネットワーク | Wi-Fi 网络 | Wi-Fi 網路 |
 
 ## AutoFill, Passkeys, and Codes
 

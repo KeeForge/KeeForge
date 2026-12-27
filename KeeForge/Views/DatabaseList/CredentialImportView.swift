@@ -36,7 +36,7 @@ struct CredentialImportView: View {
                 PasskeyImport.identities(of: session?.passkeyEntries ?? [])
             },
             duplicateCandidates: { [weak session] in
-                session?.importDuplicateCandidates ?? []
+                session?.credentialImportDuplicateCandidates ?? ItemImportDuplicateCandidates()
             },
             importOperation: { [weak session] drafts, groupID in
                 guard let session else {
@@ -205,7 +205,7 @@ struct CredentialImportView: View {
                     Text("There is nothing new to import.")
                 }
                 if preview.otherCredentialCount > 0 {
-                    Text("KeeForge imports passwords, verification codes, notes, custom fields, credit cards and passkeys. The export’s other items, such as Wi-Fi networks and SSH keys, are not imported.")
+                    Text("KeeForge imports passwords, verification codes, notes, custom fields, credit cards, Wi-Fi networks, SSH keys and passkeys. The export’s other items, such as addresses and identity documents, are not imported.")
                 }
             }
         }
@@ -220,7 +220,7 @@ struct CredentialImportView: View {
             Toggle("Skip Likely Duplicates", isOn: $model.skipsLikelyDuplicates)
                 .accessibilityIdentifier("passkey-import.skip-duplicates")
         } footer: {
-            Text("These items have the same website and user name as an entry already in this database, or as an earlier item of the export.")
+            Text("These items have the same website and user name, Wi-Fi network name or SSH key as an entry already in this database, or as an earlier item of the export.")
         }
     }
 
@@ -278,7 +278,7 @@ struct CredentialImportView: View {
                 Text(verbatim: detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

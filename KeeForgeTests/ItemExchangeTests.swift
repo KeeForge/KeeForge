@@ -144,9 +144,151 @@ final class ItemExchangeTests: XCTestCase {
             ExchangedItem(title: "Card", cards: [.init(number: "5555555555554444")]),
         ])
 
-        let duplicates = preview.likelyDuplicates(existing: [.init(title: "Anything", username: "ada", url: "https://example.com/Path")])
+        let duplicates = preview.likelyDuplicates(existing: .init(logins: [.init(title: "Anything", username: "ada", url: "https://example.com/Path")]))
 
         XCTAssertEqual(duplicates, [0, 3])
+    }
+
+    // MARK: - Wi-Fi networks and SSH keys
+
+    func testAWiFiNetworkBecomesAnEntryWithItsPassphraseAsThePassword() throws {
+        let preview = ItemImport.preview(of: [
+            ExchangedItem(title: "", wifiNetworks: [.init(
+                ssid: "Home Network", securityType: "wpa3-personal", passphrase: "correct horse", isHidden: true
+            )]),
+            ExchangedItem(title: "Office", wifiNetworks: [.init(ssid: "Office")]),
+        ])
+
+        XCTAssertTrue(preview.skippedItems.isEmpty)
+        let home = try XCTUnwrap(preview.items.first)
+        XCTAssertEqual(home.title, "Home Network", "the network name names an item without a title")
+        XCTAssertEqual(home.detail, "Home Network")
+        XCTAssertEqual(home.identity, .wifiNetwork(ssid: "Home Network"))
+        XCTAssertEqual(home.draft.password, "correct horse")
+        XCTAssertEqual(home.draft.customFields, ["SSID": "Home Network", "SecurityType": "wpa3-personal", "Hidden": "true"])
+        XCTAssertEqual(home.draft.customFieldOrder, ["SSID", "SecurityType", "Hidden"])
+        XCTAssertEqual(home.draft.protectedCustomFieldKeys, [])
+        let office = try XCTUnwrap(preview.items.last?.draft)
+        XCTAssertEqual(office.customFields, ["SSID": "Office"], "an open, visible network stores only its name")
+        XCTAssertEqual(office.password, "")
+    }
+
+    func testAWiFiNetworkAndALoginShareTheEntrysOnePassword() {
+        let preview = ItemImport.preview(of: [
+            ExchangedItem(title: "Router", urls: ["http://192.168.1.1"], logins: [.init(userName: "admin")],
+                          wifiNetworks: [.init(ssid: "Home", passphrase: "wifi")]),
+            ExchangedItem(title: "Same", logins: [.init(userName: "ada", password: "wifi")],
+                          wifiNetworks: [.init(ssid: "Home", passphrase: "wifi")]),
+            ExchangedItem(title: "Two Passwords", logins: [.init(userName: "admin", password: "router")],
+                          wifiNetworks: [.init(ssid: "Home", passphrase: "wifi")]),
+            ExchangedItem(title: "Two Networks", wifiNetworks: [.init(ssid: "A"), .init(ssid: "B")]),
+        ])
+
+        XCTAssertEqual(preview.items.map(\.draft.password), ["wifi", "wifi"])
+        XCTAssertEqual(preview.items.map(\.draft.username), ["admin", "ada"])
+        XCTAssertEqual(preview.items.first?.detail, "http://192.168.1.1")
+        XCTAssertEqual(preview.skippedItems.map(\.title), ["Two Passwords", "Two Networks"])
+        XCTAssertEqual(preview.skippedItems.map(\.reason), [.severalOfAKind, .severalOfAKind])
+    }
+
+    func testAnSSHKeyBecomesAnEntryWithItsOpenSSHKeyFile() throws {
+        let fixture = SSHKeyImportTestKeys.ed25519
+        let preview = ItemImport.preview(of: [
+            ExchangedItem(title: "", sshKeys: [.init(privateKey: fixture.pkcs8, comment: "laptop@example.test")]),
+        ])
+
+        let item = try XCTUnwrap(preview.items.first)
+        XCTAssertEqual(item.title, "laptop@example.test", "the key comment names an item without a title")
+        XCTAssertEqual(item.identity, .sshKey(publicKeyBlob: fixture.publicKeyData))
+        XCTAssertEqual(item.detail, try ImportedSSHKey(pkcs8: fixture.pkcs8, comment: "").fingerprint)
+        XCTAssertEqual(item.draft.attachments?.count, 1)
+        guard case .new(let name, let data)? = item.draft.attachments?.first else {
+            return XCTFail("the key is a new attachment")
+        }
+        XCTAssertEqual(name, "id_ed25519")
+        XCTAssertEqual(OpenSSHKeyFile.publicKeyBlob(of: data), fixture.publicKeyData)
+        XCTAssertEqual(item.draft.password, "")
+        XCTAssertTrue(item.draft.customFields.isEmpty)
+    }
+
+    func testSSHKeysTheAgentCannotUseAreSkippedWithTheirReason() {
+        let ed25519 = SSHKeyImportTestKeys.ed25519.pkcs8
+        var x25519 = ed25519
+        x25519[11] = 0x6E
+        let preview = ItemImport.preview(of: [
+            ExchangedItem(title: "X25519", sshKeys: [.init(privateKey: x25519)]),
+            ExchangedItem(title: "Garbage", sshKeys: [.init(privateKey: Data([1, 2, 3]))]),
+            ExchangedItem(title: "Two Keys", sshKeys: [.init(privateKey: ed25519), .init(privateKey: SSHKeyImportTestKeys.p256.pkcs8)]),
+            ExchangedItem(title: "Bell", sshKeys: [.init(privateKey: ed25519, comment: "bell\u{7}")]),
+        ])
+
+        XCTAssertTrue(preview.items.isEmpty)
+        XCTAssertEqual(preview.skippedItems.map(\.reason), [.unsupportedSSHKey, .unsupportedSSHKey, .severalOfAKind, .invalidText])
+    }
+
+    func testLikelyDuplicateNetworksMatchByNameAndKeysByPublicKey() {
+        let keys = SSHKeyImportTestKeys.self
+        let preview = ItemImport.preview(of: [
+            ExchangedItem(title: "Home", wifiNetworks: [.init(ssid: "Home", passphrase: "changed")]),
+            ExchangedItem(title: "home", wifiNetworks: [.init(ssid: "home")]),
+            ExchangedItem(title: "Office", wifiNetworks: [.init(ssid: "Office")]),
+            ExchangedItem(title: "Office again", wifiNetworks: [.init(ssid: "Office")]),
+            ExchangedItem(title: "Laptop", sshKeys: [.init(privateKey: keys.ed25519.pkcs8)]),
+            ExchangedItem(title: "Server", sshKeys: [.init(privateKey: keys.p256.pkcs8)]),
+            ExchangedItem(title: "Server copy", sshKeys: [.init(privateKey: keys.p256.pkcs8, comment: "other")]),
+            ExchangedItem(title: "Home", logins: [.init(password: "pw")]),
+        ])
+        XCTAssertEqual(preview.items.count, 8)
+
+        let duplicates = preview.likelyDuplicates(existing: .init(
+            wifiNetworkNames: ["Home"],
+            attachmentRefs: [0, 1, 1, 9],
+            attachmentPool: BinaryPool(rawFields: [
+                Data([0x01]) + Data("not a key".utf8), Data([0x01]) + Data(keys.ed25519OpenSSHFile.utf8),
+            ])
+        ))
+
+        XCTAssertEqual(duplicates, [0, 3, 4, 6], "network names match exactly; a login is never matched against a network")
+    }
+
+    func testImportedNetworksAndKeysSurviveAWriteAndRead() throws {
+        let preview = ItemImport.preview(of: [
+            ExchangedItem(title: "Home", wifiNetworks: [.init(ssid: "Home", securityType: "wpa2-personal", passphrase: "wifi")]),
+            ExchangedItem(title: "Server Key", sshKeys: [.init(privateKey: SSHKeyImportTestKeys.rsa2048.pkcs8, comment: "deploy")]),
+        ])
+        XCTAssertEqual(preview.items.count, 2)
+        let root = KPGroup(name: "Root")
+        let draft = try DatabaseDraft(rootGroup: root, meta: KPMeta(), sessionKey: sessionKey, binaryPoolFields: [])
+            .creatingEntries(preview.items.map(\.draft), inGroup: root.id)
+        let compositeKey = KDBXCrypto.compositeKey(password: "item-exchange-test")
+
+        let data = try KDBXWriter.write(
+            rootGroup: draft.rootGroup,
+            meta: draft.meta,
+            compositeKey: compositeKey,
+            freshHeader: KDBXContainerWriter.FreshHeaderConfiguration(
+                cipher: .aes256CBC,
+                kdfParameters: KDBXCompatibilitySupport.fastArgon2idParameters(),
+                innerHeaderBinaryFields: draft.binaryPoolFields ?? []
+            ),
+            sessionKey: draft.writerSessionKey
+        )
+        let reread = try KDBXParser.parseWithMetaAndHeader(data: data, compositeKey: compositeKey, sessionKey: sessionKey)
+
+        let network = try XCTUnwrap(reread.rootGroup.entries.first { $0.title == "Home" })
+        XCTAssertEqual(try network.password.decrypt(using: sessionKey), "wifi")
+        XCTAssertEqual(network.customFields["SSID"], "Home")
+        XCTAssertEqual(network.customFields["SecurityType"], "wpa2-personal")
+
+        let server = try XCTUnwrap(reread.rootGroup.entries.first { $0.title == "Server Key" })
+        let attachment = try XCTUnwrap(server.attachments.first)
+        XCTAssertEqual(attachment.name, "id_rsa")
+        let file = try XCTUnwrap(BinaryPool(rawFields: reread.header.innerHeaderBinaryFields)[attachment.ref]?.data)
+        guard case .new(_, let imported)? = preview.items.last?.draft.attachments?.first else {
+            return XCTFail("the key is a new attachment")
+        }
+        XCTAssertEqual(file, imported)
+        XCTAssertEqual(OpenSSHKeyFile.publicKeyBlob(of: file), SSHKeyImportTestKeys.rsa2048.publicKeyData)
     }
 
     func testImportedEntriesSurviveAWriteAndReadAsOrdinaryKeePassFields() throws {

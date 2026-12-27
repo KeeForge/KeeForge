@@ -536,6 +536,11 @@ final class ViewRenderTests: XCTestCase {
                                                                 expiry: "2030-04", verificationNumber: "123")]),
             ExchangedItem(title: "Example", urls: ["https://example.com"], logins: [.init(userName: "ada@example.com", password: "pw")]),
             ExchangedItem(title: "Two Logins", logins: [.init(userName: "a", password: "1"), .init(userName: "b", password: "2")]),
+            ExchangedItem(title: "Home Wi-Fi", wifiNetworks: [.init(ssid: "Example Home", securityType: "wpa3-personal",
+                                                                    passphrase: "correct horse battery staple")]),
+            ExchangedItem(title: "Deploy Key", sshKeys: [.init(privateKey: SSHKeyImportTestKeys.ed25519.pkcs8,
+                                                               comment: "deploy@example.com")]),
+            ExchangedItem(title: "Old Key", sshKeys: [.init(privateKey: Data([0x30, 0x00]))]),
         ], otherCredentialCount: 4)
         // The view's own read could not resume while the render blocks the main actor.
         let importModel = CredentialImportView.makeModel(session: session, loader: { batch })

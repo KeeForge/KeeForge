@@ -34,6 +34,11 @@ final class CredentialExportTests: XCTestCase {
             ExchangedItem(title: "Recipe", notes: ["Flour, water, salt"]),
             ExchangedItem(title: "Code only", codes: [.init(secret: codeSecret, period: 30, digits: 6, algorithm: .sha1)]),
             ExchangedItem(title: "Website only", urls: ["https://example.net"], logins: [.init()]),
+            ExchangedItem(title: "Home", wifiNetworks: [.init(
+                ssid: "Home", securityType: "wpa2-personal", passphrase: "wifi pass", isHidden: true
+            )]),
+            ExchangedItem(title: "Router", urls: ["http://192.168.1.1"], logins: [.init(userName: "admin")],
+                          wifiNetworks: [.init(ssid: "Office", passphrase: "office pass")]),
         ]
         let original = ItemImport.preview(of: items)
         XCTAssertTrue(original.skippedItems.isEmpty)
@@ -97,7 +102,38 @@ final class CredentialExportTests: XCTestCase {
         XCTAssertEqual(ItemImport.preview(of: try throughTheSystemTypes([exported]).items).items.map(\.draft.username), ["ada"])
     }
 
+    func testAnEntryWithANetworkNameExportsAsAWiFiNetworkWithItsPassword() throws {
+        let entry = KPEntry(
+            title: "Home", password: try seal("wifi pass"),
+            customFields: ["SSID": "Home", "SecurityType": "wpa3-personal", "Hidden": "TRUE", "Floor": "2"],
+            customFieldOrder: ["SSID", "SecurityType", "Hidden", "Floor"]
+        )
+
+        let exported = try XCTUnwrap(CredentialExport.payload(from: [entry], scope: .everything, sessionKey: sessionKey)
+            .entries.first)
+
+        XCTAssertEqual(exported.item.wifiNetworks, [.init(ssid: "Home", securityType: "wpa3-personal",
+                                                          passphrase: "wifi pass", isHidden: true)])
+        XCTAssertTrue(exported.item.logins.isEmpty, "the password travels once, as the passphrase")
+        XCTAssertEqual(exported.item.fields, [.init(label: "Floor", value: "2", isConcealed: false)])
+    }
+
     // MARK: - What is left out
+
+    func testSSHKeysNeverLeaveWithTheirEntry() throws {
+        let key = KPAttachment(name: "id_ed25519", ref: 0)
+        let entries = [
+            KPEntry(title: "Server", username: "deploy", password: try seal("pw"), attachments: [key]),
+            KPEntry(title: "Key only", attachments: [key]),
+        ]
+
+        let payload = CredentialExport.payload(from: entries, scope: .everything, sessionKey: sessionKey)
+
+        XCTAssertEqual(payload.entries, [ExportedEntry(item: ExchangedItem(
+            title: "Server", logins: [.init(userName: "deploy", password: "pw")]
+        ))])
+        XCTAssertEqual(payload.emptyCount, 1)
+    }
 
     func testEntriesWithAFieldReferenceAreSkippedAndCounted() throws {
         let entries = [

@@ -219,8 +219,8 @@ database window when its encrypted copy is readable; it needs no unlock key.
 The export error alert shows the system's reason.
 
 Passkeys move out through the system's credential exchange on macOS 26 and
-later. Passkeys, passwords, verification codes, notes, custom fields and credit
-cards come in on macOS 26.4 and later, the first to report a passkey's FIDO2
+later. Passkeys, passwords, verification codes, notes, custom fields, credit
+cards, Wi-Fi networks and SSH keys come in on macOS 26.4 and later, the first to report a passkey's FIDO2
 extension state; on earlier versions the import asks for an update and reads
 nothing. An import arrives as an `ASCredentialExchangeActivity` in
 `AppDelegate`; `MacWindowCoordinator` binds it to the targeted database window,
@@ -232,17 +232,23 @@ secret, which KeeForge can neither store nor use, and field references are
 skipped and listed. Each other item becomes one new entry of ordinary, protected
 where sensitive, KeePass fields; a custom field never takes a built-in name, and
 items that hold field references, unstorable text, unsupported codes or several
-passwords are skipped and listed. Likely duplicates are skipped unless the user
-keeps them, and Wi-Fi networks, SSH keys and other kinds are only counted. The
+passwords are skipped and listed. An SSH key becomes an unencrypted OpenSSH key
+attachment only if it is one the SSH agent below can sign with; others are
+skipped and listed. Likely duplicates (same website and user name, Wi-Fi network
+name, or SSH public key) are skipped unless the user keeps them, and other kinds
+such as addresses are only counted. The
 preview, with its private keys and passwords, is discarded on import, close,
 lock, or a change of database. File ▸
 Export to Another App… is enabled only for an unlocked window with something to
 export and no sheet or inline editor. On macOS 26.4 it exports every entry
 outside the recycle bin, never history or attachments: user name, password,
-websites, verification code, notes, card and custom fields, concealed where
-KeeForge protects them, and its passkey; before 26.4 only passkeys. A protected
-URL leaves as a concealed field, never as a website; a protected user name or
-notes leave as plain values. Entries
+websites, verification code, notes, card, Wi-Fi network, custom fields
+(concealed where KeeForge protects them) and its passkey; before 26.4 only
+passkeys. SSH keys are attachments and never leave. A protected
+URL leaves as a concealed field, never as a website. Card numbers, CVVs, PINs and
+passphrases always leave concealed; a protected user name, notes, card holder,
+card type or date, or network name or security type leaves as a plain value,
+because the format fixes the type of those fields. Entries
 with a field reference are skipped and counted rather than resolved, so nothing
 from another entry or the recycle bin leaves with them. It confirms in a window
 alert that names what leaves, then asks for Touch ID or the Mac password on
@@ -689,7 +695,9 @@ off. A key parsed from a read that such an event for its session has overtaken i
 not kept. After signing, the agent reads the sessions again and withholds the
 signature unless the same entry of the same session is still offered under the
 same lock cycle with the same key attachment, even when another session offers the
-same key. No key file is written to disk and no key is exported.
+same key. No key file is written to disk and no key is exported. A key imported
+through the credential exchange is stored the same way, as an OpenSSH attachment
+in the vault, and is offered only once its entry is chosen in Settings.
 
 Supported keys are unencrypted OpenSSH private keys (`openssh-key-v1`) for Ed25519,
 ECDSA P-256/P-384/P-521, and RSA. RSA signs only with `rsa-sha2-256` or

@@ -7,6 +7,7 @@
 - `QuickUnlockKeychain`: how the app and both AutoFill extensions read, write, and replace the quick-unlock and express-unlock items. Neither side touches the express item through `KeychainService` directly.
 - `BiometricService`: every LocalAuthentication prompt. It also owns `isBiometricAuthInProgress`, which `../AppSupport/MacLockMonitor` reads.
 - `SecretAccessGate`: the device-owner gate and grace period in front of revealing or copying a protected value, one per database session (`DatabaseViewModel.secretAccess`). App targets only; AutoFill authenticates on its own and has no grace period.
+- `SSHKeyEncoding` and `SSHKeyImport`: the OpenSSH key file format the Mac SSH agent reads (`../SSHAgent/AGENTS.md`), compiled on every platform, and the credential exchange's conversion of a PKCS #8 key into it. The conversion takes only keys the agent signs with, under the agent's own RSA check plus a verification against the public key, so an imported key either works there or is skipped.
 
 ## Invariants
 
@@ -53,6 +54,7 @@
 
 - `ExpressUnlockTests.swift` and `CredentialProviderCoordinatorTests` cover what the app and AutoFill read and store in the Keychain; `EntrySecretActionTests` covers the gate's callers.
 - `HardwareKeyUnlockTests` covers the unlock flow around `HardwareKeyService`; the NFC session itself has no unit coverage.
+- `SSHKeyImportTests` covers `SSHKeyImport` and the shared armor; on the Mac it also parses and signs with every converted key through `SSHAgentKey`.
 - The Mac screen-privacy policy functions and cover window configuration are unit-tested in `SettingsServiceTests`; how the cover looks is checked by hand (`../../../KeeForgeMac/SECURITY.md`).
 
 ## See also

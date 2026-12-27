@@ -40722,54 +40722,54 @@
         }
       }
     },
-    "Holds more than one password, verification code or card" : {
+    "Holds more than one password, verification code, card, Wi-Fi network or SSH key" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enthält mehr als ein Passwort, einen Bestätigungscode oder eine Karte"
+            "value" : "Enthält mehr als ein Passwort, einen Bestätigungscode, eine Karte, ein WLAN-Netzwerk oder einen SSH-Schlüssel"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contiene más de una contraseña, código de verificación o tarjeta"
+            "value" : "Contiene más de una contraseña, código de verificación, tarjeta, red Wi-Fi o clave SSH"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contient plusieurs mots de passe, codes de vérification ou cartes"
+            "value" : "Contient plusieurs mots de passe, codes de vérification, cartes, réseaux Wi-Fi ou clés SSH"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contiene più di una password, un codice di verifica o una carta"
+            "value" : "Contiene più di una password, un codice di verifica, una carta, una rete Wi-Fi o una chiave SSH"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスワード、確認コード、カードのいずれかが複数含まれています"
+            "value" : "パスワード、確認コード、カード、Wi-Fi ネットワーク、SSH 鍵のいずれかが複数含まれています"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Содержит больше одного пароля, кода проверки или карты"
+            "value" : "Содержит больше одного пароля, кода проверки, карты, сети Wi-Fi или SSH-ключа"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包含多个密码、验证码或卡片"
+            "value" : "包含多个密码、验证码、卡片、Wi-Fi 网络或 SSH 密钥"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包含多個密碼、驗證碼或卡片"
+            "value" : "包含多個密碼、驗證碼、卡片、Wi-Fi 網路或 SSH 金鑰"
           }
         }
       }
@@ -45451,54 +45451,54 @@
         }
       }
     },
-    "KeeForge imports passwords, verification codes, notes, custom fields, credit cards and passkeys. The export’s other items, such as Wi-Fi networks and SSH keys, are not imported." : {
+    "KeeForge imports passwords, verification codes, notes, custom fields, credit cards, Wi-Fi networks, SSH keys and passkeys. The export’s other items, such as addresses and identity documents, are not imported." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge importiert Passwörter, Bestätigungscodes, Notizen, benutzerdefinierte Felder, Kreditkarten und Passkeys. Andere Objekte aus dem Export, etwa WLAN-Netzwerke und SSH-Schlüssel, werden nicht importiert."
+            "value" : "KeeForge importiert Passwörter, Bestätigungscodes, Notizen, benutzerdefinierte Felder, Kreditkarten, WLAN-Netzwerke, SSH-Schlüssel und Passkeys. Andere Objekte aus dem Export, etwa Adressen und Ausweisdokumente, werden nicht importiert."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge importa contraseñas, códigos de verificación, notas, campos personalizados, tarjetas de crédito y llaves de acceso. Los demás elementos de la exportación, como las redes Wi-Fi y las claves SSH, no se importan."
+            "value" : "KeeForge importa contraseñas, códigos de verificación, notas, campos personalizados, tarjetas de crédito, redes Wi-Fi, claves SSH y llaves de acceso. Los demás elementos de la exportación, como las direcciones y los documentos de identidad, no se importan."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge importe les mots de passe, codes de vérification, notes, champs personnalisés, cartes de crédit et clés d'accès. Les autres éléments de l'exportation, comme les réseaux Wi-Fi et les clés SSH, ne sont pas importés."
+            "value" : "KeeForge importe les mots de passe, codes de vérification, notes, champs personnalisés, cartes de crédit, réseaux Wi-Fi, clés SSH et clés d'accès. Les autres éléments de l'exportation, comme les adresses et les pièces d'identité, ne sont pas importés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge importa password, codici di verifica, note, campi personalizzati, carte di credito e passkey. Gli altri elementi dell'esportazione, come le reti Wi-Fi e le chiavi SSH, non vengono importati."
+            "value" : "KeeForge importa password, codici di verifica, note, campi personalizzati, carte di credito, reti Wi-Fi, chiavi SSH e passkey. Gli altri elementi dell'esportazione, come gli indirizzi e i documenti d'identità, non vengono importati."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge が読み込むのは、パスワード、確認コード、メモ、カスタムフィールド、クレジットカード、パスキーです。書き出されたデータに含まれるその他の項目（Wi-Fi ネットワークや SSH 鍵など）は読み込まれません。"
+            "value" : "KeeForge が読み込むのは、パスワード、確認コード、メモ、カスタムフィールド、クレジットカード、Wi-Fi ネットワーク、SSH 鍵、パスキーです。書き出されたデータに含まれるその他の項目（住所や身分証明書など）は読み込まれません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge импортирует пароли, коды проверки, заметки, пользовательские поля, кредитные карты и ключи входа. Другие элементы из экспорта, например сети Wi-Fi и ключи SSH, не импортируются."
+            "value" : "KeeForge импортирует пароли, коды проверки, заметки, пользовательские поля, кредитные карты, сети Wi-Fi, SSH-ключи и ключи входа. Другие элементы из экспорта, например адреса и удостоверения личности, не импортируются."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 会导入密码、验证码、备注、自定义字段、信用卡和通行密钥。导出内容中的其他项目（如 Wi-Fi 网络和 SSH 密钥）不会被导入。"
+            "value" : "KeeForge 会导入密码、验证码、备注、自定义字段、信用卡、Wi-Fi 网络、SSH 密钥和通行密钥。导出内容中的其他项目（如地址和身份证件）不会被导入。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 會匯入密碼、驗證碼、備註、自訂欄位、信用卡和通行金鑰。匯出內容中的其他項目（例如 Wi-Fi 網路和 SSH 金鑰）不會被匯入。"
+            "value" : "KeeForge 會匯入密碼、驗證碼、備註、自訂欄位、信用卡、Wi-Fi 網路、SSH 金鑰和通行金鑰。匯出內容中的其他項目（例如地址和身分證件）不會被匯入。"
           }
         }
       }
@@ -77059,54 +77059,54 @@
         }
       }
     },
-    "The app you choose next receives the entries in “%@” with their passwords, verification codes, notes, custom fields, cards and passkeys. Attachments, history and the recycle bin are not included. Export only to an app you trust." : {
+    "The app you choose next receives the entries in “%@” with their passwords, verification codes, notes, custom fields, cards, Wi-Fi networks and passkeys. Attachments such as SSH keys, history and the recycle bin are not included. Export only to an app you trust." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die App, die du als Nächstes auswählst, erhält die Einträge in „%@“ mit ihren Passwörtern, Bestätigungscodes, Notizen, benutzerdefinierten Feldern, Karten und Passkeys. Anhänge, Verlauf und Papierkorb sind nicht enthalten. Exportiere nur in eine App, der du vertraust."
+            "value" : "Die App, die du als Nächstes auswählst, erhält die Einträge in „%@“ mit ihren Passwörtern, Bestätigungscodes, Notizen, benutzerdefinierten Feldern, Karten, WLAN-Netzwerken und Passkeys. Anhänge wie SSH-Schlüssel, Verlauf und Papierkorb sind nicht enthalten. Exportiere nur in eine App, der du vertraust."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La app que elijas a continuación recibirá las entradas de «%@» con sus contraseñas, códigos de verificación, notas, campos personalizados, tarjetas y llaves de acceso. No se incluyen los archivos adjuntos, el historial ni la Papelera. Exporta solo a una app de confianza."
+            "value" : "La app que elijas a continuación recibirá las entradas de «%@» con sus contraseñas, códigos de verificación, notas, campos personalizados, tarjetas, redes Wi-Fi y llaves de acceso. No se incluyen los archivos adjuntos, como las claves SSH, el historial ni la Papelera. Exporta solo a una app de confianza."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'app que vous choisirez ensuite recevra les entrées de « %@ » avec leurs mots de passe, codes de vérification, notes, champs personnalisés, cartes et clés d'accès. Les pièces jointes, l'historique et la Corbeille ne sont pas inclus. N'exportez que vers une app en laquelle vous avez confiance."
+            "value" : "L'app que vous choisirez ensuite recevra les entrées de « %@ » avec leurs mots de passe, codes de vérification, notes, champs personnalisés, cartes, réseaux Wi-Fi et clés d'accès. Les pièces jointes comme les clés SSH, l'historique et la Corbeille ne sont pas inclus. N'exportez que vers une app en laquelle vous avez confiance."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'app che scegli ora riceverà le voci di “%@” con le relative password, codici di verifica, note, campi personalizzati, carte e passkey. Allegati, cronologia e Cestino non sono inclusi. Esporta solo verso un'app di cui ti fidi."
+            "value" : "L'app che scegli ora riceverà le voci di “%@” con le relative password, codici di verifica, note, campi personalizzati, carte, reti Wi-Fi e passkey. Allegati come le chiavi SSH, cronologia e Cestino non sono inclusi. Esporta solo verso un'app di cui ti fidi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "次に選択するアプリが、「%@」のエントリをパスワード、確認コード、メモ、カスタムフィールド、カード、パスキーとともに受け取ります。添付ファイル、履歴、ごみ箱は含まれません。信頼できるアプリにのみ書き出してください。"
+            "value" : "次に選択するアプリが、「%@」のエントリをパスワード、確認コード、メモ、カスタムフィールド、カード、Wi-Fi ネットワーク、パスキーとともに受け取ります。SSH 鍵などの添付ファイル、履歴、ごみ箱は含まれません。信頼できるアプリにのみ書き出してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приложение, которое вы выберете далее, получит записи из «%@» с их паролями, кодами проверки, заметками, пользовательскими полями, картами и ключами входа. Вложения, история и Корзина не включаются. Экспортируйте только в приложение, которому доверяете."
+            "value" : "Приложение, которое вы выберете далее, получит записи из «%@» с их паролями, кодами проверки, заметками, пользовательскими полями, картами, сетями Wi-Fi и ключами входа. Вложения, например SSH-ключи, история и Корзина не включаются. Экспортируйте только в приложение, которому доверяете."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你接下来选择的 App 将收到“%@”中的条目及其密码、验证码、备注、自定义字段、卡片和通行密钥。附件、历史记录和回收站不包括在内。请只导出到你信任的 App。"
+            "value" : "你接下来选择的 App 将收到“%@”中的条目及其密码、验证码、备注、自定义字段、卡片、Wi-Fi 网络和通行密钥。SSH 密钥等附件、历史记录和回收站不包括在内。请只导出到你信任的 App。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你接下來選擇的 App 將收到「%@」中的項目及其密碼、驗證碼、備註、自訂欄位、卡片和通行金鑰。附件、歷史記錄和資源回收筒不包括在內。請只匯出到你信任的 App。"
+            "value" : "你接下來選擇的 App 將收到「%@」中的項目及其密碼、驗證碼、備註、自訂欄位、卡片、Wi-Fi 網路和通行金鑰。SSH 金鑰等附件、歷史記錄和資源回收筒不包括在內。請只匯出到你信任的 App。"
           }
         }
       }
@@ -83773,54 +83773,54 @@
         }
       }
     },
-    "These items have the same website and user name as an entry already in this database, or as an earlier item of the export." : {
+    "These items have the same website and user name, Wi-Fi network name or SSH key as an entry already in this database, or as an earlier item of the export." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Objekte haben dieselbe Website und denselben Benutzernamen wie ein Eintrag, der bereits in dieser Datenbank ist, oder wie ein früheres Objekt des Exports."
+            "value" : "Diese Objekte haben dieselbe Website und denselben Benutzernamen, denselben WLAN-Netzwerknamen oder denselben SSH-Schlüssel wie ein Eintrag, der bereits in dieser Datenbank ist, oder wie ein früheres Objekt des Exports."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estos elementos tienen el mismo sitio web y nombre de usuario que una entrada que ya está en esta base de datos, o que un elemento anterior de la exportación."
+            "value" : "Estos elementos tienen el mismo sitio web y nombre de usuario, el mismo nombre de red Wi-Fi o la misma clave SSH que una entrada que ya está en esta base de datos, o que un elemento anterior de la exportación."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ces éléments ont le même site web et le même nom d’utilisateur qu’une entrée déjà présente dans cette base de données, ou qu’un élément précédent de l'exportation."
+            "value" : "Ces éléments ont le même site web et le même nom d’utilisateur, le même nom de réseau Wi-Fi ou la même clé SSH qu’une entrée déjà présente dans cette base de données, ou qu’un élément précédent de l'exportation."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questi elementi hanno lo stesso sito web e lo stesso nome utente di una voce già presente in questo database o di un elemento precedente dell'esportazione."
+            "value" : "Questi elementi hanno lo stesso sito web e lo stesso nome utente, lo stesso nome di rete Wi-Fi o la stessa chiave SSH di una voce già presente in questo database o di un elemento precedente dell'esportazione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これらの項目は、このデータベースにすでにあるエントリ、または書き出されたデータ内の前の項目と同じWebサイトとユーザ名を持っています。"
+            "value" : "これらの項目は、このデータベースにすでにあるエントリ、または書き出されたデータ内の前の項目と同じ Web サイトとユーザ名、Wi-Fi ネットワーク名、または SSH 鍵を持っています。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "У этих элементов те же сайт и имя пользователя, что и у записи, уже имеющейся в этой базе данных, или у одного из предыдущих элементов экспорта."
+            "value" : "У этих элементов те же сайт и имя пользователя, то же имя сети Wi-Fi или тот же SSH-ключ, что и у записи, уже имеющейся в этой базе данных, или у одного из предыдущих элементов экспорта."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些项目的网站和用户名与此数据库中已有的条目或导出内容中较早的项目相同。"
+            "value" : "这些项目的网站和用户名、Wi-Fi 网络名称或 SSH 密钥与此数据库中已有的条目或导出内容中较早的项目相同。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這些項目的網站和使用者名稱，與此資料庫中已有的項目或匯出內容中較早的項目相同。"
+            "value" : "這些項目的網站和使用者名稱、Wi-Fi 網路名稱或 SSH 金鑰，與此資料庫中已有的項目或匯出內容中較早的項目相同。"
           }
         }
       }
@@ -92822,6 +92822,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支援的金鑰格式。請使用不含密碼片語的 OpenSSH 私密金鑰。"
+          }
+        }
+      }
+    },
+    "Unsupported or invalid SSH key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht unterstützter oder ungültiger SSH-Schlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave SSH no compatible o no válida"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé SSH non prise en charge ou non valide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiave SSH non supportata o non valida"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サポートされていないか無効な SSH 鍵"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Неподдерживаемый или недействительный SSH-ключ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持或无效的 SSH 密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支援或無效的 SSH 金鑰"
           }
         }
       }

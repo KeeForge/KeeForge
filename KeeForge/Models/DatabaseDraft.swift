@@ -255,7 +255,21 @@ struct DatabaseDraft: Sendable {
         }
 
         let timestamp = Date.now
-        let newEntries = try drafts.map { try makeCreatedEntry(from: $0, timestamp: timestamp) }
+        let referencedRefs = Self.attachmentRefs(in: currentRootGroupStorage)
+        var binaryPoolFields = currentBinaryPoolFields
+        let newEntries = try drafts.map { draft in
+            var entry = try makeCreatedEntry(from: draft, timestamp: timestamp)
+            if let attachments = draft.attachments {
+                entry.attachments = try Self.resolvedAttachments(
+                    attachments,
+                    of: entry,
+                    keeping: [],
+                    referencedRefs: referencedRefs,
+                    binaryPoolFields: &binaryPoolFields
+                )
+            }
+            return entry
+        }
         let updatedRootGroup = try rebuildGroup(in: currentRootGroupStorage, targetPath: parentGroupPath[...]) { group in
             copyGroup(group, entries: group.entries + newEntries)
         }
@@ -267,7 +281,7 @@ struct DatabaseDraft: Sendable {
             originalMetaStorage: originalMetaStorage,
             currentMetaStorage: currentMetaStorage,
             originalBinaryPoolFields: originalBinaryPoolFields,
-            currentBinaryPoolFields: currentBinaryPoolFields,
+            currentBinaryPoolFields: binaryPoolFields,
             sessionKey: sessionKey,
             pendingEdits: pendingEdits + drafts.map { .createEntry(parentGroupID: parentGroupID, draft: $0) }
         )

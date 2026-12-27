@@ -78,9 +78,12 @@ final class CredentialExchangeTests: XCTestCase {
             .customFields(.init(id: nil, label: "Extra", fields: [
                 field("abc", .concealedString, label: "Recovery Code"), field("42", .number, label: "Account"),
             ])),
-            .wifi(.init(ssid: field("Home"), networkSecurityType: nil, passphrase: field("wifi-pass", .concealedString))),
-            .sshKey(.init(keyType: "ssh-ed25519", privateKey: Data([1, 2, 3]), keyComment: nil, creationDate: nil,
+            .wifi(.init(ssid: field("Home"), networkSecurityType: field("wpa2-personal", .wifiNetworkSecurityType),
+                        passphrase: field("wifi-pass", .concealedString), hidden: field("TRUE", .boolean))),
+            .sshKey(.init(keyType: "ssh-ed25519", privateKey: Data([1, 2, 3]), keyComment: "laptop", creationDate: nil,
                          expiryDate: nil, keyGenerationSource: nil)),
+            .address(.init(streetAddress: field("1 Main St"), postalCode: nil, city: nil, territory: nil, country: nil,
+                           telephone: nil)),
         ]
         let item = ASImportableItem(
             id: Data([1]), title: "Everything",
@@ -98,7 +101,7 @@ final class CredentialExchangeTests: XCTestCase {
 
         let batch = CredentialExchange.batch(from: data)
 
-        XCTAssertEqual(batch.otherCredentialCount, 3)
+        XCTAssertEqual(batch.otherCredentialCount, 1, "only the address")
         XCTAssertTrue(batch.passkeys.isEmpty)
         XCTAssertEqual(batch.items, [ExchangedItem(
             title: "Everything",
@@ -112,8 +115,10 @@ final class CredentialExchangeTests: XCTestCase {
             fields: [
                 .init(label: "Recovery Code", value: "abc", isConcealed: true),
                 .init(label: "Account", value: "42", isConcealed: false),
-            ]
-        )])
+            ],
+            wifiNetworks: [.init(ssid: "Home", securityType: "wpa2-personal", passphrase: "wifi-pass", isHidden: true)],
+            sshKeys: [.init(privateKey: Data([1, 2, 3]), comment: "laptop")]
+        ), ExchangedItem(title: "Wi-Fi", wifiNetworks: [.init(ssid: "Office")])])
     }
 
     func testBatchMarksPasskeysThatCarryExtensionState() throws {
@@ -196,7 +201,8 @@ final class CredentialExchangeTests: XCTestCase {
             fields: [
                 .init(label: "Recovery Code", value: "abc", isConcealed: true),
                 .init(label: "Account", value: "42", isConcealed: false),
-            ]
+            ],
+            wifiNetworks: [.init(ssid: "Home", securityType: "wpa3-personal", passphrase: "wifi-pass", isHidden: true)]
         )
 
         let data = CredentialExchange.exportedData([ExportedEntry(item: item, passkey: passkey)], formatVersion: .v1)
@@ -220,6 +226,11 @@ final class CredentialExchangeTests: XCTestCase {
                 for field in custom.fields {
                     types[field.label ?? ""] = field.fieldType
                 }
+            case .wifi(let network):
+                types["SSID"] = network.ssid?.fieldType
+                types["security"] = network.networkSecurityType?.fieldType
+                types["passphrase"] = network.passphrase?.fieldType
+                types["hidden"] = network.hidden?.fieldType
             default:
                 break
             }
@@ -228,11 +239,31 @@ final class CredentialExchangeTests: XCTestCase {
             "user name": .string, "password": .concealedString, "number": .concealedString, "CVV": .concealedString,
             "PIN": .concealedString, "expiry": .yearMonth, "valid from": .string,
             "Recovery Code": .concealedString, "Account": .string,
+            "SSID": .string, "security": .wifiNetworkSecurityType, "passphrase": .concealedString, "hidden": .boolean,
         ])
         let batch = CredentialExchange.batch(from: data)
         XCTAssertEqual(batch.otherCredentialCount, 0)
         XCTAssertEqual(batch.passkeys, [passkey])
         XCTAssertEqual(batch.items, [item])
+    }
+
+    func testExportedDataNeverCarriesAnSSHKeyAndKeepsAnUnknownSecurityTypeAsText() throws {
+        guard #available(iOS 26.4, macOS 26.4, *) else { throw XCTSkip("Reading an export needs iOS 26.4 or macOS 26.4") }
+        let item = ExchangedItem(
+            title: "Network",
+            wifiNetworks: [.init(ssid: "Lab", securityType: "WPA2 Enterprise", passphrase: "")],
+            sshKeys: [.init(privateKey: SSHKeyImportTestKeys.ed25519.pkcs8, comment: "laptop")]
+        )
+
+        let data = CredentialExchange.exportedData([ExportedEntry(item: item)], formatVersion: .v1)
+
+        let credentials = try XCTUnwrap(data.accounts.first?.items.first?.credentials)
+        XCTAssertEqual(credentials.count, 1)
+        guard case .wifi(let network) = try XCTUnwrap(credentials.first) else { return XCTFail("only the network") }
+        XCTAssertEqual(network.networkSecurityType?.fieldType, .string)
+        XCTAssertEqual(network.networkSecurityType?.value, "WPA2 Enterprise")
+        XCTAssertNil(network.passphrase)
+        XCTAssertNil(network.hidden)
     }
 
     func testExportedDataLeavesEmptyValuesOut() throws {

@@ -91,7 +91,7 @@ final class CredentialExportViewModel {
         case .passkeys:
             String(localized: "The app you choose next receives the passkeys in “\(name)”, including their private keys. Export only to an app you trust.")
         case .everything:
-            String(localized: "The app you choose next receives the entries in “\(name)” with their passwords, verification codes, notes, custom fields, cards and passkeys. Attachments, history and the recycle bin are not included. Export only to an app you trust.")
+            String(localized: "The app you choose next receives the entries in “\(name)” with their passwords, verification codes, notes, custom fields, cards, Wi-Fi networks and passkeys. Attachments such as SSH keys, history and the recycle bin are not included. Export only to an app you trust.")
         }
     }
 
