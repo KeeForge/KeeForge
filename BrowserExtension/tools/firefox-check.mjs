@@ -113,10 +113,14 @@ try {
   await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-moves.html#error`, wait: 'complete' });
   await sleep(1500);
+  // This check has no native host: a menu given canned logins, and every message it then sends.
+  const stub = frame => evaluate(frame.context, `window.sent = []; const real = chrome.runtime.sendMessage.bind(chrome.runtime); chrome.runtime.sendMessage = async m => { if (m.action === 'pointer') return real(m); sent.push(m.action); return m.action === 'state' ? { ok: true, origin: 'https://example.com', kind: 'login', locked: 0, entries: [{ entry: 'e', db: 'd', title: 'Example', username: 'demo', exact: true, hasTotp: false }] } : { ok: true }; }; 0`);
   const press = (x, y) => command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 80 }, { type: 'pointerUp', button: 0 }] }] });
   const entry = await rectOf('#u'); await press(entry.left + 20, entry.top + 20);
   await clickKey('u'); const placed = await rectOf('#u'), [opened] = await menuFrames();
-  const inMenu = JSON.parse(await evaluate(opened.context, `window.presses = 0; addEventListener('click', () => ++presses, true); JSON.stringify(document.querySelector('#content button').getBoundingClientRect())`));
+  await stub(opened); // the host-missing state has no button to press
+  await waitFor(() => evaluate(opened.context, `!!document.querySelector('.kf-login')`), 'logins in the menu');
+  const inMenu = JSON.parse(await evaluate(opened.context, `window.presses = 0; addEventListener('click', () => ++presses, true); JSON.stringify(document.querySelector('.kf-login').getBoundingClientRect())`));
   await press(placed.left + inMenu.left + inMenu.width / 2, placed.bottom + 6 + inMenu.top + inMenu.height / 2);
   await sleep(300);
   check('opening the menu and pressing a button in it with the mouse never blurs the field', await evaluate(opened.context, 'presses') === 1 && await evaluate(context, `blurs === 0 && document.activeElement.id === 'u'`), `${await evaluate(context, 'blurs')} blurs`);
@@ -130,8 +134,6 @@ try {
     const rested = await rectOf('#u');
     check(`an arrow key then moves focus into the menu, which stays (${shape})`, (await menuFrames()).length === 1 && await ours(rested.left + 20, rested.bottom + 9) && await evaluate(context, `document.activeElement === document.documentElement.lastElementChild`));
   }
-  // This check has no native host: a menu given canned logins, and every message it then sends.
-  const stub = frame => evaluate(frame.context, `window.sent = []; const real = chrome.runtime.sendMessage.bind(chrome.runtime); chrome.runtime.sendMessage = async m => { if (m.action === 'pointer') return real(m); sent.push(m.action); return m.action === 'state' ? { ok: true, origin: 'https://example.com', kind: 'login', locked: 0, entries: [{ entry: 'e', db: 'd', title: 'Example', username: 'demo', exact: true, hasTotp: false }] } : { ok: true }; }; 0`);
   const fills = frame => evaluate(frame.context, `sent.filter(action => action === 'fill').length`);
   const typeKeys = (...values) => command('input.performActions', { context, actions: [{ type: 'key', id: 'keys', actions: values.flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'pause', duration: 50 }]) }] });
   const TAB = '\uE004', ENTER = '\uE007', DOWN = '\uE015';
@@ -178,9 +180,10 @@ try {
   {
     const delay = 300;
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
-    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay},${aim}`, wait: 'complete' });
+    const [x, y] = [800, 350];
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay},${aim},${x}`, wait: 'complete' });
     await sleep(1000);
-    const r = await rectOf('#u'), [x, y] = [800, 350];
+    const r = await rectOf('#u');
     await mouse(to(r.right - 14, r.top + r.height / 2), ...down, wait(150), to(x - 60, y), wait(16), to(x - 30, y), wait(16), to(x, y));
     await sleep(800);
     const [blind] = await waitFor(async () => { const frames = await menuFrames(); return frames.length && frames; }, 'menu under the cursor');
