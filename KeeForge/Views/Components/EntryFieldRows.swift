@@ -28,6 +28,7 @@ struct FieldRow: View {
         LabeledContent {
             HStack(spacing: 0) {
                 Text(value)
+                    .unhyphenated()
                     .foregroundStyle(Theme.labelSecondary)
                     .textSelection(.enabled)
                 CopyButton(text: value, accessibilityID: "\(accessibilityPrefix).copy.\(normalizedLabel)")
@@ -110,6 +111,7 @@ struct ProtectedFieldRow: View {
                 }
                 HStack(spacing: 0) {
                     Text(resolveReferences(value))
+                        .unhyphenated()
                         .font(.body.monospaced())
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)

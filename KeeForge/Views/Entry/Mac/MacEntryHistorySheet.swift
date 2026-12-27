@@ -318,6 +318,7 @@ private struct MacHistoryFieldRow: View {
         switch field.display {
         case .plain(let text):
             Text(text)
+                .unhyphenated()
                 .font(field.kind.isCustom ? .body.monospaced() : .body)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

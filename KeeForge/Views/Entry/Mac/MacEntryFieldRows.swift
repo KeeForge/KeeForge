@@ -549,6 +549,7 @@ struct MacNotesRow: View {
                 case .revealed(let text):
                     // A revealed secret is never selectable.
                     Text(text)
+                        .unhyphenated()
                         .lineLimit(isExpanded ? nil : Self.collapsedLineCount)
                         .accessibilityIdentifier("entry.notes")
                 case .concealed, .verificationCode:

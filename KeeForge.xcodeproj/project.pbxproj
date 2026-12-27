@@ -568,6 +568,7 @@
 		6176868C8084D159295D40C5 /* CredentialExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01D07DC51051AD78A2201405 /* CredentialExchangeTests.swift */; };
 		6238AF8AE88274341DDBFF5A /* MacApplicationRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C891858B281A9777CB2B245 /* MacApplicationRouting.swift */; };
 		623B07AA3498A61053A7F05E /* ExpressUnlockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6EEB0E46A9536FD3663EFB /* ExpressUnlockTests.swift */; };
+		6296DDB9D6646E705F22F188 /* FieldValueWrappingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2D1E1B737CE28D78CC60CA /* FieldValueWrappingTests.swift */; };
 		629C25E9B77D26A6F95E3699 /* Group.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA5A20BA0FFA29C1067EB5EE /* Group.swift */; };
 		62CA3AEDAB00085F6AE84636 /* URLSchemeFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B2FABC051E0E4F1B4BCFBE /* URLSchemeFormatTests.swift */; };
 		62F79F5CC218A8828EE8D0A1 /* PerformanceSignpostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976558C86A16E06D4AE2608E /* PerformanceSignpostTests.swift */; };
@@ -813,6 +814,7 @@
 		8FF5FAB701BCA984F6C3FA70 /* SettingsSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1796FF2231CA7314EBF25A8D /* SettingsSummaryTests.swift */; };
 		9019F3B46801C3EF5A65D67A /* MacLockedDatabaseSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01B1638D52236BB804BBDA4A /* MacLockedDatabaseSummary.swift */; };
 		90459990A8CF0E9950E94AA6 /* challenge-response.kdbx in Resources */ = {isa = PBXBuildFile; fileRef = 5B94BD2DA2BDBE0CCE743B57 /* challenge-response.kdbx */; };
+		90589804F29027DFD7C24196 /* FieldValueWrappingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2D1E1B737CE28D78CC60CA /* FieldValueWrappingTests.swift */; };
 		905BA80573BBE56B2F44ACA0 /* AutoFillMemoryLimitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA46D95A76DACF922DE02732 /* AutoFillMemoryLimitTests.swift */; };
 		90744D6CBDBAAE6F533052D5 /* DatabaseCreationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9ECE57184BC7684A8E946B6 /* DatabaseCreationUITests.swift */; };
 		907989A3DF134C34062B1CA2 /* DatabaseOpenFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA9143FF2DDC5D17637F0F7C /* DatabaseOpenFailure.swift */; };
@@ -1759,6 +1761,7 @@
 		4D4331340574F2A0595CAA0E /* KDBXRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KDBXRoundTripTests.swift; sourceTree = "<group>"; };
 		4DBEE48A011B9E8B86D93E1D /* MacCopyFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCopyFeedbackTests.swift; sourceTree = "<group>"; };
 		4E0414E0033D61E98D2DCAB1 /* MacDatabaseOpenPageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDatabaseOpenPageTests.swift; sourceTree = "<group>"; };
+		4E2D1E1B737CE28D78CC60CA /* FieldValueWrappingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldValueWrappingTests.swift; sourceTree = "<group>"; };
 		4EF6EDA485C64C556F3AFC50 /* EntryHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryHistoryView.swift; sourceTree = "<group>"; };
 		4F68006D6BBE667770D1CB5B /* BuildConfig.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BuildConfig.xcconfig; sourceTree = "<group>"; };
 		4F97E4DEBF17DC23B5695A4A /* CredentialProviderPickerCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialProviderPickerCreationTests.swift; sourceTree = "<group>"; };
@@ -3175,6 +3178,7 @@
 				E3217CA8D7D14799D216386B /* FaviconServiceTests.swift */,
 				BF77C387846CFF3B94A08369 /* FeedbackSubmissionServiceTests.swift */,
 				9BF0F834B82C15D0578505A6 /* FieldReferenceResolverTests.swift */,
+				4E2D1E1B737CE28D78CC60CA /* FieldValueWrappingTests.swift */,
 				695FD416F0002BB9CAE9F2C8 /* FTPCloudProviderTests.swift */,
 				EA44C9DED7389761B585E671 /* FTPConnectViewModelTests.swift */,
 				D3976C660114E36F44CB4D9D /* GoogleDriveCloudProviderTests.swift */,
@@ -4118,6 +4122,7 @@
 				1344E56D5FE0305764940D0B /* FaviconServiceTests.swift in Sources */,
 				8BB6422DAD2503E2052570CC /* FeedbackSubmissionServiceTests.swift in Sources */,
 				8DBA5DD43302AD63DCCE2E6C /* FieldReferenceResolverTests.swift in Sources */,
+				90589804F29027DFD7C24196 /* FieldValueWrappingTests.swift in Sources */,
 				910E27E6CA2845484DBF732B /* FilePathAssertions.swift in Sources */,
 				C1AE018FA7479D60998D503D /* GoogleDriveCloudProviderTests.swift in Sources */,
 				A6908743734A2F0191E8E1AE /* GoogleDrivePickerSelectionTests.swift in Sources */,
@@ -5059,6 +5064,7 @@
 				B253A58297B36B63A5838DCB /* FaviconServiceTests.swift in Sources */,
 				5276D337E44553DACFDCD0B9 /* FeedbackSubmissionServiceTests.swift in Sources */,
 				ED885E82DF11D0A81987D497 /* FieldReferenceResolverTests.swift in Sources */,
+				6296DDB9D6646E705F22F188 /* FieldValueWrappingTests.swift in Sources */,
 				B9678605A2230AE22B51B984 /* FilePathAssertions.swift in Sources */,
 				D1A587F3461C6FFF30945748 /* GoogleDriveCloudProviderTests.swift in Sources */,
 				FA133C0F22ACFF2E4689037F /* GoogleDrivePickerSelectionTests.swift in Sources */,

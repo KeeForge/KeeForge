@@ -512,6 +512,7 @@ struct URLFieldRow: View {
                 .foregroundStyle(Theme.labelSecondary)
             HStack(spacing: 0) {
                 Text(url)
+                    .unhyphenated()
                     .foregroundStyle(link == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
                     .textSelection(.enabled)
                 Spacer(minLength: Theme.Spacing.iconText)
