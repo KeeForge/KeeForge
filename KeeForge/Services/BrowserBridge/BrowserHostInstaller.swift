@@ -34,10 +34,10 @@ enum HostBrowser: String, CaseIterable, Sendable {
 
     var manifestRelativeDirectory: String {
         let parent: String = switch self {
-        case .chrome: "Google/Chrome"
+        // Brave for Mac looks for native hosts in Chrome's folder, not its own.
+        case .chrome, .brave: "Google/Chrome"
         case .chromeBeta: "Google/Chrome Beta"
         case .chromium: "Chromium"
-        case .brave: "BraveSoftware/Brave-Browser"
         case .edge: "Microsoft Edge"
         case .vivaldi: "Vivaldi"
         case .arc: "Arc/User Data"
@@ -313,7 +313,17 @@ final class BrowserHostInstaller {
     func remove(_ browser: HostBrowser) throws {
         defer { defaults.removeObject(forKey: bookmarkKey(browser)) }
         guard defaults.data(forKey: bookmarkKey(browser)) != nil else { return }
-        try withStoredGrant(browser) { try files.remove(in: $0) }
+        try withStoredGrant(browser) { directory in
+            guard !isUsedByAnotherBrowser(directory, than: browser) else { return }
+            try files.remove(in: directory)
+        }
+    }
+
+    private func isUsedByAnotherBrowser(_ directory: URL, than browser: HostBrowser) -> Bool {
+        HostBrowser.allCases.contains { other in
+            other != browser && isSameFolder(manifestDirectory(for: other), directory)
+                && (try? withStoredGrant(other) { _ in true }) == true
+        }
     }
 
     @discardableResult
