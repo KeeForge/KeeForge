@@ -18,6 +18,7 @@ enum AutoFillKeyFileAccess {
     }
 
     static let defaultsKey = "KeeForge.autoFillKeyFileAccess"
+    private static let lock = NSLock()
 
     /// Replaces every stored grant. Call once, at launch.
     static func refresh(makeBookmark: (Data) -> Data? = makeReadOnlyBookmark) {
@@ -26,13 +27,22 @@ enum AutoFillKeyFileAccess {
             guard let source = reference.keyFileBookmarkData, let bookmark = makeBookmark(source) else { continue }
             grants[reference.id.uuidString] = Grant(source: digest(source), bookmark: bookmark)
         }
-        store(grants)
+        lock.withLock { store(grants) }
+        // The list can change while the bookmarks are made.
+        removeOutdated()
     }
 
-    static func remove(for id: UUID) {
-        var grants = load()
-        guard grants.removeValue(forKey: id.uuidString) != nil else { return }
-        store(grants)
+    /// Drops access the list no longer calls for. Call after a list change that ends it.
+    static func removeOutdated() {
+        lock.withLock {
+            let grants = load()
+            guard !grants.isEmpty else { return }
+            let references = DatabaseListStore.databases.filter(\.autoFillEnabled)
+            let current = grants.filter { id, grant in
+                references.contains { $0.id.uuidString == id && $0.keyFileBookmarkData.map(digest) == grant.source }
+            }
+            if current.count != grants.count { store(current) }
+        }
     }
 
     /// The key file, if access was handed over for the one the list names now.

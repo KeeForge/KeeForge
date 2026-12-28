@@ -61,6 +61,38 @@ final class AutoFillKeyFileAccessTests: XCTestCase {
         XCTAssertNotNil(AutoFillKeyFileAccess.resolveURL(for: kept))
     }
 
+    func testADatabaseRemovedDuringTheRefreshKeepsNoAccess() throws {
+        let removed = try seed("removed")
+
+        AutoFillKeyFileAccess.refresh { source in
+            XCTAssertTrue(DatabaseListStore.remove(id: removed.id))
+            return self.plainBookmark(source)
+        }
+
+        XCTAssertNil(AppGroupContainer.defaults.data(forKey: AutoFillKeyFileAccess.defaultsKey))
+    }
+
+    func testTurningAutoFillOffRemovesItsAccess() throws {
+        let reference = try seed("key")
+        AutoFillKeyFileAccess.refresh(makeBookmark: plainBookmark)
+        XCTAssertNotNil(AutoFillKeyFileAccess.resolveURL(for: reference))
+
+        XCTAssertEqual(DatabaseListStore.setAutoFillEnabled(false, for: reference), .saved)
+
+        XCTAssertNil(AppGroupContainer.defaults.data(forKey: AutoFillKeyFileAccess.defaultsKey))
+    }
+
+    @MainActor
+    func testClearingTheKeyFileRemovesItsAccess() async throws {
+        let reference = try seed("key")
+        AutoFillKeyFileAccess.refresh(makeBookmark: plainBookmark)
+        XCTAssertNotNil(AutoFillKeyFileAccess.resolveURL(for: reference))
+
+        try await DatabaseListViewModel().setKeyFile(url: nil, for: reference)
+
+        XCTAssertNil(AppGroupContainer.defaults.data(forKey: AutoFillKeyFileAccess.defaultsKey))
+    }
+
     /// The test host can write to its own temporary folder, as the app can to
     /// a file the user just picked.
     func testAFileThisProcessCanWriteToIsNeverHandedOver() throws {

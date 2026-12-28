@@ -266,6 +266,9 @@ final class DatabaseListViewModel {
                     io: io.registry, canPublish: { !request.isCancelled })
             }.value
         } onCancel: { request.cancel() }
+        #if os(macOS)
+        await Task.detached { AutoFillKeyFileAccess.removeOutdated() }.value
+        #endif
         guard !Task.isCancelled, !request.isCancelled, keyFileRequests[reference.id]?.id == request.id else { throw CancellationError() }
         guard outcome == .saved else { throw DatabaseListStore.KeyFilePreferenceError(outcome: outcome) }
     }

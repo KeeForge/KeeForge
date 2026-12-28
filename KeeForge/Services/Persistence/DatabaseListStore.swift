@@ -607,7 +607,7 @@ enum DatabaseListStore {
                     if let legacy = removed.legacyKeychainFilename, !receipt.sharedLegacy { KeychainService.deleteLegacyCompositeKey(forFilename: legacy) }
                     QuickUnlockKeychain.removeMasterKeyEntry(for: removed.id)
                     #if os(macOS)
-                    AutoFillKeyFileAccess.remove(for: removed.id)
+                    AutoFillKeyFileAccess.removeOutdated()
                     #endif
                     try? FileManager.default.removeItem(at: cacheLocation(for: removed))
                     try? FileManager.default.removeItem(at: databaseBackupDirectoryURL(for: removed))
@@ -1595,6 +1595,9 @@ enum DatabaseListStore {
                     } else { activeAutoFillDatabaseID = nil }
                 }
                 CredentialIdentityStoreManager.removeIdentities(forDatabase: change.reference.id, includingLegacyIdentifiers: change.wasActive)
+                #if os(macOS)
+                AutoFillKeyFileAccess.removeOutdated()
+                #endif
             }
             return .saved
         case .noop: return .unchanged

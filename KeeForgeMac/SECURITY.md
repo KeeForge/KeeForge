@@ -1093,7 +1093,9 @@ a plain bookmark per AutoFill-enabled database, kept in the App Group's defaults
 It is made only when the app launches, from a read-only bookmark, and is not
 stored if the app could write to the file. Such a bookmark is not bound to the
 extension: until the Mac restarts, any process that can read the App Group could
-use it to read that key file. It holds no key-file bytes.
+use it to read that key file. It holds no key-file bytes. Removing the database,
+turning its AutoFill off or setting another key file deletes the bookmark; after
+a master-key change the old one is no longer used and goes at the next launch.
 
 The extension holds decrypted contents while filling and clears its session on
 cleanup. It also supports passkey registration; its shared save machinery must
