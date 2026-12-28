@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.24.1 (2026-12-28)
+
 ### Fixes
 
 - Opening a cloud or WebDAV database no longer fails with the error `cloud.unexpected` when the database list refreshes at the same moment (#449).
