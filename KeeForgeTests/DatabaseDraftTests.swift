@@ -1919,6 +1919,22 @@ final class DatabaseDraftTests: XCTestCase {
         )
     }
 
+    func test_updateEntry_keepsTheCustomIconInTheOpenDatabaseAndTheFile() throws {
+        let icon = UUID()
+        let (draft, entryID) = try makeEntryIconDraft(customIconUUID: icon, iconID: 9)
+
+        let updatedDraft = try draft.apply(.updateEntry(
+            entryID: entryID, draft: EntryDraftPayload(title: "Renamed", password: "changed")))
+
+        let updated = try XCTUnwrap(findEntry(withID: entryID, in: updatedDraft.rootGroup))
+        XCTAssertEqual(updated.title, "Renamed")
+        XCTAssertEqual(updated.customIconUUID, icon, "What the open database shows")
+        XCTAssertEqual(updated.iconID, 9)
+        XCTAssertEqual(updated.history.first?.customIconUUID, icon)
+        let xml = try liveEntryXML(of: updatedDraft)
+        XCTAssertEqual(xml.components(separatedBy: "<CustomIconUUID>\(icon.kdbxBase64String)</CustomIconUUID>").count - 1, 1)
+    }
+
     /// The display copy alone is not enough: the serializer writes
     /// `<CustomIconUUID>` only from the preserved XML, so a custom pick that
     /// does not land there is lost on the next save.
