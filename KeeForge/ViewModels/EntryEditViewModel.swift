@@ -21,6 +21,8 @@ final class EntryEditViewModel {
             self.value = value
             self.isProtected = isProtected
         }
+
+        var opensNumericKeyboard: Bool { key == EntryTemplate.cardNumberKey }
     }
 
     /// A further website for the entry. KeePass has no standard field for
