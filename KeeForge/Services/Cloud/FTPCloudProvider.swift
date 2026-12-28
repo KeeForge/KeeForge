@@ -518,6 +518,8 @@ final class FTPCloudProvider: CloudProvider, FTPConnecting, Sendable {
             return CloudProviderError.invalidConfiguration
         case FTPClientError.malformedReply(let text):
             return CloudProviderError.unknown(text)
+        case FTPClientError.responseTooLarge:
+            return CloudProviderError(.responseTooLarge)
         default:
             // Connection refused, DNS, timeouts, and dropped connections.
             return CloudProviderError.networkUnavailable
