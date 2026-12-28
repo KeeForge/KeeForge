@@ -1087,6 +1087,14 @@ bookmark fallback; its presence does not grant the Mac extension the containing
 app's file-access entitlements. Keep the cache current on app saves rather than
 relying on that fallback to reach an external original file.
 
+For a database with a key file, the app hands the extension read-only access
+through [AutoFillKeyFileAccess](../KeeForge/Services/Persistence/AutoFillKeyFileAccess.swift):
+a plain bookmark per AutoFill-enabled database, kept in the App Group's defaults.
+It is made only when the app launches, from a read-only bookmark, and is not
+stored if the app could write to the file. Such a bookmark is not bound to the
+extension: until the Mac restarts, any process that can read the App Group could
+use it to read that key file. It holds no key-file bytes.
+
 The extension holds decrypted contents while filling and clears its session on
 cleanup. It also supports passkey registration; its shared save machinery must
 preserve encrypted storage, conflict checks, and pending-upload handling. The

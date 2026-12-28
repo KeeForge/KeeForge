@@ -48,6 +48,10 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
         screenProtectionService.update(sceneIsActive: NSApp.isActive)
         AttachmentPreviewFileStore.purgeOrphanedFiles()
         DatabaseExportService.purgeShareFiles()
+        // At launch only: a key file picked later in this run would be handed over writable.
+        if !AppGroupContainer.isRedirectedForTesting {
+            Task.detached(priority: .userInitiated) { AutoFillKeyFileAccess.refresh() }
+        }
         #if KEEFORGE_DIRECT_DOWNLOAD
         // Creating the service starts Sparkle's daily check; a unit-test host must not contact the feed.
         if !AppGroupContainer.isRedirectedForTesting { _ = SoftwareUpdateService.shared }

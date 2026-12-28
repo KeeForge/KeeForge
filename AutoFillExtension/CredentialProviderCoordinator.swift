@@ -1305,6 +1305,11 @@ final class CredentialProviderCoordinator {
         isUnlockInProgress = false
         unlockTask = nil
         guard let failure, isRequestActive(generation) else { return }
+        // "Use Password" in the biometric prompt is a choice, not a failure.
+        if (failure as? LAError)?.code == .userFallback {
+            presentWhenActive { [weak self] in self?.presentUnlockPromptIfNeeded() }
+            return
+        }
         showErrorAndRetry(failure)
     }
 
@@ -1552,7 +1557,12 @@ final class CredentialProviderCoordinator {
 
     private func loadAssociatedKeyFileData(for databaseReference: DatabaseReference) throws -> Data? {
         guard databaseReference.hasAssociatedKeyFile else { return nil }
-        guard let url = DatabaseListStore.resolveKeyFileURL(for: databaseReference),
+        #if os(macOS)
+        let keyFileURL = AutoFillKeyFileAccess.resolveURL(for: databaseReference)
+        #else
+        let keyFileURL = DatabaseListStore.resolveKeyFileURL(for: databaseReference)
+        #endif
+        guard let url = keyFileURL,
               let data = try? readSecurityScoped(url: url) else {
             throw KeyFileUnavailableError()
         }
@@ -3259,6 +3269,10 @@ private struct HardwareKeyUnavailableError: LocalizedError {
 
 private struct KeyFileUnavailableError: LocalizedError {
     var errorDescription: String? {
+        #if os(macOS)
+        String(localized: "AutoFill couldn't read the key file saved for this database. Quit KeeForge, open it again and try again. If that doesn't help, check in KeeForge that the key file is still available.")
+        #else
         String(localized: "AutoFill couldn't read the key file saved for this database. Open the database in the KeeForge app and check that its key file is still available.")
+        #endif
     }
 }

@@ -46,6 +46,8 @@
 - When KeeForge can't read a database's local save record, Database Details shows one Local Save Recovery section with Try Again, instead of two, and offers Discard only when it can work. A recovery problem found while opening a database is no longer titled "Couldn't Merge Changes".
 - KeeForge recognizes the first additional URL that KeePassXC adds to an entry, a field named `KP2A_URL` (#408). It is shown and edited as one of the entry's URLs, and AutoFill and the browser extension match it. Before, only numbered fields such as `KP2A_URL_1` counted.
 - Passwords, custom fields, user names and URLs that wrap onto another line no longer show a hyphen at the line break that isn't part of the value (#460). The multi-line field for editing a custom field on iPhone and iPad can still show one.
+- On Mac, AutoFill can unlock a database that uses a key file with its master password, for example to use or save a passkey (#451, #457). After you choose a key file or restart your Mac, open KeeForge once (quit it first if it is running) so AutoFill can read the file.
+- Choosing Use Password in the Touch ID or Face ID prompt of AutoFill asks for the master password right away instead of showing an error first (#457).
 
 ## v1.24.0 (2026-12-22)
 

@@ -606,6 +606,9 @@ enum DatabaseListStore {
                     KeychainService.deleteCompositeKey(for: removed.id)
                     if let legacy = removed.legacyKeychainFilename, !receipt.sharedLegacy { KeychainService.deleteLegacyCompositeKey(forFilename: legacy) }
                     QuickUnlockKeychain.removeMasterKeyEntry(for: removed.id)
+                    #if os(macOS)
+                    AutoFillKeyFileAccess.remove(for: removed.id)
+                    #endif
                     try? FileManager.default.removeItem(at: cacheLocation(for: removed))
                     try? FileManager.default.removeItem(at: databaseBackupDirectoryURL(for: removed))
                     if removed.isCloudBacked { try? PendingUploadQueue.retireCreations(forDatabase: removed.id) }
