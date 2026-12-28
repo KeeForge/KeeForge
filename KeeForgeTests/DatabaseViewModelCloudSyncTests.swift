@@ -1348,6 +1348,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         ]
         for change in changes {
             let reference = try makeStoredManualReference(fileID: "/Vaults/\(change.name).kdbx", autoFillEnabled: false)
+            try DatabaseListStore.cacheDatabaseCopy(bytes, for: reference)
             let session = CloudUnlockSessionBox()
             let vm = DatabaseViewModel(databaseReference: reference, cloudSyncOperation: { observed, _ in
                 var changed = observed
@@ -1375,6 +1376,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
     func testASaveDuringReadKeyPublicationKeepsItsLocalHeadButNotItsRevision() async throws {
         let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
         let reference = try makeStoredManualReference(fileID: "/Vaults/late-head.kdbx", autoFillEnabled: false)
+        try DatabaseListStore.cacheDatabaseCopy(bytes, for: reference)
         let head = UUID()
         var io = DatabaseListStore.KeyCommitPublicationIO()
         io.didFinish = {
