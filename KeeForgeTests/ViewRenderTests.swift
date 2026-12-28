@@ -211,7 +211,7 @@ final class ViewRenderTests: XCTestCase {
             let session = DatabaseViewModel(databaseReference: reference)
             try renderScreens(
                 [(hidesName ? "Name hidden" : "Name shown", AnyView(NavigationStack {
-                    UnlockView(viewModel: session, onBackToDatabaseList: {})
+                    UnlockView(viewModel: session, onBackToDatabaseList: {}, rememberKeyFile: { _, _ in })
                 }))],
                 named: hidesName ? "unlock-key-file-hidden" : "unlock-key-file-shown"
             )

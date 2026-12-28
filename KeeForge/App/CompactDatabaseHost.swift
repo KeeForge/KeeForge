@@ -50,7 +50,8 @@ struct CompactDatabaseHost: View {
                         AnyView(
                             CompactUnlockScene(
                                 viewModel: viewModel,
-                                onReturnToList: onReturnToList
+                                onReturnToList: onReturnToList,
+                                rememberKeyFile: listViewModel.rememberKeyFile
                             )
                             .navigationBarBackButtonHidden(viewModel.state == .unlocking)
                         )
@@ -92,6 +93,7 @@ struct CompactDatabaseHost: View {
 private struct CompactUnlockScene: View {
     @Bindable var viewModel: DatabaseViewModel
     let onReturnToList: () -> Void
+    let rememberKeyFile: @MainActor (URL, DatabaseReference) async -> Void
 
     var body: some View {
         Group {
@@ -103,14 +105,16 @@ private struct CompactUnlockScene: View {
                 } else {
                     UnlockView(
                         viewModel: viewModel,
-                        onBackToDatabaseList: onReturnToList
+                        onBackToDatabaseList: onReturnToList,
+                        rememberKeyFile: rememberKeyFile
                     )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             case .error:
                 UnlockView(
                     viewModel: viewModel,
-                    onBackToDatabaseList: onReturnToList
+                    onBackToDatabaseList: onReturnToList,
+                    rememberKeyFile: rememberKeyFile
                 )
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             case .unlocking:
@@ -130,6 +134,7 @@ private struct CompactUnlockScene: View {
 struct RegularDatabaseScene: View {
     @Bindable var viewModel: DatabaseViewModel
     let onReturnToList: () -> Void
+    let rememberKeyFile: @MainActor (URL, DatabaseReference) async -> Void
 
     var body: some View {
         Group {
@@ -159,6 +164,7 @@ struct RegularDatabaseScene: View {
         UnlockView(
             viewModel: viewModel,
             onBackToDatabaseList: onReturnToList,
+            rememberKeyFile: rememberKeyFile,
             showsChooseDifferentFileAction: false
         )
         .transition(.opacity)
