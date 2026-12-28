@@ -111,11 +111,16 @@ async function aimChecks() {
     await send('Target.closeTarget', { targetId: hostile.targetId });
   }
   // The cursor moves during the wait and the page moves the field after it; [field's move, cursor below the first card's bottom].
+  // Until the cursor has moved, the page shifts the field by parts of a pixel, so that the wait cannot end first on a slow machine.
   for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 200, false], [8, -100, true], [0, -100, true]]) {
     const aimed = await tab(`${secure}/inline-spy.html`);
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 2, mobile: false }, aimed.session); await sleep(700);
     const key = await buttonFor(aimed.session, '#u'), field = await rect(aimed.session, '#u');
-    await evaluate(aimed.session, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(${by}px)'; }, 20), { capture: true, once: true })`);
+    await evaluate(aimed.session, `addEventListener('click', () => {
+      const f = document.getElementById('f'); let over = false, odd = false;
+      const hold = () => { if (over) return; f.style.marginLeft = ((odd = !odd) ? .3 : .6) + 'px'; requestAnimationFrame(hold); }; hold();
+      addEventListener('pointermove', () => { over = true; f.style.transform = 'translateY(${by}px)'; }, { once: true });
+    }, { capture: true, once: true })`);
     await click(aimed.session, (key.left + key.right) / 2, (key.top + key.bottom) / 2);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.left + 100, y: field.bottom + MENU.gap + MENU.height + below }, aimed.session);
     await sleep(1200);
@@ -183,7 +188,7 @@ async function aimChecks() {
   await send('Target.closeTarget', { targetId: slid.targetId });
   // The page follows the cursor through its own frame, which the content script cannot see into, and aims the card at it.
   for (const [pointer, delay] of [['mouse', 300], ['mouse', 500], ['pen', 300], ['pen', 500]]) {
-    const blind = await tab(`${secure}/inline-aim.html#frame,${delay},${aim}`), before = (await requests('credential')).length, [x, y] = [800, 350];
+    const [x, y] = [800, 350], blind = await tab(`${secure}/inline-aim.html#frame,${delay},${aim},${x}`), before = (await requests('credential')).length;
     const spent = async () => (await requests('credential')).length - before, pen = penOn(blind);
     const move = pointer === 'pen' ? pen.hover : (toX, toY) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY }, blind.session);
     const press = pointer === 'pen' ? pen.tap : (toX, toY) => click(blind.session, toX, toY);

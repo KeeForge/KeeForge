@@ -161,6 +161,8 @@ function contentPage({ origin = 'https://example.com', readyState = 'complete', 
   class Input extends Node {
     type = 'text'; autocomplete = 'username'; form = null; rect = { left: 10, right: 250, top: 30, bottom: 70, width: 240, height: 40 };
     getClientRects() { return [this.rect]; }
+    animations = [];
+    getAnimations() { return this.animations; }
   }
   const input = new Input('input');
   const styles = new Map();
@@ -307,6 +309,15 @@ test('a field that focus sets moving gets its menu once it is still, and the men
   assert.deepEqual([frame.isConnected, frame.style.left, frame.style.top], [true, '10px', '76px']);
   at(page, 31); page.frames(); assert.deepEqual([frame.isConnected, frame.style.top], [true, '76px'], 'one pixel is tolerated and not followed');
   at(page, 31.5); page.frames(); assert.equal(frame.isConnected, false, 'more than a pixel closes');
+});
+test('a field whose animation has not started yet is not at rest', async () => {
+  const { page, frame } = await openContentMenu({ placed: false });
+  frame.dispatch('load');
+  page.input.animations = [{ pending: true }]; page.frames(10); assert.ok(parked(frame), 'pending');
+  page.input.animations = [{ pending: false }];
+  for (const top of [28, 25, 22]) { at(page, top); page.frames(); assert.ok(parked(frame), String(top)); }
+  page.frames(6);
+  assert.deepEqual([frame.isConnected, frame.style.top], [true, '68px']);
 });
 test('the menu is placed from the drawn box around a bare input, or from the input itself', async () => {
   const border = Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].flatMap(side => [[`border${side}Width`, '1px'], [`border${side}Color`, 'rgb(0, 0, 0)']]));
