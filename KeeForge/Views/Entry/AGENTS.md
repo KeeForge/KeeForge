@@ -10,7 +10,8 @@
 - Entry-row context-menu gates and effects live in `EntryRowActions` (`../../ViewModels/`), read by thin iOS SwiftUI items and by the Mac entry table's AppKit menu. Add or change an item there, not per shell. The iOS items hand an editor, `PendingMove`, or `PendingEntryIconChange` back to the caller instead of presenting, because the host differs per shell. Every menu groups them as copy, then edit, then delete. Copy Verification Code and Change Icon are in the iOS menus only; the Mac has Edit ▸ Copy Verification Code and the detail's icon button.
 - `EntryIconChangeSheet` is the one way to pick and save an entry icon on iOS, from the detail and the row menus.
 - A duplicate saved from the search results or tag browser opens like a new entry: iOS pushes or selects it once its sheet has dismissed, macOS selects it in place.
-- `EntryRowActions.canMove` (writable, not in the recycle bin) is the shared ordinary move/duplicate/select/change-icon gate; Restore uses the session's separate recovery eligibility. The group-row move keeps its own gate in `../Group/GroupListView.swift` on purpose.
+- `EntryMergeView` is Merge into Entry… on both platforms over `EntryMergeViewModel`, which holds IDs and choices only. It confirms by itself, so there is no `PendingDeletion` for the recycled source; both passwords stay concealed until its reveal passes the device-owner gate.
+- `EntryRowActions.canMove` (writable, not in the recycle bin) is the shared ordinary move/merge/duplicate/select/change-icon gate; Restore uses the session's separate recovery eligibility. The group-row move keeps its own gate in `../Group/GroupListView.swift` on purpose.
 - `EntryListView` is the iOS search results and tag browser list. On macOS every list is the AppKit `MacEntryListViewController` (`../../../KeeForgeMac/App/`).
 
 ## Invariants

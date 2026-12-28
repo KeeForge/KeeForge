@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class MacWorkspaceSheetsTests: XCTestCase {
     func testEverySheetEndsOnLockAndAnOldAnswerCannotActAfterUnlock() async throws {
-        for kind in 0..<5 {
+        for kind in 0..<6 {
             let (presenter, database, state, _) = try await makePresenter()
             try request(kind, database, state)
             await settle()
@@ -18,6 +18,7 @@ final class MacWorkspaceSheetsTests: XCTestCase {
             XCTAssertFalse(shell.isPresented)
             XCTAssertNil(state.groupEditor)
             XCTAssertNil(state.pendingMove)
+            XCTAssertNil(state.pendingMergeEntryID)
             XCTAssertFalse(state.passwordImport)
             XCTAssertFalse(state.isShowingDatabaseDetails)
             XCTAssertFalse(state.isShowingNewGroupSheet)
@@ -55,7 +56,7 @@ final class MacWorkspaceSheetsTests: XCTestCase {
     }
 
     func testInvalidationCancelsEverySheetAndLockedWindowRejectsNewRequests() async throws {
-        for kind in 0..<5 {
+        for kind in 0..<6 {
             let (presenter, database, state, _) = try await makePresenter()
             try request(kind, database, state)
             await settle()
@@ -66,6 +67,7 @@ final class MacWorkspaceSheetsTests: XCTestCase {
             XCTAssertFalse(state.isShowingNewGroupSheet)
             XCTAssertNil(state.groupEditor)
             XCTAssertNil(state.pendingMove)
+            XCTAssertNil(state.pendingMergeEntryID)
             XCTAssertFalse(state.passwordImport)
             XCTAssertFalse(state.isShowingDatabaseDetails)
             database.lockRequest(force: true)
@@ -215,6 +217,7 @@ final class MacWorkspaceSheetsTests: XCTestCase {
             state.beginGroupEdit(groupID: try XCTUnwrap(database.visibleRootGroup?.groups.first).id, in: database)
         case 2: state.pendingMove = .entry(try XCTUnwrap(database.visibleRootGroup?.allEntries.first).id)
         case 3: state.isShowingDatabaseDetails = true
+        case 4: state.pendingMergeEntryID = try XCTUnwrap(database.visibleRootGroup?.allEntries.first).id
         default: state.passwordImport = true
         }
     }

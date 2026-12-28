@@ -27,6 +27,8 @@ final class MacWorkspacePresentation {
     var groupCreationErrorMessage: String?
     var pendingDeletion: PendingDeletion?
     var pendingMove: PendingMove?
+    /// The entry Merge into Entry… was chosen for, while its sheet is requested or up.
+    var pendingMergeEntryID: UUID?
     /// Sidebar groups the user folded. `reset()` keeps it, so it lasts for the
     /// window's life across lock and unlock; it is never written to disk.
     var collapsedGroupIDs: Set<UUID> = []
@@ -165,12 +167,13 @@ final class MacWorkspacePresentation {
         session.isSaving || currentEntryEditor(in: session) != nil
     }
 
-    /// A New Group, icon, group editor, move, Import or Database Settings sheet is requested or up.
+    /// A New Group, icon, group editor, move, merge, Import or Database Settings sheet is requested or up.
     var hasWorkspaceSheet: Bool { passwordImport || hasSheetOtherThanImport }
 
-    /// A New Group, icon, group editor, move or Database Settings sheet is requested or up.
+    /// A New Group, icon, group editor, move, merge or Database Settings sheet is requested or up.
     var hasSheetOtherThanImport: Bool {
-        isShowingNewGroupSheet || entryIconID != nil || groupEditor != nil || pendingMove != nil || isShowingDatabaseDetails
+        isShowingNewGroupSheet || entryIconID != nil || groupEditor != nil || pendingMove != nil
+            || pendingMergeEntryID != nil || isShowingDatabaseDetails
     }
 
     /// File ▸ Save while the editor is open: the editor's Save, which writes the database too.
@@ -369,6 +372,7 @@ final class MacWorkspacePresentation {
         dismissNewGroup()
         pendingDeletion = nil
         pendingMove = nil
+        pendingMergeEntryID = nil
         passwordImport = false
         isShowingDatabaseDetails = false
         masterKeyChangeRequested = false

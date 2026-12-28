@@ -635,6 +635,9 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
         if actions.canMove {
             add(1, String(localized: "Move to Group…"), EntryRowActions.moveIdentifier, #selector(moveEntry(_:)))
         }
+        if actions.canMerge {
+            add(1, String(localized: "Merge into Entry…"), EntryRowActions.mergeIdentifier, #selector(mergeEntry(_:)))
+        }
         if actions.canDelete {
             add(2, actions.deleteTitle, actions.deleteAccessibilityIdentifier, #selector(deleteEntry(_:)), key: "\u{8}")
         }
@@ -666,6 +669,7 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
         case #selector(restoreEntry(_:)): return actions.canRestore
         case #selector(restoreEntryToChosenGroup(_:)): return actions.canRestoreToGroup
         case #selector(moveEntry(_:)): return actions.canMove
+        case #selector(mergeEntry(_:)): return actions.canMerge
         case #selector(deleteEntry(_:)): return actions.canDelete
         default: return false
         }
@@ -735,6 +739,11 @@ final class MacEntryListViewController: NSViewController, NSTableViewDataSource,
     @objc private func moveEntry(_ sender: NSMenuItem) {
         guard let entryID = validatedEntryID(sender) else { return }
         presentation.pendingMove = EntryRowActions(entryID: entryID, session: session).pendingMove
+    }
+
+    @objc private func mergeEntry(_ sender: NSMenuItem) {
+        guard let entryID = validatedEntryID(sender) else { return }
+        presentation.pendingMergeEntryID = entryID
     }
 
     @objc private func deleteEntry(_ sender: NSMenuItem) {

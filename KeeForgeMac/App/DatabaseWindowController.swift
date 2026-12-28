@@ -306,6 +306,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
     @objc func lockDatabase(_ sender: Any?) { commands.lock() }
     @objc func duplicateSelectedEntry(_ sender: Any?) { workspaceCommands.duplicate() }
     @objc func moveSelectedEntries(_ sender: Any?) { workspaceCommands.moveToGroup() }
+    @objc func mergeSelectedEntry(_ sender: Any?) { workspaceCommands.mergeEntry() }
     @objc func showAllEntries(_ sender: Any?) { workspaceCommands.show(.allEntries) }
     @objc func showVerificationCodes(_ sender: Any?) { workspaceCommands.show(.verificationCodes) }
     @objc func showPasskeys(_ sender: Any?) { workspaceCommands.show(.passkeys) }
@@ -385,6 +386,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         case #selector(lockDatabase): return commands.canLock
         case #selector(duplicateSelectedEntry): return workspaceCommands.canDuplicate
         case #selector(moveSelectedEntries): return workspaceCommands.canMoveToGroup
+        case #selector(mergeSelectedEntry): return workspaceCommands.canMergeEntry
         case #selector(showAllEntries):
             item.state = workspaceCommands.isShowing(.allEntries) ? .on : .off
             return workspaceCommands.canShowCollection

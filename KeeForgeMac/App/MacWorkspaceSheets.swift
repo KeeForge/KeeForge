@@ -59,6 +59,7 @@ final class MacWorkspaceSheets {
         _ = editorCoordinator?.pendingLockRequest
         _ = presentation.groupEditor
         _ = presentation.pendingMove
+        _ = presentation.pendingMergeEntryID
         _ = presentation.passwordImport
         _ = presentation.isShowingDatabaseDetails
         _ = presentation.masterKeyChangeRequested
@@ -70,6 +71,7 @@ final class MacWorkspaceSheets {
         if let id = presentation.entryIconID { return "icon-\(id)" }
         if let editor = presentation.groupEditor { return "edit-\(editor.id)" }
         if let pending = presentation.pendingMove { return "move-\(pending.id)" }
+        if let id = presentation.pendingMergeEntryID { return "merge-\(id)" }
         if presentation.isShowingDatabaseDetails { return "details" }
         return nil
     }
@@ -169,6 +171,12 @@ final class MacWorkspaceSheets {
             shell.canConfirm = model.canConfirm
             picker.onSelectionChange = { [weak shell] in shell?.canConfirm = model.canConfirm }
             picker.onDoubleClick = { [weak shell] in shell?.performDefault() }
+        } else if let sourceID = presentation.pendingMergeEntryID {
+            let content = EntryMergeView(model: EntryMergeViewModel(sourceID: sourceID, session: session)) { [weak self] in
+                self?.presentation.pendingMergeEntryID = nil
+            }
+            shell = MacFormSheetController(title: String(localized: "Merge into Entry"), content: content,
+                                           size: NSSize(width: 520, height: 540), showsFooter: false)
         } else {
             let model = MacDatabaseSettingsModel(reference: session.databaseReference, session: session)
             let settings = MacDatabaseSettingsSheet(model: model)
@@ -233,6 +241,7 @@ final class MacWorkspaceSheets {
         else if id.hasPrefix("icon-") { presentation.entryIconID = nil }
         else if id.hasPrefix("edit-") { presentation.groupEditor = nil }
         else if id.hasPrefix("move-") { presentation.pendingMove = nil }
+        else if id.hasPrefix("merge-") { presentation.pendingMergeEntryID = nil }
         else if id == "details" { presentation.isShowingDatabaseDetails = false; presentation.masterKeyChangeRequested = false }
     }
 

@@ -183,6 +183,35 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         XCTAssertFalse(MacWorkspaceCommands(session: readOnly, presentation: readOnlyPresentation).canMoveToGroup)
     }
 
+    func testMergeIntoEntryAsksForTheOneSelectedEntry() async throws {
+        let (session, presentation, tree) = try await makeSession()
+        let commands = MacWorkspaceCommands(session: session, presentation: presentation)
+        XCTAssertFalse(commands.canMergeEntry, "Nothing selected")
+
+        session.workspace.selectedEntryID = tree.first.id
+        XCTAssertTrue(commands.canMergeEntry)
+        commands.mergeEntry()
+        XCTAssertEqual(presentation.pendingMergeEntryID, tree.first.id)
+        XCTAssertTrue(presentation.hasWorkspaceSheet)
+        presentation.pendingMergeEntryID = nil
+
+        session.workspace.setEntrySelection([tree.first.id, tree.second.id])
+        XCTAssertFalse(commands.canMergeEntry, "One entry goes into another, so several have no direction")
+        commands.mergeEntry()
+        XCTAssertNil(presentation.pendingMergeEntryID)
+        session.workspace.endEntrySelection()
+
+        session.workspace.selectedGroupID = tree.recycleBin.id
+        session.workspace.selectedEntryID = tree.gone.id
+        XCTAssertFalse(commands.canMergeEntry)
+
+        let (readOnly, readOnlyPresentation, readOnlyTree) = try await makeSession(readOnly: true)
+        readOnly.workspace.selectedEntryID = readOnlyTree.first.id
+        XCTAssertFalse(MacWorkspaceCommands(session: readOnly, presentation: readOnlyPresentation).canMergeEntry)
+        XCTAssertThrowsError(try readOnly.mergeEntry(sourceID: readOnlyTree.first.id, into: readOnlyTree.second.id, takingFromSource: []))
+        XCTAssertFalse(readOnly.isDirty)
+    }
+
     func testSortCommandsWriteTheSessionAndDimWhileTheListIsEmpty() async throws {
         let (session, presentation, tree) = try await makeSession()
         let commands = MacWorkspaceCommands(session: session, presentation: presentation)

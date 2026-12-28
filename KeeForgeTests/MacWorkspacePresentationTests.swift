@@ -536,6 +536,7 @@ final class MacWorkspacePresentationTests: XCTestCase {
         presentation.newGroupName = "Unsaved"
         presentation.groupCreationErrorMessage = "Error"
         presentation.pendingMove = .group(group.id)
+        presentation.pendingMergeEntryID = UUID()
         database.workspace.selectedGroupID = group.id
         presentation.beginSelectionDeletion(in: database)
         presentation.collapsedGroupIDs = [group.id]
@@ -557,6 +558,7 @@ final class MacWorkspacePresentationTests: XCTestCase {
         XCTAssertEqual(presentation.newGroupName, "")
         XCTAssertNil(presentation.groupCreationErrorMessage)
         XCTAssertNil(presentation.pendingMove)
+        XCTAssertNil(presentation.pendingMergeEntryID)
         XCTAssertNil(presentation.pendingDeletion)
         XCTAssertEqual(presentation.collapsedGroupIDs, [group.id], "Expansion lasts for the window's life")
         XCTAssertEqual(presentation.collapsedSidebarSections, [.tags], "So do folded sections")

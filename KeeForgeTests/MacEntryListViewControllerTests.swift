@@ -339,19 +339,20 @@ final class MacEntryListViewControllerTests: MacSidebarSessionTestCase {
 
         XCTAssertEqual(identifiers(controller.contextMenuItems(forEntryID: entry.id)), [
             EntryRowActions.copyUsernameIdentifier, EntryRowActions.copyPasswordIdentifier,
-            EntryRowActions.duplicateIdentifier, EntryRowActions.moveIdentifier, EntryRowActions.deleteIdentifier,
+            EntryRowActions.duplicateIdentifier, EntryRowActions.moveIdentifier, EntryRowActions.mergeIdentifier,
+            EntryRowActions.deleteIdentifier,
         ])
         let items = controller.contextMenuItems(forEntryID: entry.id)
         XCTAssertEqual(items.map(\.title), [
             String(localized: "Copy Username"), String(localized: "Copy Password"), "", String(localized: "Duplicate"),
-            String(localized: "Move to Group…"), "", String(localized: "Delete"),
+            String(localized: "Move to Group…"), String(localized: "Merge into Entry…"), "", String(localized: "Delete"),
         ])
-        XCTAssertEqual(items.map(\.isSeparatorItem), [false, false, true, false, false, true, false])
+        XCTAssertEqual(items.map(\.isSeparatorItem), [false, false, true, false, false, false, true, false])
         let command: NSEvent.ModifierFlags = .command
         let shift: NSEvent.ModifierFlags = [.command, .shift]
         let commandItems = items.filter { $0.isSeparatorItem == false }
-        XCTAssertEqual(commandItems.map(\.keyEquivalent), ["b", "c", "d", "", "\u{8}"])
-        XCTAssertEqual(commandItems.map(\.keyEquivalentModifierMask), [shift, shift, command, [], command],
+        XCTAssertEqual(commandItems.map(\.keyEquivalent), ["b", "c", "d", "", "", "\u{8}"])
+        XCTAssertEqual(commandItems.map(\.keyEquivalentModifierMask), [shift, shift, command, [], [], command],
                        "The menu bar's shortcuts, shown in the row menu")
         XCTAssertTrue(items.filter { $0.isSeparatorItem == false }.allSatisfy {
             controller.validateMenuItem($0) && $0.target === controller && $0.image == nil
@@ -439,6 +440,9 @@ final class MacEntryListViewControllerTests: MacSidebarSessionTestCase {
         try perform(item(EntryRowActions.moveIdentifier))
         XCTAssertEqual(presentation.pendingMove?.id, PendingMove.entry(entry.id).id)
         presentation.pendingMove = nil
+        try perform(item(EntryRowActions.mergeIdentifier))
+        XCTAssertEqual(presentation.pendingMergeEntryID, entry.id)
+        presentation.pendingMergeEntryID = nil
 
         try perform(item(EntryRowActions.deleteIdentifier))
         guard case .entry(let deletion) = presentation.pendingDeletion else { return XCTFail("No entry deletion") }

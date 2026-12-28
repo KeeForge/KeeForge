@@ -778,6 +778,32 @@ final class SearchResultsMoveUITests: EntryEditUITestCase {
             "Entry moved from the search results is still in its old group"
         )
     }
+
+    func testContextMenuMergeCombinesTwoEntriesAndRecyclesTheOther() {
+        unlockSuccessfully()
+        openGroup(named: socialGroupName)
+        revealContextMenuButton(
+            rowNamed: twitterEntryTitle, identifier: "entry-row.merge-context", preferredIdentifier: "entry.navlink"
+        ).tap()
+
+        let target = app.buttons.matching(identifier: "entry-merge.target")
+            .matching(NSPredicate(format: "label CONTAINS %@", discordEntryTitle)).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: Self.ciElementTimeout), "The merge picker did not list the other entry")
+        target.tap()
+
+        let takePassword = app.buttons["entry-merge.password.take"]
+        XCTAssertTrue(revealElement(takePassword), "The review did not offer the differing passwords")
+        takePassword.tap()
+        XCTAssertTrue(takePassword.isSelected, "Choosing a password did not select it")
+        app.buttons["entry-merge.confirm"].tap()
+        waitForAutosaveAttempt()
+
+        XCTAssertTrue(revealElement(entry(named: discordEntryTitle)), "The kept entry is gone")
+        XCTAssertTrue(
+            entry(named: twitterEntryTitle).waitForNonExistence(timeout: Self.ciElementTimeout),
+            "The merged entry was not recycled"
+        )
+    }
 }
 
 /// Selection mode (#186): Select Entries on an entry's long-press menu turns

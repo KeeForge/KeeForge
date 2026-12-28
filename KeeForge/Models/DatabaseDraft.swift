@@ -225,6 +225,8 @@ struct DatabaseDraft: Sendable {
             let path = findGroupLocation(groupID: groupID, in: currentRootGroupStorage)?.parentPath
             try validateRestore(sourcePath: path, destinationGroupID: destinationGroupID)
             updatedState = try applyMoveGroup(groupID: groupID, destinationGroupID: destinationGroupID, isRestoring: true)
+        case .mergeEntry(let sourceID, let targetID, let takingFromSource):
+            updatedState = try applyMergeEntry(sourceID: sourceID, targetID: targetID, takingFromSource: takingFromSource)
         case .moveEntry(let entryID, let destinationGroupID):
             updatedState = try applyMoveEntry(entryID: entryID, destinationGroupID: destinationGroupID)
         case .moveGroup(let groupID, let destinationGroupID):
@@ -1011,6 +1013,57 @@ struct DatabaseDraft: Sendable {
               !destinationPath.contains(recycleBinID) else {
             throw DraftError.restoreUnavailable
         }
+    }
+
+    /// What `.mergeEntry` would produce, for the review before it is applied.
+    func entryMerge(sourceID: UUID, targetID: UUID, takingFromSource: Set<EntryMergeField>) throws -> EntryMerge {
+        let (source, target) = try mergeLocations(sourceID: sourceID, targetID: targetID)
+        return try EntryMerge(
+            source: source.entry,
+            target: target.entry,
+            takingFromSource: takingFromSource,
+            binaryPoolFields: currentBinaryPoolFields,
+            sessionKey: sessionKey
+        )
+    }
+
+    private typealias EntryLocation = (groupPath: [UUID], entryIndex: Int, entry: KPEntry)
+
+    private func mergeLocations(sourceID: UUID, targetID: UUID) throws -> (source: EntryLocation, target: EntryLocation) {
+        guard let source = findEntryLocation(entryID: sourceID, in: currentRootGroupStorage) else {
+            throw DraftError.entryNotFound(sourceID)
+        }
+        guard let target = findEntryLocation(entryID: targetID, in: currentRootGroupStorage) else {
+            throw DraftError.entryNotFound(targetID)
+        }
+        if let recycleBinID = currentMetaStorage.recycleBinUUID,
+           source.groupPath.contains(recycleBinID) || target.groupPath.contains(recycleBinID) {
+            throw EntryMerge.MergeError.recycledEntry
+        }
+        return (source, target)
+    }
+
+    private func applyMergeEntry(
+        sourceID: UUID,
+        targetID: UUID,
+        takingFromSource: Set<EntryMergeField>
+    ) throws -> (rootGroup: KPGroup, meta: KPMeta) {
+        let target = try mergeLocations(sourceID: sourceID, targetID: targetID).target
+        var merged = try entryMerge(sourceID: sourceID, targetID: targetID, takingFromSource: takingFromSource).merged
+        merged.lastModificationTime = Date.now
+        merged.history = trimmedHistory(appending: target.entry.cloneForHistory(), existing: target.entry.history, meta: currentMetaStorage)
+
+        let intermediate = DatabaseDraft(
+            originalRootGroupStorage: originalRootGroupStorage,
+            currentRootGroupStorage: try replacingEntry(at: target, with: merged),
+            originalMetaStorage: originalMetaStorage,
+            currentMetaStorage: currentMetaStorage,
+            originalBinaryPoolFields: originalBinaryPoolFields,
+            currentBinaryPoolFields: currentBinaryPoolFields,
+            sessionKey: sessionKey,
+            pendingEdits: pendingEdits
+        )
+        return try intermediate.applyDelete(entryID: sourceID, sendToRecycleBin: true)
     }
 
     private func applyMoveEntry(

@@ -60,6 +60,7 @@ enum MainMenu {
         add(String(localized: "Edit Entry"), #selector(DatabaseWindowController.editEntry), key: "e", to: edit)
         add(String(localized: "Duplicate"), #selector(DatabaseWindowController.duplicateSelectedEntry), key: "d", to: edit)
         add(String(localized: "Move to Group…"), #selector(DatabaseWindowController.moveSelectedEntries), to: edit)
+        add(String(localized: "Merge into Entry…"), #selector(DatabaseWindowController.mergeSelectedEntry), to: edit)
         add(String(localized: "Delete"), #selector(DatabaseWindowController.deleteSelection), key: "\u{8}", to: edit)
         edit.addItem(.separator())
         add(String(localized: "Find"), #selector(DatabaseWindowController.findEntry), key: "f", to: edit)

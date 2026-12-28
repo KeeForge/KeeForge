@@ -4,6 +4,7 @@ import LocalAuthentication
 import Observation
 import KDBXKit
 import KDBXXML
+import SiteMatching
 
 enum DatabaseSaveError: Error, LocalizedError, Identifiable, Equatable, Sendable {
     case databaseIsReadOnly
@@ -2260,6 +2261,52 @@ final class DatabaseViewModel {
         // detail view cannot observe its disappearance and close itself.
         if let selectedEntryID = workspace.selectedEntryID, recyclableEntryIDs.contains(selectedEntryID) {
             workspace.selectedEntryID = nil
+        }
+    }
+
+    /// The entries another one can be merged into: those for the same website
+    /// or with the same title first, then every other in tree order. Left out
+    /// are recycled entries and, for a source with a passkey, entries whose own
+    /// passkey the merge would have to drop.
+    func mergeTargets(forEntryID entryID: UUID) -> (suggested: [KPEntry], others: [KPEntry]) {
+        _ = contentRevision
+        guard let sessionKey, let source = entryIndex[entryID] else { return ([], []) }
+        let targets = (currentRootGroup?.allEntries ?? []).filter { entry in
+            entry.id != entryID
+                && recycleBinEntryIDs.contains(entry.id) == false
+                && (try? EntryMerge.passkeysAllowMerge(source: source, target: entry, sessionKey: sessionKey)) == true
+        }
+        var sites = source.additionalURLs.map(SiteRequest.url)
+        if source.url.isEmpty == false, source.isProtected(.url) == false {
+            sites.insert(.url(source.url), at: 0)
+        }
+        if let relyingParty = source.customFields[PasskeyCredential.relyingPartyKey], relyingParty.isEmpty == false {
+            sites.append(.domain(relyingParty))
+        }
+        let matches = CredentialMatcher.interactiveMatches(from: targets, for: sites)
+        let siteMatches = matches.exact + matches.possible
+        let title = source.title
+        let sameTitle = targets.filter { $0.title.isEmpty == false && $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }
+        var suggestedIDs = Set<UUID>()
+        let suggested = (siteMatches + sameTitle).filter { suggestedIDs.insert($0.id).inserted }
+        return (suggested, targets.filter { suggestedIDs.contains($0.id) == false })
+    }
+
+    /// What merging would change, without staging it.
+    func previewEntryMerge(sourceID: UUID, targetID: UUID, takingFromSource: Set<EntryMergeField>) throws -> EntryMerge {
+        _ = contentRevision
+        return try makeWorkingDraft().entryMerge(sourceID: sourceID, targetID: targetID, takingFromSource: takingFromSource)
+    }
+
+    /// Merges the source into the target and recycles the source as one staged
+    /// change. A selected source hands its selection to the entry that now
+    /// holds its data.
+    func mergeEntry(sourceID: UUID, into targetID: UUID, takingFromSource: Set<EntryMergeField>) throws {
+        // The review outlives the menu that gated it.
+        guard isReadOnly == false else { throw SaveError.databaseIsReadOnly }
+        try applyEntryEdit(.mergeEntry(sourceID: sourceID, targetID: targetID, takingFromSource: takingFromSource))
+        if workspace.selectedEntryID == sourceID {
+            workspace.selectedEntryID = targetID
         }
     }
 

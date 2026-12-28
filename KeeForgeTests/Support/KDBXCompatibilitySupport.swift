@@ -594,6 +594,7 @@ enum KDBXCompatibilitySupport {
         "hard-delete-recycled-entry",
         "hard-delete-recycled-group",
         "move-entry",
+        "merge-entries",
         "move-group",
         "restore-recycled-entry",
         "restore-recycled-group",
@@ -668,6 +669,9 @@ enum KDBXCompatibilitySupport {
         table["custom-field-edits"] = [
             .init(entryTitle: "Compat Update Target", password: "original-password"),
             .init(entryTitle: "Compat Untouched Entry", password: "untouched-password"),
+        ]
+        table["merge-entries"] = [
+            .init(entryTitle: "Compat Untouched Entry", password: "original-password"),
         ]
         table["update-entry"] = [
             .init(entryTitle: "Compat Update Target Updated", password: "updated-password"),
@@ -800,6 +804,15 @@ enum KDBXCompatibilitySupport {
         "import-apple-passwords": [
             .init(
                 entryTitle: "Import Alpha",
+                secret: "JBSWY3DPEHPK3PXP",
+                period: 30,
+                digits: 6,
+                algorithm: TOTPAlgorithm.sha1.rawValue
+            ),
+        ],
+        "merge-entries": [
+            .init(
+                entryTitle: "Compat Untouched Entry",
                 secret: "JBSWY3DPEHPK3PXP",
                 period: 30,
                 digits: 6,
@@ -973,6 +986,7 @@ enum KDBXCompatibilitySupport {
             hardDeleteRecycledEntryScenario(),
             hardDeleteRecycledGroupScenario(),
             moveEntryScenario(),
+            mergeEntriesScenario(),
             moveGroupScenario(),
             restoreRecycledEntryScenario(),
             restoreRecycledGroupScenario(),
@@ -3598,6 +3612,64 @@ private extension KDBXCompatibilitySupport {
                 XCTAssertFalse(try XCTUnwrap(after.groups[sourceID]).entryIDs.contains(entryID))
                 XCTAssertEqual(after.entries.count, before.entries.count)
                 XCTAssertEqual(after.groups.count, before.groups.count)
+            }
+        )
+    }
+
+    /// The source carries a passkey, a TOTP, protected fields and an expiry; the
+    /// target only a password, which the edit replaces with the source's.
+    static func mergeEntriesScenario() -> Scenario {
+        Scenario(
+            id: "merge-entries",
+            title: "Merge an entry with a passkey into another",
+            artifactFileName: "synthetic-rich-merge-entries.kdbx",
+            expectedSearchTerms: ["Compat Untouched Entry", "Compat Update Target"],
+            expectedGroupPaths: ["Recycle Bin"],
+            makeEdit: { loaded in
+                let source = try XCTUnwrap(findEntry(titled: "Compat Update Target", in: loaded.rootGroup))
+                let target = try XCTUnwrap(findEntry(titled: "Compat Untouched Entry", in: loaded.rootGroup))
+                return .mergeEntry(sourceID: source.id, targetID: target.id, takingFromSource: [.password])
+            },
+            expectedRestoreReferences: [
+                .init(title: "Compat Update Target", isGroup: false, parentGroupName: "Compatibility Root"),
+            ],
+            assertChange: { before, after, _ in
+                let sourceID = try XCTUnwrap(before.entryID(titled: "Compat Update Target"))
+                let targetID = try XCTUnwrap(before.entryID(titled: "Compat Untouched Entry"))
+                try assertUnchangedEntries(before: before, after: after, excluding: [sourceID, targetID])
+                try assertSurvivingGroupsPreserveScalars(before: before, after: after)
+                assertMetaUnchanged(before: before, after: after)
+                XCTAssertEqual(after.entries.count, before.entries.count)
+
+                let source = try XCTUnwrap(before.entries[sourceID])
+                let target = try XCTUnwrap(before.entries[targetID])
+                let merged = try XCTUnwrap(after.entries[targetID])
+                XCTAssertEqual(merged.title, target.title)
+                XCTAssertEqual(merged.username, target.username)
+                XCTAssertEqual(merged.password, source.password)
+                XCTAssertEqual(merged.url, source.url)
+                XCTAssertEqual(merged.notes, source.notes)
+                XCTAssertEqual(merged.tags, source.tags)
+                XCTAssertEqual(merged.customFields, source.customFields)
+                XCTAssertNotNil(merged.passkeyPrivateKeyPEM)
+                XCTAssertEqual(merged.passkeyPrivateKeyPEM, source.passkeyPrivateKeyPEM)
+                XCTAssertEqual(merged.totp, source.totp)
+                XCTAssertEqual(merged.protectedStringKeys, target.protectedStringKeys.union(source.protectedStringKeys))
+                XCTAssertTrue(merged.expires)
+                XCTAssertEqual(merged.expiryTime, source.expiryTime)
+                XCTAssertEqual(merged.creationTime, target.creationTime)
+
+                XCTAssertEqual(merged.history.count, 1)
+                var targetVersion = target
+                targetVersion.history = []
+                XCTAssertEqual(merged.history.first, targetVersion)
+
+                let binID = try XCTUnwrap(before.meta.recycleBinUUID)
+                XCTAssertTrue(try XCTUnwrap(after.groups[binID]).entryIDs.contains(sourceID))
+                assertOnlyLocationChangedDiffers(
+                    before: source, after: try XCTUnwrap(after.entries[sourceID]),
+                    previousParentID: try XCTUnwrap(before.groups.values.first { $0.entryIDs.contains(sourceID) }?.id)
+                )
             }
         )
     }

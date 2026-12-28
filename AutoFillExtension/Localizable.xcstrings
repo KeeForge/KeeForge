@@ -1236,6 +1236,58 @@
         }
       }
     },
+    "An entry can’t be merged into itself." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Eintrag kann nicht mit sich selbst zusammengeführt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una entrada no se puede combinar consigo misma."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une entrée ne peut pas être fusionnée avec elle-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una voce non può essere unita a se stessa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エントリをそれ自身にマージすることはできません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запись нельзя объединить с самой собой."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将条目与其自身合并。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將項目與其自身合併。"
+          }
+        }
+      }
+    },
     "Attachments can't be added here." : {
       "localizations" : {
         "de" : {
@@ -1602,6 +1654,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "區塊 HMAC 無效——密碼錯誤或檔案已損毀"
+          }
+        }
+      }
+    },
+    "Both entries have a passkey, and an entry can hold only one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beide Einträge haben einen Passkey, ein Eintrag kann aber nur einen enthalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ambas entradas tienen una llave de acceso y una entrada solo puede contener una."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les deux entrées ont une clé d'accès, et une entrée ne peut en contenir qu'une seule."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrambe le voci hanno una passkey e una voce può contenerne solo una."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "両方のエントリにパスキーがありますが、1 つのエントリに保存できるパスキーは 1 つだけです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В обеих записях есть ключ входа, а в записи может храниться только один."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "两个条目都有通行密钥，而一个条目只能保存一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兩個項目都有通行金鑰，而一個項目只能儲存一個。"
           }
         }
       }
@@ -3760,6 +3864,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入主密碼或使用生物辨識。"
+          }
+        }
+      }
+    },
+    "Entries in the Recycle Bin can’t be merged." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einträge im Papierkorb können nicht zusammengeführt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las entradas de la Papelera no se pueden combinar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les entrées de la Corbeille ne peuvent pas être fusionnées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le voci nel Cestino non possono essere unite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ごみ箱にあるエントリはマージできません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записи в Корзине нельзя объединить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法合并回收站中的条目。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法合併資源回收筒中的項目。"
           }
         }
       }

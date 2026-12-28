@@ -1,0 +1,153 @@
+import CryptoKit
+import XCTest
+@testable import KeeForge
+
+@MainActor
+final class EntryMergeViewModelTests: XCTestCase {
+    private let key = SymmetricKey(size: .bits256)
+
+    func testTargetsListMatchesFirstAndOmitPasskeyAndRecycledEntries() async throws {
+        let source = try entry("Example Passkey", passkeyFor: "example.com")
+        let sameSite = try entry("Shop", url: "https://login.example.com")
+        let sameTitle = try entry("example passkey")
+        let other = try entry("Bank", url: "https://bank.test")
+        let ownPasskey = try entry("Example", url: "https://example.com", passkeyFor: "example.com")
+        let gone = try entry("Gone", url: "https://example.com")
+        let session = try await makeSession([other, sameTitle, source, ownPasskey, sameSite], recycled: [gone])
+        let model = EntryMergeViewModel(sourceID: source.id, session: session)
+
+        XCTAssertEqual(model.suggestedTargets.map(\.id), [sameSite.id, sameTitle.id])
+        XCTAssertEqual(model.otherTargets.map(\.id), [other.id])
+        XCTAssertTrue(model.omitsPasskeyEntries)
+
+        model.searchText = "ban"
+        XCTAssertEqual(model.suggestedTargets.map(\.id), [])
+        XCTAssertEqual(model.otherTargets.map(\.id), [other.id])
+        model.searchText = " "
+        XCTAssertEqual(model.suggestedTargets.count, 2)
+
+        let plain = EntryMergeViewModel(sourceID: other.id, session: session)
+        XCTAssertTrue((plain.suggestedTargets + plain.otherTargets).contains { $0.id == ownPasskey.id },
+                      "Only a source with a passkey leaves passkey entries out")
+        XCTAssertFalse(plain.omitsPasskeyEntries)
+    }
+
+    func testMergeSavesOnceAndMovesTheSelection() async throws {
+        let source = try entry("Passkey", passkeyFor: "example.com")
+        let target = try entry("Login", username: "ada", password: "one")
+        let session = try await makeSession([source, target])
+        session.workspace.selectedEntryID = source.id
+        let model = EntryMergeViewModel(sourceID: source.id, session: session)
+        XCTAssertFalse(model.canMerge, "No target yet")
+
+        model.targetID = target.id
+        XCTAssertEqual(model.conflicts, [.title])
+        XCTAssertEqual(model.additions, [.passkey])
+        XCTAssertTrue(model.keepsTargetVersion)
+        XCTAssertTrue(model.canMerge)
+        XCTAssertFalse(session.isDirty, "A preview stages nothing")
+        XCTAssertTrue(model.merge())
+
+        XCTAssertEqual(session.workspace.selectedEntryID, target.id)
+        XCTAssertNotNil(session.entry(withID: target.id)?.passkeyCredential)
+        XCTAssertTrue(session.isEntryInRecycleBin(entryID: source.id))
+        XCTAssertFalse(model.canMerge, "The source is recycled now")
+    }
+
+    func testChoicesUpdateThePreviewAndResetWithTheTarget() async throws {
+        let source = try entry("A", username: "ada", password: "one")
+        let target = try entry("B", username: "bob", password: "two")
+        let other = try entry("C", username: "cleo", password: "three")
+        let session = try await makeSession([source, target, other])
+        let model = EntryMergeViewModel(sourceID: source.id, session: session)
+        model.targetID = target.id
+        XCTAssertEqual(model.conflicts, [.title, .username, .password])
+        model.choose(.source, for: .username)
+        XCTAssertEqual(model.preview?.merged.username, "ada")
+        XCTAssertEqual(model.additions, [], "A chosen field is not listed again")
+        model.choose(.target, for: .username)
+        XCTAssertEqual(model.preview?.merged.username, "bob")
+        model.choose(.source, for: .title)
+        model.targetID = other.id
+        XCTAssertEqual(model.takingFromSource, [])
+        XCTAssertEqual(model.preview?.merged.title, "C")
+    }
+
+    func testPasswordsStayConcealedUntilTheDeviceOwnerGateAllowsThem() async throws {
+        let harness = SecretAccessGateHarness(gracePeriod: .alwaysAsk)
+        let source = try entry("A", password: "one")
+        let target = try entry("A", password: "two")
+        let session = try await makeSession([source, target], secretAccess: harness.gate)
+        let model = EntryMergeViewModel(sourceID: source.id, session: session)
+        model.targetID = target.id
+        XCTAssertTrue(model.hasConcealableValues)
+        XCTAssertNil(model.value(of: .password, on: .source))
+
+        harness.promptSucceeds = false
+        await model.toggleProtectedValues()?.value
+        XCTAssertNil(model.value(of: .password, on: .source), "A cancelled prompt shows nothing")
+
+        harness.promptSucceeds = true
+        await model.toggleProtectedValues()?.value
+        XCTAssertEqual(model.value(of: .password, on: .source), "one")
+        XCTAssertEqual(model.value(of: .password, on: .target), "two")
+
+        model.toggleProtectedValues()
+        XCTAssertNil(model.value(of: .password, on: .target))
+        await model.toggleProtectedValues()?.value
+        model.targetID = nil
+        XCTAssertFalse(model.showsProtectedValues, "Leaving the review conceals again")
+
+        model.targetID = target.id
+        await model.toggleProtectedValues()?.value
+        XCTAssertTrue(model.showsProtectedValues)
+        session.lockRequest(force: true)
+        await session.unlock(password: "testpassword123")
+        try await session.reloadDiscardingDraft()
+        XCTAssertFalse(model.showsProtectedValues, "A reveal ends with the unlock it was granted in")
+
+        harness.duringPrompt = { session.lockRequest(force: true) }
+        await model.toggleProtectedValues()?.value
+        XCTAssertFalse(model.showsProtectedValues, "A lock during the prompt cancels the reveal")
+        XCTAssertFalse(model.canMerge)
+        XCTAssertFalse(model.merge())
+    }
+
+    func testAReadOnlySessionOffersNoMergeAndRefusesOne() async throws {
+        let source = try entry("A")
+        let target = try entry("B")
+        let session = try await makeSession([source, target])
+        XCTAssertTrue(EntryRowActions(entryID: source.id, session: session).canMerge)
+        XCTAssertThrowsError(try session.mergeEntry(sourceID: source.id, into: source.id, takingFromSource: []))
+        XCTAssertFalse(session.isDirty)
+        let recycled = try await makeSession([target], recycled: [source])
+        XCTAssertFalse(EntryRowActions(entryID: source.id, session: recycled).canMerge)
+        let model = EntryMergeViewModel(sourceID: source.id, session: session)
+        model.targetID = target.id
+        session.lockRequest(force: true)
+        XCTAssertFalse(EntryRowActions(entryID: source.id, session: session).canMerge)
+        XCTAssertFalse(model.canMerge)
+    }
+
+    // MARK: - Helpers
+
+    private func entry(_ title: String, username: String = "", password: String = "", url: String = "", passkeyFor site: String? = nil) throws -> KPEntry {
+        KPEntry(
+            title: title, username: username, password: try EncryptedValue.encrypt(password, using: key), url: url,
+            customFields: site.map { [
+                PasskeyCredential.credentialIDKey: UUID().uuidString, PasskeyCredential.relyingPartyKey: $0,
+                PasskeyCredential.usernameKey: "ada", PasskeyCredential.userHandleKey: "handle",
+            ] } ?? [:],
+            passkeyPrivateKey: try site.map { _ in try EncryptedValue.encrypt("pem", using: key) }
+        )
+    }
+
+    private func makeSession(_ entries: [KPEntry], recycled: [KPEntry] = [], secretAccess: SecretAccessGate = SecretAccessGate()) async throws
+        -> DatabaseViewModel {
+        let bin = KPGroup(name: "Recycle Bin", entries: recycled)
+        let root = KPGroup(name: "Root", groups: [KPGroup(name: "Work", entries: entries), bin], recycleBinUUID: bin.id)
+        let session = try await TestDatabaseSupport.makeUnlockedSession(root: root, key: key, secretAccess: secretAccess, bundle: Bundle(for: Self.self))
+        addTeardownBlock { @MainActor in session.lockRequest(force: true) }
+        return session
+    }
+}
