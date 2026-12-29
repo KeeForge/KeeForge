@@ -81,6 +81,16 @@ Any pair not listed is refused and changes nothing, with one exception: `CloudJo
 5. A marker is removed durably before its payload.
 6. Legacy records are never delivered.
 
+### Rules over the whole queue
+
+One record's state does not decide these. They read every record of the database.
+
+- **Next to send.** One upload at a time. A record waits while another record is a key change, has an uncertain attempt, or is its parent. A record that was never sent also waits while any other record is conflicted. The key epoch and the payload hash must still match.
+- **Base check.** The download is skipped only when the revision identifies the content or a recorded hash matches. Otherwise the remote bytes are compared.
+- **Conflict.** It marks every record of the database except those being sent or already confirmed. On Google Drive, a moved base holds only the record itself.
+- **Discard.** It takes the record's descendants with it.
+- **Reconcile.** A confirmed upload restores the head or a verified descendant, or it is refused.
+
 ## Local replacement
 
 `OwnerState` holds one operation, the AutoFill sources waiting to be merged, and a key witness after a key change.
@@ -175,6 +185,7 @@ No upload is live after a restart. The next start finds:
 
 - **Pure core.** One new file holds `UploadState`, `LocalSaveState`, their events, both transition functions and `SaveAdmission`. States carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
 - **Typed at the edge.** `Marker` and `OwnerState` remain the on-disk format, with the same names and fields. One function decodes a record into a state and one encodes it back. A combination the table does not name decodes to unreadable and blocks changes, as it does today.
+- **One hold with a reason.** Today `isConflicted` and `uploadRecoveryIssue` together say why an upload waits for the user. In the core, Ready carries one optional hold: a provider issue, or a conflict. The stored Boolean cannot tell a changed base from trouble in a related upload, so both decode to a conflict. The rules above do not change.
 - **One writer.** Marker fields become private to the queue. Callers send an event and run the returned effects. `Marker` field assignments in `CloudDatabaseSaver` and `DatabaseListStore` go away.
 - **Facts, not decisions.** Hashes, leases, bindings and file identities are checked by the adapters, which pass the result as part of the event. The locks and their order do not change.
 - **Checked document.** A test parses the transition and admission tables in this file and compares each cell with the code.
@@ -202,13 +213,18 @@ Each is pinned as it behaves today, so a fix shows up as a deliberate change.
 
 ## Steps
 
-Each step is one pull request that leaves the app working and removes what it replaces.
+Each step leaves the app working and removes what it replaces.
 
 1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
-2. **Upload delivery.** Move `CloudJournalDecision`, the queue and `CloudDatabaseSaver` onto `UploadState`.
-3. **Local replacement.** Move `PendingLocalSaveStore` and `LocalDatabaseSaver` onto `LocalSaveState`.
-4. **Admission.** Move the checks in both savers, `DatabaseListStore` and `DatabaseViewModel` onto `SaveAdmission`.
-5. **Documents.** Fold the remaining rules of the two contract documents into this one, delete them, and update `docs/threat-model.md` and the `AGENTS.md` files.
+2. **Upload state and codec.** Existing callers read the state through the core. Replaces `CloudJournalDecision.state` and `transition`.
+3. **Local steps of an upload.** Prepare, finalize, recovery, legacy records and key-file preference changes become events. Removes the direct field writes in the queue and `DatabaseListStore`.
+4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Test it on a device by killing the app during an upload.
+5. **Admission.** The checks in both savers, `DatabaseListStore` and `DatabaseViewModel` move onto `SaveAdmission`.
+6. **Local replacement.** `PendingLocalSaveStore` and `LocalDatabaseSaver` move onto `LocalSaveState`, including the key witness.
+7. **One cloud commit.** The app and AutoFill share one function. Removes the second copy in `LocalDatabaseSaver`.
+8. **Documents.** Fold the remaining rules of the two contract documents into this one, delete them and the unused code, and update `docs/threat-model.md` and the `AGENTS.md` files.
+
+Uploading only the newest of several queued saves (#396) builds on step 4. It adds one event that removes a record that was never sent, once a newer one that contains it is confirmed.
 
 ### What the tests pin
 
