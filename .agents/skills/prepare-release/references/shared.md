@@ -2,8 +2,9 @@
 
 Releases run on one dedicated `release/{major}.{minor}` branch. Each candidate produces three
 artifacts from one commit: an iOS App Store/TestFlight build, a Mac App Store/TestFlight build,
-and a notarized direct-download Mac build. The browser extension has its own
-version and store releases ([browser-extension.md](browser-extension.md)). Archives/uploads may be automatic, but the two App Store
+and a notarized direct-download Mac build. The browser extension is released
+separately under its own version, and each is tested with the latest release of the other
+([browser-extension.md](browser-extension.md)). Archives/uploads may be automatic, but the two App Store
 builds are moved manually to the shared **KeeForge Test** external TestFlight group only after every required
 gate is accepted; the direct build is staged and soaked separately. Ship only those exact artifacts.
 
@@ -248,10 +249,9 @@ unlike the soak targets in [soak guidance](soak.md#candidate-soak) they are not 
   — so the Mac smoke suite stays a **local** pre-release step. The `macos-unit-tests` job of
   `.github/workflows/tests.yml` covers the Mac unit suite on each `rc/*` tag.
 - The browser extension ships through the Chrome Web Store and Firefox Add-ons under its own version,
-  with an app release or on its own. Follow [browser-extension.md](browser-extension.md).
-  It is submitted only when its shipped files changed, never blocks the app channels, and is not a
-  manifest gate. `MacBrowserBridgeUITests` and `MacBrowserExtensionUITests` are not release gates
-  either; making any of them one is an owner decision.
+  separately from the app. Follow [browser-extension.md](browser-extension.md). Its packages are not
+  part of an app release and never block it, but the candidate must work with the published extension
+  ([required test](candidate.md#test-with-the-published-browser-extension)).
 - `ITSAppUsesNonExemptEncryption=false` is declared in both `KeeForge/Info.plist` and
   `KeeForgeMac/Info.plist`; ASC may resolve the build declaration from metadata, but the actual
   platform record must be verified. Any separate legal/documentation question remains independent

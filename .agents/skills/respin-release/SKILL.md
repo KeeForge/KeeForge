@@ -55,9 +55,8 @@ Run the [real-device check](../prepare-release/references/candidate.md#real-devi
 and carry forward [release tour](../prepare-release/references/candidate.md#automated-release-tour) results
 only for items the fix cannot affect; rerun the rest.
 
-The [browser extension packages](../prepare-release/references/browser-extension.md) carry over unless the
-fix changed the extension's shipped files. If it did, rebuild them, and cancel any Chrome Web Store
-submission of the old package.
+The [test with the published browser extension](../prepare-release/references/candidate.md#test-with-the-published-browser-extension)
+carries over only if the fix cannot affect the browser bridge and both stores still publish the version that was tested.
 
 ## Restart the soak
 
