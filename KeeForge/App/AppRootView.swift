@@ -224,7 +224,8 @@ struct AppRootView: View {
                         if let activeSession = sessionStore.activeSession {
                             RegularDatabaseScene(
                                 viewModel: activeSession,
-                                onReturnToList: returnToDatabaseList
+                                onReturnToList: returnToDatabaseList,
+                                rememberKeyFile: listViewModel.rememberKeyFile
                             )
                         } else {
                             ContentUnavailableView(

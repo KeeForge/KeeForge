@@ -360,8 +360,7 @@ final class MacWindowCoordinator {
         let controller = DatabaseWindowController(session: session, windowRegistry: registry, enrollment: enrollment,
             passkeyImport: passkeyImport, persistsLayout: persistsLayout, initialContentSize: databaseWindowContentSize,
             rememberKeyFile: { [weak list = listViewModel] url, unlockedReference in
-                // Refused once a rekey or another key-file choice replaced that reference; Set Key File remains.
-                try? await list?.setKeyFile(url: url, for: unlockedReference, onlyIfUnchanged: true)
+                await list?.rememberKeyFile(url: url, for: unlockedReference)
             },
             requestClose: { presenter.requestClose($0) })
         controller.isCommandTarget = { [weak self, weak controller] in
