@@ -122,11 +122,15 @@ enum DatabaseExportService {
     // MARK: - Filenames
 
     static func currentCopyFilename(for reference: DatabaseReference, date: Date, timeZone: TimeZone = .current) -> String {
-        "\(baseName(of: reference)) (KeeForge copy \(suffixTimestamp(for: date, timeZone: timeZone))).kdbx"
+        currentCopyFilename(forFilename: reference.filename, date: date, timeZone: timeZone)
+    }
+
+    static func currentCopyFilename(forFilename filename: String, date: Date, timeZone: TimeZone = .current) -> String {
+        "\(baseName(of: filename)) (KeeForge copy \(suffixTimestamp(for: date, timeZone: timeZone))).kdbx"
     }
 
     static func backupFilename(for reference: DatabaseReference, backup: Backup, timeZone: TimeZone = .current) -> String {
-        let stem = baseName(of: reference)
+        let stem = baseName(of: reference.filename)
         guard let createdAt = backup.createdAt else {
             return "\(stem) (backup \((backup.url.lastPathComponent as NSString).deletingPathExtension)).kdbx"
         }
@@ -173,8 +177,7 @@ enum DatabaseExportService {
         return date
     }
 
-    private static func baseName(of reference: DatabaseReference) -> String {
-        let filename = reference.filename
+    private static func baseName(of filename: String) -> String {
         if filename.lowercased().hasSuffix(".kdbx") {
             return String(filename.dropLast(5))
         }

@@ -18,10 +18,11 @@
 - From iOS 26 on iPhone, selection mode lives in the bars like Notes (`EntrySelectionChrome`): search and New are hidden and the count is the title. Select All covers the movable entries this screen lists, not search results. iPad and earlier releases keep `EntrySelectionBar`; macOS has the entry list's native bar.
 - On iPhone the root's title uses `.toolbarTitleDisplayMode(.inlineLarge)`, so it sits level with Lock, Sort, and More rather than under them. A custom leading toolbar item does not work: the bar keeps that item at its first, tiny width.
 - Edit Group, Change Icon, and the AutoFill exclusion toggle have the same eligibility (not read-only, not the recycle bin, not inside it), spelled as `canEditGroup`, `canChangeGroupIcon`, and `canChangeAutoFillExclusion`. Change them together. The excluded badge is hidden inside the recycle bin so a row never shows a badge it cannot act on.
+- A read-only database shows `ReadOnlyIndicator` in the toolbar at every level, the root included, and no notice in the list.
 - The recycle bin is never drawn as a group row at any level; it opens only from its tile, or from the root's More menu while its tile is hidden.
 - iOS Recycle Bin rows name where an item came from and when it was deleted (`DatabaseViewModel.recycleBinOrigin`), only for items lying directly in the bin: inside a recycled group `LocationChanged` dates the last move, not the deletion.
 - Every tile the user hides (More → Show Tiles) gets an open button in the root's More menu, because it may be the only way to reach that list.
-- The iPad sidebar pins a cloud database's title above Sync Now, because the sidebar has no toolbar to hold it (`pinsCloudTitle`). On iPhone the root's first row shows the sync state in words (`CloudSyncStatusRow`) while it syncs or has something to say. The row shortens only the skipped-check notice; failures keep their full wording, and its popover and VoiceOver value always carry the full text.
+- A cloud database's root uses the same title as a local one, never one pinned above the list. On iPhone and iPad the root's first row shows the sync state in words (`CloudSyncStatusRow`) while it syncs or has something to say. The row shortens only the skipped-check notice; failures keep their full wording, and its popover and VoiceOver value always carry the full text.
 - From iOS 26 compact screens put search and New in a bottom bar; iPad and earlier releases keep New in the top bar. The identifier `entry-list.add-entry` stays on New in both places.
 - `ToolbarItemPlacement.databaseActions` pins the trailing items where the SDK allows, or an iOS 27 build folds Lock into an overflow menu behind a long inline title.
 - `GroupListView.entryRow(for:)` keeps its row-kind branch (verification code, selection, navigation) inside a concrete row container so `List` builds only the rows it shows. Wrapped in a `Group`, every entry of the group or view is constructed up front.
@@ -35,7 +36,7 @@
 
 - New-entry detail after save: `EntryCreateFocusUITests` on iPhone and iPad, `MacSmokeUITests.testNewEntryIsSelectedAfterSaving` on Mac.
 - The Mac picker's disabled current group and double-click are in `MacSmokeUITests.testDraggingAnEntryOntoASidebarGroupMovesIt`.
-- The iPad cloud title, the iPhone sync warning and its Sync Now, pull to refresh, and the status popover: `CloudUnlockSmokeUITests`.
+- The sync warning and its Sync Now, pull to refresh, and the status popover, on iPhone and iPad: `CloudUnlockSmokeUITests`.
 - `KeeForgeUITestCase.selectDatabaseView` is the supported way to open a collection, or return to the root, in a test.
 - Row laziness: `testBrowseListsDoNotResolveOffscreenRows` in `DatabaseViewModelTests` (iOS only).
 

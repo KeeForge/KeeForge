@@ -220,6 +220,7 @@ enum PendingUploadQueue {
         var journalVersion: Int?
         var localCommitBaseline: LocalCommitBaseline?
         var attemptIsFenced: Bool?
+        var detachedFilename: String?
         var uploadRecoveryIssue: CloudSyncIssue?
         var observedUploadRevision: String?
         /// The attempt ended without a response proving its outcome (`CloudJournalDecision.State.unresolved`).
@@ -286,6 +287,7 @@ enum PendingUploadQueue {
             journalVersion = try container.decodeIfPresent(Int.self, forKey: .journalVersion)
             localCommitBaseline = try container.decodeIfPresent(LocalCommitBaseline.self, forKey: .localCommitBaseline)
             attemptIsFenced = try container.decodeIfPresent(Bool.self, forKey: .attemptIsFenced)
+            detachedFilename = try container.decodeIfPresent(String.self, forKey: .detachedFilename)
             uploadRecoveryIssue = try container.decodeIfPresent(CloudSyncIssue.self, forKey: .uploadRecoveryIssue)
             observedUploadRevision = try container.decodeIfPresent(String.self, forKey: .observedUploadRevision)
             attemptOutcomeUnknown = try container.decodeIfPresent(Bool.self, forKey: .attemptOutcomeUnknown)
@@ -535,6 +537,25 @@ enum PendingUploadQueue {
                 try? environment.removeItem(payload)
             }
             return true
+        }
+    }
+
+    /// Explicit, user-confirmed removal of an upload whose database is no longer listed.
+    /// Nothing sends for an unlisted database, so an attempt still recorded as being sent has ended without proof.
+    static func discardUnlisted(_ storedMarker: StoredMarker, environment: Environment = .live) throws {
+        let databaseID = storedMarker.marker.databaseId
+        try withCommitLock(for: databaseID, environment: environment) {
+            guard try !DatabaseListStore.readDatabasesStrict().contains(where: { $0.id == databaseID }),
+                  leasedAttempts(Set([storedMarker.marker.uploadAttemptID].compactMap { $0 }), environment: environment).isEmpty else {
+                throw UpdateError.markerChanged
+            }
+            var ended = storedMarker
+            if CloudJournalDecision.state(of: ended.marker) == .attempting, ended.marker.keyChange == nil {
+                ended.marker.attemptOutcomeUnknown = true
+                ended.marker.isConflicted = true
+                ended = try update(ended, environment: environment)
+            }
+            guard try dropIfUnchanged(ended, retiringUnresolved: true, environment: environment) else { throw UpdateError.markerChanged }
         }
     }
 
@@ -1082,9 +1103,11 @@ enum PendingUploadQueue {
         }
     }
 
-    /// A remote divergence affects the whole local lineage, including descendants not attempted yet.
-    static func markDatabaseConflicted(for databaseID: UUID, environment: Environment = .live) throws {
-        for stored in try readJournal(for: databaseID, environment: environment) where !stored.marker.isConflicted {
+    /// Use the inspected generations so a stale probe cannot overwrite a delivery attempt or receipt.
+    static func markConflictedLineage(_ snapshots: [StoredMarker], environment: Environment = .live) throws {
+        for stored in snapshots where !stored.marker.isConflicted {
+            let state = CloudJournalDecision.state(of: stored.marker)
+            guard state != .attempting, state != .confirmed else { continue }
             _ = try markConflicted(stored, environment: environment)
         }
     }

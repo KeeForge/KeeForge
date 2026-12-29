@@ -21,6 +21,7 @@
 
 - Cloud Recovery works without a session or a registered database: it opens from the cloud account settings, from Database Details or Settings for a cloud reference, and on Mac from File ▸ Cloud Recovery. A failed export never clears a pending request.
 - Export verifies retained ciphertext without restoring secrets or granting deletion consent. Before listing, recovery preserves byte-verified finalized legacy payloads under the journal commit lock so the existing export action can read them.
+- Uploads of a removed database offer export and confirmed discard. Uploads of a listed one offer only export here; Merge and Discard stay with the database.
 - Creation entries expose retry only for prepared records, confirmed discard for prepared and attempting records, local completion only for confirmed receipts, and exact encrypted export for all unfinished phases. An unknown attempt is never retried. Discard compares the displayed snapshot under the creation locks before removing it; an attempt's confirmation says the file may already exist and asks for export first.
 - Completed records stay hidden. An unreadable record gets its own entry, with export of any encrypted copy and confirmed discard, and never blocks the readable ones.
 - A recovery view owns one creation lifetime for its whole presentation. Native sheet teardown cancels it synchronously, before any delayed view disappearance; a dismissed recovery cannot dispatch another creation or finish local registration.

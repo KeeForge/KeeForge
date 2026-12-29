@@ -80,6 +80,8 @@ async function menuClip(page, field) {
   const left = Math.min(r.left, frame.left) - 24, top = Math.min(r.top, frame.top) - 24;
   return { x: left, y: top, width: Math.max(r.right, frame.right) - left + 24, height: Math.max(r.bottom, frame.bottom) - top + 30 };
 }
+// A viewport with no room beside the fixtures' fields, where the menu opens below or above them.
+const narrow = async (page, width = 700, height = 900) => { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false }, page.session); await sleep(700); };
 // CDP's pen: a tap sends no hover first, as from a pen that cannot hover.
 const penOn = page => {
   const event = (type, x, y, more) => send('Input.dispatchMouseEvent', { type, x, y, pointerType: 'pen', ...more }, page.session);
@@ -97,24 +99,24 @@ async function aimChecks() {
   const row = await rect(menu, '.login'), aim = (row.top + row.bottom) / 2;
   await send('Target.closeTarget', { targetId: plain.targetId });
   // A page that moves the field after the key click so that the card's first login lands under the resting cursor.
-  for (const delay of ['capture', 0, 40, 60, 200, 500]) {
-    const hostile = await tab(`${secure}/inline-spy.html`);
+  for (const beside of [false, true]) for (const delay of ['capture', 0, 40, 60, 200, 500]) {
+    const hostile = await tab(`${secure}/inline-spy.html`); if (!beside) await narrow(hostile);
     await evaluate(hostile.session, `document.body.style.marginTop = '300px'`); await sleep(700);
     const key = await buttonFor(hostile.session, '#u'), field = await rect(hostile.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
-    await evaluate(hostile.session, `addEventListener('click', () => { const move = () => { document.getElementById('f').style.transform = 'translate(${x - field.left - 100}px, ${y - field.bottom - MENU.gap - aim}px)'; }; ${delay === 'capture' ? 'move()' : `setTimeout(move, ${delay})`}; }, { capture: true, once: true })`);
+    await evaluate(hostile.session, `addEventListener('click', () => { const move = () => { document.getElementById('f').style.transform = 'translate(${beside ? x - field.right - MENU.margin - 100 : x - field.left - 100}px, ${beside ? y - field.top - aim : y - field.bottom - MENU.gap - aim}px)'; }; ${delay === 'capture' ? 'move()' : `setTimeout(move, ${delay})`}; }, { capture: true, once: true })`);
     const credentials = (await requests('credential')).length;
     await click(hostile.session, x, y); await sleep(1100);
     const [card] = await ui(hostile.session, 'IFRAME');
     await click(hostile.session, x, y); await sleep(400);
     const spent = (await requests('credential')).length - credentials, got = (await values(hostile.session)).p;
-    check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put a login under the resting cursor`, !card && !spent && got === '', `card ${card ? 'shown' : 'closed'}, ${spent} credentials, ${got ? 'filled' : 'not filled'}`);
+    check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put a login under the resting cursor (menu ${beside ? 'beside' : 'below'} it)`, !card && !spent && got === '', `card ${card ? 'shown' : 'closed'}, ${spent} credentials, ${got ? 'filled' : 'not filled'}`);
     await send('Target.closeTarget', { targetId: hostile.targetId });
   }
   // The cursor moves during the wait and the page moves the field after it; [field's move, cursor below the first card's bottom].
   // Until the cursor has moved, the page shifts the field by parts of a pixel, so that the wait cannot end first on a slow machine.
   for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 200, false], [8, -100, true], [0, -100, true]]) {
     const aimed = await tab(`${secure}/inline-spy.html`);
-    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 2, mobile: false }, aimed.session); await sleep(700);
+    await narrow(aimed);
     const key = await buttonFor(aimed.session, '#u'), field = await rect(aimed.session, '#u');
     await evaluate(aimed.session, `addEventListener('click', () => {
       const f = document.getElementById('f'); let over = false, odd = false;
@@ -131,7 +133,7 @@ async function aimChecks() {
   // As above, but the password field also slides under the still cursor. Chrome then fires pointerover alone, as for a cursor lost in
   // a child frame, so the menu shows and refuses the mouse.
   const under = await tab(`${secure}/inline-spy.html`), spentBefore = (await requests('credential')).length;
-  await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 2, mobile: false }, under.session); await sleep(700);
+  await narrow(under);
   const underKey = await buttonFor(under.session, '#u'), underField = await rect(under.session, '#u'), underAt = [underField.left + 100, underField.bottom + MENU.gap + 300 + aim];
   await evaluate(under.session, `addEventListener('click', () => setTimeout(() => { document.getElementById('f').style.transform = 'translateY(300px)'; }, 20), { capture: true, once: true }); document.getElementById('p').style.height = '200px'`);
   await click(under.session, (underKey.left + underKey.right) / 2, (underKey.top + underKey.bottom) / 2);
@@ -163,17 +165,18 @@ async function aimChecks() {
   }
   await send('Target.closeTarget', { targetId: tapped.targetId });
   // The page transforms <html>, and with it the card, but keeps the field where it was.
-  for (const mode of ['root', 'zoom']) for (const delay of [-1, 0, 60, 300]) {
-    const shifted = await tab(`${secure}/inline-aim.html#${mode},${delay}`), before = (await requests('credential')).length;
+  for (const mode of ['root', 'zoom', 'side']) for (const delay of [-1, 0, 60, 300]) {
+    const shifted = await tab(`${secure}/inline-aim.html#${mode},${delay}`); if (mode !== 'side') await narrow(shifted);
+    const before = (await requests('credential')).length;
     const key = await buttonFor(shifted.session, '#u'), field = await rect(shifted.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
     await click(shifted.session, x, y); await sleep(1100);
     const [card] = await ui(shifted.session, 'IFRAME'), after = await rect(shifted.session, '#u');
     await click(shifted.session, x, y); await sleep(300);
-    check(`a page ${mode === 'zoom' ? 'zoomed' : 'transformed'} ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor`, await evaluate(shifted.session, 'aimed') && Math.abs(after.left - field.left) < 0.1 && Math.abs(after.top - field.top) < 0.1 && !card && (await requests('credential')).length === before, card ? 'shown' : 'closed');
+    check(`a page ${mode === 'zoom' ? 'zoomed' : 'transformed'} ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor (${mode})`, await evaluate(shifted.session, 'aimed') && Math.abs(after.left - field.left) < 0.1 && Math.abs(after.top - field.top) < 0.1 && !card && (await requests('credential')).length === before, card ? 'shown' : 'closed');
     await send('Target.closeTarget', { targetId: shifted.targetId });
   }
   for (const delay of [-1, 0, 60, 300]) {
-    const bare = await tab(`${secure}/inline-aim.html#bare,${delay}`), before = (await requests('credential')).length;
+    const bare = await tab(`${secure}/inline-aim.html#bare,${delay}`); await narrow(bare); const before = (await requests('credential')).length;
     const key = await buttonFor(bare.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
     await click(bare.session, x, y); await sleep(1100);
     const [card] = await ui(bare.session, 'IFRAME');
@@ -182,7 +185,7 @@ async function aimChecks() {
     await send('Target.closeTarget', { targetId: bare.targetId });
   }
   // Far moves are fine while the cursor rests on the key.
-  const slid = await tab(`${secure}/inline-aim.html#slide`); menu = await openMenu(slid, '#u'); const slidLogin = await firstLogin(slid), [slidCard] = await ui(slid.session, 'IFRAME');
+  const slid = await tab(`${secure}/inline-aim.html#slide`); await narrow(slid); menu = await openMenu(slid, '#u'); const slidLogin = await firstLogin(slid), [slidCard] = await ui(slid.session, 'IFRAME');
   await click(slid.session, ...slidLogin); await waitFor(async () => (await values(slid.session)).p === 'mock-password', 'fill beside a field that slid');
   check('a menu carried 157 px while the cursor rests on the key stays and fills', slidCard.left === 257);
   await send('Target.closeTarget', { targetId: slid.targetId });
@@ -486,7 +489,13 @@ checks: try {
 
   // A bare input inside a drawn wrapper: the menu lines up with the wrapper, never with a form or a two-field group.
   const boxed = await tab(`${secure}/inline-boxed.html`);
-  for (const [field, box, edge] of [['#u', '#ub', 'left'], ['#p', '#pb', 'right'], ['#xu', '#x', 'left'], ['#e', '#e', 'left'], ['#c1', '#c1', 'left']]) {
+  await narrow(boxed, 1200); menu = await openMenu(boxed, '#u'); await sleep(settle);
+  const [level] = await ui(boxed.session, 'IFRAME'), levelBox = await rect(boxed.session, '#ub');
+  check('with room beside it, the menu opens level with the drawn box and next to it', Math.abs(level.left - levelBox.right - MENU.margin) < 0.1 && Math.abs(level.top - levelBox.top) < 0.1, `${level.left - levelBox.right} px beside`);
+  await shot(boxed.session, 'menu-beside', await menuClip(boxed, '#ub'), [menu]);
+  await key(boxed.session, 'Escape'); await waitFor(async () => (await menus()).length === 0, 'Escape beside');
+  await narrow(boxed, 600);
+  for (const [field, box, edge] of [['#u', '#ub', 'left'], ['#p', '#pb', 'right'], ['#xu', '#x', 'left'], ['#e', '#e', 'left']]) {
     menu = await openMenu(boxed, field); await waitFor(async () => (await text(menu)).includes('Example'), 'rows for ' + field);
     const [frame] = await ui(boxed.session, 'IFRAME'), drawn = await rect(boxed.session, box);
     const gap = frame.top >= drawn.bottom ? frame.top - drawn.bottom : drawn.top - frame.bottom;
@@ -494,18 +503,22 @@ checks: try {
     if (field === '#u') await shot(boxed.session, 'menu-boxed', await menuClip(boxed, '#ub'), [menu]);
     await key(boxed.session, 'Escape'); await waitFor(async () => (await menus()).length === 0, 'boxed Escape');
   }
+  // Half of a group of two: its box is the input's own.
+  menu = await openMenu(boxed, '#c1'); await sleep(settle);
+  const [half] = await ui(boxed.session, 'IFRAME'), halfBox = await rect(boxed.session, '#c1');
+  check('a field that shares its drawn box gets the menu beside the input itself', Math.abs(half.left - halfBox.right - MENU.margin) < 0.1 && Math.abs(half.top - halfBox.top) < 0.1, `${half.left - halfBox.right} px beside`);
   await send('Target.closeTarget', { targetId: boxed.targetId });
 
   // Pages that move a field when it gains or loses focus; the menu waits for it to rest.
-  for (const shape of ['float', 'grow', 'error', 'prefix']) {
-    const moving = await tab(`${secure}/inline-moves.html#${shape}`);
+  for (const beside of [true, false]) for (const shape of ['float', 'grow', 'error', 'prefix']) {
+    const moving = await tab(`${secure}/inline-moves.html#${shape}`); if (!beside) await narrow(moving);
     menu = await openMenu(moving, '#u');
     await waitFor(async () => (await text(menu)).includes('Example'), shape + ' rows');
     await sleep(settle);
     const [frame] = await ui(moving.session, 'IFRAME'), rested = await rect(moving.session, '#u');
-    check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests`, frame && Math.abs(frame.top - rested.bottom - 6) < 0.1 && Math.abs(frame.left - rested.left) < 0.1, frame && `${frame.top - rested.bottom} px below`);
+    check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests, ${beside ? 'beside' : 'below'} it`, frame && (beside ? Math.abs(frame.left - rested.right - MENU.margin) < 0.1 && Math.abs(frame.top - rested.top) < 0.1 : Math.abs(frame.top - rested.bottom - 6) < 0.1 && Math.abs(frame.left - rested.left) < 0.1), JSON.stringify([frame, rested]));
     await menuAct(moving, menu, '.login', async () => (await values(moving.session)).p === 'mock-password', shape + ' fill');
-    check(`a login fills through that menu (${shape})`, (await values(moving.session)).u === 'demo');
+    check(`a login fills through that menu (${shape}, ${beside ? 'beside' : 'below'})`, (await values(moving.session)).u === 'demo');
     await send('Target.closeTarget', { targetId: moving.targetId });
   }
   // A viewport with room neither above nor below: the card covers the key, and stays for a field that did not move.
@@ -667,7 +680,7 @@ checks: try {
     check(`shifted ${kind}: the key is on its field`, !!key && Math.abs((key.top + key.bottom) / 2 - (field.top + field.bottom) / 2) < 1 && field.right - key.right <= 6, JSON.stringify(key));
     menu = await openMenu(shifted, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), `shifted ${kind} rows`);
     const [card] = await ui(shifted.session, 'IFRAME');
-    check(`shifted ${kind}: the whole card is at its field`, Math.abs(card.top - field.bottom - 6) < 1 && Math.abs(card.left - field.left) < 1 && Math.abs(card.bottom - card.top - MENU.height) < 1, JSON.stringify(card));
+    check(`shifted ${kind}: the whole card is at its field`, Math.abs(card.top - field.top) < 1 && Math.abs(card.left - field.right - MENU.margin) < 1 && Math.abs(card.bottom - card.top - MENU.height) < 1, JSON.stringify([card, field]));
     if (['dialog', 'zoom-root'].includes(kind)) await shot(shifted.session, `menu-shifted-${kind}`, await menuClip(shifted, '#u'), [menu]);
     await menuAct(shifted, menu, '.login', async () => (await values(shifted.session)).p === 'mock-password', `shifted ${kind} fill`);
     check(`shifted ${kind}: a login fills`, (await values(shifted.session)).u === 'demo');
@@ -736,6 +749,37 @@ checks: try {
   const created = (await requests('save'))[1];
   check('a sign-up that navigates sends one save with the e-mail and the generated password', created.origin === secure && created.username === 'new@example.com' && created.passwordLength === 'mock-generated-password'.length, JSON.stringify(created));
   await send('Target.closeTarget', { targetId: signup.targetId });
+
+  // The password step after a first step, which the live site sweep never reaches because it submits nothing.
+  for (const mode of ['swap', 'slide', 'fold', 'page']) {
+    const two = await tab(`${secure}/two-steps.html#${mode}`), next = async () => { const r = await rect(two.session, '#next'); await click(two.session, (r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+    menu = await openMenu(two, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), mode + ' first step');
+    await menuAct(two, menu, '.login', async () => (await values(two.session)).u === 'demo', mode + ' user name');
+    check(`two steps (${mode}): the first gets the user name only, and no key where the password will be`, !(await values(two.session)).p && (await visibleButtons(two.session)).length === 1);
+    await waitFor(async () => (await menus()).length === 0, 'close on fill'); await next();
+    await waitFor(async () => await evaluate(two.session, `(document.getElementById('p')?.getBoundingClientRect().height ?? 0) > 20 && !document.getAnimations().length`) && await buttonFor(two.session, '#p'), mode + ' key on the password');
+    await sleep(settle); // The first step's key can stand here until the next scan, at most half a second.
+    menu = await openMenu(two, '#p'); await waitFor(async () => (await text(menu)).includes('Example'), mode + ' second step');
+    await menuAct(two, menu, '.login', async () => (await values(two.session)).p === 'mock-password', mode + ' password');
+    check(`two steps (${mode}): the password step gets a key, a menu and the password`, (await values(two.session)).u === 'demo' && (await visibleButtons(two.session)).length === 1);
+    const saves = (await requests('save')).length; await waitFor(async () => (await menus()).length === 0, 'close on fill'); await next();
+    await waitFor(async () => (await requests('save')).length > saves, mode + ' save');
+    check(`two steps (${mode}): the sign-in is offered for saving once`, await evaluate(two.session, 'signedIn') === 1 && (await requests('save')).length === saves + 1, JSON.stringify((await requests('save')).at(-1)));
+    await send('Target.closeTarget', { targetId: two.targetId });
+  }
+
+  // Local copies of login forms whose sites show the site sweep a bot check. They say nothing about the live sites' later changes.
+  for (const [name, box, fields] of [['imdb', '#u', { u: 'demo', p: 'mock-password' }], ['zillow', '#box', { u: 'demo' }]]) {
+    const copy = await tab(`${secure}/copy-${name}.html`), ids = Object.keys(fields);
+    const drawn = await rect(copy.session, box), keys = (await Promise.all(ids.map(id => buttonFor(copy.session, '#' + id)))).filter(Boolean);
+    check(`copy of ${name}: a key in each login field and nowhere else`, keys.length === ids.length && (await visibleButtons(copy.session)).length === ids.length);
+    menu = await openMenu(copy, '#u'); await waitFor(async () => (await text(menu)).includes('Example'), name + ' rows'); await sleep(settle);
+    const [card] = await ui(copy.session, 'IFRAME');
+    check(`copy of ${name}: the menu opens beside the field as drawn`, Math.abs(card.left - drawn.right - MENU.margin) < 0.1 && Math.abs(card.top - drawn.top) < 0.1, `${card.left - drawn.right} px beside`);
+    await menuAct(copy, menu, '.login', async () => (await values(copy.session)).u === 'demo', name + ' fill');
+    const filled = await values(copy.session); check(`copy of ${name}: a login fills`, ids.every(id => filled[id] === fields[id]));
+    await send('Target.closeTarget', { targetId: copy.targetId });
+  }
 
   // Embedding: only the content-script iframe may load inline.html.
   const prober = await tab(`${secure}/login.html`);
