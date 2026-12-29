@@ -236,7 +236,7 @@ async function cases(cdp, port) {
     check('first steps known by their labels: only sign-in steps get a key', ['label', 'placeholder', 'german', 'japanese'], await world.decorated());
   });
   await withTab('/footer-newsletter.html', async (tab, world) => {
-    check('newsletter fields in a footer or labelled as one get no key, sign-in fields keep theirs', ['signin', 'card', 'fu', 'fp'], await world.decorated());
+    check('newsletter fields in a footer, labelled as one or leading only to a sign-up get no key, sign-in fields keep theirs', ['signin', 'card', 'either', 'fu', 'fp'], await world.decorated());
   });
   await withTab('/thin-password.html', async (tab, world) => {
     const decorated = await world.decorated(), probe = await world.call();

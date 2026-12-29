@@ -1,9 +1,7 @@
 import SwiftUI
 
-struct CloudSyncControls: View {
-    @Bindable var viewModel: DatabaseViewModel
-    @State private var isShowingDetails = false
-
+@MainActor
+enum CloudSyncControls {
     static func isVisible(for viewModel: DatabaseViewModel) -> Bool {
         viewModel.databaseReference.isCloudBacked
     }
@@ -52,55 +50,6 @@ struct CloudSyncControls: View {
         }
         return String(localized: "Cloud Sync")
     }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                isShowingDetails.toggle()
-            } label: {
-                if viewModel.isSyncingCloud {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: Self.showsWarning(for: viewModel) ? "exclamationmark.triangle.fill" : "info.circle")
-                        .foregroundStyle(Self.showsWarning(for: viewModel) ? Theme.State.cloudWarning : Color.secondary)
-                }
-            }
-            .frame(minWidth: 44, minHeight: 44)
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cloud Sync")
-            .accessibilityValue(Self.title(for: viewModel))
-            .macHelp(String(localized: "Cloud Sync"))
-            .accessibilityIdentifier("database.cloud-sync-status.details")
-            .popover(isPresented: $isShowingDetails) {
-                CloudSyncDetails(viewModel: viewModel) { isShowingDetails = false }
-            }
-
-            Button {
-                Task {
-                    await viewModel.syncCloudNow()
-                }
-            } label: {
-                #if os(iOS)
-                // A long translation gives way to an icon where the bar
-                // beside it is narrow, as in a compact iPad toolbar.
-                ViewThatFits(in: .horizontal) {
-                    Text("Sync Now")
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .accessibilityLabel("Sync Now")
-                }
-                #else
-                Text("Sync Now")
-                #endif
-            }
-            .font(.callout.weight(.semibold))
-            .disabled(viewModel.canSyncCloudNow == false)
-            .accessibilityIdentifier("database.cloud-sync-now")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("database.cloud-sync-status")
-    }
-
 }
 
 /// The vault root's sync status, in words: nothing while the database is in
@@ -154,7 +103,7 @@ struct CloudSyncStatusRow: View {
                 .accessibilityValue(CloudSyncControls.title(for: viewModel))
                 .accessibilityIdentifier("database.cloud-sync-status.details")
                 .popover(isPresented: $isShowingDetails) {
-                    CloudSyncDetails(viewModel: viewModel, showsSyncNow: true) { isShowingDetails = false }
+                    CloudSyncDetails(viewModel: viewModel) { isShowingDetails = false }
                 }
 
                 Button {
@@ -185,7 +134,6 @@ struct CloudSyncStatusRow: View {
 
 private struct CloudSyncDetails: View {
     @Bindable var viewModel: DatabaseViewModel
-    var showsSyncNow = false
     let close: () -> Void
 
     private var lastSyncedAt: Date? {
@@ -210,15 +158,13 @@ private struct CloudSyncDetails: View {
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 16) {
-                if showsSyncNow {
-                    Button("Sync Now") {
-                        close()
-                        Task { await viewModel.syncCloudNow() }
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(viewModel.canSyncCloudNow == false)
-                    .accessibilityIdentifier("database.cloud-sync-now")
+                Button("Sync Now") {
+                    close()
+                    Task { await viewModel.syncCloudNow() }
                 }
+                .fontWeight(.semibold)
+                .disabled(viewModel.canSyncCloudNow == false)
+                .accessibilityIdentifier("database.cloud-sync-now")
                 Button("Dismiss") {
                     viewModel.dismissCloudSyncOutcome()
                     close()

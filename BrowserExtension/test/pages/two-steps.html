@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Password after a first step</title><style>
+/* What Continue does, by hash. swap: the page replaces the form, keeping the user name in an unseen field for password managers. slide: the password's panel slides in from the side, as on Google and Microsoft. fold: the password field was there all along, folded to nothing, as on Apple. page: a new address with the user name in a hidden input, as on Amazon. */
+:root{color-scheme:light dark;font:16px system-ui}body{margin:60px auto;width:400px;overflow-x:hidden}input:not([type=hidden]){box-sizing:border-box;display:block;width:340px;height:44px;margin:10px 0;padding:8px;border:1px solid GrayText;border-radius:6px;font:inherit}
+.unseen{position:absolute;opacity:0;pointer-events:none}.fold{height:0;overflow:hidden}.fold.open{height:70px}.slide{animation:in .35s ease-out}@keyframes in{from{transform:translateX(420px)}to{transform:none}}
+</style></head><body><h1>Sign in</h1><div id="step"></div>
+<script>
+const [mode, second] = location.hash.slice(1).split(','), step = document.getElementById('step'), name = new URLSearchParams(location.search).get('email');
+const first = `<form id="f1" novalidate><label for="u">Email</label><input id="u" type="email" name="identifier" autocomplete="username">${mode === 'fold' ? '<div class="fold" id="fold"><input id="p" type="password" autocomplete="current-password" aria-label="Password" tabindex="-1"></div>' : ''}<button id="next">Continue</button></form>`;
+const password = email => `<form id="f2" novalidate class="${mode === 'slide' ? 'slide' : ''}"><p>${mode === 'page' ? '' : 'Welcome'}</p>${mode === 'page' ? '<input id="u" type="hidden" name="email">' : '<input id="u" class="unseen" type="email" name="identifier" autocomplete="username" tabindex="-1" aria-hidden="true">'}<input id="p" type="password" autocomplete="current-password" aria-label="Password"><button id="next">Sign in</button></form>`;
+const show = email => { step.innerHTML = password(); document.getElementById('u').value = email; };
+if (name) show(name); else step.innerHTML = first;
+window.signedIn = 0;
+document.addEventListener('submit', event => {
+  event.preventDefault(); const email = document.getElementById('u').value;
+  if (event.target.id === 'f2' || document.querySelector('.fold.open')) { ++signedIn; setTimeout(() => step.replaceChildren('Signed in'), 300); return; }
+  if (mode === 'fold') { document.getElementById('u').readOnly = true; document.getElementById('fold').classList.add('open'); document.getElementById('p').tabIndex = 0; }
+  else if (mode === 'page') location.href = location.pathname + '?email=' + encodeURIComponent(email) + '#page';
+  else setTimeout(show, 200, email);
+});
+</script></body></html>

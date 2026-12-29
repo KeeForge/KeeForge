@@ -1,4 +1,3 @@
-import CryptoKit
 import XCTest
 
 /// The shipped browser extension in a real Chromium, through the real embedded native-messaging host,
@@ -10,39 +9,7 @@ import XCTest
 ///
 /// Under `-ui-testing` the app's device-owner gate reports no authentication available, so credentials
 /// are released without Touch ID: this test does not cover the Touch ID prompt.
-final class MacBrowserExtensionUITests: MacUITestCase {
-    // Under -ui-testing no owner prompt can be answered, and the bridge refuses to release
-    // without one. A grace period makes each unlock the authentication, as it is for a user.
-    override var extraLaunchArguments: [String] { ["-KeeForge.authenticationGracePeriod", "fiveMinutes"] }
-
-    private static let site = "alpha.example.com"
-    private static let entryTitle = "Alpha Login"
-    private static let entryUsername = "alpha-user"
-    private static let entryPassword = "GroupTagAlpha1"
-
-    override var databaseFixtures: [DatabaseFixture] {
-        [DatabaseFixture(resourceName: "kitchen-sink", injectedFilename: "kitchen-sink.kdbx")]
-    }
-
-    override func configureLaunch(app: XCUIApplication) throws {
-        app.launchArguments += ["-KeeForge.blockScreenCapture", "NO"]
-    }
-
-    private var driver: E2EDriverProcess?
-
-    override func tearDown() async throws {
-        if let driver {
-            // hasSucceeded is still false while the run has not stopped, so count failures instead.
-            if (testRun?.totalFailureCount ?? 0) > 0 {
-                if let shot = driver.call(["cmd": "screenshot", "name": "on-failure"], timeout: 10) { attachBrowserShot(shot, named: "browser-on-failure") }
-                attachText(driver.transcript, named: "driver-transcript-on-failure")
-            }
-            driver.stop(timeout: 10)
-        }
-        driver = nil
-        try await super.tearDown()
-    }
-
+final class MacBrowserExtensionUITests: MacBrowserExtensionTestCase {
     func testRealExtensionPairsFillsAndUnlocksInChrome() throws {
         try failIfSystemAlertIsShown()
         // The driver starts first, so a missing launcher costs seconds, not the whole run.
@@ -159,39 +126,5 @@ final class MacBrowserExtensionUITests: MacUITestCase {
         bridgeSwitch().click()
         XCTAssertTrue(waitForSwitch(0))
         attachText(driver.transcript, named: "driver-transcript")
-    }
-
-    // MARK: - Driver
-
-    @discardableResult
-    private func call(_ driver: E2EDriverProcess, _ command: String, _ fields: [String: Any] = [:], timeout: TimeInterval = 20,
-                      _ failure: String? = nil, file: StaticString = #filePath, line: UInt = #line) throws -> [String: Any] {
-        var message = fields
-        message["cmd"] = command
-        let what = failure ?? command
-        let reply = try XCTUnwrap(driver.waitForResult(driver.send(message), timeout: timeout, any: true),
-                                  "\(what): no reply within \(Int(timeout)) s\n\(driver.transcript)", file: file, line: line)
-        guard reply["done"] as? Bool == true else {
-            throw NSError(domain: "MacBrowserExtensionUITests", code: 6, userInfo: [NSLocalizedDescriptionKey:
-                "\(what): \(reply["message"] as? String ?? reply["error"] as? String ?? "failed")\n\(driver.transcript)"])
-        }
-        return reply["result"] as? [String: Any] ?? [:]
-    }
-
-    private func fields(_ driver: E2EDriverProcess) throws -> [String: [String: Any]] {
-        try call(driver, "fields")["fields"] as? [String: [String: Any]] ?? [:]
-    }
-
-    private static func sha256(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// A CDP capture of the login page, menu included; never `screencapture`.
-    private func attachBrowserShot(_ result: [String: Any], named name: String) {
-        guard let base64 = result["png"] as? String, let data = Data(base64Encoded: base64) else { return }
-        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }

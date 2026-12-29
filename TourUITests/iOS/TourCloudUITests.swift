@@ -1,34 +1,36 @@
 import XCTest
 
-/// Real WebDAV on this machine, so these need a simulator.
+/// Real servers on this machine, so these need a simulator.
 class TourCloudUITestCase: TourUITestCase {
     override var seeds: [DatabaseFixture] { [] }
+    var service: TourServer.Service { .webdav }
     private(set) var server: TourServer.Session!
 
     func startServer(dav: [String: String]) throws {
-        server = try TourServer.Session(dav: dav)
+        server = try TourServer.Session(service: service, dav: dav)
         let session = server!
         addTeardownBlock { session.close() }
     }
 
     func fillConnectForm() throws {
-        replaceText(in: try need(app.textFields["webdav.connect.server-field"], "server field"), with: server.url)
-        replaceText(in: app.textFields["webdav.connect.username-field"], with: server.user)
+        let form = service.formPrefix
+        replaceText(in: try need(app.textFields["\(form).server-field"], "server field"), with: server.url)
+        replaceText(in: app.textFields["\(form).username-field"], with: server.user)
         let password = revealPasswordTextField(
-            in: app.secureTextFields["webdav.connect.password-field"],
-            revealingWith: app.buttons["webdav.connect.password-visibility-button"]
+            in: app.secureTextFields["\(form).password-field"],
+            revealingWith: app.buttons["\(form).password-visibility-button"]
         )
         replaceText(in: password, with: server.password)
         dismissKeyboardAfterPasswordFixtureEntry()
-        setSwitch(try toggle("webdav.connect.allow-http-toggle"), isOn: true)
-        tapElement(try need(app.buttons["webdav.connect.submit"], "Connect"))
+        setSwitch(try toggle(service.unencryptedToggle), isOn: true)
+        tapElement(try need(app.buttons["\(form).submit"], "Connect"))
     }
 
-    /// Adds `file` from the test's WebDAV server and waits for its unlock screen.
+    /// Adds `file` from the test's server and waits for its unlock screen.
     func addFromServer(_ file: String) throws {
         let empty = app.buttons["database.empty.add"]
         tapElement(empty.waitForExistence(timeout: 5) ? empty : try need(app.buttons["database.add.button"], "Add Database"))
-        tapElement(try need(menuButton(identifier: "database.add.webdav", label: "WebDAV"), "WebDAV"))
+        tapElement(try need(menuButton(identifier: "database.add.\(service.rawValue)", label: service.name), service.name))
         let connect = app.buttons["cloud.browser.connect.button"].firstMatch
         if connect.waitForExistence(timeout: 5) { connect.tap() }
         try fillConnectForm()

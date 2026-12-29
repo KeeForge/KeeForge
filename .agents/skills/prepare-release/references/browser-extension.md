@@ -1,7 +1,9 @@
 # Browser extension releases
 
-The extension has its own version, in `BrowserExtension/manifest.json`, and ships through two stores. It
-can be released with the app or on its own; the steps are the same.
+The extension and the app are released separately, each with its own version number: the extension's is in
+`BrowserExtension/manifest.json`. Neither release includes, waits for or triggers the other. Whenever
+either one is released, it is [tested with the latest release of the other](#test-with-the-latest-release-of-the-other).
+The extension ships through two stores:
 
 | Store | Listing | Package |
 | --- | --- | --- |
@@ -10,17 +12,55 @@ can be released with the app or on its own; the steps are the same.
 
 ## Rules
 
-- **Submit only recorded packages,** built from a pushed commit on `main` or the release branch, with the
-  `browser-extension` CI job green on that commit.
+- **Submit only recorded packages,** built from a pushed commit on `main`, with the `browser-extension` CI
+  job green on that commit.
 - **Never reuse a version.** A store does not accept a published version number again. Until 2.0.0 the
   extension used the app's version, so older listings show 1.24.x.
-- **The extension never holds back the app.** Its packages are not manifest gates, and a store review
-  that is late or rejected does not delay the app channels.
-- **Everyone updates at different times.** The new extension must work with the shipped app and the
+- **Neither waits for the other.** A store review that is late or rejected does not delay the app, and an
+  app review does not delay the extension. Only a failed test together holds back the release under test.
+- **Everyone updates at different times.** The new extension must work with the released app and the
   previous one, and a new app with the published extension. Features are negotiated through the app's
   `hello`, never by comparing versions; check this whenever `docs/browser-bridge-protocol.md` changed.
+  A feature that needs both sides stays hidden until the other side is released.
 - **Each submission is a public release.** Get the owner's confirmation right before each one, naming
   the store and version. The owner signs in to the dashboards; never handle those credentials.
+
+## Test with the latest release of the other
+
+The test is `scripts/extension-check/run.py`, in a disposable VM: for Chrome, Firefox and Brave it sets the browser
+up from KeeForge, pairs, and fills a login. It takes the app build and the extension packages separately and writes both
+versions to `summary.json`; its command is [step 5 of the candidate gates](candidate.md#wait-for-all-cloud-gates-and-local-mac-smoke).
+"Latest release" means what users can install when the test runs, so look it up each time.
+
+**Releasing the app: use the published extension.** Look up the public version in each store and its package in
+the `extension/*/release.json` that records its publication, and put those `chrome.zip` and `firefox.zip` in one folder for
+`--extension-packages`. If a store's version has no recorded package, use the newest recorded publication and say in
+`--extension-source` that this store's own version was not tested. The result is `gates.browserExtension` in the
+candidate's manifest.
+
+**Releasing the extension: use the released app.** That is the newest `v*` tag.
+
+1. Create a detached worktree at `v{appVersion}`. The app's own code stays as it is there.
+2. From the extension's build commit, restore the extension and the tests that drive it:
+   ```bash
+   git checkout {build-commit} -- BrowserExtension KeeForgeMacUITests KeeForgeUITests KeeForgeTests \
+     TourUITests TestFixtures scripts ci_scripts project.yml
+   ```
+3. Set `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml` back to the tag's values, and check
+   that nothing else in the app's targets differs from the tag. Run `xcodegen generate`. Never commit this mix.
+4. Build it for testing, run the check with the packages to submit, and confirm the version and build of the app that ran.
+5. Also run the `ext` item of the [release tour](candidate.md#automated-release-tour), in Chrome and Firefox, and
+   `KeeForgeMacUITests/MacBrowserExtensionUITests` there. They cover what the check does not: verification codes, suggested
+   passwords, saving a login, the locked state and the toolbar popup.
+
+A case can fail here only because of a setup bug the released app already has, such as Firefox without a Mozilla folder in
+1.24. That is no failure of the extension, but name the bug and the app version that fixes it. Record the results in the extension's `release.json`. If a new app version is released before the extension is
+submitted, run the tests again with it.
+
+Both give a development-signed build of released code and an unpacked extension, not the shipped binary or the store's
+copy. Only the store copy check [after publication](#verify-and-record) covers the real pair.
+
+A failure blocks the release under test. Fix that side, because users already have the other one.
 
 ## Decide whether to submit
 
@@ -42,9 +82,8 @@ built packages. Otherwise every change in the diff must be meant for this releas
 
 1. If the manifest's version was already submitted to either store, raise it: the last number for fixes,
    the middle one for features, the first for a change users must act on. Commit and push.
-2. Run `BrowserExtension/tools/ci.sh`, and the `ext` item of the
-   [release tour](candidate.md#automated-release-tour), which fills in Chrome and Firefox through the
-   signed app: the candidate when releasing with the app, the shipped app otherwise.
+2. Run `BrowserExtension/tools/ci.sh`, and the test
+   [with the latest released app](#test-with-the-latest-release-of-the-other).
 3. If permissions, hosts, or data flows changed, draft the new store answers now (below) and get the
    owner's approval. A new permission can make browsers ask every user again, so say so.
 4. Build from a clean checkout of the pushed commit:
@@ -66,15 +105,11 @@ version.
 
 ## Submit
 
-Verify the packages with `shasum -a 256 -c SHA256SUMS` in `$OUT` first. An extension that needs a new app
-version waits for that Mac app to be live in both channels; otherwise submit when ready.
+Verify the packages with `shasum -a 256 -c SHA256SUMS` in `$OUT` first, and that the app they were tested with
+is still the latest release.
 
-1. **Chrome Web Store:** upload `chrome.zip` as a new package and submit it for review. When it must wait
-   for the app, submit while the App Store reviews run, with automatic publishing turned off, and publish
-   it once the app is live. An approved submission stays publishable for 30 days, then goes back to a
-   draft.
-2. **Firefox Add-ons:** upload `firefox.zip` as a new listed version. AMO offers no documented way to hold
-   a listed version, so when it must wait for the app, do not submit earlier. If it asks about source
+1. **Chrome Web Store:** upload `chrome.zip` as a new package and submit it for review.
+2. **Firefox Add-ons:** upload `firefox.zip` as a new listed version. If it asks about source
    code, answer by its current rules: the shipped files are the repository's own, unminified, and
    `tools/build.sh` only copies them and rewrites `manifest.json`. Give the commit and that script.
 3. In both dashboards, compare the listing text, screenshots, permission justifications and privacy
@@ -93,10 +128,11 @@ problem is fixed in the repository and released as a new version. Never edit a p
   curl -fsS 'https://addons.mozilla.org/api/v5/addons/addon/browser-extension@keeforge.com/' \
     | python3 -c 'import json,sys; v=json.load(sys.stdin)["current_version"]; print(v["version"], v["file"]["status"])'
   ```
-- Install each store copy in a fresh browser profile, pair it with the shipped Mac app, and fill one
+- Install each store copy in a fresh browser profile, pair it with the released Mac app, and fill one
   login from a test database. Only this checks the store's own signing and extension ID against a
   release build.
 - Record in `release.json`, per store: `commitSHA`, submission and publication times, review state, and the
   check above. The next release's decision reads this.
 
-Until a store publishes, say so when reporting the release: its users still have the old extension.
+Until a store publishes, say so when reporting the release: its users still have the old extension, and app
+releases are still tested with that one.

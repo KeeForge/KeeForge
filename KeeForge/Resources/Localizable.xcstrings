@@ -13660,6 +13660,110 @@
         }
       }
     },
+    "Brave needs a folder named “Chrome” here. Click New Folder, name it Chrome, then click Grant Access." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave braucht hier einen Ordner namens „Chrome“. Klicke auf „Neuer Ordner“, nenne ihn „Chrome“ und klicke dann auf „Zugriff erlauben“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave necesita aquí una carpeta llamada «Chrome». Haz clic en «Nueva carpeta», llámala «Chrome» y haz clic en «Conceder acceso»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave a besoin ici d’un dossier nommé « Chrome ». Cliquez sur « Nouveau dossier », nommez-le « Chrome », puis cliquez sur « Autoriser l’accès »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave ha bisogno di una cartella chiamata “Chrome” in questa posizione. Fai clic su “Nuova cartella”, chiamala “Chrome”, poi fai clic su “Consenti accesso”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave には、ここに「Chrome」という名前のフォルダが必要です。「新規フォルダ」をクリックし、名前を「Chrome」にしてから「アクセスを許可」をクリックしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave нужна здесь папка с именем «Chrome». Нажмите «Новая папка», назовите её «Chrome» и нажмите «Предоставить доступ»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要此处有一个名为“Chrome”的文件夹。请点按“新建文件夹”，将其命名为“Chrome”，然后点按“授予访问权限”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要此處有一個名為「Chrome」的資料夾。請按一下「新增檔案夾」，將其命名為「Chrome」，然後按一下「授予取用權限」。"
+          }
+        }
+      }
+    },
+    "Brave needs a folder named “Chrome”. Set it up again, click New Folder, name it Chrome, then click Grant Access." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave braucht einen Ordner namens „Chrome“. Richte Brave erneut ein, klicke auf „Neuer Ordner“, nenne ihn „Chrome“ und klicke dann auf „Zugriff erlauben“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave necesita una carpeta llamada «Chrome». Configúralo de nuevo, haz clic en «Nueva carpeta», llámala «Chrome» y haz clic en «Conceder acceso»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave a besoin d’un dossier nommé « Chrome ». Configurez-le à nouveau, cliquez sur « Nouveau dossier », nommez le dossier « Chrome », puis cliquez sur « Autoriser l’accès »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave ha bisogno di una cartella chiamata “Chrome”. Configuralo di nuovo, fai clic su “Nuova cartella”, chiamala “Chrome”, poi fai clic su “Consenti accesso”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave には「Chrome」という名前のフォルダが必要です。もう一度設定し、「新規フォルダ」をクリックして名前を「Chrome」にしてから「アクセスを許可」をクリックしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave нужна папка с именем «Chrome». Настройте его ещё раз, нажмите «Новая папка», назовите её «Chrome» и нажмите «Предоставить доступ»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要一个名为“Chrome”的文件夹。请重新设置，点按“新建文件夹”，将其命名为“Chrome”，然后点按“授予访问权限”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要一個名為「Chrome」的資料夾。請重新設定，按一下「新增檔案夾」，將其命名為「Chrome」，然後按一下「授予取用權限」。"
+          }
+        }
+      }
+    },
     "Bring All to Front" : {
       "localizations" : {
         "de" : {
@@ -47271,6 +47375,64 @@
         }
       }
     },
+    "KeeForge will keep the encrypted copies in Cloud Recovery. You can’t add this cloud file again until you discard them there." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge bewahrt die verschlüsselten Kopien in der Cloud-Wiederherstellung auf. Du kannst diese Cloud-Datei erst wieder hinzufügen, wenn du sie dort verworfen hast."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge will keep the encrypted copies in Cloud Recovery. You can’t add this cloud file again until you discard them there."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge conservará las copias cifradas en Recuperación en la nube. No podrás volver a añadir este archivo hasta que las descartes allí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge conservera les copies chiffrées dans Récupération cloud. Vous ne pourrez pas ajouter à nouveau ce fichier cloud tant que vous ne les y aurez pas supprimées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge conserverà le copie cifrate in Recupero cloud. Non potrai aggiungere di nuovo questo file cloud finché non le avrai scartate da lì."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge は暗号化されたコピーを「クラウドの復旧」に保持します。そこでコピーを破棄するまで、このクラウドファイルは再追加できません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge сохранит зашифрованные копии в разделе «Восстановление облака». Этот облачный файл нельзя добавить снова, пока вы не удалите их там."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 会将加密副本保留在“云端恢复”中。在那里放弃这些副本之前，无法重新添加此云端文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 會將加密副本保留在「雲端復原」中。在該處捨棄這些副本之前，無法重新加入此雲端檔案。"
+          }
+        }
+      }
+    },
     "KeeForge's Documents folder now appears in Finder and Windows File Sharing. Drop a .kdbx file there and it joins your database list automatically." : {
       "localizations" : {
         "de" : {
@@ -78319,6 +78481,64 @@
         }
       }
     },
+    "The cloud file may or may not contain this change. Discarding deletes this encrypted copy from this device. Export it first if you want to keep it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Cloud-Datei enthält diese Änderung möglicherweise nicht. Beim Verwerfen wird diese verschlüsselte Kopie von diesem Gerät gelöscht. Exportiere sie zuerst, wenn du sie behalten möchtest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud file may or may not contain this change. Discarding deletes this encrypted copy from this device. Export it first if you want to keep it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es posible que el archivo en la nube no contenga este cambio. Al descartar, se elimina esta copia cifrada de este dispositivo. Expórtala primero si quieres conservarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier cloud ne contient peut-être pas cette modification. Cette copie chiffrée sera supprimée de cet appareil. Exportez-la d’abord si vous souhaitez la conserver."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il file nel cloud potrebbe non contenere questa modifica. Scartando, questa copia cifrata viene eliminata da questo dispositivo. Esportala prima se vuoi conservarla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウド上のファイルにこの変更が含まれていない可能性があります。破棄すると、この暗号化されたコピーはこのデバイスから削除されます。保持する場合は、先に書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возможно, файл в облаке не содержит этого изменения. При удалении эта зашифрованная копия будет стёрта с этого устройства. Сначала экспортируйте её, если хотите сохранить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端文件可能不包含此更改。放弃后，此加密副本将从此设备中删除。如需保留，请先将其导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端檔案可能不包含此變更。捨棄後，此加密副本將從此裝置中刪除。如要保留，請先將其匯出。"
+          }
+        }
+      }
+    },
     "The cloud file was created. Finish recovery to complete this operation." : {
       "localizations" : {
         "de" : {
@@ -84941,6 +85161,64 @@
         }
       }
     },
+    "This database has pending cloud changes. Open Cloud Recovery to export an encrypted copy." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für diese Datenbank gibt es ausstehende Cloud-Änderungen. Öffne die Cloud-Wiederherstellung, um eine verschlüsselte Kopie zu exportieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This database has pending cloud changes. Open Cloud Recovery to export an encrypted copy."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta base de datos tiene cambios pendientes en la nube. Abre Recuperación en la nube para exportar una copia cifrada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette base de données a des modifications cloud en attente. Ouvrez Récupération cloud pour exporter une copie chiffrée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo database ha modifiche cloud in sospeso. Apri Recupero cloud per esportare una copia cifrata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデータベースにはクラウドへの未反映の変更があります。「クラウドの復旧」を開いて暗号化されたコピーをエクスポートしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для этой базы данных есть ожидающие отправки изменения. Откройте раздел «Восстановление облака», чтобы экспортировать зашифрованную копию."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此数据库有待同步的云端更改。打开“云端恢复”以导出加密副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此資料庫有待同步的雲端變更。開啟「雲端復原」匯出加密副本。"
+          }
+        }
+      }
+    },
     "This database is not ready to merge right now. Reload it or save your changes as a conflict copy instead." : {
       "localizations" : {
         "de" : {
@@ -86833,6 +87111,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此匯出檔案不包含任何密碼。"
+          }
+        }
+      }
+    },
+    "This file has an unconfirmed upload. To add it again, discard its encrypted copies in Cloud Recovery. Export them first if you want to keep them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für diese Datei gibt es einen unbestätigten Upload. Um sie erneut hinzuzufügen, verwirf ihre verschlüsselten Kopien in der Cloud-Wiederherstellung. Exportiere sie zuerst, wenn du sie behalten möchtest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file has an unconfirmed upload. To add it again, discard its encrypted copies in Cloud Recovery. Export them first if you want to keep them."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este archivo tiene una subida sin confirmar. Para volver a añadirlo, descarta sus copias cifradas en Recuperación en la nube. Expórtalas primero si quieres conservarlas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce fichier a un envoi non confirmé. Pour l’ajouter à nouveau, supprimez ses copies chiffrées dans Récupération cloud. Exportez-les d’abord si vous souhaitez les conserver."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo file ha un caricamento non confermato. Per aggiungerlo di nuovo, scarta le sue copie cifrate in Recupero cloud. Esportale prima se vuoi conservarle."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファイルには未確認のアップロードがあります。再度追加するには、「クラウドの復旧」で暗号化されたコピーを破棄してください。保持する場合は、先に書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для этого файла есть неподтверждённая отправка. Чтобы добавить его снова, удалите его зашифрованные копии в разделе «Восстановление облака». Сначала экспортируйте их, если хотите сохранить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件有未确认的上传。如需重新添加，请在“云端恢复”中放弃其加密副本。如需保留，请先将其导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此檔案有未確認的上傳。如要重新加入，請在「雲端復原」中捨棄其加密副本。如要保留，請先將其匯出。"
           }
         }
       }

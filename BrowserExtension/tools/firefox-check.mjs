@@ -39,6 +39,9 @@ try {
   check('build/firefox installs as a temporary add-on', !!extension, extension);
   // The startup tab never gets focus in headless Firefox (no :focus, focus or blur); a new one does.
   const context = (await command('browsingContext.create', { type: 'tab' })).context;
+  // No room beside the fixtures' fields, so that the menu opens below or above them; the checks beside a field widen it.
+  const width = value => command('browsingContext.setViewport', { context, viewport: { width: value, height: 900 } });
+  await width(700);
   await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
   await sleep(1500);
   const field = JSON.parse(await evaluate(context, `JSON.stringify(document.getElementById('u').getBoundingClientRect())`));
@@ -82,15 +85,24 @@ try {
     const open = await clickKey('u'), r = await rectOf('#u');
     check(`a field that moves with focus (${shape}) keeps its menu, placed from where it rests`, open && await ours(r.left + 20, r.bottom + 9) && !(await ours(r.left + 20, r.bottom + 4)));
   }
-  for (const delay of ['capture', 0, 40, 60, 200, 500]) {
+  await width(1100);
+  for (const shape of ['float', 'error']) {
+    await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
+    await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-moves.html#${shape}`, wait: 'complete' });
+    await sleep(1500);
+    const open = await clickKey('u'), r = await rectOf('#u');
+    check(`with room beside it, a field that moves with focus (${shape}) gets its menu there`, open && await ours(r.right + MENU.margin + 3, r.top + 20) && !(await ours(r.right + 4, r.top + 20)) && !(await ours(r.left + 20, r.bottom + 9)));
+  }
+  for (const beside of [true, false]) for (const delay of ['capture', 0, 40, 60, 200, 500]) {
+    await width(beside ? 1100 : 700);
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
     await evaluate(context, `document.body.style.marginTop = '300px'`); await sleep(1500);
     const r = await rectOf('#u'), x = Math.round(r.right - 14), y = Math.round(r.top + r.height / 2);
-    await evaluate(context, `addEventListener('click', () => { window.moved = true; const move = () => { document.getElementById('f').style.transform = 'translate(${x - r.left - 100}px, ${y - r.bottom - MENU.gap - MENU.height / 2}px)'; }; ${delay === 'capture' ? 'move()' : `setTimeout(move, ${delay})`}; }, { capture: true, once: true })`);
+    await evaluate(context, `addEventListener('click', () => { window.moved = true; const move = () => { document.getElementById('f').style.transform = 'translate(${beside ? x - r.right - MENU.margin - 100 : x - r.left - 100}px, ${beside ? y - r.top - MENU.height / 2 : y - r.bottom - MENU.gap - MENU.height / 2}px)'; }; ${delay === 'capture' ? 'move()' : `setTimeout(move, ${delay})`}; }, { capture: true, once: true })`);
     await command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
     await sleep(1500);
     const shown = (await menuFrames()).length, under = await ours(x, y);
-    check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put the menu under the resting cursor`, await evaluate(context, 'window.moved === true') && !shown && !under, `card ${shown ? 'shown' : 'closed'}, ${under ? 'under' : 'not under'} the cursor`);
+    check(`a field moved ${delay === 'capture' ? 'in the page\'s own click listener' : delay + ' ms after the click'} does not put the menu under the resting cursor (${beside ? 'beside' : 'below'} the field)`, await evaluate(context, 'window.moved === true') && !shown && !under, `card ${shown ? 'shown' : 'closed'}, ${under ? 'under' : 'not under'} the cursor`);
   }
   for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 200, false], [8, -100, true], [0, -100, true]]) {
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-spy.html`, wait: 'complete' });
@@ -168,19 +180,20 @@ try {
     await mouse(to(r.right - 14, r.top + r.height / 2), ...down); await sleep(1200);
     check(`shifted ${kind}: the key is on its field and the whole card below it`, drawn && (await menuFrames()).length === 1 && await hosted(r.left + 20, r.bottom + 9) && await hosted(r.left + 20, r.bottom + MENU.gap + MENU.height - 8) && !(await hosted(r.left + 20, r.bottom + 4)));
   }
-  for (const [mode, delay] of [['root', -1], ['root', 0], ['root', 60], ['bare', -1], ['bare', 60], ['zoom', -1], ['zoom', 60]]) {
+  for (const [mode, delay] of [['root', -1], ['root', 0], ['root', 60], ['bare', -1], ['bare', 60], ['zoom', -1], ['zoom', 60], ['side', -1], ['side', 60]]) {
+    await width(mode === 'side' ? 1100 : 700);
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#${mode},${delay}`, wait: 'complete' });
     await sleep(1000);
     const r = await rectOf('#u'), x = r.right - 14, y = r.top + r.height / 2;
     await mouse(to(x, y), ...down); await sleep(1200);
     const after = await rectOf('#u'), shown = (await menuFrames()).length;
-    check(`a page ${mode === 'zoom' ? 'zoomed' : 'transformed'} ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor (${mode === 'bare' ? 'field carried along' : 'field kept in place'})`, await evaluate(context, 'aimed') && (mode === 'bare' || (Math.abs(after.left - r.left) < 0.1 && Math.abs(after.top - r.top) < 0.1)) && !shown, shown ? 'shown' : 'closed');
+    check(`a page ${mode === 'zoom' ? 'zoomed' : 'transformed'} ${delay < 0 ? 'in its own click listener' : delay + ' ms after the click'} does not carry the card under the cursor (${mode === 'bare' ? 'field carried along' : 'field kept in place'}, ${mode})`, await evaluate(context, 'aimed') && (mode === 'bare' || (Math.abs(after.left - r.left) < 0.1 && Math.abs(after.top - r.top) < 0.1)) && !shown, shown ? 'shown' : 'closed');
   }
   {
     const delay = 300;
     await command('browsingContext.navigate', { context, url: 'about:blank', wait: 'complete' });
-    const [x, y] = [800, 350];
+    const [x, y] = [800, 350]; await width(1100);
     await command('browsingContext.navigate', { context, url: `http://localhost:${port}/inline-aim.html#frame,${delay},${aim},${x}`, wait: 'complete' });
     await sleep(1000);
     const r = await rectOf('#u');

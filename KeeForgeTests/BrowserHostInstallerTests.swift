@@ -14,6 +14,7 @@ final class BrowserHostInstallerTests: XCTestCase {
     private var starts = 0
     private var stops = 0
     private var requests: [BrowserHostInstaller.FolderGrantRequest] = []
+    private var onRequest: ((BrowserHostInstaller.FolderGrantRequest) throws -> Void)?
     private var bookmarked: [URL] = []
 
     override func setUp() async throws {
@@ -41,6 +42,7 @@ final class BrowserHostInstallerTests: XCTestCase {
             isInstalled: { _ in installed },
             grantFolder: { [unowned self] request in
                 requests.append(request)
+                try onRequest?(request)
                 return cancel ? nil : (granted ?? request.directoryToGrant)
             }
         )
@@ -78,6 +80,8 @@ final class BrowserHostInstallerTests: XCTestCase {
         XCTAssertEqual(HostBrowser.allCases.count, 8)
         XCTAssertEqual(Set(HostBrowser.allCases.flatMap(\.bundleIdentifiers)).count, 8)
         XCTAssertEqual(HostBrowser.arc.manifestRelativeDirectory, "Library/Application Support/Arc/User Data/NativeMessagingHosts")
+        XCTAssertEqual(HostBrowser.brave.manifestRelativeDirectory, "Library/Application Support/Google/Chrome/NativeMessagingHosts",
+                       "Brave for Mac reads Chrome's folder")
         XCTAssertEqual(HostBrowser.chromeBeta.bundleIdentifiers, ["com.google.Chrome.beta"])
         XCTAssertEqual(HostBrowser.firefox.manifestRelativeDirectory, "Library/Application Support/Mozilla/NativeMessagingHosts")
     }
@@ -218,6 +222,84 @@ final class BrowserHostInstallerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
         XCTAssertEqual(subject.state(for: .chrome), .notSetUp)
+    }
+
+    func testRemovingOneBrowserKeepsTheManifestAnotherStillUses() async throws {
+        let directory = try prepare(.brave)
+        let subject = installer()
+        try await subject.setUp(.chrome)
+        try await subject.setUp(.brave)
+
+        try subject.remove(.brave)
+        XCTAssertEqual(subject.state(for: .brave), .notSetUp)
+        XCTAssertEqual(subject.state(for: .chrome), .ready)
+
+        try subject.remove(.chrome)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+    }
+
+    // Without Chrome, opening Brave leaves an empty Google folder, and only the user can add Chrome to it.
+    func testBraveWithoutChromeAsksTheUserToCreateChromesFolder() async throws {
+        let directory = root.appendingPathComponent(HostBrowser.brave.manifestRelativeDirectory, isDirectory: true)
+        let chrome = directory.deletingLastPathComponent(), google = chrome.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: google, withIntermediateDirectories: true)
+        let subject = installer()
+
+        granted = google
+        await assertError(.folderNotCreated) { try await subject.setUp(.brave) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: google.path), [], "KeeForge creates nothing itself")
+        XCTAssertEqual(subject.state(for: .brave), .notSetUp)
+
+        try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: false)
+        granted = chrome
+        try await subject.setUp(.brave)
+        XCTAssertEqual(subject.state(for: .brave), .ready)
+        XCTAssertEqual(requests.map(\.mustCreateFolder), [true, false])
+    }
+
+    func testAFolderCreatedInThePanelIsUsedAtOnce() async throws {
+        let directory = root.appendingPathComponent(HostBrowser.brave.manifestRelativeDirectory, isDirectory: true)
+        let chrome = directory.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: chrome.deletingLastPathComponent(), withIntermediateDirectories: true)
+        onRequest = { _ in try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: false) }
+        let subject = installer()
+        try await subject.setUp(.brave)
+        XCTAssertEqual(requests.map(\.mustCreateFolder), [true])
+        XCTAssertEqual(subject.state(for: .brave), .ready)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+    }
+
+    func testOnlyBraveWithAGoogleFolderIsAskedToCreateOne() async throws {
+        await assertError(.browserParentMissing) { try await installer().setUp(.brave) }
+        let google = root.appendingPathComponent("Library/Application Support/Google", isDirectory: true)
+        try FileManager.default.createDirectory(at: google, withIntermediateDirectories: true)
+        await assertError(.browserParentMissing) { try await installer().setUp(.chrome) }
+        XCTAssertEqual(requests.map(\.mustCreateFolder), [false, false])
+    }
+
+    func testRemoveAllDeletesASharedManifest() async throws {
+        let directory = try prepare(.brave)
+        let subject = installer()
+        try await subject.setUp(.chrome)
+        try await subject.setUp(.brave)
+        XCTAssertEqual(subject.removeAll(), [:])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+    }
+
+    func testAGrantForBravesOwnFolderAsksForAccessAgainAndNeverHoldsChromesManifest() async throws {
+        let directory = try prepare()
+        let subject = installer()
+        try await subject.setUp(.chrome)
+        let unread = root.appendingPathComponent("Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts")
+        try FileManager.default.createDirectory(at: unread, withIntermediateDirectories: true)
+        defaults.set(Data(unread.path.utf8), forKey: "browserHost.folderBookmark.brave")
+        XCTAssertEqual(subject.state(for: .brave), .accessLost)
+
+        try subject.remove(.chrome)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+
+        try await subject.setUp(.brave)
+        XCTAssertEqual(subject.state(for: .brave), .ready)
     }
 
     func testForeignNameNeverOverwrittenOrRemoved() async throws {
