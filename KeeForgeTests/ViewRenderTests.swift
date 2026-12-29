@@ -36,6 +36,28 @@ final class ViewRenderTests: XCTestCase {
         }))], named: "local-save-recovery")
     }
 
+    func testCloudKeyCheck() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll(); try? PendingUploadQueue.clearAll() }
+        let file = CloudFile(id: "/rekey.kdbx", name: "Family.kdbx", path: "/rekey.kdbx", isFolder: false, modifiedDate: nil, size: nil)
+        let ref = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue, accountId: "account", file: file)
+        let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        try DatabaseListStore.cacheDatabaseCopy(bytes, for: ref)
+        var change = try PendingUploadQueue.withCommitLock(for: ref.id) {
+            try PendingUploadQueue.prepare(reference: ref, currentData: bytes, intendedData: Data("rekeyed".utf8),
+                cacheURL: DatabaseListStore.cacheLocation(for: ref), keyChange: .init(keyFileBookmarkData: nil, keyFileFilename: nil))
+        }
+        change.marker.uploadAttemptID = UUID()
+        _ = try PendingUploadQueue.update(change)
+        let model = CloudKeyCheckViewModel(databaseID: ref.id, session: nil)
+        await model.refresh()
+        XCTAssertTrue(model.isPending)
+        try renderScreens([("Section", AnyView(NavigationStack {
+                               Form { CloudKeyCheckSection(model: model) }.navigationTitle("Database Details")
+                           })),
+                           ("New key", AnyView(CloudKeyCheckKeySheet(model: model)))], named: "cloud-key-check")
+    }
+
     // MARK: Vault root
 
     func testCloudSyncStatusRow() async throws {

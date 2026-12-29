@@ -15695,6 +15695,122 @@
         }
       }
     },
+    "Check" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查"
+          }
+        }
+      }
+    },
+    "Check Cloud Copy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud-Kopie prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Cloud Copy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobar copia de la nube"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier la copie du cloud"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla copia nel cloud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーを確認"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить облачную копию"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查云端副本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查雲端副本"
+          }
+        }
+      }
+    },
     "Check for Updates…" : {
       "localizations" : {
         "de" : {
@@ -15847,6 +15963,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在檢查 %@ 上的變更…"
+          }
+        }
+      }
+    },
+    "Checking the cloud copy…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud-Kopie wird geprüft …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the cloud copy…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando la copia de la nube…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification de la copie du cloud…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controllo della copia nel cloud…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーを確認中…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка облачной копии…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查云端副本…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查雲端副本…"
           }
         }
       }
@@ -18725,6 +18899,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "雲端帳號"
+          }
+        }
+      }
+    },
+    "Cloud Copy Uses Another Key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud-Kopie verwendet einen anderen Schlüssel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud Copy Uses Another Key"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia de la nube usa otra clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie du cloud utilise une autre clé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia nel cloud usa un'altra chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーは別のキーを使用しています"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Облачная копия использует другой ключ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端副本使用其他密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端副本使用其他金鑰"
           }
         }
       }
@@ -22569,6 +22801,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法附加照片"
+          }
+        }
+      }
+    },
+    "Couldn’t Check the Cloud Copy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud-Kopie konnte nicht geprüft werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t Check the Cloud Copy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo comprobar la copia de la nube"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier la copie du cloud"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile controllare la copia nel cloud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーを確認できませんでした"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось проверить облачную копию"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法检查云端副本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法檢查雲端副本"
           }
         }
       }
@@ -29124,6 +29414,64 @@
         }
       }
     },
+    "Discard your unsaved changes before you check the cloud copy." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwirf deine ungesicherten Änderungen, bevor du die Cloud-Kopie prüfst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard your unsaved changes before you check the cloud copy."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarta los cambios sin guardar antes de comprobar la copia de la nube."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonnez vos modifications non enregistrées avant de vérifier la copie du cloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarta le modifiche non salvate prima di controllare la copia nel cloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーを確認する前に、保存されていない変更を破棄してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отмените несохранённые изменения, прежде чем проверять облачную копию."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先丢弃未保存的更改，再检查云端副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先捨棄未儲存的更動，再檢查雲端副本。"
+          }
+        }
+      }
+    },
     "Discarding this recovery record disables local writes. It does not undo a saved master-key change. Export any snapshots and unsaved edits you need first, then remove and add the database again using the correct master key. Changes not saved elsewhere will be lost." : {
       "localizations" : {
         "de" : {
@@ -32548,6 +32896,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入 FTP 伺服器位址。"
+          }
+        }
+      }
+    },
+    "Enter the New Master Key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuen Master-Schlüssel eingeben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the New Master Key"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introduce la nueva clave maestra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisir la nouvelle clé principale"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci la nuova chiave principale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいマスターキーを入力"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите новый мастер-ключ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入新的主密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入新的主金鑰"
           }
         }
       }
@@ -44248,6 +44654,122 @@
         }
       }
     },
+    "KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to find out which key it uses. Until then, keep both keys. You can’t save or sync this database." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge konnte nicht bestätigen, dass der neue Master-Schlüssel in der Cloud angekommen ist. Prüfe die Cloud-Kopie, um herauszufinden, welchen Schlüssel sie verwendet. Behalte bis dahin beide Schlüssel. Du kannst diese Datenbank so lange weder sichern noch synchronisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to find out which key it uses. Until then, keep both keys. You can’t save or sync this database."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no pudo confirmar que la nueva clave maestra llegara a la nube. Comprueba la copia de la nube para saber qué clave usa. Hasta entonces, conserva ambas claves. No puedes guardar ni sincronizar esta base de datos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge n'a pas pu confirmer que la nouvelle clé principale est arrivée dans le cloud. Vérifiez la copie du cloud pour savoir quelle clé elle utilise. D'ici là, conservez les deux clés. Vous ne pouvez ni enregistrer ni synchroniser cette base de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non ha potuto confermare che la nuova chiave principale sia arrivata nel cloud. Controlla la copia nel cloud per scoprire quale chiave usa. Fino ad allora, conserva entrambe le chiavi. Non puoi salvare né sincronizzare questo database."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいマスターキーがクラウドに届いたことを KeeForge が確認できませんでした。クラウドのコピーを確認して、どちらのキーが使われているかを調べてください。それまでは両方のキーを保管してください。このデータベースは保存も同期もできません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не смог подтвердить, что новый мастер-ключ попал в облако. Проверьте облачную копию, чтобы узнать, какой ключ она использует. До этого храните оба ключа. Сохранять и синхронизировать эту базу данных нельзя."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法确认新的主密钥已到达云端。请检查云端副本，了解它使用的是哪个密钥。在此之前，请保留两个密钥。你无法保存或同步此数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法確認新的主金鑰已送達雲端。請檢查雲端副本，了解它使用的是哪個金鑰。在此之前，請保留兩個金鑰。你無法儲存或同步此資料庫。"
+          }
+        }
+      }
+    },
+    "KeeForge couldn’t download the cloud copy. Nothing was changed. Check your connection and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge konnte die Cloud-Kopie nicht laden. Es wurde nichts geändert. Prüfe deine Verbindung und versuche es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge couldn’t download the cloud copy. Nothing was changed. Check your connection and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no pudo descargar la copia de la nube. No se cambió nada. Comprueba tu conexión e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge n'a pas pu télécharger la copie du cloud. Rien n'a été modifié. Vérifiez votre connexion et réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non ha potuto scaricare la copia nel cloud. Non è stato modificato nulla. Controlla la connessione e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーをダウンロードできませんでした。何も変更されていません。接続を確認して、もう一度お試しください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не смог загрузить облачную копию. Ничего не изменено. Проверьте подключение и повторите попытку."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法下载云端副本。未做任何更改。请检查网络连接，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法下載雲端副本。未做任何更動。請檢查網路連線，然後再試一次。"
+          }
+        }
+      }
+    },
     "KeeForge couldn't find the selected database file. It may have moved, been deleted, or the saved bookmark may need to be refreshed." : {
       "localizations" : {
         "de" : {
@@ -45083,6 +45605,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "KeeForge 會建立使用 %1$@ 加密和 Argon2id 金鑰衍生（%2$@）的 KDBX 4 資料庫。更強的設定會延長解鎖時間，並可能在部分裝置上超出自動填寫的記憶體限制。"
+          }
+        }
+      }
+    },
+    "KeeForge discards the key change and keeps a backup of it on this device. In rare cases the earlier upload can still arrive. If the database later asks for a different key, use the new one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge verwirft die Schlüsseländerung und behält eine Sicherungskopie davon auf diesem Gerät. In seltenen Fällen kann der frühere Upload noch ankommen. Wenn die Datenbank später einen anderen Schlüssel verlangt, verwende den neuen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge discards the key change and keeps a backup of it on this device. In rare cases the earlier upload can still arrive. If the database later asks for a different key, use the new one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge descarta el cambio de clave y conserva una copia de seguridad en este dispositivo. En casos excepcionales, la carga anterior aún puede llegar. Si la base de datos pide más adelante otra clave, usa la nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge abandonne le changement de clé et en conserve une sauvegarde sur cet appareil. Dans de rares cas, l'envoi précédent peut encore arriver. Si la base de données demande plus tard une autre clé, utilisez la nouvelle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge scarta il cambio di chiave e ne conserva un backup su questo dispositivo. In rari casi il caricamento precedente può ancora arrivare. Se in seguito il database chiede una chiave diversa, usa quella nuova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge はキーの変更を破棄し、そのバックアップをこのデバイスに保存します。まれに、以前のアップロードが後から届くことがあります。後でデータベースが別のキーを求めた場合は、新しいキーを使用してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge отменит смену ключа и сохранит её резервную копию на этом устройстве. В редких случаях прежняя отправка ещё может дойти. Если позже база данных запросит другой ключ, используйте новый."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 会丢弃密钥更改，并在此设备上保留其备份。在极少数情况下，之前的上传仍可能到达。如果数据库以后要求使用其他密钥，请使用新密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 會捨棄金鑰更改，並在此裝置上保留其備份。在極少數情況下，先前的上傳仍可能送達。如果資料庫日後要求其他金鑰，請使用新金鑰。"
           }
         }
       }
@@ -47167,6 +47747,64 @@
         }
       }
     },
+    "KeeForge replaces the copy on this device with the cloud copy and keeps a backup. You need the cloud copy’s master key to open it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge ersetzt die Kopie auf diesem Gerät durch die Cloud-Kopie und behält eine Sicherungskopie. Zum Öffnen brauchst du den Master-Schlüssel der Cloud-Kopie."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge replaces the copy on this device with the cloud copy and keeps a backup. You need the cloud copy’s master key to open it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge reemplaza la copia de este dispositivo por la copia de la nube y conserva una copia de seguridad. Necesitas la clave maestra de la copia de la nube para abrirla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge remplace la copie sur cet appareil par la copie du cloud et conserve une sauvegarde. Il vous faut la clé principale de la copie du cloud pour l'ouvrir."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge sostituisce la copia su questo dispositivo con quella nel cloud e conserva un backup. Per aprirla ti serve la chiave principale della copia nel cloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge はこのデバイスのコピーをクラウドのコピーに置き換え、バックアップを保存します。開くには、クラウドのコピーのマスターキーが必要です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge заменит копию на этом устройстве облачной и сохранит резервную копию. Чтобы открыть её, нужен мастер-ключ облачной копии."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 会用云端副本替换此设备上的副本，并保留备份。你需要云端副本的主密钥才能打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 會以雲端副本取代此裝置上的副本，並保留備份。你需要雲端副本的主金鑰才能開啟它。"
+          }
+        }
+      }
+    },
     "KeeForge suggests credentials from the databases selected below in the keyboard bar. Authentication is required when you tap a suggestion." : {
       "localizations" : {
         "de" : {
@@ -47585,6 +48223,122 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "繼續編輯"
+          }
+        }
+      }
+    },
+    "Keep Old Key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alten Schlüssel behalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Old Key"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conservar clave antigua"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserver l'ancienne clé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantieni vecchia chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "古いキーを使い続ける"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставить старый ключ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留旧密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留舊金鑰"
+          }
+        }
+      }
+    },
+    "Keep the Old Master Key?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alten Master-Schlüssel behalten?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the Old Master Key?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Conservar la clave maestra antigua?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserver l'ancienne clé principale ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantenere la vecchia chiave principale?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "古いマスターキーを使い続けますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставить старый мастер-ключ?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留旧的主密钥？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留舊的主金鑰？"
           }
         }
       }
@@ -51620,6 +52374,180 @@
         }
       }
     },
+    "Master Key Change Not Confirmed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Änderung des Master-Schlüssels nicht bestätigt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Master Key Change Not Confirmed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambio de clave maestra sin confirmar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changement de clé principale non confirmé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambio della chiave principale non confermato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マスターキーの変更は未確認です"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Смена мастер-ключа не подтверждена"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主密钥更改未确认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主金鑰更改未確認"
+          }
+        }
+      }
+    },
+    "Master Key Changed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Master-Schlüssel geändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Master Key Changed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave maestra cambiada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé principale changée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiave principale cambiata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マスターキーは変更されました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мастер-ключ изменён"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主密钥已更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主金鑰已更改"
+          }
+        }
+      }
+    },
+    "Master Key Not Changed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Master-Schlüssel nicht geändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Master Key Not Changed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave maestra sin cambios"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé principale non changée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiave principale non cambiata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マスターキーは変更されていません"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мастер-ключ не изменён"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主密钥未更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主金鑰未更改"
+          }
+        }
+      }
+    },
     "Master key:" : {
       "localizations" : {
         "de" : {
@@ -53414,6 +54342,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要修復"
+          }
+        }
+      }
+    },
+    "Neither the old nor the new master key opens the cloud copy. It may have been changed on another device. Your copy is still on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weder der alte noch der neue Master-Schlüssel öffnet die Cloud-Kopie. Möglicherweise wurde er auf einem anderen Gerät geändert. Deine Kopie ist noch auf diesem Gerät."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neither the old nor the new master key opens the cloud copy. It may have been changed on another device. Your copy is still on this device."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni la clave maestra antigua ni la nueva abren la copia de la nube. Es posible que se haya cambiado en otro dispositivo. Tu copia sigue en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni l'ancienne ni la nouvelle clé principale n'ouvre la copie du cloud. Elle a peut-être été changée sur un autre appareil. Votre copie est toujours sur cet appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Né la vecchia né la nuova chiave principale apre la copia nel cloud. Potrebbe essere stata cambiata su un altro dispositivo. La tua copia è ancora su questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "古いマスターキーでも新しいマスターキーでも、クラウドのコピーを開けません。別のデバイスで変更された可能性があります。あなたのコピーはこのデバイスに残っています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ни старый, ни новый мастер-ключ не открывает облачную копию. Возможно, ключ сменили на другом устройстве. Ваша копия по-прежнему на этом устройстве."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧的和新的主密钥都无法打开云端副本。它可能已在其他设备上更改。你的副本仍在此设备上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "舊的和新的主金鑰都無法開啟雲端副本。它可能已在其他裝置上更改。你的副本仍在此裝置上。"
           }
         }
       }
@@ -56390,6 +57376,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未包含"
+          }
+        }
+      }
+    },
+    "Not Now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht jetzt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Now"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora no"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus tard"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今はしない"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не сейчас"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "稍後"
           }
         }
       }
@@ -75019,6 +76063,180 @@
         }
       }
     },
+    "Start Again" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neu beginnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Again"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar de nuevo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repartir"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricomincia"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "やり直す"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать заново"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新開始"
+          }
+        }
+      }
+    },
+    "Start Again from Cloud Copy…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Cloud-Kopie neu beginnen …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Again from Cloud Copy…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar de nuevo con la copia de la nube…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repartir de la copie du cloud…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricomincia dalla copia nel cloud…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーからやり直す…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать заново с облачной копии…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从云端副本重新开始…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從雲端副本重新開始…"
+          }
+        }
+      }
+    },
+    "Start Again from the Cloud Copy?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit der Cloud-Kopie neu beginnen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Again from the Cloud Copy?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Empezar de nuevo con la copia de la nube?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repartir de la copie du cloud ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricominciare dalla copia nel cloud?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーからやり直しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать заново с облачной копии?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从云端副本重新开始？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從雲端副本重新開始？"
+          }
+        }
+      }
+    },
     "Status" : {
       "localizations" : {
         "de" : {
@@ -78267,6 +79485,122 @@
         }
       }
     },
+    "The cloud copy has been saved again since the change. Enter the new master key to check whether it opens the cloud copy." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Cloud-Kopie wurde seit der Änderung erneut gesichert. Gib den neuen Master-Schlüssel ein, um zu prüfen, ob er die Cloud-Kopie öffnet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud copy has been saved again since the change. Enter the new master key to check whether it opens the cloud copy."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia de la nube se ha vuelto a guardar desde el cambio. Introduce la nueva clave maestra para comprobar si abre la copia de la nube."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie du cloud a été enregistrée à nouveau depuis le changement. Saisissez la nouvelle clé principale pour vérifier si elle ouvre la copie du cloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia nel cloud è stata salvata di nuovo dopo il cambio. Inserisci la nuova chiave principale per controllare se apre la copia nel cloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更後にクラウドのコピーが再度保存されました。新しいマスターキーを入力して、クラウドのコピーを開けるか確認してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После смены ключа облачная копия была сохранена ещё раз. Введите новый мастер-ключ, чтобы проверить, открывает ли он облачную копию."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改后，云端副本又被保存过。请输入新的主密钥，检查它能否打开云端副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改後，雲端副本又被儲存過。請輸入新的主金鑰，檢查它能否開啟雲端副本。"
+          }
+        }
+      }
+    },
+    "The cloud copy has been saved again since the change. Unlock this database, then check again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Cloud-Kopie wurde seit der Änderung erneut gesichert. Entsperre diese Datenbank und prüfe dann noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud copy has been saved again since the change. Unlock this database, then check again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia de la nube se ha vuelto a guardar desde el cambio. Desbloquea esta base de datos y vuelve a comprobarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie du cloud a été enregistrée à nouveau depuis le changement. Déverrouillez cette base de données, puis vérifiez à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia nel cloud è stata salvata di nuovo dopo il cambio. Sblocca questo database, poi controlla di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更後にクラウドのコピーが再度保存されました。このデータベースのロックを解除してから、もう一度確認してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После смены ключа облачная копия была сохранена ещё раз. Разблокируйте эту базу данных и проверьте снова."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改后，云端副本又被保存过。请解锁此数据库，然后再次检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改後，雲端副本又被儲存過。請解鎖此資料庫，然後再次檢查。"
+          }
+        }
+      }
+    },
     "The cloud copy has changed since this database was last synced. Nothing was lost. Choose Sync Now in the Database menu to get the latest copy, then choose Merge Changes again." : {
       "localizations" : {
         "de" : {
@@ -78367,6 +79701,122 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自上次同步此資料庫以來，雲端副本已變更。沒有遺失任何內容。請在資料庫詳細資訊中使用「立即同步」取得最新副本，然後再次選擇「合併變更」。"
+          }
+        }
+      }
+    },
+    "The cloud copy still uses the old master key. You can try the change again or keep the old key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Cloud-Kopie verwendet noch den alten Master-Schlüssel. Du kannst die Änderung erneut versuchen oder den alten Schlüssel behalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud copy still uses the old master key. You can try the change again or keep the old key."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia de la nube sigue usando la clave maestra antigua. Puedes volver a intentar el cambio o conservar la clave antigua."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie du cloud utilise toujours l'ancienne clé principale. Vous pouvez réessayer le changement ou conserver l'ancienne clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia nel cloud usa ancora la vecchia chiave principale. Puoi riprovare il cambio o mantenere la vecchia chiave."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーは古いマスターキーのままです。変更を再試行するか、古いキーを使い続けることができます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Облачная копия по-прежнему использует старый мастер-ключ. Можно повторить смену ключа или оставить старый."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端副本仍使用旧的主密钥。你可以重试更改，或保留旧密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端副本仍使用舊的主金鑰。你可以再試一次更改，或保留舊金鑰。"
+          }
+        }
+      }
+    },
+    "The cloud copy uses the new master key. Use it to unlock this database from now on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Cloud-Kopie verwendet den neuen Master-Schlüssel. Entsperre diese Datenbank ab jetzt damit."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud copy uses the new master key. Use it to unlock this database from now on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia de la nube usa la nueva clave maestra. Úsala a partir de ahora para desbloquear esta base de datos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie du cloud utilise la nouvelle clé principale. Utilisez-la désormais pour déverrouiller cette base de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia nel cloud usa la nuova chiave principale. D'ora in poi usala per sbloccare questo database."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのコピーは新しいマスターキーを使用しています。今後は新しいキーでこのデータベースのロックを解除してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Облачная копия использует новый мастер-ключ. Теперь разблокируйте эту базу данных им."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端副本使用新的主密钥。今后请用它解锁此数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端副本使用新的主金鑰。今後請用它解鎖此資料庫。"
           }
         }
       }
@@ -87915,6 +89365,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法將此項目回復至該群組。請選擇其他目的地。"
+          }
+        }
+      }
+    },
+    "This key doesn’t open the cloud copy. Check it and enter it again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Schlüssel öffnet die Cloud-Kopie nicht. Prüfe ihn und gib ihn erneut ein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This key doesn’t open the cloud copy. Check it and enter it again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta clave no abre la copia de la nube. Revísala y vuelve a introducirla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette clé n'ouvre pas la copie du cloud. Vérifiez-la et saisissez-la à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chiave non apre la copia nel cloud. Controllala e inseriscila di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このキーではクラウドのコピーを開けません。確認して、もう一度入力してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот ключ не открывает облачную копию. Проверьте его и введите ещё раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此密钥无法打开云端副本。请核对后重新输入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此金鑰無法開啟雲端副本。請核對後重新輸入。"
           }
         }
       }

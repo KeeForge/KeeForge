@@ -26,6 +26,7 @@
 ### Fixes
 
 - On iPhone and iPad, the database list shows the new "Last opened" time as soon as you lock a database (#419). It could keep showing the old time, or none.
+- If KeeForge loses the connection while uploading a master key change, the database is no longer stuck. Choose Check Cloud Copy in Database Details (Database Settings on Mac): KeeForge finds out which key the cloud file uses, then finishes the change, tries it again or keeps the old key.
 - On iPhone and iPad, you can remove a cloud database whose last upload was never confirmed. KeeForge checks its encrypted copies and keeps them in Settings → Cloud → Cloud Recovery, where you can export or discard them. Discard them to add the same cloud file again.
 - In the browser extension, the menu stays open on sites whose field moves or resizes when you click the key button, such as Reddit, Google, Bing and Home Depot. It used to close at once.
 - In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to move into the menu, then again to pick a login.

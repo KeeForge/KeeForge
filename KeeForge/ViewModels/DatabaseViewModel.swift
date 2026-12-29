@@ -2873,6 +2873,12 @@ final class DatabaseViewModel {
         #endif
     }
 
+    /// The file on this device was replaced under a key this session does not have.
+    func lockAfterKeyCheck() {
+        refreshDatabaseReference()
+        lock(manuallyTriggered: true)
+    }
+
     func lockForDatabaseTransition() {
         lockRequest(force: isSessionOpen == false, manuallyTriggered: true)
     }
