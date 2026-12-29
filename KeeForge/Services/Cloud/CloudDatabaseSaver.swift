@@ -866,7 +866,7 @@ enum CloudDatabaseSaver {
         case .reconcile: return try recoverConfirmed(stored, reference: reference, environment: environment)
         case .retain: return .retained(updatedReference: reference)
         case .conflict:
-            try PendingUploadQueue.markDatabaseConflicted(for: reference.id, environment: environment.queue)
+            try PendingUploadQueue.markConflictedLineage(all, environment: environment.queue)
             return .conflict(remoteRev: nil)
         case .dispatch: break
         }
@@ -884,7 +884,7 @@ enum CloudDatabaseSaver {
                     stored.marker.isConflicted = true
                     _ = try PendingUploadQueue.update(stored, environment: environment.queue)
                 } else {
-                    try PendingUploadQueue.markDatabaseConflicted(for: reference.id, environment: environment.queue)
+                    try PendingUploadQueue.markConflictedLineage(all, environment: environment.queue)
                 }
                 return .conflict(remoteRev: remoteMetadata.rev)
             }
@@ -973,7 +973,8 @@ enum CloudDatabaseSaver {
         stored.marker.attemptOutcomeUnknown = true
         stored.marker.isConflicted = true
         _ = try PendingUploadQueue.update(stored, environment: environment.queue)
-        try PendingUploadQueue.markDatabaseConflicted(for: stored.marker.databaseId, environment: environment.queue)
+        let journal = try PendingUploadQueue.readJournal(for: stored.marker.databaseId, environment: environment.queue)
+        try PendingUploadQueue.markConflictedLineage(journal, environment: environment.queue)
     }
 
     /// Completes only local reconciliation of an already-confirmed journal; never contacts a provider.

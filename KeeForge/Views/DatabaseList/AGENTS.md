@@ -19,7 +19,7 @@
 - The badges and notices on both platforms' rows come from the pure `DatabaseRowStatusSummary`; keep identifiers on the same meaning on both. With Show Usage Stats off, a row says neither when its database was last opened nor when it last synced; sync warnings still show. On iOS a badge never truncates: badges move under the name, then one per line.
 - On iOS rows move only in Edit mode (`moveDisabled` plus the shared `EditMode` binding). Otherwise the reorder gesture competes with the long-press context menu and XCTest waits on animations.
 - `isSidebarColumn` is passed in by the host, not read from `horizontalSizeClass`, which a sidebar column reports as compact. It picks `.sidebar` over `.insetGrouped`; the grouped card renders darker than the column on iPadOS.
-- On iOS, follow-ups to the pending-upload conflict alert and to a swipe action wait before presenting, because a dialog raised while the alert is dismissing or the cell is still open is dropped. Row dialogs stay attached to the row they act on. The Mac Databases window queues the same follow-ups natively (`MacDatabasesAlerts`).
+- On iOS, follow-ups to the pending-upload conflict alert, the database removal dialog, and a swipe action wait before presenting, because a dialog raised while the alert is dismissing or the cell is still open is dropped. Row dialogs stay attached to the row they act on. The Mac Databases window queues the same follow-ups natively (`MacDatabasesAlerts`).
 
 ### Details and the screens pushed from it
 
@@ -53,7 +53,7 @@
 - An unlocked session can also export its retained unsaved draft, encrypted with the session's key. That action sits outside the optional owner and source rows and requires the same unlocked, local, dirty session.
 - Distinguish a known committed file from an unknown save outcome, and target-file durability from cleanup-record uncertainty. Known output supports a new explicit save without destructive record discard; neither acknowledgement nor activation resends the previous operation.
 - The recovery content is shared with the Mac's Database Settings; each platform owns its confirmation and encrypted export presenter. Confirmation copy belongs to `PendingLocalRecoveryViewModel`, so a known commit is never described as an unknown write on one platform.
-- Cloud Details links to Cloud Recovery (`../Cloud/AGENTS.md`) independently of a session, including when removal refuses pending journal ownership. Local recovery and source semantics stay separate.
+- Cloud Details links to Cloud Recovery (`../Cloud/AGENTS.md`) independently of a session, including when removal refuses pending journal ownership. On iOS, an explicit second confirmation allows removal of a database with verified encrypted recovery copies for unconfirmed uploads. Local recovery and source semantics stay separate.
 
 ## Tests
 
