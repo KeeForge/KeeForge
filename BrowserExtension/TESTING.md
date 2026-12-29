@@ -41,7 +41,7 @@ Loads the shipped manifest in headless Chrome over the debugging pipe, registers
 - what a page can frame, fetch or overhear;
 - the real toolbar popup at 340 px, and overflow, clipping and contrast in each menu state.
 
-Menu actions wait 700 ms first, because a click within 300 ms of a change is refused by design. A second click is allowed at most twice per run and printed, so a menu that refuses settled clicks still fails. `SHOTS=<dir>` saves light and dark screenshots.
+Menu actions wait until the menu itself has been fully visible, with its rows unchanged, for 400 ms, and never less than 700 ms, because a click within 300 ms of a change is refused by design. A second click is allowed at most twice per run and printed, so a menu that refuses settled clicks still fails. Checks that need the page to move during the menu's wait (`REST.limitMs` in `content.js`) time that move in the page and set the scene up again if it came too late, up to eight times; `taskpolicy -b node tools/inline-browser-check.mjs` imitates a slow CI Mac. `SHOTS=<dir>` saves light and dark screenshots.
 
 ### UI screenshots
 

@@ -1,9 +1,9 @@
 // Headless, disposable Chrome for artwork and extension-page visual checks.
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromePath } from './chrome-cdp.mjs';
+import { chromePath, removeProfile } from './chrome-cdp.mjs';
 export const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function launchChrome() {
   const profile = await mkdtemp(join(tmpdir(), 'keeforge-ui-'));
@@ -52,7 +52,7 @@ export async function launchChrome() {
     }
     // Chrome's crashpad handler and Google Updater inherit stderr and outlive Chrome; an open pipe would keep Node alive.
     for (const stream of child.stdio) stream?.destroy();
-    await rm(profile, { recursive: true, force: true });
+    await removeProfile(profile);
   };
   return { send, close, async tab() {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });

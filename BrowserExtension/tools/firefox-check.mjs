@@ -4,12 +4,12 @@
 // per-user folder), so the menu shows its host-missing state. Run tools/build.sh first.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import { firefoxPath, extensionDir } from './chrome-cdp.mjs';
+import { firefoxPath, extensionDir, removeProfile } from './chrome-cdp.mjs';
 import { MENU } from './menu-size.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -25,7 +25,7 @@ const firefox = spawn(firefoxPath(), ['--headless', '--no-remote', '--profile', 
 firefox.stderr.resume();
 let socket;
 for (let i = 0; i < 60 && !socket; i++) { await sleep(500); try { socket = await new Promise((done, fail) => { const ws = new WebSocket(`ws://127.0.0.1:${debugPort}/session`); ws.onopen = () => done(ws); ws.onerror = fail; }); } catch {} }
-if (!socket) { firefox.kill('SIGKILL'); server.close(); await rm(profile, { recursive: true, force: true }); throw Error(`Firefox (${firefoxPath()}) did not open WebDriver BiDi`); }
+if (!socket) { firefox.kill('SIGKILL'); server.close(); await removeProfile(profile); throw Error(`Firefox (${firefoxPath()}) did not open WebDriver BiDi`); }
 let nextId = 0; const pending = new Map();
 socket.onmessage = event => { const message = JSON.parse(event.data); const waiter = message.id && pending.get(message.id); if (waiter) { pending.delete(message.id); message.type === 'error' ? waiter.reject(Error(`${message.error}: ${message.message}`)) : waiter.resolve(message.result); } };
 const command = (method, params = {}) => new Promise((resolve, reject) => { const id = ++nextId, timer = setTimeout(() => { pending.delete(id); reject(Error('timeout: ' + method)); }, 15000); pending.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } }); socket.send(JSON.stringify({ id, method, params })); });
@@ -221,5 +221,5 @@ try {
 finally {
   try { socket?.close(); } catch {}
   firefox.kill('SIGTERM'); await Promise.race([new Promise(done => firefox.once('exit', done)), sleep(4000).then(() => firefox.kill('SIGKILL'))]);
-  server.close(); await rm(profile, { recursive: true, force: true });
+  server.close(); await removeProfile(profile);
 }

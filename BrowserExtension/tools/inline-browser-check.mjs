@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, writeFile, chmod, rm } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { root, sleep, chromePath, extensionDir, makeCertificate, pagesHandler as handler, listen, chromeArgs, startChrome, pageTools } from './chrome-cdp.mjs';
+import { root, sleep, chromePath, extensionDir, makeCertificate, pagesHandler as handler, listen, chromeArgs, startChrome, pageTools, removeProfile } from './chrome-cdp.mjs';
 import { layoutProbe } from './layout-probe.mjs';
 import { MENU } from './menu-size.mjs';
 const shots = process.env.SHOTS;
@@ -38,8 +38,35 @@ async function retried(label) {
   if (++retries > retryBudget) throw Error(`retry budget (${retryBudget}) exhausted at ${label}: settled clicks are being refused`);
   console.log(`  note: ${label} needed a second click (${retries}/${retryBudget})`);
 }
-async function menuAct(page, menu, selector, done, label) {
+// The menu's own conditions for acting on input, seen from inside it: fully visible, and its rows unchanged, for longer than it asks.
+// A fixed pause alone falls short on a busy machine, where the menu can become visible or draw its rows well into it.
+async function ready(menu) {
   await sleep(settle);
+  const since = await evaluate(menu, `new Promise(done => {
+    const started = performance.now(), v2 = 'isVisible' in IntersectionObserverEntry.prototype; let visible = null, changed = started;
+    new MutationObserver(() => { changed = performance.now(); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    new IntersectionObserver(entries => { const e = entries.at(-1), seen = e.intersectionRatio >= .99 && (!v2 || e.isVisible); visible = seen ? visible ?? performance.now() : null; }, { threshold: [.95, 1], ...(v2 ? { trackVisibility: true, delay: 100 } : {}) }).observe(document.documentElement);
+    const poll = setInterval(() => { const now = performance.now(), over = now - started > 10000; if (over || visible !== null && now - visible >= 400 && now - changed >= 400) { clearInterval(poll); done(over ? 'visible: ' + (visible !== null) + ', rows last changed after ' + Math.round(changed - started) + ' ms' : ''); } }, 50);
+  })`);
+  if (since) throw Error('the menu never came to rest (' + since + ')');
+}
+// Some scenes need the page's move to come within the menu's wait (REST.limitMs in content.js). On a busy machine it can come later,
+// to a menu that already stands: then the scene never took place, so it is set up again instead of being judged.
+async function inTime(scene, label) {
+  const late = [];
+  while (late.length < 8) {
+    const page = await scene(), after = await evaluate(page.session, 'window.aimedAfter');
+    if (after < 580) return page;
+    late.push(Math.round(after)); await send('Target.closeTarget', { targetId: page.targetId });
+    await waitFor(async () => (await menus()).length === 0, 'the late menu to go');
+  }
+  throw Error(`${label} never came within the menu's wait: ${late.join(', ')} ms after the click`);
+}
+// A click whose events are all sent at once, in order, for a scene that cannot wait for a slow browser to acknowledge each.
+const clickSoon = (page, x, y, pointerType = 'mouse') => [...(pointerType === 'pen' ? [] : ['mouseMoved']), 'mousePressed', 'mouseReleased']
+  .map(type => send('Input.dispatchMouseEvent', { type, x, y, pointerType, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) }, page.session));
+async function menuAct(page, menu, selector, done, label) {
+  await ready(menu);
   for (let attempt = 1; attempt <= 2; ++attempt) {
     if (attempt > 1) await retried(label);
     await menuClick(page, menu, selector);
@@ -115,17 +142,20 @@ async function aimChecks() {
   // The cursor moves during the wait and the page moves the field after it; [field's move, cursor below the first card's bottom].
   // Until the cursor has moved, the page shifts the field by parts of a pixel, so that the wait cannot end first on a slow machine.
   for (const [by, below, kept] of [[40, 28, false], [100, 60, false], [300, 200, false], [8, -100, true], [0, -100, true]]) {
-    const aimed = await tab(`${secure}/inline-spy.html`);
-    await narrow(aimed);
-    const key = await buttonFor(aimed.session, '#u'), field = await rect(aimed.session, '#u');
-    await evaluate(aimed.session, `addEventListener('click', () => {
-      const f = document.getElementById('f'); let over = false, odd = false;
-      const hold = () => { if (over) return; f.style.marginLeft = ((odd = !odd) ? .3 : .6) + 'px'; requestAnimationFrame(hold); }; hold();
-      addEventListener('pointermove', () => { over = true; f.style.transform = 'translateY(${by}px)'; }, { once: true });
-    }, { capture: true, once: true })`);
-    await click(aimed.session, (key.left + key.right) / 2, (key.top + key.bottom) / 2);
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.left + 100, y: field.bottom + MENU.gap + MENU.height + below }, aimed.session);
-    await sleep(1200);
+    const aimed = await inTime(async () => {
+      const page = await tab(`${secure}/inline-spy.html`);
+      await narrow(page);
+      const key = await buttonFor(page.session, '#u'), field = await rect(page.session, '#u'), x = (key.left + key.right) / 2, y = (key.top + key.bottom) / 2;
+      await evaluate(page.session, `addEventListener('click', () => {
+        const f = document.getElementById('f'), clicked = performance.now(); let over = false, odd = false;
+        const hold = () => { if (over) return; f.style.marginLeft = ((odd = !odd) ? .3 : .6) + 'px'; requestAnimationFrame(hold); }; hold();
+        addEventListener('pointermove', () => { over = true; window.aimedAfter = performance.now() - clicked; f.style.transform = 'translateY(${by}px)'; }, { once: true });
+      }, { capture: true, once: true })`);
+      // Sent together, so that the time between the click and the move is the browser's alone.
+      await Promise.all([...clickSoon(page, x, y), send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.left + 100, y: field.bottom + MENU.gap + MENU.height + below }, page.session)]);
+      await sleep(1200);
+      return page;
+    }, `the cursor's move during the wait (${by} px)`);
     const [card] = await ui(aimed.session, 'IFRAME');
     check(`a field moved ${by} px during the wait, with the card then over a cursor that also moved, ${kept ? 'keeps its' : 'gets no'} menu`, !!card === kept && (!card || card.top > 0), card ? 'shown' : 'closed');
     await send('Target.closeTarget', { targetId: aimed.targetId });
@@ -146,7 +176,7 @@ async function aimChecks() {
   const tap = (x, y) => send('Input.synthesizeTapGesture', { x, y, gestureSourceType: 'touch' }, tapped.session);
   const tapKey = await buttonFor(tapped.session, '#u'); await tap((tapKey.left + tapKey.right) / 2, (tapKey.top + tapKey.bottom) / 2);
   menu = await attach((await waitFor(async () => (await menus())[0], 'menu from a tap')).targetId);
-  const firstLogin = async page => { await waitFor(async () => (await text(menu)).includes('Example'), 'rows'); await sleep(settle); const [card] = await ui(page.session, 'IFRAME'), r = await rect(menu, '.login'); return [card.left + (r.left + r.right) / 2, card.top + (r.top + r.bottom) / 2]; };
+  const firstLogin = async page => { await waitFor(async () => (await text(menu)).includes('Example'), 'rows'); await ready(menu); const [card] = await ui(page.session, 'IFRAME'), r = await rect(menu, '.login'); return [card.left + (r.left + r.right) / 2, card.top + (r.top + r.bottom) / 2]; };
   await tap(...await firstLogin(tapped)); await waitFor(async () => (await values(tapped.session)).p === 'mock-password', 'fill from a tap');
   check('taps open the menu and fill', true);
   await evaluate(tapped.session, `document.getElementById('f').reset()`);
@@ -190,15 +220,23 @@ async function aimChecks() {
   check('a menu carried 157 px while the cursor rests on the key stays and fills', slidCard.left === 257);
   await send('Target.closeTarget', { targetId: slid.targetId });
   // The page follows the cursor through its own frame, which the content script cannot see into, and aims the card at it.
-  for (const [pointer, delay] of [['mouse', 300], ['mouse', 500], ['pen', 300], ['pen', 500]]) {
-    const [x, y] = [800, 350], blind = await tab(`${secure}/inline-aim.html#frame,${delay},${aim},${x}`), before = (await requests('credential')).length;
-    const spent = async () => (await requests('credential')).length - before, pen = penOn(blind);
-    const move = pointer === 'pen' ? pen.hover : (toX, toY) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY }, blind.session);
-    const press = pointer === 'pen' ? pen.tap : (toX, toY) => click(blind.session, toX, toY);
-    const key = await buttonFor(blind.session, '#u'); await press((key.left + key.right) / 2, (key.top + key.bottom) / 2);
-    await sleep(150); for (const step of [60, 30, 10, 0]) { await move(x - step, y); await sleep(16); }
+  for (const [pointer, delay] of [['mouse', 300], ['mouse', 450], ['pen', 300], ['pen', 450]]) {
+    const [x, y] = [800, 350], before = (await requests('credential')).length;
+    let pen, move, press;
+    const blind = await inTime(async () => {
+      const page = await tab(`${secure}/inline-aim.html#frame,${delay},${aim},${x}`);
+      pen = penOn(page);
+      move = pointer === 'pen' ? pen.hover : (toX, toY) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY }, page.session);
+      press = pointer === 'pen' ? pen.tap : (toX, toY) => click(page.session, toX, toY);
+      const key = await buttonFor(page.session, '#u'); const sent = clickSoon(page, (key.left + key.right) / 2, (key.top + key.bottom) / 2, pointer);
+      await sleep(150); for (const step of [60, 30, 10, 0]) { sent.push(move(x - step, y)); await sleep(16); }
+      await Promise.all(sent);
+      await waitFor(() => evaluate(page.session, 'window.aimed'), "the page's aim");
+      return page;
+    }, `the page's aim through its frame (${pointer}, ${delay} ms)`);
+    const spent = async () => (await requests('credential')).length - before;
     menu = await attach((await waitFor(async () => (await menus())[0], 'the waiting menu')).targetId);
-    await waitFor(async () => (await text(menu)).includes('Example'), 'rows under the cursor'); await sleep(settle);
+    await waitFor(async () => (await text(menu)).includes('Example'), 'rows under the cursor'); await ready(menu);
     const [card] = await ui(blind.session, 'IFRAME');
     for (let i = 0; i < 2; ++i) { await press(x, y); await sleep(300); }
     // A hand that keeps drifting: the page aimed at where it was, so 20 px in the menu are no proof that it came by itself.
@@ -545,10 +583,10 @@ checks: try {
     await key(typed.session, 'ArrowDown');
     menu = await attach((await waitFor(async () => (await menus()).find(t => !pointerMenus.has(t.targetId)), shape + ' menu for the arrow key')).targetId);
     await waitFor(() => evaluate(menu, `document.hasFocus()`), 'arrow key moves focus into the menu');
-    await sleep(settle);
+    await ready(menu);
     await key(typed.session, 'Enter'); await sleep(400);
     check(`Enter does nothing before a login is picked (${shape})`, (await values(typed.session)).p === '' && await evaluate(menu, `document.activeElement === document.body`));
-    await key(typed.session, 'ArrowDown');
+    await ready(menu); await key(typed.session, 'ArrowDown');
     await waitFor(() => evaluate(menu, `document.activeElement.matches('.kf-login')`), 'a second arrow key picks the first row');
     await key(typed.session, 'Enter');
     await waitFor(async () => (await values(typed.session)).p === 'mock-password', 'Enter fills');
@@ -561,7 +599,7 @@ checks: try {
   await key(steered.session, 'Tab'); await key(steered.session, 'Tab'); await key(steered.session, 'Enter');
   menu = await attach((await waitFor(async () => (await menus())[0], 'menu from Enter on the key button')).targetId);
   await waitFor(async () => (await text(menu)).includes('Example') && await evaluate(menu, 'document.hasFocus()'), 'rows and focus after Enter');
-  await sleep(settle); await key(steered.session, 'Enter'); await sleep(900);
+  await ready(menu); await key(steered.session, 'Enter'); await sleep(900);
   check('Tab, Tab, Enter, a pause and Enter fill nothing', (await requests('credential')).length === steeredCredentials && (await values(steered.session)).p === '');
   await key(steered.session, 'Tab');
   check('Tab picks the first login', await evaluate(menu, `document.activeElement.matches('.kf-login')`));
@@ -797,5 +835,5 @@ checks: try {
   await chrome.stop();
   for (const pid of new Set((await log()).map(entry => entry.pid))) { try { process.kill(pid); } catch {} }
   for (const server of servers) server.close();
-  await rm(profile, { recursive: true, force: true });
+  await removeProfile(profile);
 }
