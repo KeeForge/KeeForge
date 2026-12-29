@@ -78,6 +78,8 @@ final class BrowserHostInstallerTests: XCTestCase {
         XCTAssertEqual(HostBrowser.allCases.count, 8)
         XCTAssertEqual(Set(HostBrowser.allCases.flatMap(\.bundleIdentifiers)).count, 8)
         XCTAssertEqual(HostBrowser.arc.manifestRelativeDirectory, "Library/Application Support/Arc/User Data/NativeMessagingHosts")
+        XCTAssertEqual(HostBrowser.brave.manifestRelativeDirectory, "Library/Application Support/Google/Chrome/NativeMessagingHosts",
+                       "Brave for Mac reads Chrome's folder")
         XCTAssertEqual(HostBrowser.chromeBeta.bundleIdentifiers, ["com.google.Chrome.beta"])
         XCTAssertEqual(HostBrowser.firefox.manifestRelativeDirectory, "Library/Application Support/Mozilla/NativeMessagingHosts")
     }
@@ -218,6 +220,45 @@ final class BrowserHostInstallerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
         XCTAssertEqual(subject.state(for: .chrome), .notSetUp)
+    }
+
+    func testRemovingOneBrowserKeepsTheManifestAnotherStillUses() async throws {
+        let directory = try prepare(.brave)
+        let subject = installer()
+        try await subject.setUp(.chrome)
+        try await subject.setUp(.brave)
+
+        try subject.remove(.brave)
+        XCTAssertEqual(subject.state(for: .brave), .notSetUp)
+        XCTAssertEqual(subject.state(for: .chrome), .ready)
+
+        try subject.remove(.chrome)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+    }
+
+    func testRemoveAllDeletesASharedManifest() async throws {
+        let directory = try prepare(.brave)
+        let subject = installer()
+        try await subject.setUp(.chrome)
+        try await subject.setUp(.brave)
+        XCTAssertEqual(subject.removeAll(), [:])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+    }
+
+    func testAGrantForBravesOwnFolderAsksForAccessAgainAndNeverHoldsChromesManifest() async throws {
+        let directory = try prepare()
+        let subject = installer()
+        try await subject.setUp(.chrome)
+        let unread = root.appendingPathComponent("Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts")
+        try FileManager.default.createDirectory(at: unread, withIntermediateDirectories: true)
+        defaults.set(Data(unread.path.utf8), forKey: "browserHost.folderBookmark.brave")
+        XCTAssertEqual(subject.state(for: .brave), .accessLost)
+
+        try subject.remove(.chrome)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+
+        try await subject.setUp(.brave)
+        XCTAssertEqual(subject.state(for: .brave), .ready)
     }
 
     func testForeignNameNeverOverwrittenOrRemoved() async throws {
