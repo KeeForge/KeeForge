@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Runs the shipped extension against live login pages (docs/specs/2026-12-22-extension-site-sweep.md).
-//   sweep.mjs --browser chrome|firefox --out <dir> [--sites a,b] [--host <native host>] [--serve]
-//             [--sites-file <sites.json>] [--entries <entries.json>] [--deadline <seconds, default 120>]
-// It needs build/chrome and build/firefox (tools/build.sh). Pairing happens once, in a template profile; each visit then
+//   sweep.mjs --browser chrome|firefox|brave --out <dir> [--sites a,b] [--host <native host>] [--serve]
+//             [--window] [--extension <dir>] [--sites-file <sites.json>] [--entries <entries.json>] [--deadline <seconds, default 120>]
+// --window opens ordinary browser windows instead of headless ones, which many sites refuse outright.
+// It needs build/chrome and build/firefox (tools/build.sh), or a folder like build/ given with --extension. Pairing happens once, in a template profile; each visit then
 // runs in its own copy of it, in a fresh browser behind its own network gate, and the browser is killed offline.
 // Without --host a mock answers (sweep-host.mjs) and pairing needs nobody. With --host the pairing code is emitted as
 // {"event":"pairing-code"} and someone presses Allow in the app; entries.json must then describe its open databases.
@@ -14,20 +15,21 @@ import { appendFile, chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from '
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sleep } from '../chrome-cdp.mjs';
+import { root, sleep } from '../chrome-cdp.mjs';
 import { option, emit, need, PAIRING_CODE, PAIRING_STATE, serveCommands } from '../e2e-driver.mjs';
 import { openGate } from './gate.mjs';
 import { newRecord, visit } from './site-run.mjs';
 import { expectations } from './entries.mjs';
 
-const here = fileURLToPath(new URL('.', import.meta.url)), kind = option('--browser'), realHost = option('--host');
-const usage = why => { process.stderr.write(`${why}\nusage: sweep.mjs --browser chrome|firefox --out <dir> [--sites a,b] [--host <path>] [--serve]\n`); process.exit(2); };
-if (!['chrome', 'firefox'].includes(kind)) usage('--browser is missing');
+const here = fileURLToPath(new URL('.', import.meta.url)), kind = option('--browser'), realHost = option('--host'), inWindow = process.argv.includes('--window');
+const usage = why => { process.stderr.write(`${why}\nusage: sweep.mjs --browser chrome|firefox|brave --out <dir> [--sites a,b] [--host <path>] [--serve]\n`); process.exit(2); };
+if (!['chrome', 'firefox', 'brave'].includes(kind)) usage('--browser is missing');
 if (!option('--out')) usage('--out is missing');
 if (realHost) try { accessSync(realHost, constants.X_OK); } catch { usage(`host not executable: ${realHost}`); }
 const out = resolve(option('--out')), deadline = Number(option('--deadline') ?? 120) * 1000;
 const entriesFile = resolve(option('--entries') ?? join(here, 'entries.json'));
 const { sites } = JSON.parse(await readFile(option('--sites-file') ?? join(here, 'sites.json'), 'utf8')), entries = JSON.parse(await readFile(entriesFile, 'utf8'));
+const builds = resolve(option('--extension') ?? join(root, 'build'));
 const driver = await import(`./sweep-${kind}.mjs`);
 let work, pairing, paired = false, active = null;
 
@@ -41,12 +43,12 @@ async function start() {
     // The browser starts the host with a bare PATH, so node is named in full.
     await writeFile(host, `#!/bin/sh\nexec '${process.execPath}' '${join(here, 'sweep-host.mjs')}' --control '${join(work, 'control')}' --entries '${entriesFile}'\n`); await chmod(host, 0o755);
   }
-  await driver.prepare(work, host);
+  await driver.prepare(work, host, builds);
   return { work, sites: sites.length };
 }
 async function launch(profile) {
   const gate = await openGate();
-  try { return { gate, browser: await driver.launch({ work, profile, port: gate.port }) }; } catch (error) { gate.close(); throw error; }
+  try { return { gate, browser: await driver.launch({ work, profile, port: gate.port, window: inWindow, builds }) }; } catch (error) { gate.close(); throw error; }
 }
 async function pair() {
   need(work, 'start');
@@ -86,7 +88,7 @@ async function attempt(site, record) {
   } catch (error) {
     const timedOut = error.timedOut || /^timeout/.test(error.message);
     Object.assign(record, { verdict: step === 'load' ? 'no-form' : 'fail', failedStep: step, reason: `${timedOut ? 'timed out' : 'harness error'}: ${error.message}`, ...(timedOut ? {} : { harnessError: true }) });
-    return timedOut;
+    return timedOut || !run; // A browser that never started says nothing about the site.
   } finally {
     clearTimeout(timer);
     if (run) record.network = { ...run.gate.stats };
@@ -100,7 +102,7 @@ async function runSite({ site: id }) {
   const started = new Date();
   let record;
   for (const number of [1, 2]) { record = newRecord(site, kind); record.attempts = number; if (!(await attempt(site, record))) break; }
-  Object.assign(record, { startedAt: started.toISOString(), seconds: Math.round((Date.now() - started) / 100) / 10, host: realHost ? 'app' : 'mock' });
+  Object.assign(record, { startedAt: started.toISOString(), seconds: Math.round((Date.now() - started) / 100) / 10, host: realHost ? 'app' : 'mock', window: inWindow });
   await appendFile(join(out, 'results.jsonl'), JSON.stringify(record) + '\n');
   return { site: id, browser: kind, verdict: record.verdict, failedStep: record.failedStep, reason: record.reason, failures: record.failures, rough: record.rough };
 }

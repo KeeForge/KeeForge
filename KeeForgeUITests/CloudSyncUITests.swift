@@ -114,13 +114,14 @@ final class CloudUnlockSmokeUITests: CloudSyncBaseUITests {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     }
 
-    func testCompactSyncWarningOffersSyncNowAndPullToRefreshSyncs() {
+    func testSyncWarningOffersSyncNowAndPullToRefreshSyncs() {
         unlockSuccessfully()
         let details = app.buttons["database.cloud-sync-status.details"]
         let progress = app.descendants(matching: .any)["database.cloud-sync-status.progress"]
         XCTAssertTrue(currentLockButton().waitForExistence(timeout: 10))
         XCTAssertTrue(waitUntilSyncSettles(progress), "The open's check did not finish")
         XCTAssertFalse(details.exists, "A checked open has nothing to warn about")
+        XCTAssertFalse(app.buttons["database.cloud-sync-now"].exists, "A checked open leaves Sync Now to the More menu")
 
         openDatabaseDetailsFromVault()
         openDatabaseDetailsPage(.cloudSync)
@@ -141,7 +142,7 @@ final class CloudUnlockSmokeUITests: CloudSyncBaseUITests {
         XCTAssertTrue(details.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["database.cloud-sync-status.title"].exists)
         let warning = XCTAttachment(screenshot: app.screenshot())
-        warning.name = "Compact sync warning after a skipped check"
+        warning.name = "Sync warning after a skipped check"
         warning.lifetime = .keepAlways
         add(warning)
 
@@ -150,7 +151,7 @@ final class CloudUnlockSmokeUITests: CloudSyncBaseUITests {
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(title.label.contains("Opened without checking"), title.label)
         let skipped = XCTAttachment(screenshot: app.screenshot())
-        skipped.name = "Compact sync details after a skipped check"
+        skipped.name = "Sync details after a skipped check"
         skipped.lifetime = .keepAlways
         add(skipped)
 
@@ -174,7 +175,7 @@ final class CloudUnlockSmokeUITests: CloudSyncBaseUITests {
         XCTAssertTrue(details.waitForNonExistence(timeout: 15), "Pulling to refresh did not sync")
         XCTAssertTrue(waitUntilSyncSettles(progress))
         let synced = XCTAttachment(screenshot: app.screenshot())
-        synced.name = "Compact cloud header after syncing"
+        synced.name = "Cloud root after syncing"
         synced.lifetime = .keepAlways
         add(synced)
 

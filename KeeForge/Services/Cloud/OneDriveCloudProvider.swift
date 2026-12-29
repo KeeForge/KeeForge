@@ -896,7 +896,7 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
             let temporaryURL: URL
             let httpResponse: HTTPURLResponse
             do {
-                let (url, response) = try await URLSession.shared.download(for: request)
+                let (url, response) = try await session.download(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     try? FileManager.default.removeItem(at: url)
                     throw CloudProviderError.unknown(String(localized: "OneDrive download failed."))

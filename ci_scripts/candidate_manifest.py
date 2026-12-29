@@ -67,7 +67,7 @@ def init(args: argparse.Namespace) -> None:
     value.update({"schemaVersion": 1, "createdAt": datetime.now(timezone.utc).isoformat(), "scope": "candidate", "artifacts": {}, "gates": {}, "iosTestFlightBuild": None, "macTestFlightBuild": None})
     write_json(out, value); print(out)
 
-REQUIRED_GATES = ("xcodeCloud", "githubMac", "githubIPhone", "githubIPad", "kdbxIOS", "kdbxMac", "perf", "localMacSmoke", "masArtifact", "directArtifact")
+REQUIRED_GATES = ("xcodeCloud", "githubMac", "githubIPhone", "githubIPad", "kdbxIOS", "kdbxMac", "perf", "localMacSmoke", "browserExtension", "masArtifact", "directArtifact")
 
 # The owner may accept a red hosted test gate; artifact, archive, KDBX and performance gates have no exception.
 OWNER_EXCEPTION_GATES = ("githubMac", "githubIPhone", "githubIPad")

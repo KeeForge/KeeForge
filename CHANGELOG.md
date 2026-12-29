@@ -18,27 +18,29 @@
 
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
-- The browser extension's menu in a page is smaller, so it covers less of the site and also appears in shorter sign-in frames.
+- The browser extension's menu in a page is smaller and opens beside the field when there is room, so it no longer covers the password field or the sign-in button there. It also appears in shorter sign-in frames.
+- With logins from several databases, the browser extension's menu names the database in each row, so that two logins fit without scrolling.
+- On iPad, the sidebar leaves more room for your entries. A cloud database's name sits beside the toolbar buttons (on iPadOS 18 it scrolls away with the list), as a local database's already does, and Sync Now no longer stays below it: a sync row appears only while KeeForge syncs or when something needs your attention. Sync Now is still in the More menu, and pulling the list down syncs too.
+- On iPhone and iPad, a read-only database shows a small eyeglasses button at the top of its main screen instead of a notice above the list. Tap it to see why you can't edit.
 - When KeeForge can't connect to a WebDAV, Nextcloud or FTP server, the reason appears in an alert instead of below the form, where it could be out of view. What you typed stays in place.
 
 ### Fixes
 
+- On iPhone and iPad, you can remove a cloud database whose last upload was never confirmed. KeeForge checks its encrypted copies and keeps them in Settings → Cloud → Cloud Recovery, where you can export or discard them. Discard them to add the same cloud file again.
 - In the browser extension, the menu stays open on sites whose field moves or resizes when you click the key button, such as Reddit, Google, Bing and Home Depot. It used to close at once.
 - In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to move into the menu, then again to pick a login.
 - In the browser extension, the key button no longer covers part of the site's show-password button, as it did on Nextdoor and Peacock.
 - In the browser extension, the menu lines up with the field you see on sites that draw the box around the input, such as Instagram, Facebook and X, instead of covering its lower edge.
 - In the browser extension, the key button and menu appear at the field in dialogs and pages positioned with a CSS transform, such as many centered sign-in dialogs, or scaled with CSS zoom.
 - The browser extension shows its key button on a first sign-in step whose email or username field is identified only by its label, as on Temu.
-- The browser extension no longer shows its key button on a newsletter email field in a page's footer, or one whose label says it is for a newsletter.
+- The browser extension no longer shows its key button on a newsletter email field in a page's footer, one whose label says it is for a newsletter, or one whose only button is for signing up, as on Target.
 - The browser extension ignores password fields too thin to see. On a sign-in step with one, it could draw an extra key button and say "No visible, editable fields on this page." after filling the email address.
 - OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
 - When a WebDAV server returns an invalid file version tag, KeeForge checks that the file on the server is unchanged before saving over it.
 - Opening or syncing a database over FTP stops with a clear message when the server sends more than 512 MB, as it already does for WebDAV.
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
-- Opening a cloud or WebDAV database no longer fails with the error `cloud.unexpected` when the database list refreshes at the same moment (#449).
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - On iPhone and iPad, tapping anywhere in a file's row opens it when you choose a database from a cloud or server account. Before, only taps on the file's name or path worked.
-- The direct-download Mac app uses version 2.11.1 of its updater, Sparkle.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
@@ -47,6 +49,15 @@
 - When KeeForge can't read a database's local save record, Database Details shows one Local Save Recovery section with Try Again, instead of two, and offers Discard only when it can work. A recovery problem found while opening a database is no longer titled "Couldn't Merge Changes".
 - KeeForge recognizes the first additional URL that KeePassXC adds to an entry, a field named `KP2A_URL` (#408). It is shown and edited as one of the entry's URLs, and AutoFill and the browser extension match it. Before, only numbered fields such as `KP2A_URL_1` counted.
 - Passwords, custom fields, user names and URLs that wrap onto another line no longer show a hyphen at the line break that isn't part of the value (#460). The multi-line field for editing a custom field on iPhone and iPad can still show one.
+
+## v1.24.1 (2026-12-28)
+
+### Fixes
+
+- Opening a cloud or WebDAV database no longer fails with the error `cloud.unexpected` when the database list refreshes at the same moment (#449).
+- Fix a Mac App Group path comparison that could block database saves or recovery.
+- On Mac, the browser extension connects in Brave (#452). Brave looks for KeeForge in Chrome's folder, so if you had already set it up, set it up again in Settings → Browsers and grant access to that folder. If your Mac doesn't have that folder, KeeForge shows you how to create it.
+- The direct-download Mac app uses version 2.11.1 of its updater, Sparkle.
 
 ## v1.24.0 (2026-12-22)
 

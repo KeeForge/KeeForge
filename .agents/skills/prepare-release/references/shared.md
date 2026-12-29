@@ -2,8 +2,9 @@
 
 Releases run on one dedicated `release/{major}.{minor}` branch. Each candidate produces three
 artifacts from one commit: an iOS App Store/TestFlight build, a Mac App Store/TestFlight build,
-and a notarized direct-download Mac build. The browser extension has its own
-version and store releases ([browser-extension.md](browser-extension.md)). Archives/uploads may be automatic, but the two App Store
+and a notarized direct-download Mac build. The browser extension is released
+separately under its own version, and each is tested with the latest release of the other
+([browser-extension.md](browser-extension.md)). Archives/uploads may be automatic, but the two App Store
 builds are moved manually to the shared **KeeForge Test** external TestFlight group only after every required
 gate is accepted; the direct build is staged and soaked separately. Ship only those exact artifacts.
 
@@ -187,8 +188,8 @@ unlike the soak targets in [soak guidance](soak.md#candidate-soak) they are not 
    product targets carry that repo build. Xcode Cloud's iOS and Mac TestFlight numbers may differ
    from it and from each other, so the manifest maps all three artifacts to the same SHA.
 3. **All gates are accepted before external distribution.** Accept the Xcode Cloud archive verdict, the
-   macOS, iPhone, and iPad GitHub Actions verdicts, both KDBX gates, the performance gate, and the
-   local Mac smoke suite; green or explicitly adjudicated per [gate-adjudication.md](gate-adjudication.md). Before
+   macOS, iPhone, and iPad GitHub Actions verdicts, both KDBX gates, the performance gate, the
+   local Mac smoke suite and the browser extension check; green or explicitly adjudicated per [gate-adjudication.md](gate-adjudication.md). Before
    external distribution or direct-artifact staging, both exact exported Mac apps must also pass
    `ci_scripts/verify_mac_artifact.sh` with universal `arm64,x86_64`, unless an explicit product
    decision records a different architecture set.
@@ -213,7 +214,7 @@ unlike the soak targets in [soak guidance](soak.md#candidate-soak) they are not 
 - The KDBX compatibility gate runs **per platform**: `KeeForgeTests` on an iOS simulator, then
   `KDBX_COMPAT_SCHEME=KeeForgeMac` for `KeeForgeMacTests` on macOS, as
   [documented](candidate.md#regenerate-and-run-the-kdbx-gates). Both must pass before
-  external distribution, alongside every cloud verdict and local Mac smoke.
+  external distribution, alongside every cloud verdict, local Mac smoke and the browser extension check.
 - The Mac ships through **two channels**. The Mac App Store build is the default
   (`xcodegen generate`) and is archived like the iOS app. The notarized
   Developer ID build is produced by `ci_scripts/build_mac_direct.sh`, which
@@ -248,10 +249,9 @@ unlike the soak targets in [soak guidance](soak.md#candidate-soak) they are not 
   — so the Mac smoke suite stays a **local** pre-release step. The `macos-unit-tests` job of
   `.github/workflows/tests.yml` covers the Mac unit suite on each `rc/*` tag.
 - The browser extension ships through the Chrome Web Store and Firefox Add-ons under its own version,
-  with an app release or on its own. Follow [browser-extension.md](browser-extension.md).
-  It is submitted only when its shipped files changed, never blocks the app channels, and is not a
-  manifest gate. `MacBrowserBridgeUITests` and `MacBrowserExtensionUITests` are not release gates
-  either; making any of them one is an owner decision.
+  separately from the app. Follow [browser-extension.md](browser-extension.md). Its packages are not
+  part of an app release and never block it, but the candidate must work with the published extension
+  ([required test](candidate.md#test-with-the-published-browser-extension)).
 - `ITSAppUsesNonExemptEncryption=false` is declared in both `KeeForge/Info.plist` and
   `KeeForgeMac/Info.plist`; ASC may resolve the build declaration from metadata, but the actual
   platform record must be verified. Any separate legal/documentation question remains independent

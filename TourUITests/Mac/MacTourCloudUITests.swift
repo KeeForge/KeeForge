@@ -1,12 +1,13 @@
 import XCTest
 
-/// Real WebDAV on this machine.
+/// Real servers on this machine.
 class MacTourCloudUITestCase: MacTourUITestCase {
     override var databaseFixtures: [DatabaseFixture] { [] }
+    var service: TourServer.Service { .webdav }
     private(set) var server: TourServer.Session!
 
     func startServer(dav: [String: String]) throws {
-        server = try TourServer.Session(dav: dav)
+        server = try TourServer.Session(service: service, dav: dav)
         let session = server!
         addTeardownBlock { session.close() }
     }
@@ -24,17 +25,18 @@ class MacTourCloudUITestCase: MacTourUITestCase {
     }
 
     func fillConnectForm() throws {
-        replace(try need(app.textFields["webdav.connect.server-field"].firstMatch, "server field"), with: server.url)
-        replace(app.textFields["webdav.connect.username-field"].firstMatch, with: server.user)
-        replace(app.secureTextFields["webdav.connect.password-field"].firstMatch, with: server.password)
-        let http = any("webdav.connect.allow-http-toggle")
-        if http.value as? Int != 1 { http.click() }
-        app.buttons["webdav.connect.submit"].firstMatch.click()
+        let form = service.formPrefix
+        replace(try need(app.textFields["\(form).server-field"].firstMatch, "server field"), with: server.url)
+        replace(app.textFields["\(form).username-field"].firstMatch, with: server.user)
+        replace(app.secureTextFields["\(form).password-field"].firstMatch, with: server.password)
+        let unencrypted = any(service.unencryptedToggle)
+        if unencrypted.value as? Int != 1 { unencrypted.click() }
+        app.buttons["\(form).submit"].firstMatch.click()
     }
 
     func addFromServer(_ name: String) throws -> XCUIElement {
         try need(databasesWindow.buttons["databases.connect-server"].firstMatch, "Connect to Server").click()
-        try chooseServerType("WebDAV")
+        try chooseServerType(service.name)
         try fillConnectForm()
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'cloud.browser.file.row' AND (label CONTAINS %@ OR value CONTAINS %@)", name, name)).firstMatch

@@ -61,7 +61,7 @@ const host = 'https://accounts.example.com', longHost = 'https://sign-in.custome
 const oneDb = entries.map(entry => ({ ...entry, db: 'a', dbName: 'Personal', exact: true }));
 const list = (rows, extra = {}) => ({ ok: true, origin: host, kind: 'login', locked: 0, entries: rows, ...extra });
 const menuStates = {
-  logins: { reply: list(oneDb), rows: 2, more: true }, grouped: { reply: list(entries), rows: 1, more: true }, code: { reply: list(oneDb, { kind: 'code' }), rows: 2, more: true },
+  logins: { reply: list(oneDb), rows: 2, more: true }, grouped: { reply: list(entries), rows: 2 }, code: { reply: list(oneDb, { kind: 'code' }), rows: 2, more: true },
   'partly-locked': { reply: list(oneDb, { locked: 1 }), rows: 2 }, suggestion: { reply: list(oneDb, { kind: 'new', generate: true }), rows: 1 },
   'suggestion-partly-locked': { reply: list(entries, { kind: 'new', generate: true, locked: 1 }), rows: 1 },
   confirm: { reply: list(oneDb), click: true }, loading: { reply: null }, locked: { reply: { ok: false, error: 'locked', origin: host } },

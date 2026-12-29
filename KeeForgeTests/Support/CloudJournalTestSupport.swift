@@ -27,7 +27,9 @@ struct CloudJournalTestContext: Sendable {
                     encryptedBytesCacheURL: try PendingUploadQueue.makeRelativeAppGroupPath(for: cache),
                     openTimeSHA512: FileDigest.sha512(payload), expectedRev: "rev-A", createdAt: .now,
                     isConflicted: true, baseRev: "rev-A", isPayloadFinalized: true)
-                return try PendingUploadQueue.enqueue(marker)
+                // The marker was left by an earlier version, so nothing announces it now. Announcing it would wake the
+                // host app's own drainer, whose conflict update can land inside a merge and make the merge refuse.
+                return try PendingUploadQueue.enqueue(marker, notifying: false)
             }
             let prepared = try PendingUploadQueue.prepare(reference: reference, currentData: base,
                 intendedData: payload, cacheURL: DatabaseListStore.cacheLocation(for: reference))

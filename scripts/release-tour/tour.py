@@ -2,13 +2,14 @@
 """The release tour's checklist: which tests cover it, and what their logs say.
 
     tour.py tests ios|mac           the -only-testing identifiers of a platform's tour
-    tour.py summary [--platform ios|mac|upgrade ...] LOG...
+    tour.py summary [--platform ios|mac|upgrade|upgrade-cloud ...] LOG...
                                     a markdown table with one row per checklist item, from xcodebuild
                                     logs or folders of them; exit 1 unless every covered item passed
     tour.py check                   checks that TourUITests/checklist.json and the tests agree
 
 An item passes when every step declared for it in TourUITests and every suite test listed for it in
 checklist.json ran and passed. A declared step without a result is NOT RUN, so a crash cannot pass.
+An item with a "service" is covered by the serviceStep steps, which run once per server kind.
 A step or test that ran more than once counts by its last result; an earlier failure is shown.
 Standard library only.
 """
@@ -22,13 +23,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TOUR = ROOT / "TourUITests"
-UPGRADE = "UpgradeCheckUITests"
+UPGRADES = {"upgrade": "UpgradeCheckUITests", "upgrade-cloud": "UpgradeCloudCheckUITests"}
 TARGETS = {"ios": "KeeForgeTourUITests", "mac": "KeeForgeMacTourUITests"}
 FOLDERS = {"ios": "iOS", "mac": "Mac"}
 STEP = re.compile(r'\bstep\("([^"]+)", "([^"]+)"\)')
+SERVICE_STEP = re.compile(r'\bserviceStep\(service, "([^"]+)"\)')
 CLASS = re.compile(r"^(?:final )?class (\w+)\s*:\s*(\w+)", re.M)
 TEST_CASE = re.compile(r"^Test Case '-\[(\w+)\.(\w+) (\w+)\]' (passed|failed)")
-PLATFORM_NAMES = {"ios": "iPhone/iPad", "mac": "Mac", "upgrade": "Upgrade"}
+PLATFORM_NAMES = {"ios": "iPhone/iPad", "mac": "Mac", "upgrade": "Upgrade", "upgrade-cloud": "Cloud upgrade"}
 
 
 def load_items():
@@ -36,9 +38,9 @@ def load_items():
 
 
 def sources(platform):
-    if platform == "upgrade":
-        return [TOUR / f"iOS/{UPGRADE}.swift"]
-    return [path for path in sorted((TOUR / FOLDERS[platform]).glob("*.swift")) if path.stem != UPGRADE]
+    if platform in UPGRADES:
+        return [TOUR / f"iOS/{UPGRADES[platform]}.swift"]
+    return [path for path in sorted((TOUR / FOLDERS[platform]).glob("*.swift")) if path.stem not in UPGRADES.values()]
 
 
 def declared_steps(platform):
@@ -48,6 +50,10 @@ def declared_steps(platform):
         for item, title in STEP.findall(path.read_text()):
             if title not in steps[item]:
                 steps[item].append(title)
+        titles = SERVICE_STEP.findall(path.read_text())
+        for item in load_items():
+            if titles and "service" in item:
+                steps[item["id"]] += titles
     return steps
 
 
@@ -131,8 +137,7 @@ def summary(platforms, paths):
     steps, suites, destinations = read_logs(paths)
     if not platforms:
         platforms = [platform for platform in ("ios", "mac") if destinations[platform]]
-        if any(item == "upgrade" for _, item, _ in steps):
-            platforms.append("upgrade")
+        platforms += [name for name in UPGRADES if any(item == name for _, item, _ in steps)]
     ran = sorted(set().union(*destinations.values())) if destinations else []
     print(f"Release tour on {', '.join(ran) or 'no destination'}\n")
     print("| Item | " + " | ".join(PLATFORM_NAMES[platform] for platform in platforms) + " | Still by hand |")
@@ -144,7 +149,7 @@ def summary(platforms, paths):
             if platform not in item["platforms"]:
                 cells.append("–")
                 continue
-            where = "ios" if platform == "upgrade" else platform
+            where = "ios" if platform in UPGRADES else platform
             checks = [(title, step_result(steps, where, item["id"], title)) for title in declared_steps(platform)[item["id"]]]
             checks += [(test, suite_result(suites, test)) for test in suite_tests(item, platform)]
             states = [result for _, (result, _) in checks]
@@ -154,7 +159,7 @@ def summary(platforms, paths):
             for title, (result, detail) in checks:
                 line = f"- {item['id']}, {PLATFORM_NAMES[platform]}, {title}: {result}" + (f". {detail}" if detail else "")
                 (evidence if result == "PASS" else problems).append(line)
-        if set(cells) - {"–"} or (item.get("manual") and platforms != ["upgrade"]):
+        if set(cells) - {"–"} or (item.get("manual") and not set(platforms) <= set(UPGRADES)):
             print(f"| {item['title']} (`{item['id']}`) | " + " | ".join(cells) + f" | {item.get('manual', '')} |")
     if problems:
         print("\nNot passed:\n\n" + "\n".join(problems))
@@ -165,7 +170,7 @@ def summary(platforms, paths):
 def check():
     items = {item["id"]: item for item in load_items()}
     errors = []
-    for platform in ("ios", "mac", "upgrade"):
+    for platform in ("ios", "mac", *UPGRADES):
         steps = declared_steps(platform)
         errors += [f"{platform}: step for unknown item '{item}'" for item in steps if item not in items]
         for name, item in items.items():
@@ -173,11 +178,17 @@ def check():
             if covered != (platform in item["platforms"]):
                 errors.append(f"{platform}: '{name}' is {'covered but not listed' if covered else 'listed but not covered'}")
         for path in sources(platform):
-            calls = len(re.findall(r"^\s*(?:try )?step\(", path.read_text(), re.M))
-            literal = len(re.findall(r'^\s*(?:try )?step\("[^"]+", "[^"]+"\)', path.read_text(), re.M))
+            calls = len(re.findall(r"^\s*(?:try )?(?:step|serviceStep)\(", path.read_text(), re.M))
+            literal = len(re.findall(r'^\s*(?:try )?(?:step\("[^"]+"|serviceStep\(service), "[^"]+"\)', path.read_text(), re.M))
             if calls != literal:
                 errors.append(f"{path.name}: every step needs a literal item and title")
     for item in items.values():
+        if "service" in item:
+            if item["id"] != f"everyday-{item['service']}":
+                errors.append(f"'{item['id']}': an item with a service is named everyday-<service>")
+            for platform in item["platforms"]:
+                if not any(re.search(rf"service: TourServer.Service {{ \.{item['service']} }}\n    func test", path.read_text()) for path in sources(platform)):
+                    errors.append(f"{platform}: no test runs the everyday steps on {item['service']}")
         for platform, identifiers in item.get("tests", {}).items():
             for identifier in identifiers:
                 target, name, *_ = identifier.split("/")
@@ -193,7 +204,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("tests").add_argument("platform", choices=("ios", "mac"))
     summarize = commands.add_parser("summary")
-    summarize.add_argument("--platform", action="append", choices=("ios", "mac", "upgrade"), default=[])
+    summarize.add_argument("--platform", action="append", choices=("ios", "mac", *UPGRADES), default=[])
     summarize.add_argument("logs", nargs="+")
     commands.add_parser("check")
     arguments = parser.parse_args()
