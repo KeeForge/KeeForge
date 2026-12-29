@@ -23,6 +23,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .kf-login { gap: 8px; }
 .kf-avatar { width: 26px; height: 26px; }
 .kf-icon-button { width: 28px; height: 28px; }
+/* Which database a login is in, when several are open: no heading, so that two logins still show whole. */
+.kf-line { display: flex; align-items: baseline; gap: 6px; }
+.kf-line .kf-title { flex: 0 1 auto; min-width: 0; }
+.kf-database { flex: none; max-width: 50%; margin-inline-start: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--kf-muted); font-size: 11px; line-height: 16px; }
 .kf-section { padding: 2px 8px; }
 ul + .kf-section { margin-top: 4px; border-top: 1px solid var(--kf-border); padding-top: 4px; }
 /* Unlock stays in view under the list while other databases are locked. */

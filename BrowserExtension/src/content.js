@@ -135,18 +135,22 @@ function fillDocument(expectedOrigin, credential, codeOnly = false, expectedToke
     const unrelated = /search|query|newsletter|subscri|coupon|promo|offer|discount|contact|message|feedback|checkout|shipping|delivery|billing|receipt|guest|\border|invit|friend|recipient|recovery|new e-?mail/;
     // Exact, because "Subscribe", "Sign up", "Apply" and "Send" are what tell other lone fields from a sign-in.
     const nextStep = /^(continue|next|log ?in|sign ?in|weiter|einloggen|continuer|suivant|se connecter|continuar|siguiente|iniciar sesión|continua|avanti|accedi|продолжить|далее|войти|続ける|続行|次へ|ログイン|继续|下一步|登录|繼續|登入)$/;
+    const joins = /^(sign ?(me )?up|subscribe|join|register|abonnieren|registrieren|s['’]abonner|s['’]inscrire|suscribirse|suscribirme|registrarse|iscriviti|подписаться|зарегистрироваться|登録|登録する|購読|購読する|订阅|注册|訂閱|註冊)$/;
+    const actionsOf = form => all(form, 'button, input[type=submit], [role=button]').map(node => (node.textContent || node.value || '').toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '').replace(/\s+/g, ' ')).filter(Boolean);
+    // A lone e-mail field whose only way on is to sign up belongs to a mailing list or a new account.
+    const signsUp = form => { const actions = form ? actionsOf(form) : []; return actions.some(action => joins.test(action)) && !actions.some(action => nextStep.test(action)); };
     // A label says less than an attribute, so the form must also lead to a next step and hold no other text field, even off screen.
     const labelStep = input => {
       const form = input.form;
       if (!form || !named.test(describe(input)) || unrelated.test(`${describe(input)} ${words(input)} ${attributes(form).toLowerCase()}`)
         || inputs.some(other => other !== input && other.form === form && text(other) && other.getClientRects().length) || all(form, 'textarea, select').length) return false;
-      const actions = all(form, 'button, input[type=submit], [role=button]').map(node => (node.textContent || node.value || '').toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')).filter(Boolean);
+      const actions = actionsOf(form);
       return actions.length ? actions.some(action => nextStep.test(action)) : /(^|[^a-z])(log[_-]?in|sign[_-]?in)([^a-z]|$)/i.test(location.pathname ?? '');
     };
     // The form's footer, not one inside it: a sign-in card may have its own. "Subscriber" stays, as newspapers sign those in.
     const mailingList = input => /newsletter|mailing list|\bsubscribe\b/.test(describe(input)) || !!closest(input.form ?? input, 'footer, [role=contentinfo]');
     const firstStep = input => text(input) && !isCode(input) && (input.type === 'email' || /user|login|e-?mail|account|identifier/.test(words(input)) || labelStep(input))
-      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search') && !mailingList(input)
+      && !/search|query|newsletter|subscri|coupon|promo/.test(`${words(input)} ${attributes(input.form).toLowerCase()}`) && !closest(input, '[role=search], search') && !mailingList(input) && !signsUp(input.form)
       && !fields.some(other => other !== input && other.form === input.form && (other.type === 'password' || (text(other) && !isCode(other))));
     const selected = new Set(fields.filter(input => input.type === 'password' || (text(input) && hint(input, 'username')) || (['text', 'tel', 'number', ''].includes(input.type) && isCode(input)) || firstStep(input)));
     for (const password of fields.filter(input => input.type === 'password')) {
@@ -310,12 +314,15 @@ function drawnBox(field) {
   return r;
 }
 const menuSize = () => ({ width: Math.min(MENU.width, innerWidth - 2 * MENU.margin), height: Math.min(MENU.height, innerHeight - 2 * MENU.margin) });
-// Where the menu goes for a field at r, or for a bare point.
+// Where the menu goes for a field at r, or for a bare point. Beside the field, next to its key, it hides nothing of the form;
+// below or above is for a viewport with no room there.
 function cardFor(field, r) {
   const { width, height } = menuSize();
+  const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl', lowest = Math.max(MENU.margin, innerHeight - MENU.margin - height);
+  const beside = rtl ? r.left - MENU.margin - width : r.right + MENU.margin;
+  if (field && beside >= MENU.margin && beside + width <= innerWidth - MENU.margin) return { left: beside, top: Math.max(MENU.margin, Math.min(r.top, lowest)), width, height };
   const below = innerHeight - r.bottom - MENU.gap - MENU.margin, above = r.top - MENU.gap - MENU.margin;
-  const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : Math.max(MENU.margin, innerHeight - MENU.margin - height);
-  const rtl = field ? getComputedStyle(field).direction === 'rtl' : document.dir === 'rtl';
+  const top = below >= height ? r.bottom + MENU.gap : above >= height ? r.top - MENU.gap - height : lowest;
   const left = Math.max(MENU.margin, Math.min(rtl ? r.right - width : r.left, innerWidth - width - MENU.margin));
   return { left, top, width, height };
 }

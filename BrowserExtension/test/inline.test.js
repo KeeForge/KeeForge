@@ -173,7 +173,7 @@ function contentPage({ origin = 'https://example.com', readyState = 'complete', 
     querySelectorAll: selector => withInput && selector === 'input' ? [input] : [], getElementsByTagName: () => (withInput ? [input] : []) };
   input.ownerDocument = document;
   let runtimeListener;
-  const context = { document, Element: class { get shadowRoot() { return this.openRoot ?? null; } }, HTMLInputElement: Input, innerWidth: 800, innerHeight: 600, crypto, origin, location: { href: 'https://example.com/', origin },
+  const context = { document, Element: class { get shadowRoot() { return this.openRoot ?? null; } }, HTMLInputElement: Input, innerWidth: 520, innerHeight: 600, crypto, origin, location: { href: 'https://example.com/', origin },
     getComputedStyle: node => ({ display: 'block', visibility: 'visible', opacity: '1', direction: 'ltr', backgroundColor: 'rgb(255, 255, 255)', colorScheme: 'normal', color: 'rgba(0, 0, 0, 0)', ...styles.get(node) }),
     performance: { now: () => now }, MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe(target, options) { this.options = options; } disconnect() { this.off = true; } },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => assert.fail('no interval'), requestAnimationFrame: callback => callbacks.push(callback),
@@ -355,9 +355,30 @@ test('the menu is placed from the drawn box around a bare input, or from the inp
     assert.deepEqual([frame.isConnected, frame.style.left, frame.style.top], [true, from.left + 'px', from.bottom + 6 + 'px'], label);
   }
 });
+test('the menu opens beside the field where there is room, level with it and next to its key', async () => {
+  const at = (rect, { width = 1000, height = 600, direction = 'ltr' } = {}) => openContentMenu({ prepare: page => { page.context.innerWidth = width; page.context.innerHeight = height; page.input.rect = { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height }; page.styles.set(page.input, { direction }); } });
+  const field = { left: 300, top: 100, width: 240, height: 40 }, needed = 540 + 2 * MENU.margin + MENU.width;
+  for (const [label, rect, options, left, top] of [
+    ['room beside', field, {}, 540 + MENU.margin, 100], ['just enough room', field, { width: needed }, 540 + MENU.margin, 100],
+    ['one pixel short: below', field, { width: needed - 1 }, 300, 140 + MENU.gap], ['near the bottom edge', { ...field, top: 550 }, {}, 540 + MENU.margin, 600 - MENU.margin - MENU.height],
+    ['right to left', field, { direction: 'rtl' }, 300 - MENU.margin - MENU.width, 100], ['right to left without room', { ...field, left: 100 }, { direction: 'rtl' }, Math.max(MENU.margin, 340 - MENU.width), 140 + MENU.gap]
+  ]) {
+    const { frame } = await at(rect, options);
+    assert.deepEqual([frame.isConnected, frame.style.left, frame.style.top], [true, left + 'px', top + 'px'], label);
+  }
+});
+test('nor can a field moved after the click bring a menu beside it under the cursor', async () => {
+  const rect = (left, top) => ({ left, top, width: 240, height: 40, right: left + 240, bottom: top + 40 });
+  const click = { detail: 1, clientX: 526, clientY: 250, pointerType: 'mouse' }, prepare = page => { page.context.innerWidth = 1000; page.input.rect = rect(300, 230); };
+  for (const [label, to, connected] of [['still', rect(300, 230), true], ['moved on', rect(320, 230), true], ['moved left under it', rect(180, 200), false], ['moved left and up under it', rect(100, 120), false]]) {
+    const { page, frame } = await openContentMenu({ prepare, click, placed: false });
+    page.input.rect = to; frame.dispatch('load'); page.frames(12);
+    assert.equal(frame.isConnected, connected, label);
+  }
+});
 test('a field moved after the click cannot bring the menu under the cursor', async () => {
   const rect = (left, top) => ({ left, top, width: 240, height: 40, right: left + 240, bottom: top + 40 });
-  const point = { detail: 1, clientX: 236, clientY: 250 }, start = page => { page.input.rect = rect(10, 230); };
+  const point = { detail: 1, clientX: 236, clientY: 250 }, start = page => { page.context.innerWidth = 540; page.input.rect = rect(10, 230); };
   for (const [label, to, connected] of [['still', rect(10, 230), true], ['moved clear of the cursor', rect(10, 222), true], ['under the cursor', rect(10, 120), false], ['beside the cursor', rect(10, 197), false], ['a card right of the cursor', rect(300, 120), true]]) {
     const { page, frame } = await openContentMenu({ prepare: start, click: point, placed: false });
     page.input.rect = to; frame.dispatch('load'); page.frames(12);

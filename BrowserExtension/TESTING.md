@@ -36,6 +36,8 @@ Loads the shipped manifest in headless Chrome over the debugging pipe, registers
 - login, code-only, user-name-only and right-click fills;
 - suggesting a password, and when a submitted login is or is not offered for saving;
 - covered, faded, moved and reloaded menus refusing or closing;
+- the password step after a first step (`two-steps.html`), which no live check reaches because it would have to submit a form;
+- local copies of the IMDb and Zillow forms (`copy-*.html`), whose live pages show the site sweep a bot check. A copy does not notice when the site changes;
 - what a page can frame, fetch or overhear;
 - the real toolbar popup at 340 px, and overflow, clipping and contrast in each menu state.
 
@@ -74,8 +76,20 @@ These runs use a five-minute authentication grace period, so they prove release 
 `site-sweep/sweep.mjs` opens the built extension on live login pages in headless Chrome or Firefox and records which steps work: finding the fields, placing the key, the menu, its logins and the fill. It never submits a form or answers a bot check, and it fills with the browser offline. It is run by hand, never in CI, and its results change with the sites. Run `tools/build.sh` first.
 
 - `node tools/site-sweep/sweep.mjs --browser chrome --out <dir> [--sites a,b]` visits the sites in `sites.json` with a mock host that serves `entries.json`. `<dir>` gets `results.jsonl` and screenshots; keep it in the main checkout's `scratch/`.
+- `--window` opens ordinary browser windows. Use it for any result that counts: many sites refuse a headless browser outright. The Mac's screen may be locked, but someone must be logged in.
+- `--browser brave` needs Brave (`BRAVE` or `/Applications`). Brave reads native hosts from Chrome's own folder, so the run borrows that manifest and puts it back.
 - `--host <path>` uses the real host. Someone must then press Allow in the app, and `entries.json` must describe its open databases. `--serve` takes commands on stdin, as `MacSiteSweepUITests` does.
 - A site that fails is a lead, not a test. Reproduce the cause as a page in `test/pages/` with a check in the suite above. The [spec](../docs/specs/2026-12-22-extension-site-sweep.md) has the design.
+
+### Periodic check
+
+`site-sweep/check.mjs` runs the sweep in ordinary windows over the same 50 sites for every browser, all browsers at once, and says what needs attention. It takes about 20 minutes.
+
+- `node tools/site-sweep/check.mjs --out <new dir> --reference <builds> [--browsers chrome,firefox,brave] [--previous <report.json>]`. `<builds>` is the `build/` folder of an extension known to work, such as the last release.
+- A site that fails is visited again, then with the reference build. If only the new build fails, the extension broke it; if both fail, the site changed. Exit code 3 means that `report.md` needs reading.
+- A site that shows a bot check or does not load is not checked, never passed. It is reported when that happens twice in a row (`--previous`).
+- `unchecked` in `sites.json` names the sites a browser does not visit, and why: no bot check is answered or worked around. Try them now and then with `--all`.
+- After changing `sites.json`, run `make-databases.mjs` (`../TestFixtures/README.md`).
 
 ## Mock host
 
