@@ -61,8 +61,11 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
             }
         }
         #endif
-        pendingUploadDrainer.startObserving { [listViewModel] in
-            Task { await listViewModel.drainPendingUploadsOnAppActive() }
+        // Unit tests drive drainers of their own; the host's would race them for the same journal and locks.
+        if !AppGroupContainer.isRedirectedForTesting {
+            pendingUploadDrainer.startObserving { [listViewModel] in
+                Task { await listViewModel.drainPendingUploadsOnAppActive() }
+            }
         }
         let sessionStore = self.sessionStore
         let listViewModel = self.listViewModel
