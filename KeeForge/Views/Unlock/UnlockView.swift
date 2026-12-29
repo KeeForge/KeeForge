@@ -586,7 +586,7 @@ struct UnlockView: View {
                 password = ""
                 await rememberKeyFile(url, unlockedReference)
             }
-            if case .unlocked = viewModel.state {
+            if viewModel.holdsOpenDatabase {
                 password = ""
             }
         }

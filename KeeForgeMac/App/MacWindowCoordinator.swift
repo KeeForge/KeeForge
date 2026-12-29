@@ -175,7 +175,7 @@ final class MacWindowCoordinator {
 
     /// A database window open on its unlocked session.
     func isUnlocked(_ databaseID: UUID) -> Bool {
-        databaseWindows[databaseID]?.session.state == .unlocked
+        databaseWindows[databaseID]?.session.holdsOpenDatabase == true
     }
 
     // MARK: - Startup
@@ -477,14 +477,14 @@ final class MacWindowCoordinator {
 
     /// Database ▸ Lock All Databases.
     var canLockAllDatabases: Bool {
-        databaseWindows.values.contains { $0.session.state == .unlocked || $0.session.canCancelUnlockAttempt }
+        databaseWindows.values.contains { $0.session.holdsOpenDatabase || $0.session.canCancelUnlockAttempt }
     }
 
     /// Each unlocked window locks through its own path, so unsaved work asks there as it would for Lock.
     /// An open still in progress is cancelled, or it would finish unlocked after the command.
     func lockAllDatabases() {
         for controller in databaseWindows.values {
-            if controller.session.state == .unlocked {
+            if controller.session.holdsOpenDatabase {
                 DatabaseCommands(session: controller.session).lock()
             } else {
                 controller.session.cancelUnlockAttempt()
@@ -494,7 +494,7 @@ final class MacWindowCoordinator {
 
     /// Whether a Window-menu window is a database window, and if so whether it is unlocked.
     func lockState(of window: NSWindow) -> Bool? {
-        databaseWindows.values.first { $0.window === window }.map { $0.session.state == .unlocked }
+        databaseWindows.values.first { $0.window === window }.map { $0.session.holdsOpenDatabase }
     }
 
     // MARK: - Incoming URLs

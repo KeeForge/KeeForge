@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if os(iOS)
-/// Beside the open database's other cloud banners. On the Mac, `MacDatabaseStatus` carries the same notice.
+/// The reminder in a database opened read-only. On the Mac, `MacDatabaseStatus` carries the same notice.
 struct CloudKeyCheckBanner: View {
     let model: CloudKeyCheckViewModel
 
@@ -10,19 +10,11 @@ struct CloudKeyCheckBanner: View {
             Text(model.noticeText)
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            if model.isWorking {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking the cloud copy…").foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-            } else {
-                Button("Check Cloud Copy") { Task { await model.check() } }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(PlatformDesign.followsIOSDesign ? .capsule : .automatic)
-                    .disabled(!model.canCheck)
-                    .accessibilityIdentifier("cloud-key-check-banner.check")
-            }
+            Button("Check Cloud Copy") { Task { await model.check() } }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(PlatformDesign.followsIOSDesign ? .capsule : .automatic)
+                .disabled(!model.canCheck)
+                .accessibilityIdentifier("cloud-key-check-banner.check")
         }
         .vaultNoticeCard()
         .accessibilityElement(children: .contain)
@@ -47,18 +39,131 @@ struct CloudKeyCheckUnlockNote: View {
     }
 }
 
-extension View {
-    /// The check's alerts and key sheet, for the open database's root.
-    func cloudKeyCheckPrompts(_ model: CloudKeyCheckViewModel, exportCopy: @escaping () -> Void,
-                              changeKeyAgain: @escaping () -> Void, onSettled: @escaping () -> Void = {}) -> some View {
-        modifier(CloudKeyCheckPrompts(model: model, exportCopy: exportCopy, changeKeyAgain: changeKeyAgain, onSettled: onSettled))
+/// Stands in for the open database until its unconfirmed key change is checked.
+struct CloudKeyCheckScreen: View {
+    let session: DatabaseViewModel
+    let reconnect: () -> Void
+    var onSettled: () -> Void = {}
+    @State private var exportRequest: DatabaseExportRequest?
+
+    private var model: CloudKeyCheckViewModel { session.cloudKeyCheck }
+
+    var body: some View {
+        page
+            .modifier(CloudKeyCheckPrompts(model: model, exportCopy: { exportRequest = .currentCopy(session.databaseReference) },
+                                           onSettled: onSettled))
+            .databaseExporter(request: $exportRequest)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("cloud-key-check-screen")
+    }
+
+    #if os(macOS)
+    private var page: some View {
+        MacLockedPageLayout {
+            VStack(spacing: 0) {
+                MacLockedPageHeader(tile: .symbol(symbol), title: title, subtitle: session.databaseDisplayName)
+                Text(message)
+                    .font(.system(size: 13))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
+                VStack(spacing: 10) { actions }
+                    .frame(width: 240)
+                    .controlSize(.large)
+                    .padding(.top, 22)
+            }
+            .frame(width: 420)
+        } footer: { EmptyView() }
+    }
+    #else
+    private var page: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Image(systemName: symbol)
+                    .font(.largeTitle)
+                    .foregroundStyle(Theme.State.warning)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 16)
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
+                VStack(spacing: Theme.Spacing.cardGap) { actions }
+                    .controlSize(.large)
+                    .padding(.top, 28)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 24)
+            .frame(maxWidth: 440)
+            .containerRelativeFrame(.vertical, alignment: .center) { height, _ in height }
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(UnlockViewBackground())
+        .databaseNavigationTitle(session.databaseDisplayName, subtitle: "")
+    }
+    #endif
+
+    private var symbol: String { model.checkFailure == nil ? "key.fill" : "exclamationmark.icloud.fill" }
+
+    private var title: String {
+        model.checkFailure == nil
+            ? String(localized: "Finish Your Master Key Change")
+            : String(localized: "Couldn’t Check the Cloud Copy")
+    }
+
+    private var message: String {
+        switch model.checkFailure {
+        case nil:
+            String(localized: "KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to continue. Keep both keys until then.")
+        case .unreachable:
+            String(localized: "Check your connection and try again. Until then, you can look up your passwords but not change anything.")
+        case .signInNeeded:
+            String(localized: "Sign in to your cloud account again. Until then, you can look up your passwords but not change anything.")
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if model.isWorking {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Checking the cloud copy…").foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            if model.checkFailure == .signInNeeded {
+                button("Reconnect \(session.databaseReference.cloudProviderKind?.displayName ?? String(localized: "cloud"))", action: reconnect)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("cloud-key-check-screen.reconnect")
+            } else {
+                button(model.checkFailure == nil ? "Check Cloud Copy" : "Try Again") { Task { await model.check() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.canCheck)
+                    .accessibilityIdentifier("cloud-key-check-screen.check")
+            }
+            if model.offersReadOnly {
+                button("Open Read-Only") { model.continueReadOnly() }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("cloud-key-check-screen.read-only")
+            }
+        }
+        button("Lock") { session.lockRequest(force: true, manuallyTriggered: true, cause: .manual) }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("cloud-key-check-screen.lock")
+    }
+
+    private func button(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
+            .buttonBorderShape(.capsule)
     }
 }
 
 private struct CloudKeyCheckPrompts: ViewModifier {
     @Bindable var model: CloudKeyCheckViewModel
     let exportCopy: () -> Void
-    let changeKeyAgain: () -> Void
     let onSettled: () -> Void
 
     func body(content: Content) -> some View {
@@ -76,7 +181,6 @@ private struct CloudKeyCheckPrompts: ViewModifier {
         case .confirmKeepingOldKey: Text("Keep the Old Master Key?")
         case .otherKey: Text("Cloud Copy Uses Another Key")
         case .confirmStartingAgain: Text("Start Again from the Cloud Copy?")
-        case .checkFailed: Text("Couldn’t Check the Cloud Copy")
         case .failed, nil: Text("Master Key Change Not Confirmed")
         }
     }
@@ -87,7 +191,7 @@ private struct CloudKeyCheckPrompts: ViewModifier {
         case .changed:
             Button("OK") { model.acknowledgeChange() }
         case .notChanged:
-            Button("Try Again") { Task { if await model.tryAgain() { changeKeyAgain() } } }
+            Button("Try Again") { Task { await model.tryAgain() } }
                 .accessibilityIdentifier("cloud-key-check.try-again")
             Button("Keep Old Key") { Task { await model.show(.confirmKeepingOldKey) } }
                 .accessibilityIdentifier("cloud-key-check.keep-old")
@@ -105,7 +209,7 @@ private struct CloudKeyCheckPrompts: ViewModifier {
             Button("Start Again", role: .destructive) { Task { await model.startAgain() } }
                 .accessibilityIdentifier("cloud-key-check.start-again.confirm")
             Button("Cancel", role: .cancel) {}
-        case .checkFailed, .failed:
+        case .failed:
             Button("OK", role: .cancel) {}
         }
     }
@@ -117,7 +221,6 @@ private struct CloudKeyCheckPrompts: ViewModifier {
         case .confirmKeepingOldKey: Text("KeeForge discards the key change and keeps a backup of it on this device. In rare cases the earlier upload can still arrive. If the database later asks for a different key, use the new one.")
         case .otherKey: Text("Neither the old nor the new master key opens the cloud copy. It may have been changed on another device. Your copy is still on this device.")
         case .confirmStartingAgain: Text("KeeForge replaces the copy on this device with the cloud copy and keeps a backup. You need the cloud copy’s master key to open it.")
-        case .checkFailed: Text("KeeForge couldn’t download the cloud copy. Nothing was changed. Check your connection and try again.")
         case .failed(let reason): Text(verbatim: reason)
         }
     }

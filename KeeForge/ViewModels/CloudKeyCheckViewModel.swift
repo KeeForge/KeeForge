@@ -12,8 +12,13 @@ final class CloudKeyCheckViewModel {
         case confirmKeepingOldKey
         case otherKey
         case confirmStartingAgain
-        case checkFailed
         case failed(String)
+    }
+
+    /// Why the cloud file could not be read.
+    enum CheckFailure: Equatable {
+        case unreachable
+        case signInNeeded
     }
 
     struct Environment {
@@ -35,6 +40,16 @@ final class CloudKeyCheckViewModel {
     private(set) var keyError: String?
     private(set) var isPending = false
     private(set) var isWorking = false
+    private(set) var checkFailure: CheckFailure?
+    /// Offered only after a check that did not settle the change, so it never replaces the check.
+    private(set) var offersReadOnly = false
+    /// The user looks up entries for now; the check stays one tap away.
+    private(set) var continuesReadOnly = false
+    /// The check led to another key change, which the open database starts.
+    var changesKeyAgain = false
+    /// The device's copy has a new key by now, so the session ends once the user has read that.
+    private var endsSession = false
+    private var lockCycle = 0
 
     private let databaseID: UUID
     private weak var session: DatabaseViewModel?
@@ -50,15 +65,14 @@ final class CloudKeyCheckViewModel {
         self.environment = environment
     }
 
-    /// Settling the change locks the session, which would drop unsaved edits.
+    /// Edits begun while the upload was still running keep the database on screen until they are gone: hiding it would drop them.
+    var isBlocking: Bool { (isPending || isWorking || endsSession) && !continuesReadOnly && !hasUnsavedChanges }
     var hasUnsavedChanges: Bool { session.map { $0.isDirty || $0.hasUnsavedEditor } ?? false }
     var canCheck: Bool { !isWorking && !hasUnsavedChanges && session?.isSaving != true }
     var canCheckNewKey: Bool { !isWorking && (!newPassword.isEmpty || keyFileData != nil) }
 
     var noticeText: String {
-        let text = String(localized: "KeeForge couldn’t confirm that the new master key reached the cloud. Until you check, keep both keys. You can’t save or sync this database.")
-        guard hasUnsavedChanges else { return text }
-        return text + " " + String(localized: "Discard your unsaved changes before you check the cloud copy.")
+        String(localized: "Your master key change isn’t confirmed, so this database is read-only.")
     }
 
     func refresh() {
@@ -67,38 +81,87 @@ final class CloudKeyCheckViewModel {
     }
 
     func sessionDidLock() {
+        lockCycle += 1
         prompt = nil
         closeKeyPrompt()
         copy = nil
+        checkFailure = nil
+        offersReadOnly = false
+        continuesReadOnly = false
+        changesKeyAgain = false
+        endsSession = false
     }
 
     /// The session's other pending-upload notices describe the same record.
     private func refreshAfterChange() {
         refresh()
+        if !isPending { continuesReadOnly = false; offersReadOnly = false }
         session?.refreshPendingUploadState()
     }
 
     func check() async {
         guard canCheck else { return }
         isWorking = true
+        continuesReadOnly = false
+        checkFailure = nil
+        let cycle = lockCycle
         defer { isWorking = false }
         refresh()
         guard let change, let reference = environment.reference(databaseID) else { return }
         let saver = environment.saver
         let downloaded: CloudKeyChangeCheck.CloudCopy
         do { downloaded = try await CloudKeyChangeCheck.download(for: reference, environment: saver) }
-        catch { prompt = .checkFailed; return }
+        catch {
+            guard cycle == lockCycle else { return }
+            checkFailure = Self.needsSignIn(error) ? .signInNeeded : .unreachable
+            offersReadOnly = true
+            return
+        }
+        guard cycle == lockCycle else { return }
         copy = downloaded
         switch CloudKeyChangeCheck.finding(downloaded, for: change) {
         case .arrived: await finish()
         case .notArrived: prompt = .notChanged
         case .savedSince:
-            guard session?.state == .unlocked, let oldKey = session?.compositeKey else { return }
+            offersReadOnly = true
+            guard session?.holdsOpenDatabase == true, let oldKey = session?.compositeKey else { return }
             do {
-                if try await opens(downloaded.data, with: oldKey) { prompt = .notChanged }
-                else { await askForNewKey(change) }
-            } catch { prompt = .failed(error.localizedDescription) }
+                let opensWithOldKey = try await opens(downloaded.data, with: oldKey)
+                guard cycle == lockCycle else { return }
+                if opensWithOldKey { prompt = .notChanged }
+                else { await askForNewKey(change, cycle: cycle) }
+            } catch {
+                guard cycle == lockCycle else { return }
+                prompt = .failed(error.localizedDescription)
+            }
         }
+    }
+
+    func continueReadOnly() {
+        guard offersReadOnly, !isWorking else { return }
+        continuesReadOnly = true
+    }
+
+    /// Signs in to the cloud account again, then checks.
+    func reconnect(_ authenticate: () async throws -> Void) async {
+        guard canCheck else { return }
+        let cycle = lockCycle
+        isWorking = true
+        do {
+            try await authenticate()
+            isWorking = false
+        } catch {
+            isWorking = false
+            guard cycle == lockCycle, (error as? CloudProviderError) != .authenticationCancelled else { return }
+            prompt = .failed(CloudProviderError.message(for: error))
+            return
+        }
+        guard cycle == lockCycle else { return }
+        await check()
+    }
+
+    private static func needsSignIn(_ error: Error) -> Bool {
+        [.notAuthenticated, .writeScopeRequired].contains(error as? CloudProviderError)
     }
 
     func selectKeyFile(_ url: URL) {
@@ -143,28 +206,33 @@ final class CloudKeyCheckViewModel {
         rejectedKeys = 0
     }
 
-    /// Returns true when the cloud file has other changes by now, so the user has to change the key again on top of them.
-    func tryAgain() async -> Bool {
-        guard canCheck, let change, let copy, let reference = environment.reference(databaseID) else { return false }
+    /// When the cloud file has other changes by now, the user has to change the key again on top of them.
+    func tryAgain() async {
+        guard canCheck, let change, let copy, let reference = environment.reference(databaseID) else { return }
         isWorking = true
         defer { isWorking = false }
         let saver = environment.saver
+        let cycle = lockCycle
         do {
             guard CloudKeyChangeCheck.finding(copy, for: change) == .notArrived else {
                 try await discard(change, reference: reference)
                 await session?.syncCloudNow()
                 refreshAfterChange()
-                return true
+                changesKeyAgain = session?.holdsOpenDatabase == true
+                return
             }
             let result = try await CloudKeyChangeCheck.sendAgain(change, reference: reference, copy: copy, environment: saver)
             refreshAfterChange()
-            // Anything but a confirmed upload leaves the section in place, asking for another check.
-            if case .saved = result { await show(.changed) }
+            // Anything but a confirmed upload leaves the screen in place, asking for another check.
+            if case .saved = result, cycle == lockCycle {
+                endsSession = true
+                await show(.changed)
+            }
         } catch {
             refreshAfterChange()
+            offersReadOnly = isPending
             await show(.failed(error.localizedDescription))
         }
-        return false
     }
 
     func keepOldKey() async {
@@ -196,13 +264,16 @@ final class CloudKeyCheckViewModel {
 
     /// Moves on to another prompt once the current one has closed.
     func show(_ next: Prompt) async {
+        let cycle = lockCycle
         await pause()
+        guard cycle == lockCycle else { return }
         prompt = next
     }
 
     private func finish() async {
         guard let change, let copy, let reference = environment.reference(databaseID) else { return }
         let saver = environment.saver
+        let cycle = lockCycle
         do {
             try await Task.detached { try CloudKeyChangeCheck.finish(change, reference: reference, copy: copy, environment: saver) }.value
             if CloudKeyChangeCheck.finding(copy, for: change) == .savedSince, let updated = environment.reference(databaseID) {
@@ -210,14 +281,18 @@ final class CloudKeyCheckViewModel {
                 try? await environment.sync(updated)
             }
             refreshAfterChange()
+            guard cycle == lockCycle else { return }
+            endsSession = true
             prompt = .changed
         } catch {
             refreshAfterChange()
+            guard cycle == lockCycle else { return }
+            offersReadOnly = isPending
             prompt = .failed(error.localizedDescription)
         }
     }
 
-    private func askForNewKey(_ change: PendingUploadQueue.StoredMarker) async {
+    private func askForNewKey(_ change: PendingUploadQueue.StoredMarker, cycle: Int) async {
         closeKeyPrompt()
         if let bookmark = change.marker.keyChange?.keyFileBookmarkData {
             keyFileData = await Task.detached { () -> Data? in
@@ -228,6 +303,7 @@ final class CloudKeyCheckViewModel {
             }.value
             if keyFileData != nil { keyFileName = change.marker.keyChange?.keyFileFilename }
         }
+        guard cycle == lockCycle else { return closeKeyPrompt() }
         asksForNewKey = true
     }
 

@@ -5,6 +5,7 @@ struct MacLockedWindowActions {
     /// Escape on the unlock form: closes the window and shows the Databases window.
     var close: @MainActor () -> Void = {}
     var reconnect: @MainActor () -> Void = {}
+    var reconnectForKeyCheck: @MainActor () -> Void = {}
     var removeFromList: @MainActor () -> Void = {}
 }
 
@@ -53,6 +54,9 @@ struct MacDatabaseRootView: View {
                                     onReconnect: actions.reconnect, onRemoveFromList: actions.removeFromList)
         case .unavailable:
             MacDatabaseUnavailableView(summary: summary)
+        case .keyCheck:
+            CloudKeyCheckScreen(session: session, reconnect: actions.reconnectForKeyCheck,
+                                onSettled: { presentation.pendingUploads.reload() })
         }
     }
 }

@@ -82,7 +82,7 @@ final class AppDelegate: NSResponder, NSApplicationDelegate, NSMenuItemValidatio
             sessionStore.handleAppDidBecomeActive()
             Task { await listViewModel.drainPendingUploadsOnAppActive() }
         }
-        macLockMonitor.hasSessionsToLock = { sessionStore.openSessions.contains { $0.state == .unlocked || $0.state == .unlocking } }
+        macLockMonitor.hasSessionsToLock = { sessionStore.openSessions.contains { $0.holdsOpenDatabase || $0.state == .unlocking } }
         macLockMonitor.windowRegistry = databaseWindowRegistry
         let coordinator = self.windowCoordinator
         macLockMonitor.onUserActivity = {

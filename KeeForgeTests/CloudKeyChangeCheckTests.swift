@@ -14,23 +14,24 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         private var revision = 1
         private var uploadCount = 0
         private var fault: Fault
-        private var isOffline = false
+        private var failure: CloudProviderError?
 
         init(_ bytes: Data, fault: Fault) { self.bytes = bytes; self.fault = fault }
         var data: Data { lock.withLock { bytes } }
         var uploads: Int { lock.withLock { uploadCount } }
         func set(fault: Fault) { lock.withLock { self.fault = fault } }
-        func goOffline() { lock.withLock { isOffline = true } }
+        func goOffline(_ error: CloudProviderError = .networkUnavailable) { lock.withLock { failure = error } }
+        func goOnline() { lock.withLock { failure = nil } }
         func replace(with data: Data) { lock.withLock { bytes = data; revision += 1 } }
         func metadata() throws -> CloudFileMetadata {
             try lock.withLock {
-                if isOffline { throw CloudProviderError.networkUnavailable }
+                if let failure { throw failure }
                 return .init(modifiedDate: .now, contentHash: nil, size: Int64(bytes.count), rev: "rev-\(revision)")
             }
         }
         func download() throws -> Data {
             try lock.withLock {
-                if isOffline { throw CloudProviderError.networkUnavailable }
+                if let failure { throw failure }
                 return bytes
             }
         }
@@ -126,6 +127,7 @@ final class CloudKeyChangeCheckTests: XCTestCase {
             try DatabaseListStore.cacheDatabaseCopy(cloud.download(), for: reference)
         }
         let model = CloudKeyCheckViewModel(databaseID: reference.id, session: session, environment: environment)
+        session.cloudKeyCheck = model
         model.refresh()
         XCTAssertTrue(model.isPending)
         XCTAssertEqual(cloud.uploads, 1)
@@ -162,8 +164,9 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         XCTAssertEqual(lost.model.prompt, .notChanged)
         XCTAssertEqual(lost.cloud.uploads, 1)
         XCTAssertNotNil(lost.change)
-        let needsNewChange = await lost.model.tryAgain()
-        XCTAssertFalse(needsNewChange)
+        await lost.model.tryAgain()
+        XCTAssertFalse(lost.model.changesKeyAgain)
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck, "It stays closed until the user has read the result")
         XCTAssertEqual(lost.model.prompt, .changed)
         XCTAssertEqual(lost.cloud.uploads, 2)
         try assertUsable(lost, with: newPassword)
@@ -175,7 +178,7 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         let payload = try PendingUploadQueue.readImmutablePayload(XCTUnwrap(lost.change))
         await lost.model.check()
         lost.cloud.replace(with: payload)
-        _ = await lost.model.tryAgain()
+        await lost.model.tryAgain()
         XCTAssertEqual(lost.cloud.uploads, 1)
         XCTAssertTrue(lost.model.isPending)
         await lost.model.check()
@@ -189,7 +192,7 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         await lost.model.check()
         let other = try savedElsewhere(lost.original, password: password)
         lost.cloud.replace(with: other)
-        _ = await lost.model.tryAgain()
+        await lost.model.tryAgain()
         XCTAssertEqual(lost.cloud.uploads, 1)
         XCTAssertEqual(lost.cloud.data, other)
         XCTAssertTrue(lost.model.isPending)
@@ -235,8 +238,10 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         lost.cloud.replace(with: other)
         await lost.model.check()
         XCTAssertEqual(lost.model.prompt, .notChanged)
-        let needsNewChange = await lost.model.tryAgain()
-        XCTAssertTrue(needsNewChange)
+        await lost.model.tryAgain()
+        XCTAssertTrue(lost.model.changesKeyAgain)
+        XCTAssertEqual(lost.session.state, .unlocked)
+        XCTAssertFalse(lost.session.isReadOnly)
         try assertUsable(lost, with: password)
         XCTAssertEqual(lost.cloud.data, other)
         XCTAssertEqual(lost.cloud.uploads, 1)
@@ -266,9 +271,79 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         let before = try XCTUnwrap(lost.change)
         lost.cloud.goOffline()
         await lost.model.check()
-        XCTAssertEqual(lost.model.prompt, .checkFailed)
+        XCTAssertEqual(lost.model.checkFailure, .unreachable)
+        XCTAssertNil(lost.model.prompt)
         XCTAssertEqual(lost.change?.marker, before.marker)
         XCTAssertEqual(lost.cache, lost.original)
+    }
+
+    func testAnOpenDatabaseIsClosedToEverythingUntilTheChangeIsChecked() async throws {
+        let lost = try await loseKeyChange(.dropped)
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck)
+        XCTAssertTrue(lost.session.holdsOpenDatabase)
+        XCTAssertFalse(lost.model.offersReadOnly)
+        lost.model.continueReadOnly()
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck, "Read-only is no way around the check")
+        await lost.model.check()
+        await lost.model.keepOldKey()
+        XCTAssertEqual(lost.session.state, .unlocked)
+        XCTAssertFalse(lost.session.isReadOnly)
+    }
+
+    func testAFailedCheckOffersReadOnlyUntilTheNextCheckOrLock() async throws {
+        let lost = try await loseKeyChange(.storedWithoutAnswer)
+        lost.cloud.goOffline()
+        await lost.model.check()
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck)
+        lost.model.continueReadOnly()
+        XCTAssertEqual(lost.session.state, .unlocked)
+        XCTAssertTrue(lost.session.isReadOnly)
+        XCTAssertThrowsError(try lost.session.createGroup(named: "Refused", in: XCTUnwrap(lost.session.visibleRootGroupID)))
+        await lost.model.check()
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck)
+        lost.model.continueReadOnly()
+        lost.session.lock()
+        let opened = await lost.session.unlock(password: password)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck)
+        XCTAssertFalse(lost.model.offersReadOnly)
+    }
+
+    func testSigningInAgainRepeatsTheCheck() async throws {
+        let lost = try await loseKeyChange(.dropped)
+        lost.cloud.goOffline(.notAuthenticated)
+        await lost.model.check()
+        XCTAssertEqual(lost.model.checkFailure, .signInNeeded)
+        XCTAssertTrue(lost.model.offersReadOnly)
+        await lost.model.reconnect { throw CloudProviderError.authenticationCancelled }
+        XCTAssertNil(lost.model.prompt)
+        XCTAssertEqual(lost.model.checkFailure, .signInNeeded)
+        await lost.model.reconnect { lost.cloud.goOnline() }
+        XCTAssertNil(lost.model.checkFailure)
+        XCTAssertEqual(lost.model.prompt, .notChanged)
+    }
+
+    func testUnsavedEditorTextStaysOnScreenUntilItIsGone() async throws {
+        let lost = try await loseKeyChange(.dropped)
+        let editor = UUID()
+        lost.session.setEditorHasUnsavedChanges(true, editorID: editor)
+        XCTAssertEqual(lost.session.state, .unlocked)
+        XCTAssertTrue(lost.session.isReadOnly)
+        XCTAssertFalse(lost.model.canCheck)
+        lost.session.setEditorHasUnsavedChanges(false, editorID: editor)
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck)
+    }
+
+    func testAnArrivedChangeEndsTheSessionOnlyAfterItIsAcknowledged() async throws {
+        let lost = try await loseKeyChange(.storedWithoutAnswer)
+        await lost.model.check()
+        XCTAssertFalse(lost.model.isPending)
+        XCTAssertEqual(lost.session.state, .awaitingKeyCheck)
+        lost.model.acknowledgeChange()
+        XCTAssertEqual(lost.session.state, .locked)
+        let opened = await lost.session.unlock(password: newPassword)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(lost.session.state, .unlocked)
     }
 
     func testTheSessionShowsTheNoticeAsSoonAsTheChangeIsLostAndTheUnlockNoteAfterLocking() async throws {

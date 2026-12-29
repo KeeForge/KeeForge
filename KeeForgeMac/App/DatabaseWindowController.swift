@@ -112,6 +112,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         let actions = MacLockedWindowActions(
             close: { [weak self] in self?.onReturnToDatabases?() },
             reconnect: { [weak self] in self?.reconnectFromRecoveryPage() },
+            reconnectForKeyCheck: { [weak self] in self?.reconnectForKeyCheck() },
             removeFromList: { [weak self] in self?.onRemoveFromList?() }
         )
         let content = MacDatabaseRootView(session: session, enrollment: enrollment, passkeyImport: passkeyImport,
@@ -170,7 +171,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         })
         unlockFormObservation.start(reading: { [weak self] () -> (Bool, Int) in
             guard let session = self?.session else { return (false, 0) }
-            return (session.state == .unlocked, session.lockCycleID)
+            return (session.holdsOpenDatabase, session.lockCycleID)
         }, onChange: { [weak self] isUnlocked, lockCycleID in
             guard let self else { return }
             guard isUnlocked || lockCycleID != self.clearedFormLockCycle else { return }
@@ -203,6 +204,13 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         Task {
             await form.reconnect { try await reconnect.run(present: prompt.present) }
         }
+    }
+
+    private func reconnectForKeyCheck() {
+        guard let reconnect = MacServerReconnect(reference: session.databaseReference) else { return }
+        let check = session.cloudKeyCheck
+        let prompt = workspacePresentation.serverCredentialPrompt
+        Task { await check.reconnect { try await reconnect.run(present: prompt.present) } }
     }
 
     /// Stops observing once the window has closed for good.

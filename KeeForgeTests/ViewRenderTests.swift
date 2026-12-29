@@ -59,7 +59,15 @@ final class ViewRenderTests: XCTestCase {
         XCTAssertTrue(model.isPending, "The unlock form reads the pending change when it appears")
         let opened = await session.unlock(password: KDBXTestFixture.test.password)
         XCTAssertTrue(opened)
-        try renderScreens([("Open database", AnyView(DatabaseNavigationView(viewModel: session))),
+        XCTAssertEqual(session.state, .awaitingKeyCheck)
+        func screen() -> AnyView { AnyView(NavigationStack { CloudKeyCheckScreen(session: session) {} }) }
+        try renderScreens([("Key check", screen())], named: "cloud-key-check-screen")
+        // No WebDAV account is stored, so the check asks to sign in again.
+        await model.check()
+        XCTAssertEqual(model.checkFailure, .signInNeeded)
+        try renderScreens([("Sign in again", screen())], named: "cloud-key-check-sign-in")
+        model.continueReadOnly()
+        try renderScreens([("Read-only", AnyView(DatabaseNavigationView(viewModel: session))),
                            ("New key", AnyView(CloudKeyCheckKeySheet(model: model)))], named: "cloud-key-check")
     }
 

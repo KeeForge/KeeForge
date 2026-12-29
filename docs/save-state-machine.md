@@ -152,7 +152,7 @@ What may start while a cloud database has queued records. Every listed record mu
 | Legacy, finalized | no | yes | no | no |
 | Prepared, local recovery, rebinding, legacy unidentified, unreadable, any rekey | no | no | no | no |
 
-A rekey whose attempt ended without an answer therefore blocks everything until the user checks the cloud copy.
+A rekey whose attempt ended without an answer therefore blocks everything until the user checks the cloud copy. The app shows that as a session state of its own (`DatabaseViewModel.State.awaitingKeyCheck`), derived from the record and never stored.
 
 A local database admits one operation at a time, as the transition table above lists. Two more facts restrict it while it is idle:
 

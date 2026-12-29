@@ -15,10 +15,7 @@ struct CompactDatabaseHost: View {
         Binding(
             get: {
                 guard hasUnlockedInThisSession == false else { return false }
-                if case .unlocked = viewModel.state {
-                    return false
-                }
-                return true
+                return !isVaultOpen
             },
             set: { isPresented in
                 if isPresented == false,
@@ -31,16 +28,19 @@ struct CompactDatabaseHost: View {
     }
 
     private var isVaultOpen: Bool {
-        if case .unlocked = viewModel.state {
-            return true
-        }
-        return false
+        viewModel.holdsOpenDatabase
     }
 
     var body: some View {
         Group {
             if case .unlocked = viewModel.state {
                 DatabaseNavigationView(viewModel: viewModel)
+            } else if viewModel.state == .awaitingKeyCheck {
+                NavigationStack {
+                    CloudKeyCheckScreen(session: viewModel) {
+                        Task { await viewModel.cloudKeyCheck.reconnect { try await CloudReconnect.run(for: viewModel) } }
+                    }
+                }
             } else {
                 DatabaseListView(
                     viewModel: listViewModel,
@@ -60,12 +60,12 @@ struct CompactDatabaseHost: View {
             }
         }
         .onAppear {
-            if case .unlocked = viewModel.state {
+            if viewModel.holdsOpenDatabase {
                 hasUnlockedInThisSession = true
             }
         }
         .onChange(of: viewModel.state) { _, newValue in
-            if case .unlocked = newValue {
+            if newValue == .unlocked || newValue == .awaitingKeyCheck {
                 hasUnlockedInThisSession = true
                 return
             }
@@ -120,7 +120,7 @@ private struct CompactUnlockScene: View {
             case .unlocking:
                 DatabaseOpeningView(viewModel: viewModel, onCancel: hardwareKeyCancelAction(for: viewModel))
                     .transition(.opacity)
-            case .unlocked:
+            case .unlocked, .awaitingKeyCheck:
                 // The compact sheet dismisses as soon as unlock succeeds.
                 UnlockViewBackground()
                     .transition(.opacity)
@@ -150,6 +150,11 @@ struct RegularDatabaseScene: View {
                 unlockView
             case .unlocking:
                 DatabaseOpeningView(viewModel: viewModel, onCancel: hardwareKeyCancelAction(for: viewModel))
+                .transition(.opacity)
+            case .awaitingKeyCheck:
+                CloudKeyCheckScreen(session: viewModel) {
+                    Task { await viewModel.cloudKeyCheck.reconnect { try await CloudReconnect.run(for: viewModel) } }
+                }
                 .transition(.opacity)
             case .unlocked:
                 RegularDatabaseWorkspaceView(viewModel: viewModel)

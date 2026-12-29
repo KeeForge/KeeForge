@@ -201,7 +201,7 @@ final class MacWindowCloseGuard {
         let session = registry.session(for: window)
         registry.unregister(window)
         forget(window)
-        if let session, session.state == .unlocked || session.state == .unlocking {
+        if let session, session.holdsOpenDatabase || session.state == .unlocking {
             session.lock()
         }
     }

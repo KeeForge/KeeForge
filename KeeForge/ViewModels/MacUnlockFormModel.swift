@@ -154,7 +154,7 @@ final class MacUnlockFormModel {
         let didUnlock = await session.unlock(password: password, keyFileData: keyFileData)
         if generation == self.generation {
             switch session.state {
-            case .unlocked:
+            case .unlocked, .awaitingKeyCheck:
                 clearSecrets()
             case .error(let failure):
                 showsFieldError = failure.isAuthenticationFailure

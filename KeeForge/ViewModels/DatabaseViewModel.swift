@@ -378,6 +378,8 @@ final class DatabaseViewModel {
     enum State: Sendable, Equatable {
         case locked
         case unlocking
+        /// Open, but nothing may use it until its unconfirmed master-key change is checked (`CloudKeyCheckViewModel.isBlocking`).
+        case awaitingKeyCheck
         case unlocked
         case error(DatabaseOpenFailure)
     }
@@ -555,7 +557,17 @@ final class DatabaseViewModel {
         }
     }
 
-    private(set) var state: State = .locked
+    /// The session's own progress. Everyone else reads `state`, so whatever needs `.unlocked` is refused during a key check.
+    private var sessionState: State = .locked
+
+    var state: State {
+        guard case .unlocked = sessionState, cloudKeyCheck.isBlocking else { return sessionState }
+        return .awaitingKeyCheck
+    }
+
+    /// Open to its user or waiting for the key check; either way it holds keys and can be locked.
+    var holdsOpenDatabase: Bool { sessionState == .unlocked }
+
     let attachmentPreviewOwnerID = UUID()
     private(set) var lockCycleID = 0
     /// The lock cycle whose biometric auto-unlock has been tried. Observed, so
@@ -716,7 +728,7 @@ final class DatabaseViewModel {
     /// An AutoFill save for this database could not be uploaded because the
     /// cloud copy moved on. Checked at unlock and after a pending merge.
     private(set) var hasPendingUploadConflict = false
-    @ObservationIgnored private(set) lazy var cloudKeyCheck = CloudKeyCheckViewModel(databaseID: databaseReference.id, session: self)
+    @ObservationIgnored lazy var cloudKeyCheck = CloudKeyCheckViewModel(databaseID: databaseReference.id, session: self)
     private(set) var driveUploadRecoveryIssue: CloudSyncIssue?
     var needsGoogleDriveReconnect: Bool {
         guard databaseReference.cloudProviderKind == .googleDrive,
@@ -1118,6 +1130,7 @@ final class DatabaseViewModel {
 
     var isReadOnly: Bool {
         databaseReference.isReadOnly || openedFormatVersion?.requiresReadOnlyMode == true || sessionUsesHardwareKey
+            || cloudKeyCheck.isPending
     }
 
     var isFormatReadOnly: Bool {
@@ -1126,6 +1139,7 @@ final class DatabaseViewModel {
 
     /// Why editing is off, for the toolbar's read-only explanation.
     var readOnlyExplanation: String {
+        if cloudKeyCheck.isPending { return cloudKeyCheck.noticeText }
         if isFormatReadOnly {
             return String(localized: "Legacy KDBX 3.1 databases can be opened, but KeeForge intentionally keeps them read-only.")
         }
@@ -1159,7 +1173,7 @@ final class DatabaseViewModel {
     /// An open is running that `cancelUnlockAttempt` would end; a reload or
     /// Sync Now replacing the open tree is not one.
     var canCancelUnlockAttempt: Bool {
-        state == .unlocking && isReplacingOpenDatabase == false && activeUnlockAttempt != nil
+        sessionState == .unlocking && isReplacingOpenDatabase == false && activeUnlockAttempt != nil
     }
 
     /// Ends the open in progress (cloud read, KDF, biometric prompt or its
@@ -1229,7 +1243,7 @@ final class DatabaseViewModel {
     }
 
     var openFailure: DatabaseOpenFailure? {
-        guard case .error(let failure) = state else { return nil }
+        guard case .error(let failure) = sessionState else { return nil }
         return failure
     }
 
@@ -1291,14 +1305,14 @@ final class DatabaseViewModel {
         }
         databaseReference = relinkedReference
         canRemoveMissingDocumentsFile = false
-        state = .locked
+        sessionState = .locked
     }
 
     /// Leaves an open failure for the unlock form, so the next attempt starts there.
     func dismissOpenFailure() {
         guard openFailure != nil else { return }
         canRemoveMissingDocumentsFile = false
-        state = .locked
+        sessionState = .locked
     }
 
     private func evaluateMissingDocumentsFileRemoval(for failure: DatabaseOpenFailure) -> Bool {
@@ -1335,7 +1349,7 @@ final class DatabaseViewModel {
         guard hasSavedFile else { return false }
         guard canUseBiometrics else { return false }
         guard didManuallyLock == false else { return false }
-        guard case .locked = state else { return false }
+        guard case .locked = sessionState else { return false }
         return true
     }
 
@@ -1412,7 +1426,7 @@ final class DatabaseViewModel {
                 cloudSyncStatus: nil
             )
             canRemoveMissingDocumentsFile = false
-            state = .error(lockoutFailure(seconds: seconds, diagnostics: diagnostics))
+            sessionState = .error(lockoutFailure(seconds: seconds, diagnostics: diagnostics))
             return false
         }
 
@@ -1482,7 +1496,7 @@ final class DatabaseViewModel {
             let completed = await publishReadKeys(readResult.readProof,
                 keys: QuickUnlockKeys(storedKey: quickLaunchKey, expressKey: hardwareKey == nil ? unlockPayload.expressKey : nil),
                 masterKeyEntered: true, actionID: attempt, expectedCycle: readCycle)
-            guard readCycle == lockCycleID, case .unlocked = state,
+            guard readCycle == lockCycleID, case .unlocked = sessionState,
                   keyCommitPublicationActionID == attempt else { return true }
             if completed { await mergePendingLocalSaves() }
             return true
@@ -1596,7 +1610,7 @@ final class DatabaseViewModel {
                 keys: QuickUnlockKeys(storedKey: storedKey, expressKey: hardwareKey == nil ? unlockPayload.expressKey : nil),
                 masterKeyEntered: false, usedCachedExpressKey: hardwareKey == nil && unlockPayload.usedCachedExpressKey,
                 actionID: attempt, expectedCycle: readCycle)
-            guard readCycle == lockCycleID, case .unlocked = state,
+            guard readCycle == lockCycleID, case .unlocked = sessionState,
                   keyCommitPublicationActionID == attempt else { return .failed }
             if completed { await mergePendingLocalSaves() }
             return .unlocked
@@ -1606,7 +1620,7 @@ final class DatabaseViewModel {
             guard finishUnlockAttempt(attempt) else { return .failed }
             if let outcome = Self.biometricOutcomeLeavingDatabaseLocked(for: error) {
                 canRemoveMissingDocumentsFile = false
-                state = .locked
+                sessionState = .locked
                 return outcome
             }
 
@@ -1946,7 +1960,7 @@ final class DatabaseViewModel {
 
     private func validateCustomIconEditing() throws {
         guard !isReadOnly else { throw SaveError.databaseIsReadOnly }
-        guard case .unlocked = state, !isSaving, saveConflict == nil else { throw SaveError.saveContextUnavailable }
+        guard case .unlocked = sessionState, !isSaving, saveConflict == nil else { throw SaveError.saveContextUnavailable }
     }
 
     func renameCustomIcon(_ uuid: UUID, name: String) throws {
@@ -2130,7 +2144,7 @@ final class DatabaseViewModel {
     /// into the draft as one change, so the tree and search index are rebuilt
     /// once rather than once per entry.
     func importEntries(_ drafts: [EntryDraftPayload], into groupID: UUID) async throws -> PasswordImportOutcome {
-        guard case .unlocked = state, sessionKey != nil else {
+        guard case .unlocked = sessionState, sessionKey != nil else {
             throw PasswordImportFailure.sessionUnavailable
         }
         if isReadOnly {
@@ -2160,7 +2174,7 @@ final class DatabaseViewModel {
         guard expectedLockCycleID == lockCycleID else {
             throw PasswordImportFailure.sessionUnavailable
         }
-        guard case .unlocked = state, expectedContentRevision == contentRevision else {
+        guard case .unlocked = sessionState, expectedContentRevision == contentRevision else {
             throw PasswordImportFailure.databaseChanged
         }
         guard isSaving == false else {
@@ -2306,7 +2320,7 @@ final class DatabaseViewModel {
     }
 
     func canRestore(_ item: RecycleBinItem) -> Bool {
-        guard case .unlocked = state, !isReadOnly, !isSaving, saveConflict == nil else { return false }
+        guard case .unlocked = sessionState, !isReadOnly, !isSaving, saveConflict == nil else { return false }
         switch item {
         case .entry(let id):
             return entryIndex[id] != nil && isEntryInRecycleBin(entryID: id)
@@ -2603,7 +2617,7 @@ final class DatabaseViewModel {
     /// `setGroupIcon` ignores it — KDBX would store the bare integer happily and
     /// every client would render its own fallback.
     func updateGroup(groupID: UUID, draft: GroupDraftPayload, parentGroupID: UUID? = nil) throws {
-        guard state == .unlocked, !isReadOnly, !isSaving,
+        guard sessionState == .unlocked, !isReadOnly, !isSaving,
               groupID != currentRootGroup?.recycleBinUUID, !isGroupInRecycleBin(groupID: groupID) else {
             throw SaveError.saveContextUnavailable
         }
@@ -2699,12 +2713,12 @@ final class DatabaseViewModel {
     func reconnectGoogleDrive(_ reconnect: (DatabaseReference) async throws -> DatabaseReference) async throws {
         let reference = databaseReference
         let cycle = lockCycleID
-        guard state == .unlocked, reference.cloudProviderKind == .googleDrive,
+        guard sessionState == .unlocked, reference.cloudProviderKind == .googleDrive,
               let original = reference.cloudSyncMetadata else { return }
 
         let updated = try await reconnect(reference)
         try Task.checkCancellation()
-        guard state == .unlocked, lockCycleID == cycle, databaseReference.id == reference.id,
+        guard sessionState == .unlocked, lockCycleID == cycle, databaseReference.id == reference.id,
               updated.id == reference.id, let current = databaseReference.cloudSyncMetadata,
               let verified = updated.cloudSyncMetadata,
               current.provider == original.provider, current.accountId == original.accountId,
@@ -2733,14 +2747,14 @@ final class DatabaseViewModel {
     /// Requests presenting the entry editor for the currently visible group.
     /// Used by the macOS menu-bar New Entry command.
     func requestNewEntry() {
-        guard case .unlocked = state, isReadOnly == false else { return }
+        guard case .unlocked = sessionState, isReadOnly == false else { return }
         workspace.request(.newEntry)
     }
 
     /// Requests presenting the new-group sheet under the selected group. Used
     /// by the macOS menu-bar New Group command.
     func requestNewGroup() {
-        guard case .unlocked = state, isReadOnly == false else { return }
+        guard case .unlocked = sessionState, isReadOnly == false else { return }
         workspace.request(.newGroup)
     }
 
@@ -2761,7 +2775,7 @@ final class DatabaseViewModel {
 
     /// Whether the macOS Edit Entry command applies right now.
     var canEditSelectedEntry: Bool {
-        guard case .unlocked = state, isReadOnly == false, sessionKey != nil else { return false }
+        guard case .unlocked = sessionState, isReadOnly == false, sessionKey != nil else { return false }
         guard let selectedEntryID = workspace.commandEntryID else { return false }
         return entry(withID: selectedEntryID) != nil
     }
@@ -2779,7 +2793,7 @@ final class DatabaseViewModel {
     }
 
     var deletableSelection: SelectionDeletionTarget? {
-        guard case .unlocked = state, isReadOnly == false else { return nil }
+        guard case .unlocked = sessionState, isReadOnly == false else { return nil }
         // Never the entry or group left selected underneath the picks.
         if let picked = workspace.entrySelection {
             let recyclable = picked.filter { entry(withID: $0) != nil && isEntryInRecycleBin(entryID: $0) == false }
@@ -2829,7 +2843,7 @@ final class DatabaseViewModel {
         beginNewLockCycle()
         isReplacingOpenDatabase = false
         canRemoveMissingDocumentsFile = false
-        state = .locked
+        sessionState = .locked
         rootGroup = nil
         openedFormatVersion = nil
         compositeKey = nil
@@ -2935,7 +2949,7 @@ final class DatabaseViewModel {
     }
 
     private var isSessionOpen: Bool {
-        if case .unlocked = state { return true }
+        if case .unlocked = sessionState { return true }
         return isReplacingOpenDatabase
     }
 
@@ -2964,7 +2978,7 @@ final class DatabaseViewModel {
         isSavingBeforeLock = true
         defer { isSavingBeforeLock = false }
         await saveHandlingError()
-        guard lockCycleID == cycle, state == .unlocked else { return }
+        guard lockCycleID == cycle, sessionState == .unlocked else { return }
         lockRequest(manuallyTriggered: request.manuallyTriggered, cause: request.cause)
     }
 
@@ -3010,7 +3024,7 @@ final class DatabaseViewModel {
     /// Called before a window close commits; the adapter locks this session on commit.
     func requestWindowClose() -> WindowCloseDecision {
         if isSaving { return .waitForSave }
-        guard case .unlocked = state else { return .close }
+        guard case .unlocked = sessionState else { return .close }
 
         // Only the editor can save or discard its own fields, so it prompts.
         if hasUnsavedEditor {
@@ -3162,7 +3176,7 @@ final class DatabaseViewModel {
             throw SaveError.databaseIsReadOnly
         }
 
-        guard case .unlocked = state else { return }
+        guard case .unlocked = sessionState else { return }
         // Reentry guard: `isDirty` stays true for the whole in-flight save, so
         // a repeated ⌘S would start a second one racing the same open-time SHA
         // and rev, losing into an unearned conflict dialog. Silent no-op — the
@@ -3327,7 +3341,7 @@ final class DatabaseViewModel {
         let databaseID = databaseReference.id
         // The owner flock can wait on file-provider IO; keep it off the main actor.
         let hasPendingLocalSaves = await Task.detached { PendingLocalSaveStore.hasSaves(for: databaseID) }.value
-        guard case .unlocked = state, let compositeKey, let openTimeSHA512, databaseReference.id == databaseID else {
+        guard case .unlocked = sessionState, let compositeKey, let openTimeSHA512, databaseReference.id == databaseID else {
             throw RekeyError.sessionUnavailable
         }
         guard isReadOnly == false else {
@@ -3383,7 +3397,7 @@ final class DatabaseViewModel {
 
         try await refreshSameEpochKeyFilePreference()
         guard expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID,
-              case .unlocked = state else { throw RekeyError.sessionUnavailable }
+              case .unlocked = sessionState else { throw RekeyError.sessionUnavailable }
         let cloudKeyChange = PendingUploadQueue.KeyChange(keyFileBookmarkData: newKeyFileBookmarkData, keyFileFilename: newKeyFileFilename)
         let legacyCleanupReference = databaseReference
         if databaseReference.isCloudBacked {
@@ -3432,7 +3446,7 @@ final class DatabaseViewModel {
                    $0.id == pending.ticket.operationID && $0.marker.confirmedAt != nil && $0.marker.keyChange == pending.change
                        && $0.marker.intendedPayloadSHA512 == pending.ticket.payloadSHA
                } == true) || pending.ticket.isCompleted) {
-                if pending.cycle == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = state {
+                if pending.cycle == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = sessionState {
                     masterKeyComposition = nil
                 }
                 Task { @MainActor [weak self] in await self?.finishPendingCloudRekey() }
@@ -3452,7 +3466,7 @@ final class DatabaseViewModel {
                localCommit.encryptedSnapshot != nil,
                case .masterKeyChange(let installedAssociation?) = localCommit.purpose,
                installedAssociation == association, expectedLockCycleID == lockCycleID,
-               keyCommitPublicationActionID == actionID, case .unlocked = state {
+               keyCommitPublicationActionID == actionID, case .unlocked = sessionState {
                 rememberCommittedCiphertext(localCommit)
                 self.compositeKey = newCompositeKey
                 masterKeyComposition = MasterKeyComposition(hasPassword: newPassword?.isEmpty == false, hasKeyFile: newKeyFileData != nil)
@@ -3469,7 +3483,7 @@ final class DatabaseViewModel {
             // to the old key; the next unlock or save stores one again.
             let storedNewKey: Bool
             if databaseReference.isCloudBacked {
-                if expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = state {
+                if expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = sessionState {
                     self.compositeKey = newCompositeKey
                     self.openTimeSHA512 = newSHA512
                     sessionKeyFileData = newKeyFileData
@@ -3489,7 +3503,7 @@ final class DatabaseViewModel {
                       current.keyFileBookmarkData == newKeyFileBookmarkData, current.keyFileFilename == newKeyFileFilename else {
                     throw SaveAssociationWarning(reason: .authorityChanged)
                 }
-                if expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = state {
+                if expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = sessionState {
                     databaseReference.lastMasterKeyChangeAt = current.lastMasterKeyChangeAt
                     if let observed = current.cloudSyncMetadata { databaseReference.updateCloudSyncMetadata { $0 = observed } }
                 }
@@ -3659,7 +3673,7 @@ final class DatabaseViewModel {
               keyCommitPublicationActionID == pending.actionID, openTimeSHA512 == pending.baselineSHA,
               databaseReference.id == pending.original.id,
               databaseReference.cloudSyncMetadata?.keyEpoch == pending.original.cloudSyncMetadata?.keyEpoch,
-              case .unlocked = state else { revokePendingCloudRekey(); return }
+              case .unlocked = sessionState else { revokePendingCloudRekey(); return }
         pendingCloudRekey?.publicationStarted = true
         defer {
             if pendingCloudRekey?.ticket === pending.ticket {
@@ -3687,7 +3701,7 @@ final class DatabaseViewModel {
             }
             guard pending.cycle == lockCycleID, keyCommitPublicationActionID == pending.actionID,
                   pendingCloudRekey?.ticket === pending.ticket, pendingCloudRekey?.publicationStarted == true,
-                  case .unlocked = state else { return }
+                  case .unlocked = sessionState else { return }
             compositeKey = pending.key
             sessionKeyFileData = pending.keyFileData
             openTimeSHA512 = sha
@@ -3811,7 +3825,7 @@ final class DatabaseViewModel {
         isCompressed: Bool?
     ) async throws {
         revokePendingCloudRekey()
-        guard case .unlocked = state, let compositeKey, let openTimeSHA512 else {
+        guard case .unlocked = sessionState, let compositeKey, let openTimeSHA512 else {
             throw EncryptionSettingsError.sessionUnavailable
         }
         guard isReadOnly == false else {
@@ -3920,7 +3934,7 @@ final class DatabaseViewModel {
     }
 
     var canExportLocalRecoveryDraft: Bool {
-        !databaseReference.isCloudBacked && state == .unlocked && !isReadOnly && isDirty && compositeKey != nil && !isSaving
+        !databaseReference.isCloudBacked && sessionState == .unlocked && !isReadOnly && isDirty && compositeKey != nil && !isSaving
     }
 
     private func localConflictRequiresRecovery() async -> Bool {
@@ -3967,19 +3981,19 @@ final class DatabaseViewModel {
 
     func makeLocalRecoveryExport() async throws -> DatabaseExportService.ExportPayload {
         guard !isReadOnly else { throw SaveError.databaseIsReadOnly }
-        guard !databaseReference.isCloudBacked, case .unlocked = state,
+        guard !databaseReference.isCloudBacked, case .unlocked = sessionState,
               let draft, draft.isDirty, let compositeKey, !isSaving else { throw SaveError.saveContextUnavailable }
         let cycle = lockCycleID
         let revision = contentRevision
         let reference = databaseReference
         let encrypt = conflictCopyEncryptionOperation
         func export(using source: Data) async throws -> DatabaseExportService.ExportPayload {
-            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = state else { throw SaveError.saveContextUnavailable }
+            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = sessionState else { throw SaveError.saveContextUnavailable }
             let bytes = try await encrypt(draft, compositeKey, source)
             try await Task.detached {
                 try Self.verifyRecoveryExport(bytes, draft: draft, compositeKey: compositeKey)
             }.value
-            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = state else { throw SaveError.saveContextUnavailable }
+            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = sessionState else { throw SaveError.saveContextUnavailable }
             let copyName = DatabaseExportService.currentCopyFilename(for: reference, date: conflictCopyDateProvider(), timeZone: .current)
             let stem = (copyName as NSString).deletingPathExtension
             return .init(data: bytes, suggestedFilename: "\(stem) - \(String(localized: "Unsaved Changes")).kdbx")
@@ -3987,7 +4001,7 @@ final class DatabaseViewModel {
         // These are bounded ciphertext references, never serialized session secrets.
         for source in [authenticatedLocalCiphertext].compactMap({ $0 }) {
             if let exported = try? await export(using: source) { return exported }
-            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = state else { throw SaveError.saveContextUnavailable }
+            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = sessionState else { throw SaveError.saveContextUnavailable }
         }
         var candidates: [Data] = []
         if let snapshot = try? await Task.detached(operation: { try PendingLocalSaveStore.recovery(for: reference.id) }).value,
@@ -3999,7 +4013,7 @@ final class DatabaseViewModel {
         }
         for source in candidates {
             if let exported = try? await export(using: source) { return exported }
-            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = state else { throw SaveError.saveContextUnavailable }
+            guard !Task.isCancelled, cycle == lockCycleID, revision == contentRevision, case .unlocked = sessionState else { throw SaveError.saveContextUnavailable }
         }
         throw SaveError.saveContextUnavailable
     }
@@ -4018,7 +4032,7 @@ final class DatabaseViewModel {
             saveConflict.remoteData
         )
         guard !Task.isCancelled, copyCycle == lockCycleID, copyRevision == contentRevision,
-              databaseReference == copyReference, case .unlocked = state else { throw SaveError.saveContextUnavailable }
+              databaseReference == copyReference, case .unlocked = sessionState else { throw SaveError.saveContextUnavailable }
         let filename = conflictCopyFilename(for: copyReference.filename)
 
         switch copyReference.source {
@@ -4031,7 +4045,7 @@ final class DatabaseViewModel {
                     try DatabaseListStore.readDatabasesStrict().contains { Self.matchesConflictCopyAuthority(copyReference, $0) }
                 }.value
                 guard stillCurrent, !Task.isCancelled, copyCycle == lockCycleID, copyRevision == contentRevision,
-                      databaseReference == copyReference, case .unlocked = state else { throw SaveError.saveContextUnavailable }
+                      databaseReference == copyReference, case .unlocked = sessionState else { throw SaveError.saveContextUnavailable }
                 let candidate = attempt == 1 ? filename : Self.uniquifiedConflictCopyName(filename, attempt: attempt)
                 let fileID = copyReference.cloudProviderKind == .googleDrive
                     ? candidate : Self.siblingCloudConflictFileID(currentFileID: metadata.fileId, filename: candidate)
@@ -4045,7 +4059,7 @@ final class DatabaseViewModel {
         }
 
         guard !Task.isCancelled, copyCycle == lockCycleID, copyRevision == contentRevision,
-              databaseReference == copyReference, case .unlocked = state else { throw SaveError.saveContextUnavailable }
+              databaseReference == copyReference, case .unlocked = sessionState else { throw SaveError.saveContextUnavailable }
         discardDraft()
     }
 
@@ -4078,7 +4092,7 @@ final class DatabaseViewModel {
             throw SaveError.databaseIsReadOnly
         }
 
-        guard case .unlocked = state,
+        guard case .unlocked = sessionState,
               isSaving == false,
               let conflict = saveConflict,
               let compositeKey,
@@ -4247,7 +4261,7 @@ final class DatabaseViewModel {
     /// provider delivery remains a separate journal operation.
     func mergePendingUploads() async throws {
         revokePendingCloudRekey()
-        guard case .unlocked = state,
+        guard case .unlocked = sessionState,
               databaseReference.isCloudBacked,
               isReadOnly == false,
               isSaving == false,
@@ -4393,7 +4407,7 @@ final class DatabaseViewModel {
 
     @discardableResult
     func mergePendingLocalSaves() async -> PendingLocalSaveMergeResult {
-        guard case .unlocked = state,
+        guard case .unlocked = sessionState,
               databaseReference.isCloudBacked == false,
               isReadOnly == false,
               isSaving == false,
@@ -4407,7 +4421,7 @@ final class DatabaseViewModel {
         }
 
         await adoptListBookmarkRenewalOfSameFile()
-        guard case .unlocked = state, isSaving == false else { return .settledOrDeferred }
+        guard case .unlocked = sessionState, isSaving == false else { return .settledOrDeferred }
         let reference = databaseReference
         var completedMergeReference: DatabaseReference?
         let expectedLockCycleID = lockCycleID
@@ -4591,7 +4605,7 @@ final class DatabaseViewModel {
     }
 
     func refreshPendingUploadState() {
-        guard case .unlocked = state else { return }
+        guard case .unlocked = sessionState else { return }
         hasPendingCloudUploads = pendingUploadMarkerCheck(databaseReference)
         refreshPendingUploadConflict()
     }
@@ -4779,7 +4793,7 @@ final class DatabaseViewModel {
         workspace.resetNavigation()
         searchText = ""
         let expectedLockCycleID = lockCycleID
-        state = .unlocking
+        sessionState = .unlocking
         isReplacingOpenDatabase = true
         cloudSyncProgress = nil
         unlockStatusMessage = databaseReference.isCloudBacked
@@ -4792,13 +4806,13 @@ final class DatabaseViewModel {
         } catch let pending as CloudPendingMergeRequired {
             guard lockCycleID == expectedLockCycleID else { return }
             isReplacingOpenDatabase = false
-            state = .unlocked
+            sessionState = .unlocked
             saveConflict = SaveConflict(remoteSHA512: FileDigest.sha512(pending.remoteData), remoteData: pending.remoteData)
             throw pending
         } catch {
             guard lockCycleID == expectedLockCycleID else { return }
             isReplacingOpenDatabase = false
-            state = .unlocked
+            sessionState = .unlocked
             throw error
         }
         guard lockCycleID == expectedLockCycleID else { return }
@@ -4810,7 +4824,7 @@ final class DatabaseViewModel {
         } catch {
             guard lockCycleID == expectedLockCycleID else { return }
             isReplacingOpenDatabase = false
-            state = .unlocked
+            sessionState = .unlocked
             var retainedConflict = previousConflict
             if pendingUploadMergeFailure?.offersLocalRecovery == true { retainedConflict?.requiresLocalRecovery = true }
             saveConflict = retainedConflict
@@ -4825,7 +4839,7 @@ final class DatabaseViewModel {
         }
         failedAttempts = 0
         lockoutUntil = nil
-        state = .unlocked
+        sessionState = .unlocked
         synchronizeSelections()
         startInactivityTimer()
     }
@@ -4866,7 +4880,7 @@ final class DatabaseViewModel {
     }
 
     var canSyncCloudNow: Bool {
-        guard case .unlocked = state else { return false }
+        guard case .unlocked = sessionState else { return false }
         return databaseReference.isCloudBacked
             && isSyncingCloud == false
             && isSaving == false
@@ -4985,7 +4999,7 @@ final class DatabaseViewModel {
         // Replaced the way the conflict reload does it: `.unlocking` tears
         // the workspace down, so no open editor outlives the tree and session
         // key it took its snapshot from.
-        state = .unlocking
+        sessionState = .unlocking
         isReplacingOpenDatabase = true
         openingSyncReachedCloud = true
         unlockStatusMessage = Self.decryptingStatusMessage
@@ -5000,7 +5014,7 @@ final class DatabaseViewModel {
         } catch {
             guard lockCycleID == expectedLockCycleID else { return }
             isReplacingOpenDatabase = false
-            state = .unlocked
+            sessionState = .unlocked
             cloudSyncOutcome = .failed(error.localizedDescription)
             return
         }
@@ -5008,7 +5022,7 @@ final class DatabaseViewModel {
 
         isReplacingOpenDatabase = false
         applyReloadedDatabase(reloaded)
-        state = .unlocked
+        sessionState = .unlocked
         synchronizeSelections()
         refreshCredentialStoreForCurrentTreeIfNeeded()
         cloudSyncOutcome = .updated
@@ -5020,7 +5034,7 @@ final class DatabaseViewModel {
     /// fresh unlock would open, queued AutoFill changes included.
     @discardableResult
     func adoptChangedCloudCacheIfPossible() async -> Bool {
-        guard case .unlocked = state, databaseReference.isCloudBacked, isAdoptingChangedCloudCache == false,
+        guard case .unlocked = sessionState, databaseReference.isCloudBacked, isAdoptingChangedCloudCache == false,
               isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
               saveConflict == nil, sessionUsesHardwareKey == false, let compositeKey else { return false }
         let expectedLockCycleID = lockCycleID
@@ -5041,13 +5055,13 @@ final class DatabaseViewModel {
         }.value
         guard let cached, cached.sha512 != observedOpenTimeSHA512,
               Self.cloudIdentityMatches(cached.stored, observedReference),
-              lockCycleID == expectedLockCycleID, case .unlocked = state,
+              lockCycleID == expectedLockCycleID, case .unlocked = sessionState,
               databaseReference == observedReference, openTimeSHA512 == observedOpenTimeSHA512,
               isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
               saveConflict == nil else { return false }
 
         // Replaced the way Sync Now does it, so no editor outlives the tree.
-        state = .unlocking
+        sessionState = .unlocking
         isReplacingOpenDatabase = true
         unlockStatusMessage = Self.decryptingStatusMessage
         let reloaded: ReloadedDatabase
@@ -5061,7 +5075,7 @@ final class DatabaseViewModel {
         } catch {
             guard lockCycleID == expectedLockCycleID else { return false }
             isReplacingOpenDatabase = false
-            state = .unlocked
+            sessionState = .unlocked
             return false
         }
         guard lockCycleID == expectedLockCycleID else { return false }
@@ -5072,7 +5086,7 @@ final class DatabaseViewModel {
         isReplacingOpenDatabase = false
         applyReloadedDatabase(reloaded)
         databaseReference = adoptedReference
-        state = .unlocked
+        sessionState = .unlocked
         synchronizeSelections()
         refreshCredentialStoreForCurrentTreeIfNeeded()
         refreshPendingUploadState()
@@ -5116,7 +5130,7 @@ final class DatabaseViewModel {
     /// Open in KeeForge does. The window's search query is left alone: clearing
     /// it would make the workspace drop the selection again.
     func revealEntry(_ entryID: UUID) {
-        guard case .unlocked = state, let groupID = parentGroupID(forEntryID: entryID) else { return }
+        guard case .unlocked = sessionState, let groupID = parentGroupID(forEntryID: entryID) else { return }
         workspace.selectedGroupID = groupID
         workspace.selectedEntryID = entryID
     }
@@ -5186,7 +5200,7 @@ final class DatabaseViewModel {
     }
 
     func resetInactivityTimer() {
-        guard case .unlocked = state else { return }
+        guard case .unlocked = sessionState else { return }
         startInactivityTimer()
     }
 
@@ -5308,7 +5322,7 @@ final class DatabaseViewModel {
         }
         let compositeKeyForStoreRefresh: SymmetricKey?
 
-        if case .unlocked = state,
+        if case .unlocked = sessionState,
            SettingsService.quickAutoFillEnabled,
            let compositeKey {
             compositeKeyForStoreRefresh = compositeKey
@@ -5829,7 +5843,7 @@ final class DatabaseViewModel {
         // reference instead of failing on the stale one.
         refreshDatabaseReference()
         canRemoveMissingDocumentsFile = false
-        state = .unlocking
+        sessionState = .unlocking
         draft = nil
         sessionKeyFileData = nil
         openTimeSHA512 = nil
@@ -5896,7 +5910,7 @@ final class DatabaseViewModel {
         let followsFailedAttempt = failedAttempts > 0
         self.failedAttempts = 0
         self.lockoutUntil = nil
-        self.state = .unlocked
+        self.sessionState = .unlocked
         synchronizeSelections()
         startInactivityTimer()
         if let backgroundedAt = unlockAttemptBackgroundedAt {
@@ -5929,7 +5943,7 @@ final class DatabaseViewModel {
         let signpost = PerformanceSignpost.begin(.unlockKeychainPublish)
         defer { signpost.end() }
         guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID,
-              case .unlocked = state else { return false }
+              case .unlocked = sessionState else { return false }
         let reference = databaseReference
         keyCommitPublicationPermit?.close()
         let permit = DatabaseListStore.KeyCommitPublicationPermit(actionID: actionID, lockCycleID: expectedCycle)
@@ -5969,9 +5983,9 @@ final class DatabaseViewModel {
             let interrupted = error is CoordinatedFileReader.TimeoutError || error is CancellationError
             localPublicationFailure(permit.state == .claimed ? "read-key-unconfirmed" : interrupted ? "read-key-interrupted" : "read-key", error)
             guard !interrupted, permit.state != .claimed, expectedCycle == lockCycleID,
-                  keyCommitPublicationActionID == actionID, state == .unlocked else {
+                  keyCommitPublicationActionID == actionID, sessionState == .unlocked else {
                 if read?.lease.bookmarkRenewal != nil, expectedCycle == lockCycleID,
-                   keyCommitPublicationActionID == actionID, state == .unlocked {
+                   keyCommitPublicationActionID == actionID, sessionState == .unlocked {
                     pendingUploadMergeFailure = .localSourceRecovery
                 }
                 return false
@@ -5982,12 +5996,12 @@ final class DatabaseViewModel {
                         try DatabaseListStore.authenticatedBookmarkRenewalForMerge(for: reference, read: read, io: io)
                     }
                     guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID,
-                          databaseReference == reference, case .unlocked = state else { return false }
+                          databaseReference == reference, case .unlocked = sessionState else { return false }
                     databaseReference.bookmarkData = renewal.after.bookmarkData
                     if pendingBookmarkRead?.actionID == actionID { pendingBookmarkRead = nil }
                 } catch {
                     localPublicationFailure("read-bookmark-for-merge", error)
-                    guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, state == .unlocked else { return false }
+                    guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, sessionState == .unlocked else { return false }
                     pendingUploadMergeFailure = .localSourceRecovery
                     if !(error is CoordinatedFileReader.TimeoutError || error is CancellationError) {
                         _ = await recordDatabaseOpened(reference, actionID: actionID, expectedCycle: expectedCycle)
@@ -5998,7 +6012,7 @@ final class DatabaseViewModel {
             return await recordDatabaseOpened(reference, actionID: actionID, expectedCycle: expectedCycle)
         }
         guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID,
-              databaseReference == reference, case .unlocked = state else { return false }
+              databaseReference == reference, case .unlocked = sessionState else { return false }
         if let renewal = read?.lease.bookmarkRenewal, reference == renewal.before {
             databaseReference.bookmarkData = renewal.after.bookmarkData
             if pendingBookmarkRead?.actionID == actionID { pendingBookmarkRead = nil }
@@ -6016,7 +6030,7 @@ final class DatabaseViewModel {
             DatabaseListStore.markDatabaseOpened(id: reference.id, observed: opened)
             return DatabaseListStore.databases.first(where: { $0.id == reference.id })
         }.value
-        guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = state else { return false }
+        guard expectedCycle == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = sessionState else { return false }
         if databaseReference == opened, let current,
            PendingLocalSaveStore.PreferenceObservation(databaseReference).matches(current),
            databaseReference.hardwareKey == current.hardwareKey,
@@ -6087,13 +6101,13 @@ final class DatabaseViewModel {
                 lockoutUntil = Date.now.addingTimeInterval(delay)
                 let seconds = Int(ceil(delay))
                 canRemoveMissingDocumentsFile = false
-                state = .error(lockoutFailure(seconds: seconds, diagnostics: diagnostics))
+                sessionState = .error(lockoutFailure(seconds: seconds, diagnostics: diagnostics))
                 return
             }
         }
 
         canRemoveMissingDocumentsFile = evaluateMissingDocumentsFileRemoval(for: failure)
-        state = .error(failure)
+        sessionState = .error(failure)
     }
 
     private func lockoutFailure(seconds: Int, diagnostics: DatabaseOpenDiagnostics? = nil) -> DatabaseOpenFailure {
@@ -6113,7 +6127,7 @@ final class DatabaseViewModel {
         guard let pending = pendingBookmarkRead else { return }
         let reference = databaseReference
         guard pending.cycle == lockCycleID, keyCommitPublicationActionID == pending.actionID,
-              case .unlocked = state, pending.read.lease.bookmarkRenewal?.before == reference,
+              case .unlocked = sessionState, pending.read.lease.bookmarkRenewal?.before == reference,
               openTimeSHA512 == pending.read.sha512, authenticatedLocalCiphertext == pending.read.encryptedSnapshot,
               keyCommitPublicationPermit?.state != .claimed else { throw PendingLocalSaveStore.OwnershipError.recoveryRequired }
         keyCommitPublicationPermit?.close()
@@ -6125,7 +6139,7 @@ final class DatabaseViewModel {
             try DatabaseListStore.authenticatedBookmarkRenewalForMerge(for: reference, read: pending.read, io: io)
         }
         guard pending.cycle == lockCycleID, keyCommitPublicationActionID == actionID,
-              case .unlocked = state, databaseReference == reference,
+              case .unlocked = sessionState, databaseReference == reference,
               openTimeSHA512 == pending.read.sha512, authenticatedLocalCiphertext == pending.read.encryptedSnapshot else {
             throw PendingLocalSaveStore.OwnershipError.sourceChanged
         }
@@ -6171,7 +6185,7 @@ final class DatabaseViewModel {
         let preference = try await Task.detached {
             try DatabaseListStore.currentSameEpochPreference(for: reference, onFailure: failure)
         }.value
-        guard cycle == lockCycleID, case .unlocked = state,
+        guard cycle == lockCycleID, case .unlocked = sessionState,
               databaseReference.lastMasterKeyChangeAt == reference.lastMasterKeyChangeAt else { throw CancellationError() }
         databaseReference.keyFileBookmarkData = preference.bookmarkData
         databaseReference.keyFileFilename = preference.filename
@@ -6181,7 +6195,7 @@ final class DatabaseViewModel {
         guard reference.id == databaseReference.id else { return }
         // Session writes reach the list store before a delayed list callback can arrive.
         var current = DatabaseListStore.databases.first { $0.id == reference.id } ?? reference
-        if state == .unlocked || isSaving {
+        if sessionState == .unlocked || isSaving {
             let changedEpoch = current.lastMasterKeyChangeAt != databaseReference.lastMasterKeyChangeAt
                 || current.cloudSyncMetadata?.keyEpoch != databaseReference.cloudSyncMetadata?.keyEpoch
             // A list refresh cannot authenticate a different target or master-key epoch.
@@ -6251,6 +6265,8 @@ final class DatabaseViewModel {
         if let draft {
             return draft
         }
+        // An edit staged now could not be saved, and it would keep the key check from closing the database.
+        guard cloudKeyCheck.isPending == false else { throw SaveError.databaseIsReadOnly }
 
         guard let rootGroup = rootGroup,
               let unlockedMeta,
@@ -6518,7 +6534,7 @@ final class DatabaseViewModel {
         Task.detached(priority: .utility) {
             guard Self.permitsPublishingIdentities(for: reference, openTimeSHA512: sha) else { return }
             await MainActor.run {
-                guard self.lockCycleID == lockedCycle, self.state == .locked else { return }
+                guard self.lockCycleID == lockedCycle, self.sessionState == .locked else { return }
                 CredentialIdentityStoreManager.populate(
                     fromTree: root, entries: { DatabaseViewModel.credentialStoreEntries(from: $0) },
                     for: reference.id, onlyWhileActiveWithoutIncrementalUpdates: true
@@ -6558,12 +6574,12 @@ final class DatabaseViewModel {
 
     private func refreshCredentialStoreIfStillUnlocked(with root: KPGroup, expectedLockCycleID: Int) {
         guard expectedLockCycleID == lockCycleID else { return }
-        guard case .unlocked = state else { return }
+        guard case .unlocked = sessionState else { return }
         populateCredentialStoreIfNeeded(root: root)
     }
 
     private func refreshCredentialStoreForCurrentTreeIfNeeded() {
-        guard case .unlocked = state else { return }
+        guard case .unlocked = sessionState else { return }
         guard let currentRootGroup else { return }
         if populateCredentialStoreIfNeeded(root: currentRootGroup, skippingUnchangedPublication: true) {
             credentialStoreShowsDraft = draft != nil

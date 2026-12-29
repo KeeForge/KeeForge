@@ -57,6 +57,8 @@ enum MacDatabaseOpenPage: Equatable {
     case recovery(RecoveryPage)
     /// A reference with no file, bookmark or cached copy to open.
     case unavailable
+    /// Open, but closed to everything until its unconfirmed master-key change is checked.
+    case keyCheck
 
     private static let reconnectCodes: Set<String> = ["cloud.not_authenticated", "cloud.write_scope_required"]
 
@@ -90,6 +92,8 @@ enum MacDatabaseOpenPage: Equatable {
         switch state {
         case .unlocked:
             return nil
+        case .awaitingKeyCheck:
+            return .keyCheck
         case .unlocking:
             return .opening(Opening(
                 steps: DatabaseOpeningSteps.make(

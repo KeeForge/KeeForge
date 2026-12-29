@@ -15967,6 +15967,64 @@
         }
       }
     },
+    "Check your connection and try again. Until then, you can look up your passwords but not change anything." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe deine Verbindung und versuche es erneut. Bis dahin kannst du deine Passwörter nachschlagen, aber nichts ändern."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your connection and try again. Until then, you can look up your passwords but not change anything."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprueba tu conexión e inténtalo de nuevo. Hasta entonces, puedes consultar tus contraseñas, pero no cambiar nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez votre connexion et réessayez. D'ici là, vous pouvez consulter vos mots de passe, mais vous ne pouvez rien modifier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla la connessione e riprova. Fino ad allora, puoi consultare le password ma non modificare nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続を確認して、もう一度試してください。それまでは、パスワードの参照のみ可能で、変更はできません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверьте подключение и повторите попытку. До этого вы можете просматривать пароли, но не можете ничего менять."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查网络连接，然后重试。在此之前，你可以查看密码，但无法进行任何更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查網路連線，然後重試。在此之前，你可以查看密碼，但無法進行任何更改。"
+          }
+        }
+      }
+    },
     "Checking %@ for changes…" : {
       "localizations" : {
         "de" : {
@@ -29466,64 +29524,6 @@
         }
       }
     },
-    "Discard your unsaved changes before you check the cloud copy." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verwirf deine ungesicherten Änderungen, bevor du die Cloud-Kopie prüfst."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard your unsaved changes before you check the cloud copy."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Descarta los cambios sin guardar antes de comprobar la copia de la nube."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abandonnez vos modifications non enregistrées avant de vérifier la copie du cloud."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scarta le modifiche non salvate prima di controllare la copia nel cloud."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラウドのコピーを確認する前に、保存されていない変更を破棄してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отмените несохранённые изменения, прежде чем проверять облачную копию."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先丢弃未保存的更改，再检查云端副本。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請先捨棄未儲存的更動，再檢查雲端副本。"
-          }
-        }
-      }
-    },
     "Discarding this recovery record disables local writes. It does not undo a saved master-key change. Export any snapshots and unsaved edits you need first, then remove and add the database again using the correct master key. Changes not saved elsewhere will be lost." : {
       "localizations" : {
         "de" : {
@@ -38278,6 +38278,64 @@
         }
       }
     },
+    "Finish Your Master Key Change" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließe die Änderung deines Master-Schlüssels ab"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finish Your Master Key Change"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termina el cambio de tu clave maestra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminez le changement de votre clé principale"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completa il cambio della chiave principale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マスターキーの変更を完了してください"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершите смену мастер-ключа"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成主密钥更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成主金鑰更改"
+          }
+        }
+      }
+    },
     "Follow-Up" : {
       "localizations" : {
         "de" : {
@@ -44706,118 +44764,60 @@
         }
       }
     },
-    "KeeForge couldn’t confirm that the new master key reached the cloud. Until you check, keep both keys. You can’t save or sync this database." : {
+    "KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to continue. Keep both keys until then." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge konnte nicht bestätigen, dass der neue Master-Schlüssel in der Cloud angekommen ist. Behalte beide Schlüssel, bis du das geprüft hast. Du kannst diese Datenbank weder sichern noch synchronisieren."
+            "value" : "KeeForge konnte nicht bestätigen, dass der neue Master-Schlüssel in der Cloud angekommen ist. Prüfe die Cloud-Kopie, um fortzufahren. Behalte bis dahin beide Schlüssel."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge couldn’t confirm that the new master key reached the cloud. Until you check, keep both keys. You can’t save or sync this database."
+            "value" : "KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to continue. Keep both keys until then."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge no pudo confirmar que la nueva clave maestra llegara a la nube. Hasta que lo compruebes, conserva ambas claves. No puedes guardar ni sincronizar esta base de datos."
+            "value" : "KeeForge no pudo confirmar que la nueva clave maestra llegara a la nube. Comprueba la copia de la nube para continuar. Hasta entonces, conserva ambas claves."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge n'a pas pu confirmer que la nouvelle clé principale est arrivée dans le cloud. Conservez les deux clés jusqu'à la vérification. Vous ne pouvez ni enregistrer ni synchroniser cette base de données."
+            "value" : "KeeForge n'a pas pu confirmer que la nouvelle clé principale est arrivée dans le cloud. Vérifiez la copie du cloud pour continuer. D'ici là, conservez les deux clés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge non ha potuto confermare che la nuova chiave principale sia arrivata nel cloud. Finché non controlli, conserva entrambe le chiavi. Non puoi salvare né sincronizzare questo database."
+            "value" : "KeeForge non ha potuto confermare che la nuova chiave principale sia arrivata nel cloud. Controlla la copia nel cloud per continuare. Fino ad allora, conserva entrambe le chiavi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新しいマスターキーがクラウドに届いたことを KeeForge が確認できませんでした。確認が済むまで、両方のキーを保管してください。このデータベースは保存も同期もできません。"
+            "value" : "新しいマスターキーがクラウドに届いたことを KeeForge が確認できませんでした。続けるには、クラウドのコピーを確認してください。それまでは両方のキーを保管してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge не смог подтвердить, что новый мастер-ключ попал в облако. Пока вы это не проверите, храните оба ключа. Сохранять и синхронизировать эту базу данных нельзя."
+            "value" : "KeeForge не смог подтвердить, что новый мастер-ключ попал в облако. Чтобы продолжить, проверьте облачную копию. До этого храните оба ключа."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 无法确认新的主密钥已到达云端。检查之前，请保留两个密钥。你无法保存或同步此数据库。"
+            "value" : "KeeForge 无法确认新的主密钥已到达云端。请检查云端副本以继续。在此之前，请保留两个密钥。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 無法確認新的主金鑰已送達雲端。檢查之前，請保留兩個金鑰。你無法儲存或同步此資料庫。"
-          }
-        }
-      }
-    },
-    "KeeForge couldn’t download the cloud copy. Nothing was changed. Check your connection and try again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge konnte die Cloud-Kopie nicht laden. Es wurde nichts geändert. Prüfe deine Verbindung und versuche es erneut."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge couldn’t download the cloud copy. Nothing was changed. Check your connection and try again."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge no pudo descargar la copia de la nube. No se cambió nada. Comprueba tu conexión e inténtalo de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge n'a pas pu télécharger la copie du cloud. Rien n'a été modifié. Vérifiez votre connexion et réessayez."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge non ha potuto scaricare la copia nel cloud. Non è stato modificato nulla. Controlla la connessione e riprova."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラウドのコピーをダウンロードできませんでした。何も変更されていません。接続を確認して、もう一度お試しください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge не смог загрузить облачную копию. Ничего не изменено. Проверьте подключение и повторите попытку."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge 无法下载云端副本。未做任何更改。请检查网络连接，然后重试。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "KeeForge 無法下載雲端副本。未做任何更動。請檢查網路連線，然後再試一次。"
+            "value" : "KeeForge 無法確認新的主金鑰已送達雲端。請檢查雲端副本以繼續。在此之前，請保留兩個金鑰。"
           }
         }
       }
@@ -59688,6 +59688,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟更多 KeePass 資料庫"
+          }
+        }
+      }
+    },
+    "Open Read-Only" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schreibgeschützt öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Read-Only"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir en solo lectura"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir en lecture seule"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri in sola lettura"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み取り専用で開く"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть только для чтения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以只读方式打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以唯讀方式開啟"
           }
         }
       }
@@ -75059,6 +75117,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入以瀏覽你的 %@ 資料夾。"
+          }
+        }
+      }
+    },
+    "Sign in to your cloud account again. Until then, you can look up your passwords but not change anything." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich erneut bei deinem Cloud-Konto an. Bis dahin kannst du deine Passwörter nachschlagen, aber nichts ändern."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to your cloud account again. Until then, you can look up your passwords but not change anything."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a iniciar sesión en tu cuenta en la nube. Hasta entonces, puedes consultar tus contraseñas, pero no cambiar nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnectez-vous à votre compte cloud. D'ici là, vous pouvez consulter vos mots de passe, mais vous ne pouvez rien modifier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accedi di nuovo al tuo account cloud. Fino ad allora, puoi consultare le password ma non modificare nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドアカウントにもう一度サインインしてください。それまでは、パスワードの参照のみ可能で、変更はできません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Снова войдите в облачную учётную запись. До этого вы можете просматривать пароли, но не можете ничего менять."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新登录你的云账户。在此之前，你可以查看密码，但无法进行任何更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新登入你的雲端帳號。在此之前，你可以查看密碼，但無法進行任何更改。"
           }
         }
       }
@@ -99868,6 +99984,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主金鑰更改尚未確認。請用舊金鑰解鎖。"
+          }
+        }
+      }
+    },
+    "Your master key change isn’t confirmed, so this database is read-only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung deines Master-Schlüssels ist nicht bestätigt. Diese Datenbank ist deshalb schreibgeschützt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your master key change isn’t confirmed, so this database is read-only."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El cambio de tu clave maestra no está confirmado, así que esta base de datos es de solo lectura."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le changement de votre clé principale n'est pas confirmé. Cette base de données est donc en lecture seule."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il cambio della chiave principale non è confermato, quindi questo database è in sola lettura."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マスターキーの変更が確認されていないため、このデータベースは読み取り専用です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Смена мастер-ключа не подтверждена, поэтому эта база данных доступна только для чтения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主密钥更改尚未确认，因此此数据库为只读。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主金鑰更改尚未確認，因此此資料庫為唯讀。"
           }
         }
       }

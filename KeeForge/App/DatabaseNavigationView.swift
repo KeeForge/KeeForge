@@ -88,7 +88,7 @@ struct DatabaseNavigationView: View {
             }
         }
         .saveConflictAlert(viewModel: viewModel)
-        .modifier(CloudKeyCheckHost(viewModel: viewModel))
+        .modifier(MasterKeyChangeAgain(viewModel: viewModel))
         .onChange(of: viewModel.saveError) { _, newValue in
             if let newValue {
                 presentedSaveError = newValue
@@ -149,44 +149,15 @@ struct DatabaseNavigationView: View {
         }
     }
 
-    @MainActor
     private func beginCloudReconnect() {
         guard isCloudReconnectInFlight == false else { return }
-        let reference = viewModel.databaseReference
-        guard let metadata = reference.cloudSyncMetadata,
-              let provider = CloudProviderRegistry.provider(for: metadata.provider) else {
-            viewModel.presentSaveError(CloudProviderError.invalidConfiguration)
-            return
-        }
-
         isCloudReconnectInFlight = true
-        Task { @MainActor in
+        Task {
             defer { isCloudReconnectInFlight = false }
-
-            do {
-                if let drive = provider as? GoogleDriveCloudProvider {
-                    try await viewModel.reconnectGoogleDrive { reference in
-                        try await drive.reconnect(from: presentationAnchor(), reference: reference)
-                    }
-                } else {
-                    _ = try await provider.authenticate(from: presentationAnchor())
-                    viewModel.clearSaveError()
-                }
-            } catch let error as CloudProviderError where error == .authenticationCancelled {
-                return
-            } catch {
-                viewModel.presentSaveError(error)
-            }
+            do { try await CloudReconnect.run(for: viewModel) }
+            catch let error as CloudProviderError where error == .authenticationCancelled { return }
+            catch { viewModel.presentSaveError(error) }
         }
-    }
-
-    @MainActor
-    private func presentationAnchor() -> ASPresentationAnchor {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        if let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) {
-            return window
-        }
-        return ASPresentationAnchor()
     }
 }
 
