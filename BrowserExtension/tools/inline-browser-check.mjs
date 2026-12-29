@@ -267,6 +267,8 @@ checks: try {
 
   // In-field buttons on an HTTPS page.
   const page = await tab(`${secure}/inline.html`);
+  // The first page of a fresh browser can take longer than the pause in tab() to get its buttons.
+  await waitFor(async () => (await visibleButtons(page.session)).length, 'the first buttons'); await sleep(300);
   const initial = await visibleButtons(page.session);
   const forField = async id => !!(await buttonFor(page.session, '#' + id));
   check('buttons in user-name, password and one-time-code fields only (not the text decoy or display:none field)', initial.length === 3 && await forField('u') && await forField('p') && await forField('c') && !(await forField('decoy')), `${initial.length} buttons`);
