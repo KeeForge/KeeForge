@@ -47323,60 +47323,60 @@
         }
       }
     },
-    "KeeForge will keep the encrypted copies in Cloud Recovery. While the upload remains unconfirmed, you can’t add this cloud file again." : {
+    "KeeForge will keep the encrypted copies in Cloud Recovery. You can’t add this cloud file again until you discard them there." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge bewahrt die verschlüsselten Kopien in der Cloud-Wiederherstellung auf. Solange der Upload unbestätigt ist, kannst du diese Cloud-Datei nicht erneut hinzufügen."
+            "value" : "KeeForge bewahrt die verschlüsselten Kopien in der Cloud-Wiederherstellung auf. Du kannst diese Cloud-Datei erst wieder hinzufügen, wenn du sie dort verworfen hast."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge will keep the encrypted copies in Cloud Recovery. While the upload remains unconfirmed, you can’t add this cloud file again."
+            "value" : "KeeForge will keep the encrypted copies in Cloud Recovery. You can’t add this cloud file again until you discard them there."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge conservará las copias cifradas en Recuperación en la nube. Mientras la subida siga sin confirmarse, no podrás volver a añadir este archivo."
+            "value" : "KeeForge conservará las copias cifradas en Recuperación en la nube. No podrás volver a añadir este archivo hasta que las descartes allí."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge conservera les copies chiffrées dans Récupération cloud. Tant que l’envoi reste non confirmé, tu ne peux pas ajouter à nouveau ce fichier cloud."
+            "value" : "KeeForge conservera les copies chiffrées dans Récupération cloud. Vous ne pourrez pas ajouter à nouveau ce fichier cloud tant que vous ne les y aurez pas supprimées."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge conserverà le copie cifrate in Recupero cloud. Finché il caricamento non sarà confermato, non potrai aggiungere di nuovo questo file cloud."
+            "value" : "KeeForge conserverà le copie cifrate in Recupero cloud. Non potrai aggiungere di nuovo questo file cloud finché non le avrai scartate da lì."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge は暗号化されたコピーを「クラウドの復旧」に保持します。アップロードが確認されるまで、このクラウドファイルは再追加できません。"
+            "value" : "KeeForge は暗号化されたコピーを「クラウドの復旧」に保持します。そこでコピーを破棄するまで、このクラウドファイルは再追加できません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge сохранит зашифрованные копии в разделе «Восстановление облака». Пока отправка не подтверждена, этот облачный файл нельзя добавить снова."
+            "value" : "KeeForge сохранит зашифрованные копии в разделе «Восстановление облака». Этот облачный файл нельзя добавить снова, пока вы не удалите их там."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 会将加密副本保留在“云端恢复”中。上传得到确认前，无法重新添加此云端文件。"
+            "value" : "KeeForge 会将加密副本保留在“云端恢复”中。在那里放弃这些副本之前，无法重新添加此云端文件。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 會將加密副本保留在「雲端復原」中。上傳確認前，無法重新加入此雲端檔案。"
+            "value" : "KeeForge 會將加密副本保留在「雲端復原」中。在該處捨棄這些副本之前，無法重新加入此雲端檔案。"
           }
         }
       }
@@ -78429,6 +78429,64 @@
         }
       }
     },
+    "The cloud file may or may not contain this change. Discarding deletes this encrypted copy from this device. Export it first if you want to keep it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Cloud-Datei enthält diese Änderung möglicherweise nicht. Beim Verwerfen wird diese verschlüsselte Kopie von diesem Gerät gelöscht. Exportiere sie zuerst, wenn du sie behalten möchtest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud file may or may not contain this change. Discarding deletes this encrypted copy from this device. Export it first if you want to keep it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es posible que el archivo en la nube no contenga este cambio. Al descartar, se elimina esta copia cifrada de este dispositivo. Expórtala primero si quieres conservarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier cloud ne contient peut-être pas cette modification. Cette copie chiffrée sera supprimée de cet appareil. Exportez-la d’abord si vous souhaitez la conserver."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il file nel cloud potrebbe non contenere questa modifica. Scartando, questa copia cifrata viene eliminata da questo dispositivo. Esportala prima se vuoi conservarla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウド上のファイルにこの変更が含まれていない可能性があります。破棄すると、この暗号化されたコピーはこのデバイスから削除されます。保持する場合は、先に書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возможно, файл в облаке не содержит этого изменения. При удалении эта зашифрованная копия будет стёрта с этого устройства. Сначала экспортируйте её, если хотите сохранить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端文件可能不包含此更改。放弃后，此加密副本将从此设备中删除。如需保留，请先将其导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端檔案可能不包含此變更。捨棄後，此加密副本將從此裝置中刪除。如要保留，請先將其匯出。"
+          }
+        }
+      }
+    },
     "The cloud file was created. Finish recovery to complete this operation." : {
       "localizations" : {
         "de" : {
@@ -85074,7 +85132,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cette base de données a des modifications cloud en attente. Ouvre Récupération cloud pour exporter une copie chiffrée."
+            "value" : "Cette base de données a des modifications cloud en attente. Ouvrez Récupération cloud pour exporter une copie chiffrée."
           }
         },
         "it" : {
@@ -87005,60 +87063,60 @@
         }
       }
     },
-    "This file has an unconfirmed upload. You can export the encrypted copy in Cloud Recovery." : {
+    "This file has an unconfirmed upload. To add it again, discard its encrypted copies in Cloud Recovery. Export them first if you want to keep them." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für diese Datei gibt es einen unbestätigten Upload. Du kannst die verschlüsselte Kopie in der Cloud-Wiederherstellung exportieren."
+            "value" : "Für diese Datei gibt es einen unbestätigten Upload. Um sie erneut hinzuzufügen, verwirf ihre verschlüsselten Kopien in der Cloud-Wiederherstellung. Exportiere sie zuerst, wenn du sie behalten möchtest."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This file has an unconfirmed upload. You can export the encrypted copy in Cloud Recovery."
+            "value" : "This file has an unconfirmed upload. To add it again, discard its encrypted copies in Cloud Recovery. Export them first if you want to keep them."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este archivo tiene una subida sin confirmar. Puedes exportar la copia cifrada en Recuperación en la nube."
+            "value" : "Este archivo tiene una subida sin confirmar. Para volver a añadirlo, descarta sus copias cifradas en Recuperación en la nube. Expórtalas primero si quieres conservarlas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce fichier a un envoi non confirmé. Tu peux exporter la copie chiffrée dans Récupération cloud."
+            "value" : "Ce fichier a un envoi non confirmé. Pour l’ajouter à nouveau, supprimez ses copies chiffrées dans Récupération cloud. Exportez-les d’abord si vous souhaitez les conserver."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo file ha un caricamento non confermato. Puoi esportare la copia cifrata in Recupero cloud."
+            "value" : "Questo file ha un caricamento non confermato. Per aggiungerlo di nuovo, scarta le sue copie cifrate in Recupero cloud. Esportale prima se vuoi conservarle."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このファイルには未確認のアップロードがあります。「クラウドの復旧」から暗号化されたコピーをエクスポートできます。"
+            "value" : "このファイルには未確認のアップロードがあります。再度追加するには、「クラウドの復旧」で暗号化されたコピーを破棄してください。保持する場合は、先に書き出してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для этого файла есть неподтверждённая отправка. Зашифрованную копию можно экспортировать в разделе «Восстановление облака»."
+            "value" : "Для этого файла есть неподтверждённая отправка. Чтобы добавить его снова, удалите его зашифрованные копии в разделе «Восстановление облака». Сначала экспортируйте их, если хотите сохранить."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此文件有未确认的上传。你可以在“云端恢复”中导出加密副本。"
+            "value" : "此文件有未确认的上传。如需重新添加，请在“云端恢复”中放弃其加密副本。如需保留，请先将其导出。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此檔案有未確認的上傳。你可以在「雲端復原」中匯出加密副本。"
+            "value" : "此檔案有未確認的上傳。如要重新加入，請在「雲端復原」中捨棄其加密副本。如要保留，請先將其匯出。"
           }
         }
       }

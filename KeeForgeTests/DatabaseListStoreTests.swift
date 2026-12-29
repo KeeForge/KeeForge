@@ -750,6 +750,84 @@ final class DatabaseListStoreTests: XCTestCase {
         XCTAssertNoThrow(try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: other))
     }
 
+    func testDiscardingADetachedUploadDeletesItsCopyAndAllowsAddingTheFileAgain() throws {
+        for endedUncertain in [false, true] {
+            DatabaseListStore.clearAll()
+            let file = CloudFile(id: "discard-removal", name: "pending.kdbx", path: "pending.kdbx",
+                isFolder: false, modifiedDate: nil, size: nil)
+            let provider = CloudProviderKind.webDAV.rawValue
+            let reference = try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: file)
+            let context = try CloudJournalTestContext(reference: reference)
+            var attempt = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+            attempt.marker.uploadAttemptID = UUID()
+            attempt.marker.attemptOutcomeUnknown = endedUncertain
+            attempt = try PendingUploadQueue.update(attempt)
+            let current = try XCTUnwrap(DatabaseListStore.readDatabasesStrict().first)
+
+            XCTAssertThrowsError(try PendingUploadQueue.discardUnlisted(attempt), "A listed database keeps its upload")
+            XCTAssertEqual(DatabaseListStore.remove(observed: current, keepingUnconfirmedCloudUploads: true), .removed)
+            XCTAssertThrowsError(try PendingUploadQueue.discardUnlisted(attempt), "The record changed since it was shown")
+            let detached = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+            XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(detached), context.payload)
+
+            try PendingUploadQueue.discardUnlisted(detached)
+            XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: try context.payloadURL.path))
+            XCTAssertNoThrow(try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: file))
+        }
+    }
+
+    func testAnUnreadableLeftoverUploadDoesNotBlockAddingAnotherCloudFile() throws {
+        let file = CloudFile(id: "leftover", name: "leftover.kdbx", path: "leftover.kdbx",
+            isFolder: false, modifiedDate: nil, size: nil)
+        let provider = CloudProviderKind.webDAV.rawValue
+        let reference = try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: file)
+        let context = try CloudJournalTestContext(reference: reference)
+        var attempt = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+        attempt.marker.uploadAttemptID = UUID()
+        _ = try PendingUploadQueue.update(attempt)
+        let current = try XCTUnwrap(DatabaseListStore.readDatabasesStrict().first)
+        XCTAssertEqual(DatabaseListStore.remove(observed: current, keepingUnconfirmedCloudUploads: true), .removed)
+        let unlisted = context.stored.fileURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: unlisted, withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: unlisted.appendingPathComponent(UUID().uuidString + ".json"))
+
+        let other = CloudFile(id: "unrelated", name: "unrelated.kdbx", path: "unrelated.kdbx",
+            isFolder: false, modifiedDate: nil, size: nil)
+        XCTAssertNoThrow(try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: other))
+        XCTAssertThrowsError(try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: file)) {
+            XCTAssertEqual($0 as? DatabaseListStore.AddDatabaseError, .unresolvedCloudUpload)
+        }
+    }
+
+    func testRemovalKeepsASaveChainedBehindTheUnconfirmedUpload() throws {
+        let file = CloudFile(id: "chained-removal", name: "pending.kdbx", path: "pending.kdbx",
+            isFolder: false, modifiedDate: nil, size: nil)
+        let provider = CloudProviderKind.webDAV.rawValue
+        let reference = try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: file)
+        let parent = try CloudJournalTestContext(reference: reference)
+        let chained = try CloudJournalTestContext(reference: XCTUnwrap(DatabaseListStore.readDatabasesStrict().first),
+            base: parent.payload, payload: Data("chained-ciphertext".utf8))
+        let waiting = try XCTUnwrap(DatabaseListStore.readDatabasesStrict().first)
+        XCTAssertEqual(DatabaseListStore.remove(observed: waiting, keepingUnconfirmedCloudUploads: true),
+            .cloudRecoveryRequired(canKeepRecoveryCopies: false), "Uploads that were never sent still belong to the queue")
+        var attempt = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first { $0.id == parent.stored.id })
+        attempt.marker.uploadAttemptID = UUID()
+        attempt.marker.attemptOutcomeUnknown = true
+        _ = try PendingUploadQueue.update(attempt)
+
+        XCTAssertEqual(DatabaseListStore.remove(observed: waiting, keepingUnconfirmedCloudUploads: true), .removed)
+        let detached = try PendingUploadQueue.readJournal(for: reference.id)
+        XCTAssertEqual(Set(detached.map(\.id)), [parent.stored.id, chained.stored.id])
+        XCTAssertTrue(detached.allSatisfy { $0.marker.detachedFilename == "pending.kdbx" })
+        for stored in detached {
+            XCTAssertThrowsError(try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: file))
+            try PendingUploadQueue.discardUnlisted(stored)
+        }
+        XCTAssertNoThrow(try DatabaseListStore.addCloud(provider: provider, accountId: "one", file: file))
+    }
+
     func testDetachedDriveUploadBlocksTheSameFileFromAnotherAccount() throws {
         let file = CloudFile(id: "shared-drive-file-id", name: "pending.kdbx", path: "pending.kdbx",
             isFolder: false, modifiedDate: nil, size: nil)

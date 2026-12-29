@@ -462,10 +462,8 @@ enum PendingUploadQueue {
         return directories.filter { databaseID == nil || $0.lastPathComponent == databaseID?.uuidString }
     }
 
-    static func readJournal(for databaseID: UUID? = nil, excluding excludedIDs: Set<UUID> = [],
-                            environment: Environment = .live) throws -> [StoredMarker] {
+    static func readJournal(for databaseID: UUID? = nil, environment: Environment = .live) throws -> [StoredMarker] {
         let directories = try journalDirectories(for: databaseID, environment: environment)
-            .filter { UUID(uuidString: $0.lastPathComponent).map { !excludedIDs.contains($0) } ?? false }
         var records: [StoredMarker] = []
         for folder in directories {
             for file in try environment.listDirectory(folder) where file.pathExtension == "json" {
@@ -539,6 +537,25 @@ enum PendingUploadQueue {
                 try? environment.removeItem(payload)
             }
             return true
+        }
+    }
+
+    /// Explicit, user-confirmed removal of an upload whose database is no longer listed.
+    /// Nothing sends for an unlisted database, so an attempt still recorded as being sent has ended without proof.
+    static func discardUnlisted(_ storedMarker: StoredMarker, environment: Environment = .live) throws {
+        let databaseID = storedMarker.marker.databaseId
+        try withCommitLock(for: databaseID, environment: environment) {
+            guard try !DatabaseListStore.readDatabasesStrict().contains(where: { $0.id == databaseID }),
+                  leasedAttempts(Set([storedMarker.marker.uploadAttemptID].compactMap { $0 }), environment: environment).isEmpty else {
+                throw UpdateError.markerChanged
+            }
+            var ended = storedMarker
+            if CloudJournalDecision.state(of: ended.marker) == .attempting, ended.marker.keyChange == nil {
+                ended.marker.attemptOutcomeUnknown = true
+                ended.marker.isConflicted = true
+                ended = try update(ended, environment: environment)
+            }
+            guard try dropIfUnchanged(ended, retiringUnresolved: true, environment: environment) else { throw UpdateError.markerChanged }
         }
     }
 

@@ -16,7 +16,7 @@ enum DatabaseListStore {
             case .duplicateCreatedFilename(let filename):
                 return String(localized: "“\(filename)” is already used by a KeeForge-only database.")
             case .unresolvedCloudUpload:
-                return String(localized: "This file has an unconfirmed upload. You can export the encrypted copy in Cloud Recovery.")
+                return String(localized: "This file has an unconfirmed upload. To add it again, discard its encrypted copies in Cloud Recovery. Export them first if you want to keep them.")
             }
         }
     }
@@ -605,10 +605,13 @@ enum DatabaseListStore {
                                 return sameCloudFile(metadata.provider, metadata.accountId, metadata.fileId,
                                     source.provider, source.accountId, source.fileId)
                             }
-                            let recoverable = !hasAnotherReference && journal.allSatisfy { entry in
+                            let uncertain: [CloudJournalDecision.State] = [.attempting, .unresolved]
+                            let hasUncertainUpload = journal.contains { uncertain.contains(CloudJournalDecision.state(of: $0.marker)) }
+                            let recoverable = !hasAnotherReference && hasUncertainUpload && journal.allSatisfy { entry in
                                 let marker = entry.marker
                                 let state = CloudJournalDecision.state(of: marker)
-                                return (state == .attempting || state == .unresolved)
+                                // A save chained behind the uncertain upload is kept with it.
+                                return (uncertain.contains(state) || state == .ready)
                                     && marker.keyChange == nil && marker.isPayloadFinalized == true
                                     && PendingUploadQueue.hasBoundAuthority(entry, reference: current)
                                     && (try? PendingUploadQueue.readImmutablePayload(entry)) != nil
@@ -3177,11 +3180,10 @@ enum DatabaseListStore {
     private static func requireNoDetachedUpload(
         provider: String, accountID: String, fileID: String, in references: [DatabaseReference]
     ) throws {
-        let detached = try PendingUploadQueue.readJournal(excluding: Set(references.map(\.id)))
-        for entry in detached where entry.marker.detachedFilename != nil {
-            guard let binding = entry.marker.binding, binding.isRecognized else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
+        let listed = Set(references.map(\.id))
+        // The lenient listing: a record nothing can decode names no file, so it must not block unrelated ones.
+        for entry in PendingUploadQueue.listMarkers() where entry.marker.detachedFilename != nil && !listed.contains(entry.marker.databaseId) {
+            guard let binding = entry.marker.binding else { continue }
             if sameCloudFile(provider, accountID, fileID, binding.provider, binding.accountID, binding.fileID) {
                 throw AddDatabaseError.unresolvedCloudUpload
             }

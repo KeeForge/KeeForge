@@ -84,11 +84,14 @@ struct DatabaseListView: View {
             set: { if !$0 { pendingRemovalKeepingRecoveryCopies = nil } }
         ), presenting: pendingRemovalKeepingRecoveryCopies) { target in
             Button("Remove from List", role: .destructive) {
-                Task { await remove(target, keepingRecoveryCopies: true) }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(500))
+                    await remove(target, keepingRecoveryCopies: true)
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("KeeForge will keep the encrypted copies in Cloud Recovery. While the upload remains unconfirmed, you can’t add this cloud file again.")
+            Text("KeeForge will keep the encrypted copies in Cloud Recovery. You can’t add this cloud file again until you discard them there.")
         }
         .alert(
             viewModel.pendingUploadAlert?.title ?? "",
