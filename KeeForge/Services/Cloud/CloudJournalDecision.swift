@@ -9,23 +9,6 @@ enum CloudJournalDecision {
         return marker.uploadRecoveryIssue ?? .uploadResponseLost
     }
 
-    enum Event { case dispatch, acknowledged, rejectedBeforeCommit, localReconciled }
-    enum Effect: Equatable { case persist, upload, publishReference, retire }
-    struct Transition: Equatable {
-        let state: UploadState
-        let effects: [Effect]
-    }
-
-    static func transition(from state: UploadState, on event: Event) -> Transition? {
-        switch (state, event) {
-        case (.ready, .dispatch): .init(state: .sending, effects: [.persist, .upload])
-        case (.sending, .acknowledged), (.ready, .acknowledged): .init(state: .confirmed, effects: [.persist, .publishReference])
-        case (.sending, .rejectedBeforeCommit): .init(state: .ready, effects: [.persist])
-        case (.confirmed, .localReconciled): .init(state: .confirmed, effects: [.retire])
-        default: nil
-        }
-    }
-
     enum Delivery: Equatable { case reconcile, retain, conflict, dispatch }
     struct DeliverySnapshot {
         let marker: PendingUploadQueue.Marker
@@ -60,7 +43,7 @@ enum CloudJournalDecision {
            marker.keyEpoch != snapshot.epoch || (marker.keyEpoch == nil && snapshot.lastMasterKeyChangeAt.map { marker.createdAt < $0 } == true) {
             return .conflict
         }
-        return transition(from: marker.state, on: .dispatch) == nil ? .retain : .dispatch
+        return marker.state == .ready ? .dispatch : .retain
     }
 
     enum Completion: Equatable { case publishKeyEpoch, reconfirmKeyEpoch, restoreHead, restoreDescendant, reject }

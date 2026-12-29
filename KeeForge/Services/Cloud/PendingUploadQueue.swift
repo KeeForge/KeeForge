@@ -259,8 +259,8 @@ enum PendingUploadQueue {
         }
 
         /// Writes the state `event` leads to. The fields must read back as that state, so reading and writing cannot drift apart.
-        mutating func apply(_ event: UploadEvent, binding newBinding: JournalBinding? = nil) throws {
-            guard let next = state.after(event) else { throw UpdateError.markerChanged }
+        mutating func apply(_ event: UploadEvent) throws {
+            guard let next = state.after(event, changingKey: keyChange != nil) else { throw UpdateError.markerChanged }
             var updated = self
             switch event {
             case .cacheReplaced:
@@ -272,11 +272,51 @@ enum PendingUploadQueue {
                 updated.isConflicted = true
             case .legacyPayloadIdentified:
                 updated.isPayloadFinalized = true
-            case .preferenceChangeStarted, .preferenceChangeSettled:
+            case .preferenceChangeStarted(let newBinding), .preferenceChangeSettled(let newBinding):
                 updated.binding = newBinding
+            case .dispatched(let attempt, let expectedRevision):
+                updated.expectedRev = expectedRevision
+                updated.uploadAttemptID = attempt
+                updated.attemptIsFenced = false
+            case .acknowledged(let receipt):
+                updated.record(receipt)
+            case .rejectedBeforeCommit:
+                updated.attemptIsFenced = true
+            case .refusedByPreflight(let problem):
+                updated.record(problem)
+                updated.isConflicted = true
+                updated.attemptIsFenced = true
+            case .endedWithoutProof(let problem):
+                if let problem { updated.record(problem) }
+                if keyChange == nil {
+                    updated.attemptOutcomeUnknown = true
+                    updated.isConflicted = true
+                }
+            case .keyChangeFoundInCloud(let receipt):
+                updated.record(receipt)
+                updated.isConflicted = false
+                updated.uploadRecoveryIssue = nil
+            case .keyChangeMayBeSentAgain(let revision, let sha512):
+                updated.attemptIsFenced = true
+                updated.isConflicted = false
+                updated.uploadRecoveryIssue = nil
+                updated.expectedRev = revision
+                updated.baseRev = revision
+                updated.remoteBaseSHA512 = sha512
             }
             guard updated.state == next else { throw UpdateError.markerChanged }
             self = updated
+        }
+
+        private mutating func record(_ receipt: UploadReceipt) {
+            confirmedRemoteRev = receipt.revision
+            confirmedRemoteHash = receipt.contentHash
+            confirmedAt = receipt.date
+        }
+
+        private mutating func record(_ problem: UploadProblem) {
+            uploadRecoveryIssue = problem.issue
+            observedUploadRevision = problem.observedRevision
         }
 
         init(
@@ -590,12 +630,17 @@ enum PendingUploadQueue {
             }
             var ended = storedMarker
             if ended.marker.state == .sending, ended.marker.keyChange == nil {
-                ended.marker.attemptOutcomeUnknown = true
-                ended.marker.isConflicted = true
-                ended = try update(ended, environment: environment)
+                ended = try record(.endedWithoutProof(nil), on: ended, environment: environment)
             }
             guard try dropIfUnchanged(ended, retiringUnresolved: true, environment: environment) else { throw UpdateError.markerChanged }
         }
+    }
+
+    /// Applies `event` and persists the record before the caller acts on it.
+    static func record(_ event: UploadEvent, on stored: StoredMarker, environment: Environment = .live) throws -> StoredMarker {
+        var updated = stored
+        try updated.marker.apply(event)
+        return try update(updated, environment: environment)
     }
 
     static func update(_ storedMarker: StoredMarker) throws -> StoredMarker {
@@ -1045,9 +1090,7 @@ enum PendingUploadQueue {
             return try finalize(finalized, environment: environment)
         }
         guard stored.marker.requiresLocalRecovery != true else { return stored }
-        var recoverable = stored
-        try recoverable.marker.apply(.cacheHoldsSomethingElse)
-        return try update(recoverable, environment: environment)
+        return try record(.cacheHoldsSomethingElse, on: stored, environment: environment)
     }
 
     /// Caller holds the commit lock. This never restores cache or publishes rekey state.

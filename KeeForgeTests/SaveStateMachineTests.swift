@@ -77,17 +77,69 @@ final class SaveStateMachineTests: XCTestCase {
         }
     }
 
-    func testLocalStepsAcceptOnlyTheListedTransitions() {
-        let listed: [UploadState: [UploadEvent: UploadState]] = [
+    private enum Step: CaseIterable {
+        case cacheReplaced, cacheHoldsSomethingElse, legacyPayloadIdentified, preferenceChangeStarted, preferenceChangeSettled
+        case dispatched, acknowledged, rejectedBeforeCommit, refusedByPreflight, endedWithoutProof
+        case keyChangeFoundInCloud, keyChangeMayBeSentAgain
+
+        func event(binding: PendingUploadQueue.JournalBinding) -> UploadEvent {
+            let receipt = UploadReceipt(revision: "rev-B", contentHash: nil, date: .now)
+            return switch self {
+            case .cacheReplaced: .cacheReplaced
+            case .cacheHoldsSomethingElse: .cacheHoldsSomethingElse
+            case .legacyPayloadIdentified: .legacyPayloadIdentified
+            case .preferenceChangeStarted: .preferenceChangeStarted(binding)
+            case .preferenceChangeSettled: .preferenceChangeSettled(binding)
+            case .dispatched: .dispatched(attempt: UUID(), expectedRevision: "rev-A")
+            case .acknowledged: .acknowledged(receipt)
+            case .rejectedBeforeCommit: .rejectedBeforeCommit
+            case .refusedByPreflight: .refusedByPreflight(.init(issue: .conflict, observedRevision: nil))
+            case .endedWithoutProof: .endedWithoutProof(nil)
+            case .keyChangeFoundInCloud: .keyChangeFoundInCloud(receipt)
+            case .keyChangeMayBeSentAgain: .keyChangeMayBeSentAgain(over: "rev-A", sha512: Data([1]))
+            }
+        }
+    }
+
+    func testAnUploadAcceptsOnlyTheListedTransitions() throws {
+        let binding = try XCTUnwrap(queue(.ready).stored?.marker.binding)
+        let shared: [UploadState: [Step: UploadState]] = [
             .prepared: [.cacheReplaced: .ready, .cacheHoldsSomethingElse: .localRecovery],
             .localRecovery: [.cacheReplaced: .ready],
             .legacyUnidentified: [.legacyPayloadIdentified: .legacyFinalized],
-            .ready: [.preferenceChangeStarted: .rebinding],
+            .ready: [.preferenceChangeStarted: .rebinding, .dispatched: .sending],
             .rebinding: [.preferenceChangeSettled: .ready],
+            .sending: [.acknowledged: .confirmed, .rejectedBeforeCommit: .ready, .refusedByPreflight: .ready],
         ]
-        for state in UploadState.allCases {
-            for event in UploadEvent.allCases {
-                XCTAssertEqual(state.after(event), listed[state]?[event], "\(event) in \(state)")
+        let ordinary: [UploadState: [Step: UploadState]] = [.sending: [.endedWithoutProof: .unresolved]]
+        let keyChange: [UploadState: [Step: UploadState]] = [
+            .ready: [.keyChangeFoundInCloud: .confirmed, .keyChangeMayBeSentAgain: .ready],
+            .sending: [.endedWithoutProof: .sending, .keyChangeFoundInCloud: .confirmed, .keyChangeMayBeSentAgain: .ready],
+        ]
+        for (changingKey, own) in [(false, ordinary), (true, keyChange)] {
+            for state in UploadState.allCases {
+                for step in Step.allCases {
+                    XCTAssertEqual(state.after(step.event(binding: binding), changingKey: changingKey),
+                                   shared[state]?[step] ?? own[state]?[step], "\(step) in \(state), key change: \(changingKey)")
+                }
+            }
+        }
+    }
+
+    func testARecordTakesOnlyTheStepsItsStateAllows() throws {
+        let binding = try XCTUnwrap(queue(.ready).stored?.marker.binding)
+        for record in UploadRecord.allCases {
+            let marker = try XCTUnwrap(queue(record).stored).marker
+            for step in Step.allCases where step != .preferenceChangeStarted {
+                let event = step.event(binding: binding)
+                var changed = marker
+                if let next = marker.state.after(event, changingKey: marker.keyChange != nil) {
+                    try changed.apply(event)
+                    XCTAssertEqual(changed.state, next, "\(step) in \(record)")
+                } else {
+                    XCTAssertThrowsError(try changed.apply(event), "\(step) in \(record)")
+                    XCTAssertEqual(changed, marker)
+                }
             }
         }
     }
@@ -112,17 +164,6 @@ final class SaveStateMachineTests: XCTestCase {
         XCTAssertEqual(finalized.marker.openTimeSHA512, FileDigest.sha512(context.payload))
         XCTAssertFalse(finalized.marker.isConflicted)
         XCTAssertEqual(finalized.marker.expectedRev, "rev-2")
-    }
-
-    func testARefusedLocalStepLeavesTheRecordUntouched() throws {
-        for record in UploadRecord.allCases {
-            let marker = try XCTUnwrap(queue(record).stored).marker
-            for event in UploadEvent.allCases where marker.state.after(event) == nil {
-                var changed = marker
-                XCTAssertThrowsError(try changed.apply(event), "\(event) in \(record)")
-                XCTAssertEqual(changed, marker)
-            }
-        }
     }
 
     func testHeldUploadIsNeverSentAgain() async throws {

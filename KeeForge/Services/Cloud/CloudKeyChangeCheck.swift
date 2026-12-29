@@ -66,14 +66,10 @@ enum CloudKeyChangeCheck {
               change.marker.binding?.matchesOriginal(reference: reference, operationID: change.id) == true else {
             throw CloudSaveRecoveryWarning()
         }
-        var confirmed = change
         // A copy saved since is not what was sent. No validator is recorded for it, so the next sync downloads it.
-        confirmed.marker.confirmedRemoteRev = finding(copy, for: change) == .arrived ? copy.revision : nil
-        confirmed.marker.confirmedRemoteHash = nil
-        confirmed.marker.confirmedAt = environment.now()
-        confirmed.marker.isConflicted = false
-        confirmed.marker.uploadRecoveryIssue = nil
-        confirmed = try PendingUploadQueue.update(confirmed, environment: environment.queue)
+        let receipt = UploadReceipt(revision: finding(copy, for: change) == .arrived ? copy.revision : nil, contentHash: nil,
+                                    date: environment.now())
+        let confirmed = try PendingUploadQueue.record(.keyChangeFoundInCloud(receipt), on: change, environment: environment.queue)
         _ = try CloudDatabaseSaver.recoverConfirmed(confirmed, reference: reference, environment: environment)
     }
 
@@ -85,15 +81,9 @@ enum CloudKeyChangeCheck {
             throw SaveError.saveContextUnavailable
         }
         let background = await environment.beginBackgroundTask("CloudKeyChangeRetry")
-        var ready = change
-        ready.marker.attemptIsFenced = true
-        ready.marker.isConflicted = false
-        ready.marker.uploadRecoveryIssue = nil
-        ready.marker.expectedRev = copy.revision
-        ready.marker.baseRev = copy.revision
-        ready.marker.remoteBaseSHA512 = copy.sha512
         do {
-            ready = try PendingUploadQueue.update(ready, environment: environment.queue)
+            let ready = try PendingUploadQueue.record(.keyChangeMayBeSentAgain(over: copy.revision, sha512: copy.sha512), on: change,
+                                                      environment: environment.queue)
             let result = try await CloudDatabaseSaver.deliver(ready, reference: reference, environment: environment)
             await environment.endBackgroundTask(background)
             return result

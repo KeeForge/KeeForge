@@ -2109,23 +2109,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         }
     }
 
-    func testJournalTransitionTableRejectsEveryUnlistedEffect() {
-        let events: [CloudJournalDecision.Event] = [.dispatch, .acknowledged, .rejectedBeforeCommit, .localReconciled]
-        for state in UploadState.allCases {
-            for event in events {
-                let expected: CloudJournalDecision.Transition?
-                switch (state, event) {
-                case (.ready, .dispatch): expected = .init(state: .sending, effects: [.persist, .upload])
-                case (.ready, .acknowledged), (.sending, .acknowledged): expected = .init(state: .confirmed, effects: [.persist, .publishReference])
-                case (.sending, .rejectedBeforeCommit): expected = .init(state: .ready, effects: [.persist])
-                case (.confirmed, .localReconciled): expected = .init(state: .confirmed, effects: [.retire])
-                default: expected = nil
-                }
-                XCTAssertEqual(CloudJournalDecision.transition(from: state, on: event), expected)
-            }
-        }
-    }
-
     func testConfirmedDeliveryFlushFailureRetainsAndReconcilesWithoutResending() async throws {
         let reference = try makeCloudReference(remoteRev: "rev-A")
         let cache = DatabaseListStore.cacheLocation(for: reference)
@@ -2300,8 +2283,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         var finalized = marker
         finalized.marker.openTimeSHA512 = FileDigest.sha512(bytes)
         finalized = try PendingUploadQueue.finalize(finalized)
-        XCTAssertEqual(CloudJournalDecision.transition(from: .ready, on: .dispatch)?.effects, [.persist, .upload])
-        XCTAssertNil(CloudJournalDecision.transition(from: .sending, on: .dispatch))
         finalized.marker.journalVersion = 900
         let changed = try PendingUploadQueue.update(finalized)
         XCTAssertEqual(changed.marker.state, .unreadable)

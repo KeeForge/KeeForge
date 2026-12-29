@@ -893,85 +893,47 @@ enum CloudDatabaseSaver {
             throw CloudProviderError.invalidConfiguration
         }
         try Task.checkCancellation()
-        guard let dispatch = CloudJournalDecision.transition(from: stored.marker.state, on: .dispatch) else {
-            return .retained(updatedReference: reference)
-        }
-        var response: CloudFileMetadata?
-        var liveAttempt: UUID?
-        defer { if let liveAttempt { LiveUploads.shared.end(liveAttempt) } }
+        guard stored.marker.state == .ready else { return .retained(updatedReference: reference) }
+        let attempt = UUID()
+        await LiveUploads.shared.begin(attempt, database: reference.id)
+        defer { LiveUploads.shared.end(attempt) }
+        // Outside the catch below: a failure here means the request was never sent.
+        stored = try PendingUploadQueue.record(.dispatched(attempt: attempt, expectedRevision: expectedRev), on: stored,
+                                               environment: environment.queue)
+        let response: CloudFileMetadata
         do {
-            for effect in dispatch.effects {
-                switch effect {
-                case .persist:
-                    let attempt = UUID()
-                    liveAttempt = attempt
-                    await LiveUploads.shared.begin(attempt, database: reference.id)
-                    stored.marker.expectedRev = expectedRev
-                    stored.marker.uploadAttemptID = attempt
-                    stored.marker.attemptIsFenced = false
-                    stored = try PendingUploadQueue.update(stored, environment: environment.queue)
-                case .upload:
-                    if let result = try await environment.uploadObserved?(reference, bytes, remoteMetadata) {
-                        response = result
-                    } else {
-                        response = try await environment.upload(reference, bytes, expectedRev, { _ in })
-                    }
-                default: throw SaveError.saveContextUnavailable
-                }
+            if let result = try await environment.uploadObserved?(reference, bytes, remoteMetadata) {
+                response = result
+            } else {
+                response = try await environment.upload(reference, bytes, expectedRev, { _ in })
             }
-        }
-        catch {
-            if let recovery = error as? CloudUploadRecovery {
-                stored.marker.uploadRecoveryIssue = recovery.syncIssue
-                stored.marker.observedUploadRevision = recovery.observedRevision
-                switch recovery {
-                case .preflightConflict(let remoteRevision):
-                    stored.marker.isConflicted = true
-                    stored.marker.attemptIsFenced = true
-                    _ = try PendingUploadQueue.update(stored, environment: environment.queue)
-                    return .conflict(remoteRev: remoteRevision)
-                default:
-                    if stored.marker.keyChange == nil { try recordUnknownOutcome(stored, environment: environment) }
-                    else { _ = try PendingUploadQueue.update(stored, environment: environment.queue) }
-                    throw recovery
-                }
+        } catch let recovery as CloudUploadRecovery {
+            let problem = UploadProblem(issue: recovery.syncIssue, observedRevision: recovery.observedRevision)
+            if case .preflightConflict(let remoteRevision) = recovery {
+                _ = try PendingUploadQueue.record(.refusedByPreflight(problem), on: stored, environment: environment.queue)
+                return .conflict(remoteRev: remoteRevision)
             }
-            if let failure = error as? CloudUploadFailure, failure.provesNoCommit,
-               let rejected = CloudJournalDecision.transition(from: .sending, on: .rejectedBeforeCommit) {
-                for effect in rejected.effects {
-                    guard effect == .persist else { throw SaveError.saveContextUnavailable }
-                    stored.marker.attemptIsFenced = true
-                    stored = try PendingUploadQueue.update(stored, environment: environment.queue)
-                }
+            try recordUnknownOutcome(stored, problem: problem, environment: environment)
+            throw recovery
+        } catch {
+            if let failure = error as? CloudUploadFailure, failure.provesNoCommit {
+                stored = try PendingUploadQueue.record(.rejectedBeforeCommit, on: stored, environment: environment.queue)
             } else if stored.marker.keyChange == nil {
                 try recordUnknownOutcome(stored, environment: environment)
             }
             throw error
         }
-        guard let response, let acknowledged = CloudJournalDecision.transition(from: .sending, on: .acknowledged) else {
-            throw SaveError.saveContextUnavailable
-        }
-        for effect in acknowledged.effects {
-            switch effect {
-            case .persist:
-                stored.marker.confirmedRemoteRev = response.rev
-                stored.marker.confirmedRemoteHash = response.contentHash
-                stored.marker.confirmedAt = .now
-                stored = try PendingUploadQueue.update(stored, environment: environment.queue)
-            case .publishReference: return try finishDelivery(stored, reference: reference, bytes: bytes, environment: environment)
-            default: throw SaveError.saveContextUnavailable
-            }
-        }
-        throw SaveError.saveContextUnavailable
+        stored = try PendingUploadQueue.record(.acknowledged(.init(revision: response.rev, contentHash: response.contentHash, date: .now)),
+                                               on: stored, environment: environment.queue)
+        return try finishDelivery(stored, reference: reference, bytes: bytes, environment: environment)
     }
 
     /// An ordinary attempt that ended without proof of its outcome is never sent again. It and its descendants become
     /// a conflict the user resolves with Merge, which writes their content over the current remote, or Discard.
-    private static func recordUnknownOutcome(_ snapshot: PendingUploadQueue.StoredMarker, environment: Environment) throws {
-        var stored = snapshot
-        stored.marker.attemptOutcomeUnknown = true
-        stored.marker.isConflicted = true
-        _ = try PendingUploadQueue.update(stored, environment: environment.queue)
+    private static func recordUnknownOutcome(_ stored: PendingUploadQueue.StoredMarker, problem: UploadProblem? = nil,
+                                             environment: Environment) throws {
+        _ = try PendingUploadQueue.record(.endedWithoutProof(problem), on: stored, environment: environment.queue)
+        guard stored.marker.keyChange == nil else { return }
         let journal = try PendingUploadQueue.readJournal(for: stored.marker.databaseId, environment: environment.queue)
         try PendingUploadQueue.markConflictedLineage(journal, environment: environment.queue)
     }
@@ -1164,15 +1126,10 @@ enum CloudDatabaseSaver {
                 guard verifiedCacheReference(owner: owner, referenceID: current.id, environment: environment) != nil else {
                     throw SaveError.saveContextUnavailable
                 }
-                guard let reconciled = CloudJournalDecision.transition(from: stored.marker.state, on: .localReconciled) else {
-                    throw SaveError.saveContextUnavailable
-                }
-                for effect in reconciled.effects {
-                    guard effect == .retire else { throw SaveError.saveContextUnavailable }
-                    if try !PendingUploadQueue.dropIfUnchanged(stored, environment: environment.queue),
-                       PendingUploadQueue.listMarkers(for: current.id, environment: environment.queue).contains(where: { $0.id == stored.id }) {
-                        return .retained(updatedReference: current)
-                    }
+                guard stored.marker.state == .confirmed else { throw SaveError.saveContextUnavailable }
+                if try !PendingUploadQueue.dropIfUnchanged(stored, environment: environment.queue),
+                   PendingUploadQueue.listMarkers(for: current.id, environment: environment.queue).contains(where: { $0.id == stored.id }) {
+                    return .retained(updatedReference: current)
                 }
                 return .saved(updatedReference: current)
             }

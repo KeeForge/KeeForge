@@ -27,25 +27,58 @@ enum UploadState: CaseIterable, Sendable {
     }
 }
 
-/// What happened to a queued save on this device.
-enum UploadEvent: CaseIterable, Sendable {
+/// Proof that the provider stored a save. A validator is nil when none describes exactly the stored bytes.
+struct UploadReceipt: Equatable, Sendable {
+    let revision: String?
+    let contentHash: String?
+    let date: Date
+}
+
+/// What the provider reported about an upload it did not acknowledge.
+struct UploadProblem: Equatable, Sendable {
+    let issue: CloudSyncIssue
+    let observedRevision: String?
+}
+
+/// What happened to a queued save.
+enum UploadEvent: Sendable {
     case cacheReplaced
     /// An interrupted save left the cache holding neither its base nor its result for certain.
     case cacheHoldsSomethingElse
     case legacyPayloadIdentified
-    case preferenceChangeStarted
-    case preferenceChangeSettled
+    case preferenceChangeStarted(PendingUploadQueue.JournalBinding)
+    case preferenceChangeSettled(PendingUploadQueue.JournalBinding)
+
+    /// Recorded before the request is sent.
+    case dispatched(attempt: UUID, expectedRevision: String?)
+    case acknowledged(UploadReceipt)
+    /// The provider proved that it stored nothing.
+    case rejectedBeforeCommit
+    /// The provider's own preflight refused. The user settles it; it is not sent again.
+    case refusedByPreflight(UploadProblem)
+    case endedWithoutProof(UploadProblem?)
+
+    /// The user checked the cloud file of a key change that got no answer.
+    case keyChangeFoundInCloud(UploadReceipt)
+    case keyChangeMayBeSentAgain(over: String?, sha512: Data)
 }
 
 extension UploadState {
     /// The state `event` leads to, or nil when it is refused.
-    func after(_ event: UploadEvent) -> UploadState? {
+    func after(_ event: UploadEvent, changingKey: Bool) -> UploadState? {
         switch (self, event) {
         case (.prepared, .cacheReplaced), (.localRecovery, .cacheReplaced): .ready
         case (.prepared, .cacheHoldsSomethingElse): .localRecovery
         case (.legacyUnidentified, .legacyPayloadIdentified): .legacyFinalized
         case (.ready, .preferenceChangeStarted): .rebinding
         case (.rebinding, .preferenceChangeSettled): .ready
+        case (.ready, .dispatched): .sending
+        case (.sending, .acknowledged): .confirmed
+        case (.sending, .rejectedBeforeCommit), (.sending, .refusedByPreflight): .ready
+        // A key change stays where it is: only the user's check settles it.
+        case (.sending, .endedWithoutProof): changingKey ? .sending : .unresolved
+        case (.sending, .keyChangeFoundInCloud), (.ready, .keyChangeFoundInCloud): changingKey ? .confirmed : nil
+        case (.sending, .keyChangeMayBeSentAgain), (.ready, .keyChangeMayBeSentAgain): changingKey ? .ready : nil
         default: nil
         }
     }

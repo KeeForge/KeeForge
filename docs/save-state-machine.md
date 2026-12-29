@@ -1,6 +1,6 @@
 # Save state machine
 
-**Status: step 3 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. The local steps are `UploadEvent`s, which only `Marker.apply` writes back.
+**Status: step 4 of #443, first of three changes.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
@@ -46,7 +46,7 @@ Three facts belong to a record but are not states:
 
 ### Transitions
 
-Any pair not listed is refused and changes nothing, with one exception: `CloudJournalDecision.transition` also permits Ready + acknowledged → Confirmed, and `CloudDatabaseSaverTests` pins it. No caller uses it, because an acknowledgement is only ever applied to Sending.
+Any pair not listed is refused and changes nothing.
 
 | From | Event | To | Effects |
 | --- | --- | --- | --- |
@@ -65,8 +65,8 @@ Any pair not listed is refused and changes nothing, with one exception: `CloudJo
 | Sending | refused in the provider's own preflight | Held | persist, mark conflicted |
 | Sending, ordinary | ended without proof, or no live sender | Unresolved | persist, mark lineage conflicted |
 | Sending, rekey | ended without proof | Sending | record the issue; only Check Cloud Copy settles it |
-| Sending, rekey, not live | the user checked: the cloud file is the one sent, or opens with the new key | Confirmed | persist, reconcile |
-| Sending, rekey, not live | the user checked: the cloud file is the one from before, and chose to try again | Ready | persist, then dispatch over exactly that file |
+| Ready or sending rekey, attempted, not live | the user checked: the cloud file is the one sent, or opens with the new key | Confirmed | persist, reconcile |
+| Ready or sending rekey, attempted, not live | the user checked: the cloud file is the one from before, and chose to try again | Ready | persist, then dispatch over exactly that file |
 | Ready or sending rekey, attempted, not live | the user gave up the change | removed | write a retained backup, retire |
 | Confirmed | cache, registry and ancestry proven | removed | retire marker, then payload |
 | Ready, held, unresolved, legacy finalized | consumed by a merge whose output is owned | removed | retire |
@@ -184,10 +184,10 @@ No upload is live after a restart. The next start finds:
 
 ## Target shape
 
-- **Pure core.** One new file holds `UploadState`, `LocalSaveState`, their events, both transition functions and `SaveAdmission`. States carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
+- **Pure core.** One new file holds `UploadState`, `LocalSaveState`, their events, both transition functions and `SaveAdmission`. Events carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
 - **Typed at the edge.** `Marker` and `OwnerState` remain the on-disk format, with the same names and fields. One function decodes a record into a state and one encodes it back. A combination the table does not name decodes to unreadable and blocks changes, as it does today.
 - **One hold with a reason.** Today `isConflicted` and `uploadRecoveryIssue` together say why an upload waits for the user. In the core, Ready carries one optional hold: a provider issue, or a conflict. The stored Boolean cannot tell a changed base from trouble in a related upload, so both decode to a conflict. The rules above do not change.
-- **One writer.** Marker fields become private to the queue. Callers send an event and run the returned effects. `Marker` field assignments in `CloudDatabaseSaver` and `DatabaseListStore` go away.
+- **One writer.** Marker fields become private to the queue. Callers send an event, and the queue persists it before they act on it. `Marker` field assignments in `CloudDatabaseSaver` and `DatabaseListStore` go away.
 - **Facts, not decisions.** Hashes, leases, bindings and file identities are checked by the adapters, which pass the result as part of the event. The locks and their order do not change.
 - **Checked document.** A test parses the transition and admission tables in this file and compares each cell with the code.
 
@@ -198,7 +198,7 @@ Made by the maintainer on 2026-12-28:
 1. **A key change whose upload got no answer has a way out:** Check Cloud Copy. It landed separately, before the migration.
 2. **A conflict stops marking uploads that are being sent or already confirmed.** PR #353 already made this change: `markConflictedLineage` skips both, and works from the generations that were inspected.
 3. **Two held uploads keep blocking each other during the migration.** One rule for one and for several is chosen afterwards.
-4. **Unused code is deleted:** the Ready + acknowledged transition, the rekey branches in `CloudJournalDecision.completion` and after the early return in `finishDelivery`, the two `writeGuarantee == .disabled` guards, and `enqueue`, `drop`, `dropMarkers` and `removeAllMarkers`, which only tests call.
+4. **Unused code is deleted:** the Ready + acknowledged transition (gone), the rekey branches in `CloudJournalDecision.completion` and after the early return in `finishDelivery`, the two `writeGuarantee == .disabled` guards, and `enqueue`, `drop`, `dropMarkers` and `removeAllMarkers`, which only tests call.
 
 ## Known bugs
 
@@ -219,7 +219,7 @@ Each step leaves the app working and removes what it replaces.
 1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
 2. **Upload state.** Done. Every caller reads one `UploadState`, which replaces `CloudJournalDecision.state`.
 3. **Local steps of an upload.** Done. Finalize, recovery, legacy records and key-file preference changes are events, and `Marker.apply` is the one function that writes a state back. It replaces the direct field writes in the queue and `DatabaseListStore`.
-4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome (replaces `CloudJournalDecision.transition`; sending and confirmed start to carry their data), hold and discard, merge handoff. Test it on a device by killing the app during an upload.
+4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome (done; replaces `CloudJournalDecision.transition`), hold and discard, merge handoff. Test it on a device by killing the app during an upload.
 5. **Admission.** The checks in both savers, `DatabaseListStore` and `DatabaseViewModel` move onto `SaveAdmission`.
 6. **Local replacement.** `PendingLocalSaveStore` and `LocalDatabaseSaver` move onto `LocalSaveState`, including the key witness.
 7. **One cloud commit.** The app and AutoFill share one function. Removes the second copy in `LocalDatabaseSaver`.
@@ -239,4 +239,4 @@ Uploading only the newest of several queued saves (#396) builds on step 4. It ad
 
 `CloudKeyChangeCheckTests` covers the ways out of a key change without an answer. The known bugs are pinned in the suite of the type that has them, each with a comment that names its number.
 
-The transition table of `CloudJournalDecision` is tested in `CloudDatabaseSaverTests`. Transitions that happen outside it, and the comparison of this file with the code, get their table tests in the step that moves them.
+`testAnUploadAcceptsOnlyTheListedTransitions` checks every event in every state. Holds, removals, and the comparison of this file with the code, get their table tests in the step that moves them.

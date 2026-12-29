@@ -976,22 +976,20 @@ enum DatabaseListStore {
                 guard records.allSatisfy({ $0.marker.keyChange == nil && $0.marker.state == .ready
                     && PendingUploadQueue.hasBoundAuthority($0, reference: current) }) else { return .cloudRecoveryRequired }
                 var rebound: [PendingUploadQueue.StoredMarker] = []
-                for var stored in records {
-                    guard canPublish(), let binding = stored.marker.binding else { return .rejected }
+                for stored in records {
+                    guard canPublish(), let bound = stored.marker.binding else { return .rejected }
                     _ = try PendingUploadQueue.readImmutablePayload(stored, environment: queue)
-                    try stored.marker.apply(.preferenceChangeStarted,
-                        binding: binding.authorizingPreferenceChange(from: current, to: target, operationID: stored.id))
-                    rebound.append(try PendingUploadQueue.update(stored, environment: queue))
+                    let binding = try bound.authorizingPreferenceChange(from: current, to: target, operationID: stored.id)
+                    rebound.append(try PendingUploadQueue.record(.preferenceChangeStarted(binding), on: stored, environment: queue))
                 }
                 guard canPublish() else { return .rejected }
                 let outcome = publishRegistryKeyFilePreference(for: current, desired: desired, io: io, canPublish: canPublish)
                 guard outcome == .saved else { return outcome }
                 do {
-                    for var stored in rebound {
-                        guard let binding = stored.marker.binding else { throw SaveError.saveContextUnavailable }
-                        try stored.marker.apply(.preferenceChangeSettled,
-                            binding: binding.finalizingPreferenceChange(reference: target, operationID: stored.id))
-                        _ = try PendingUploadQueue.update(stored, environment: queue)
+                    for stored in rebound {
+                        guard let bound = stored.marker.binding else { throw SaveError.saveContextUnavailable }
+                        let binding = try bound.finalizingPreferenceChange(reference: target, operationID: stored.id)
+                        _ = try PendingUploadQueue.record(.preferenceChangeSettled(binding), on: stored, environment: queue)
                     }
                 } catch { return .publishedWithoutConfirmedDurability }
                 return .saved
@@ -1025,12 +1023,11 @@ enum DatabaseListStore {
                 defer { try? handle.close() }
                 try io.synchronizeFile(handle.fileDescriptor)
                 try io.synchronizeParent(registry.deletingLastPathComponent())
-                for var stored in pending {
-                    guard let binding = stored.marker.binding else { throw SaveError.saveContextUnavailable }
+                for stored in pending {
+                    guard let bound = stored.marker.binding else { throw SaveError.saveContextUnavailable }
                     _ = try PendingUploadQueue.readImmutablePayload(stored, environment: queue)
-                    try stored.marker.apply(.preferenceChangeSettled,
-                        binding: binding.finalizingPreferenceChange(reference: current, operationID: stored.id))
-                    _ = try PendingUploadQueue.update(stored, environment: queue)
+                    let binding = try bound.finalizingPreferenceChange(reference: current, operationID: stored.id)
+                    _ = try PendingUploadQueue.record(.preferenceChangeSettled(binding), on: stored, environment: queue)
                 }
             }
         }
