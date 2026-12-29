@@ -80,7 +80,7 @@ final class MacExtensionReleaseUITests: MacBrowserExtensionTestCase {
             newFolder.click()
             RunLoop.current.run(until: Date().addingTimeInterval(2))
             app.typeKey("a", modifierFlags: .command)
-            app.typeText("Chrome\r")
+            app.typeText(browser == "firefox" ? "Mozilla\r" : "Chrome\r")
             RunLoop.current.run(until: Date().addingTimeInterval(3))
         }
         snap("\(browser)-panel")
