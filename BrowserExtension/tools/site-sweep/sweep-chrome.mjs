@@ -8,20 +8,23 @@ import { HAND_MS, aimAtRow, handPath, needSameAim } from './hand.mjs';
 
 const ID = 'pihelgeaeflnpjjdajbdmfmcpgeoefbf', WORLD = 'keeforge-sweep';
 export const label = 'chrome';
+// Keep drawing while the window is behind another or the screen is locked.
+const ONSCREEN = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--window-position=0,40'];
 
 // The packaged files plus the development key, which gives the copy the id the native host allows.
-export async function prepare(work, hostPath) {
-  await cp(join(root, 'build/chrome'), join(work, 'extension'), { recursive: true });
+export const hostManifest = path => ({ name: 'com.keevault.browser', description: 'KeeForge site sweep', path, type: 'stdio', allowed_origins: [`chrome-extension://${ID}/`] });
+export async function prepare(work, hostPath, builds) {
+  await cp(join(builds, 'chrome'), join(work, 'extension'), { recursive: true });
   const manifest = JSON.parse(await readFile(join(work, 'extension/manifest.json'), 'utf8'));
   manifest.key = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')).key;
   await writeFile(join(work, 'extension/manifest.json'), JSON.stringify(manifest));
   await mkdir(join(work, 'template/NativeMessagingHosts'), { recursive: true });
-  await writeFile(join(work, 'template/NativeMessagingHosts/com.keevault.browser.json'), JSON.stringify({ name: 'com.keevault.browser', description: 'KeeForge site sweep', path: hostPath, type: 'stdio', allowed_origins: [`chrome-extension://${ID}/`] }));
+  await writeFile(join(work, 'template/NativeMessagingHosts/com.keevault.browser.json'), JSON.stringify(hostManifest(hostPath)));
 }
 export async function cleanProfile(profile) { for (const name of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) await rm(join(profile, name), { force: true }); }
 export const restore = async () => {};
 
-export async function launch({ work, profile, port }) {
+export async function launch({ work, profile, port, window, executable = chromePath() }) {
   let page = null, status = 0;
   const errors = [], frames = new Map(); // child frame target id -> { session, url }
   const send = (...args) => chrome.send(...args);
@@ -33,7 +36,7 @@ export async function launch({ work, profile, port }) {
       send('Page.addScriptToEvaluateOnNewDocument', { source: `(${probeSource})()`, worldName: WORLD, runImmediately: true }, session)
     ]);
   }
-  const chrome = startChrome(chromePath(), [...chromeArgs(profile), `--proxy-server=http://127.0.0.1:${port}`, '--proxy-bypass-list=<-loopback>', '--disable-quic',
+  const chrome = startChrome(executable, [...chromeArgs(profile).filter(arg => !window || !arg.startsWith('--headless')), ...(window ? ONSCREEN : []), `--proxy-server=http://127.0.0.1:${port}`, '--proxy-bypass-list=<-loopback>', '--disable-quic',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--window-size=1280,1000'], { env: browserEnvironment, onEvent({ method, params, sessionId }) {
     if (method === 'Target.attachedToTarget' && params.targetInfo.type === 'iframe') {
       const { sessionId: child, targetInfo } = params;

@@ -251,7 +251,16 @@ function installSweepProbe() {
     const r = rect(frame), points = [[0.05, 0.05], [0.95, 0.05], [0.5, 0.5], [0.05, 0.95], [0.95, 0.95]].map(([x, y]) => describe(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
     return { rect: round(r), inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, uncovered: points.every(p => p === 'keeforge'), covers: inputs().filter(visibleInput).filter(i => area(rect(i), r) > 20).map(number) };
   }
+  // What stands where a key was before it moved: was it in the page, unseen, before the fill, or added by it?
+  let known = null;
+  const state = node => { const s = getComputedStyle(node); return { shown: shown(node), display: s.display, visibility: s.visibility, opacity: s.opacity, rect: round(rect(node)) }; };
+  function arrivals({ left, right, top, bottom }) {
+    const node = hits((left + right) / 2, (top + bottom) / 2).find(hit => !isOurs(hit)), out = [];
+    for (let at = node; at && out.length < 4 && !inputs().some(input => at.contains(input)); at = parentOf(at)) out.push({ node: describe(at), before: known?.get(at) ?? 'absent', now: state(at) });
+    return out;
+  }
   globalThis.__sweep = {
+    census: () => { known = new Map(roots().flatMap(root => [...root.querySelectorAll('*')]).map(node => [node, state(node)])); return known.size; }, arrivals,
     addRoot(root) {
       if (root.querySelector('style')?.textContent.includes('data-tone=dark')) ours = root; else closed.add(root);
       return true;
