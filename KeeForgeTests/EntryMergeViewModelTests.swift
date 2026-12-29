@@ -44,7 +44,7 @@ final class EntryMergeViewModelTests: XCTestCase {
         let model = EntryMergeViewModel(sourceID: source.id, session: session)
         XCTAssertFalse(model.canMerge, "No target yet")
 
-        model.targetID = target.id
+        model.pickedID = target.id
         XCTAssertEqual(model.conflicts, [.title])
         XCTAssertEqual(model.additions, [.passkey])
         XCTAssertTrue(model.keepsTargetVersion)
@@ -64,17 +64,48 @@ final class EntryMergeViewModelTests: XCTestCase {
         let other = try entry("C", username: "cleo", password: "three")
         let session = try await makeSession([source, target, other])
         let model = EntryMergeViewModel(sourceID: source.id, session: session)
-        model.targetID = target.id
+        model.pickedID = target.id
         XCTAssertEqual(model.conflicts, [.title, .username, .password])
         model.choose(.source, for: .username)
         XCTAssertEqual(model.additions, [], "A chosen field is not listed again")
         model.choose(.source, for: .title)
-        model.targetID = other.id
+        model.pickedID = other.id
         XCTAssertEqual(model.takingFromSource, [])
         model.choose(.source, for: .username)
         XCTAssertTrue(model.merge())
         XCTAssertEqual(session.entry(withID: other.id)?.username, "ada")
         XCTAssertEqual(session.entry(withID: other.id)?.title, "C", "The choice made for the first target is gone")
+    }
+
+    func testSwappingKeepsTheOtherEntryAndTheValuesTheUserTook() async throws {
+        let source = try entry("A", username: "ada", password: "one")
+        let picked = try entry("B", username: "bob", password: "two", passkeyFor: "example.com")
+        let session = try await makeSession([source, picked])
+        let model = EntryMergeViewModel(sourceID: source.id, session: session)
+        model.swapEntries()
+        XCTAssertEqual(model.sourceID, source.id, "Nothing to swap before a pick")
+        XCTAssertNil(model.targetID)
+        model.pickedID = picked.id
+        model.choose(.source, for: .password)
+
+        model.swapEntries()
+        XCTAssertEqual(model.pickedID, picked.id, "The review stays open")
+        XCTAssertEqual([model.sourceID, model.targetID], [picked.id, source.id])
+        XCTAssertEqual(model.choice(for: .password), .target, "The password taken from A is A's own now")
+        XCTAssertEqual(model.additions, [.passkey])
+
+        model.pickedID = nil
+        XCTAssertEqual(model.sourceID, source.id, "Going back returns to the entry the merge started from")
+        XCTAssertNil(model.targetID)
+        model.pickedID = picked.id
+        XCTAssertEqual(model.targetID, picked.id)
+        model.swapEntries()
+        XCTAssertTrue(model.merge())
+        let kept = try XCTUnwrap(session.entry(withID: source.id))
+        XCTAssertEqual([kept.title, kept.username], ["A", "ada"])
+        XCTAssertEqual(session.resolvedPassword(for: kept), "one")
+        XCTAssertNotNil(kept.passkeyCredential)
+        XCTAssertTrue(session.isEntryInRecycleBin(entryID: picked.id))
     }
 
     func testPasswordsStayConcealedUntilTheDeviceOwnerGateAllowsThem() async throws {
@@ -83,7 +114,7 @@ final class EntryMergeViewModelTests: XCTestCase {
         let target = try entry("A", password: "two")
         let session = try await makeSession([source, target], secretAccess: harness.gate)
         let model = EntryMergeViewModel(sourceID: source.id, session: session)
-        model.targetID = target.id
+        model.pickedID = target.id
         XCTAssertTrue(model.hasConcealableValues)
         XCTAssertNil(model.value(of: .password, on: .source))
 
@@ -99,10 +130,10 @@ final class EntryMergeViewModelTests: XCTestCase {
         model.toggleProtectedValues()
         XCTAssertNil(model.value(of: .password, on: .target))
         await model.toggleProtectedValues()?.value
-        model.targetID = nil
+        model.pickedID = nil
         XCTAssertFalse(model.showsProtectedValues, "Leaving the review conceals again")
 
-        model.targetID = target.id
+        model.pickedID = target.id
         await model.toggleProtectedValues()?.value
         XCTAssertTrue(model.showsProtectedValues)
         session.lockRequest(force: true)
@@ -129,7 +160,7 @@ final class EntryMergeViewModelTests: XCTestCase {
         let model = EntryMergeViewModel(sourceID: source.id, session: session)
         await model.loadTargets()
         XCTAssertEqual(model.targets.others.map(\.id), [target.id])
-        model.targetID = target.id
+        model.pickedID = target.id
         let lateModel = EntryMergeViewModel(sourceID: source.id, session: session)
         let lateLoad = Task { await lateModel.loadTargets() }
         await Task.yield()

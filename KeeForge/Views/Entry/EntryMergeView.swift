@@ -31,7 +31,7 @@ struct EntryMergeView: View {
                             .accessibilityIdentifier("entry-merge.cancel")
                     }
                 }
-                .navigationDestination(item: $model.targetID) { _ in
+                .navigationDestination(item: $model.pickedID) { _ in
                     EntryMergeReview(model: model)
                         .navigationTitle("Review Merge")
                         .navigationBarTitleDisplayMode(.inline)
@@ -44,7 +44,7 @@ struct EntryMergeView: View {
     #else
     private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if model.targetID == nil {
+            if model.pickedID == nil {
                 TextField("Search entries", text: $model.searchText)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("entry-merge.search")
@@ -53,15 +53,15 @@ struct EntryMergeView: View {
                 EntryMergeReview(model: model)
             }
             HStack {
-                if model.targetID != nil {
-                    Button("Back") { model.targetID = nil }
+                if model.pickedID != nil {
+                    Button("Back") { model.pickedID = nil }
                         .accessibilityIdentifier("entry-merge.back")
                 }
                 Spacer()
                 Button("Cancel", action: onFinished)
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("entry-merge.cancel")
-                if model.targetID != nil {
+                if model.pickedID != nil {
                     mergeButton
                         .keyboardShortcut(.defaultAction)
                 }
@@ -123,7 +123,7 @@ struct EntryMergeTargetList: View {
     private func rows(_ entries: [KPEntry]) -> some View {
         ForEach(entries) { entry in
             Button {
-                model.targetID = entry.id
+                model.pickedID = entry.id
             } label: {
                 EntryMergeSummaryRow(entry: entry, session: model.session)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,15 +139,17 @@ struct EntryMergeTargetList: View {
 private struct EntryMergeSummaryRow: View {
     let entry: KPEntry
     let session: DatabaseViewModel
+    #if os(iOS)
     @ScaledMetric(relativeTo: .body) private var iconSize = Theme.Size.entryIcon
+    #endif
 
     var body: some View {
         HStack(spacing: Theme.Spacing.iconText) {
-            FaviconEntryIconView(
-                entry: entry,
-                customIcon: session.customIcon(for: entry),
-                size: PlatformDesign.followsIOSDesign ? iconSize : 28
-            )
+            #if os(iOS)
+            FaviconEntryIconView(entry: entry, customIcon: session.customIcon(for: entry), size: iconSize)
+            #else
+            FaviconView(entry: entry, size: 28, customIconData: session.customIconData(for: entry))
+            #endif
             VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
                 Text(entry.title.isEmpty ? String(localized: "(untitled)") : entry.title)
                     .font(PlatformDesign.followsIOSDesign ? Theme.Font.rowTitle : .body)
@@ -185,8 +187,12 @@ struct EntryMergeReview: View {
                 Section {
                     EntryMergeSummaryRow(entry: source, session: model.session)
                         .accessibilityIdentifier("entry-merge.review.source")
+                    Button("Swap Entries", systemImage: "arrow.up.arrow.down") {
+                        model.swapEntries()
+                    }
+                    .accessibilityIdentifier("entry-merge.swap")
                 } header: {
-                    Text("Merge and Move to Recycle Bin")
+                    Text("Moves to Recycle Bin")
                 } footer: {
                     if model.keepsTargetVersion {
                         Text("The entry you keep stores its current version in its history.")
@@ -271,7 +277,7 @@ struct EntryMergeReview: View {
     private func origin(of entry: KPEntry, side: EntryMergeViewModel.Side) -> String {
         let name = side == .target ? String(localized: "Entry you keep") : String(localized: "Entry you merge")
         guard let date = entry.lastModificationTime else { return name }
-        return name + " · " + String(localized: "Modified \(date.formatted(date: .abbreviated, time: .shortened))")
+        return name + " · " + String(localized: "Modified \(date.formatted(date: .abbreviated, time: .omitted))")
     }
 
     @ViewBuilder

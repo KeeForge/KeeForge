@@ -610,9 +610,9 @@ final class ViewRenderTests: XCTestCase {
         )
         defer { withExtendedLifetime(harness) { session.lockRequest(force: true) } }
         let concealed = EntryMergeViewModel(sourceID: source.id, session: session)
-        concealed.targetID = target.id
+        concealed.pickedID = target.id
         let revealed = EntryMergeViewModel(sourceID: source.id, session: session)
-        revealed.targetID = target.id
+        revealed.pickedID = target.id
         revealed.choose(.source, for: .password)
         await revealed.toggleProtectedValues()?.value
         XCTAssertTrue(revealed.showsProtectedValues)

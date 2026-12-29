@@ -10,20 +10,31 @@ final class EntryMergeViewModel {
         case source, target
     }
 
-    let sourceID: UUID
+    /// The entry the merge was started from, whose targets the list shows.
+    private let startID: UUID
     let session: DatabaseViewModel
 
     var searchText = ""
 
-    /// The entry that stays. Another pick starts the choices over.
-    var targetID: UUID? {
+    /// The entry picked from the list. Another pick starts the choices over.
+    var pickedID: UUID? {
         didSet {
-            guard oldValue != targetID else { return }
+            guard oldValue != pickedID else { return }
+            isSwapped = false
             takingFromSource = []
             concealValues()
             refreshPreview()
         }
     }
+    /// Whether the review keeps the entry the merge started from instead of the
+    /// picked one. The pick itself stays, because it is what the review is pushed for.
+    private var isSwapped = false
+
+    /// The entry that goes to the recycle bin.
+    var sourceID: UUID { isSwapped ? pickedID ?? startID : startID }
+    /// The entry that stays.
+    var targetID: UUID? { isSwapped && pickedID != nil ? startID : pickedID }
+
     private(set) var takingFromSource: Set<EntryMergeField> = []
     private(set) var preview: EntryMergePreview?
     /// Whether the review shows the two passwords and any protected user name.
@@ -40,13 +51,13 @@ final class EntryMergeViewModel {
     private var otherIDs: [UUID] = []
 
     init(sourceID: UUID, session: DatabaseViewModel) {
-        self.sourceID = sourceID
+        startID = sourceID
         self.session = session
     }
 
     func loadTargets() async {
         guard hasLoadedTargets == false else { return }
-        (suggestedIDs, otherIDs) = await session.mergeTargets(forEntryID: sourceID)
+        (suggestedIDs, otherIDs) = await session.mergeTargets(forEntryID: startID)
         hasLoadedTargets = true
     }
 
@@ -57,7 +68,7 @@ final class EntryMergeViewModel {
 
     /// Entries with a passkey of their own are missing from the list.
     var omitsPasskeyEntries: Bool {
-        source.map(PasskeyCredential.hasStoredData) ?? false
+        session.entry(withID: startID).map(PasskeyCredential.hasStoredData) ?? false
     }
 
     /// The entries to list. A search drops the grouping and finds what the
@@ -81,6 +92,15 @@ final class EntryMergeViewModel {
         case .source: takingFromSource.insert(field)
         case .target: takingFromSource.remove(field)
         }
+        refreshPreview()
+    }
+
+    /// Keeps the other entry instead. Clearing the choices leaves a value the
+    /// user took in place, since the entry it came from is now the one that stays.
+    func swapEntries() {
+        guard pickedID != nil else { return }
+        isSwapped.toggle()
+        takingFromSource = []
         refreshPreview()
     }
 
