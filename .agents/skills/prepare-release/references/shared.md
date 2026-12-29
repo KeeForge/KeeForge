@@ -188,8 +188,8 @@ unlike the soak targets in [soak guidance](soak.md#candidate-soak) they are not 
    product targets carry that repo build. Xcode Cloud's iOS and Mac TestFlight numbers may differ
    from it and from each other, so the manifest maps all three artifacts to the same SHA.
 3. **All gates are accepted before external distribution.** Accept the Xcode Cloud archive verdict, the
-   macOS, iPhone, and iPad GitHub Actions verdicts, both KDBX gates, the performance gate, and the
-   local Mac smoke suite; green or explicitly adjudicated per [gate-adjudication.md](gate-adjudication.md). Before
+   macOS, iPhone, and iPad GitHub Actions verdicts, both KDBX gates, the performance gate, the
+   local Mac smoke suite and the browser extension check; green or explicitly adjudicated per [gate-adjudication.md](gate-adjudication.md). Before
    external distribution or direct-artifact staging, both exact exported Mac apps must also pass
    `ci_scripts/verify_mac_artifact.sh` with universal `arm64,x86_64`, unless an explicit product
    decision records a different architecture set.
@@ -214,7 +214,7 @@ unlike the soak targets in [soak guidance](soak.md#candidate-soak) they are not 
 - The KDBX compatibility gate runs **per platform**: `KeeForgeTests` on an iOS simulator, then
   `KDBX_COMPAT_SCHEME=KeeForgeMac` for `KeeForgeMacTests` on macOS, as
   [documented](candidate.md#regenerate-and-run-the-kdbx-gates). Both must pass before
-  external distribution, alongside every cloud verdict and local Mac smoke.
+  external distribution, alongside every cloud verdict, local Mac smoke and the browser extension check.
 - The Mac ships through **two channels**. The Mac App Store build is the default
   (`xcodegen generate`) and is archived like the iOS app. The notarized
   Developer ID build is produced by `ci_scripts/build_mac_direct.sh`, which

@@ -27,10 +27,16 @@ The extension ships through two stores:
 
 ## Test with the latest release of the other
 
-The test is the `ext` item of the [release tour](candidate.md#automated-release-tour), in Chrome and Firefox,
-plus `KeeForgeMacUITests/MacBrowserExtensionUITests`. Run it in a temporary worktree that combines the two
-sides, and never commit that mix. "Latest release" means what users can install when the test runs, so look
-it up each time.
+The test is `scripts/extension-check/run.py`, in a disposable VM: for Chrome, Firefox and Brave it sets the browser
+up from KeeForge, pairs, and fills a login. It takes the app build and the extension packages separately and writes both
+versions to `summary.json`; its command is [step 5 of the candidate gates](candidate.md#wait-for-all-cloud-gates-and-local-mac-smoke).
+"Latest release" means what users can install when the test runs, so look it up each time.
+
+**Releasing the app: use the published extension.** Look up the public version in each store and its package in
+the `extension/*/release.json` that records its publication, and put those `chrome.zip` and `firefox.zip` in one folder for
+`--extension-packages`. If a store's version has no recorded package, use the newest recorded publication and say in
+`--extension-source` that this store's own version was not tested. The result is `gates.browserExtension` in the
+candidate's manifest.
 
 **Releasing the extension: use the released app.** That is the newest `v*` tag.
 
@@ -41,29 +47,18 @@ it up each time.
      TourUITests TestFixtures scripts ci_scripts project.yml
    ```
 3. Set `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml` back to the tag's values, and check
-   that nothing else in the app's targets differs from the tag. Run `xcodegen generate`.
-4. Run the tests, and confirm the version and build of the app that ran.
+   that nothing else in the app's targets differs from the tag. Run `xcodegen generate`. Never commit this mix.
+4. Build it for testing, run the check with the packages to submit, and confirm the version and build of the app that ran.
+5. Also run the `ext` item of the [release tour](candidate.md#automated-release-tour), in Chrome and Firefox, and
+   `KeeForgeMacUITests/MacBrowserExtensionUITests` there. They cover what the check does not: verification codes, suggested
+   passwords, saving a login, the locked state and the toolbar popup.
 
-If a new app version is released before the extension is submitted, run the test again with it.
+A case can fail here only because of a setup bug the released app already has, such as Firefox without a Mozilla folder in
+1.24. That is no failure of the extension, but name the bug and the app version that fixes it. Record the results in the extension's `release.json`. If a new app version is released before the extension is
+submitted, run the tests again with it.
 
-**Releasing the app: use the published extension.** Look up the public version in each store and its commit in
-`stores.{chrome,firefox}.commitSHA` of the `extension/*/release.json` that records its publication. If the
-stores differ, test each browser with its own store's version. If a store's version has no recorded
-commit, use the newest recorded publication and say that this store's own version was not tested.
-
-1. Create a detached worktree at the RC tag.
-2. Restore the published extension's shipped files, keeping the candidate's test tools:
-   ```bash
-   git restore --source={published-commit} -- BrowserExtension/src BrowserExtension/_locales \
-     BrowserExtension/images BrowserExtension/manifest.json ':(glob)BrowserExtension/*.html' ':(glob)BrowserExtension/*.css'
-   ```
-3. Run the tests. If the test tools expect something only the newer extension has, use the tools of
-   `{published-commit}` instead, and say so.
-
-Both give a development-signed build of released code, not the shipped binary or the store's copy. Record it that
-way, with both versions, both commits, the browsers' versions and the logs: in the extension's `release.json`,
-or in the app candidate's manifest. Only the store copy check [after publication](#verify-and-record) covers
-the real pair.
+Both give a development-signed build of released code and an unpacked extension, not the shipped binary or the store's
+copy. Only the store copy check [after publication](#verify-and-record) covers the real pair.
 
 A failure blocks the release under test. Fix that side, because users already have the other one.
 
