@@ -5,8 +5,11 @@ import XCTest
 @MainActor
 final class WhatsNewUITests: KeeForgeUITestCase {
     override func configureLaunch(app: XCUIApplication) throws {
-        app.launchEnvironment["UI_TEST_SHOW_WHATS_NEW"] = "1"
+        // A fixed version: the current one may be a patch, which has no sheet by design.
+        app.launchEnvironment["UI_TEST_SHOW_WHATS_NEW"] = "1.24.0"
         if ProcessInfo.processInfo.environment["WHATS_NEW_SCREENSHOTS"] == "1" {
+            // The release preview shows the sheet of the version being released.
+            app.launchEnvironment["UI_TEST_SHOW_WHATS_NEW"] = "1"
             app.launchArguments.insert(contentsOf: [
                 "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                 "-KeeForge.appearanceMode", "light",

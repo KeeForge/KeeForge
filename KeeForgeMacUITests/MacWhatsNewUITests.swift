@@ -3,7 +3,8 @@ import XCTest
 @MainActor
 final class MacWhatsNewUITests: MacUITestCase {
     override func configureLaunch(app: XCUIApplication) throws {
-        app.launchEnvironment["UI_TEST_SHOW_WHATS_NEW"] = "1"
+        // A fixed version: the current one may be a patch, which has no sheet by design.
+        app.launchEnvironment["UI_TEST_SHOW_WHATS_NEW"] = "1.24.0"
     }
 
     /// Deliberately version-agnostic: which features the sheet lists, and how

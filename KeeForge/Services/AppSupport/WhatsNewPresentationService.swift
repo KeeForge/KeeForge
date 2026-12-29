@@ -685,7 +685,7 @@ enum WhatsNewPresentationService {
     /// Returns and claims the current release, ensuring it is presented at
     /// most once on this device. A version with no feature catalog is skipped.
     static func releaseToPresent(
-        currentVersion: String? = Bundle.main.object(
+        currentVersion: String? = uiTestingVersion ?? Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString"
         ) as? String,
         platform: WhatsNewPlatform = .current,
@@ -725,7 +725,19 @@ enum WhatsNewPresentationService {
         #if DEBUG
         let processInfo = ProcessInfo.processInfo
         guard processInfo.arguments.contains("-ui-testing") else { return nil }
-        return processInfo.environment["UI_TEST_SHOW_WHATS_NEW"] == "1"
+        return processInfo.environment["UI_TEST_SHOW_WHATS_NEW"] == "1" || uiTestingVersion != nil
+        #else
+        return nil
+        #endif
+    }
+
+    /// Most patch releases have no sheet by design, so a UI test can name a version that has one.
+    private static var uiTestingVersion: String? {
+        #if DEBUG
+        let processInfo = ProcessInfo.processInfo
+        guard processInfo.arguments.contains("-ui-testing"),
+              let value = processInfo.environment["UI_TEST_SHOW_WHATS_NEW"], value.contains(".") else { return nil }
+        return value
         #else
         return nil
         #endif
