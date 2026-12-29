@@ -132,7 +132,7 @@ final class SaveStateMachineTests: XCTestCase {
     func testASaveInterruptedAfterItReplacedTheCacheBecomesReady() throws {
         let reference = try makeCloudReference()
         let context = try CloudJournalTestContext(reference: reference, install: false)
-        try DatabaseListStore.cacheDatabaseCopy(context.payload, for: reference)
+        try context.payload.write(to: context.cacheURL)
         try PendingUploadQueue.withCommitLock(for: reference.id) { try PendingUploadQueue.recoverLocalCommits(for: reference.id) }
         let stored = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         XCTAssertEqual(CloudJournalDecision.state(of: stored.marker), .ready)
@@ -275,7 +275,8 @@ private extension SaveStateMachineTests {
         let reference = try makeCloudReference()
         let isLegacy = record == .legacyFinalized || record == .legacyUnidentified
         let context = try CloudJournalTestContext(reference: reference,
-            install: record != .prepared && record != .localRecovery, legacy: isLegacy)
+            install: record != .prepared && record != .localRecovery, legacy: isLegacy,
+            keyChange: record == .readyRekey || record == .sendingRekey ? .init(keyFileBookmarkData: nil, keyFileFilename: nil) : nil)
         if record == .legacyFinalized {
             try PendingUploadQueue.withCommitLock(for: reference.id) { try PendingUploadQueue.preserveLegacyPayloads(for: reference) }
         }
@@ -287,7 +288,7 @@ private extension SaveStateMachineTests {
             stored.marker.attemptIsFenced = fenced
         }
         switch record {
-        case .legacyFinalized, .prepared, .ready: break
+        case .legacyFinalized, .prepared, .ready, .readyRekey: break
         case .legacyUnidentified: stored.marker.isPayloadFinalized = nil
         case .localRecovery:
             stored.marker.requiresLocalRecovery = true
@@ -302,7 +303,7 @@ private extension SaveStateMachineTests {
             attempt(fenced: true)
             stored.marker.uploadRecoveryIssue = .conflict
             stored.marker.isConflicted = true
-        case .sending: attempt()
+        case .sending, .sendingRekey: attempt()
         case .unresolved:
             attempt()
             stored.marker.attemptOutcomeUnknown = true
@@ -311,9 +312,6 @@ private extension SaveStateMachineTests {
             attempt()
             stored.marker.confirmedRemoteRev = "rev-B"
             stored.marker.confirmedAt = .now
-        case .readyRekey, .sendingRekey:
-            stored.marker.keyChange = .init(keyFileBookmarkData: nil, keyFileFilename: nil)
-            if record == .sendingRekey { attempt() }
         case .unreadable: stored.marker.journalVersion = 999
         }
         if stored.marker != original { stored = try PendingUploadQueue.update(stored) }

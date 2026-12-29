@@ -184,7 +184,7 @@ No upload is live after a restart. The next start finds:
 Made by the maintainer on 2026-12-28:
 
 1. **A key change whose upload got no answer has a way out:** Check Cloud Copy. It landed separately, before the migration.
-2. **A conflict stops marking uploads that are being sent or already confirmed.** Today it can mark them (known bug 2). Step 2 changes this; it is the one place where the migration changes a transition on purpose.
+2. **A conflict stops marking uploads that are being sent or already confirmed.** PR #353 already made this change: `markConflictedLineage` skips both, and works from the generations that were inspected.
 3. **Two held uploads keep blocking each other during the migration.** One rule for one and for several is chosen afterwards.
 4. **Unused code is deleted:** the Ready + acknowledged transition, the rekey branches in `CloudJournalDecision.completion` and after the early return in `finishDelivery`, the two `writeGuarantee == .disabled` guards, and `enqueue`, `drop`, `dropMarkers` and `removeAllMarkers`, which only tests call.
 
@@ -193,7 +193,7 @@ Made by the maintainer on 2026-12-28:
 Each is pinned as it behaves today, so a fix shows up as a deliberate change.
 
 1. **AutoFill reports an unknown result when nothing was written.** Beside a finalized 1.23 record, or when the key epoch changes while it encrypts, `prepare` refuses the save, and `LocalDatabaseSaver` reports that the file may have been replaced.
-2. **A conflict mark can spoil a successful upload.** Marking a record that is being sent changes its generation, so the confirmation cannot be saved and the upload becomes unresolved. It takes two deliveries at once.
+2. **Fixed in #353:** a conflict mark could spoil a successful upload by changing the record's generation while it was being sent.
 3. **Fixed:** a key change without an answer had no way out.
 4. **Merge is offered but always refused in local recovery.** Discard, which keeps a backup, is the only exit.
 5. **Unrelated save errors can be hidden** by the general recovery warning while a confirmed upload waits for local cleanup.

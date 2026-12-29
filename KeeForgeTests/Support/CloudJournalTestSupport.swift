@@ -10,7 +10,8 @@ struct CloudJournalTestContext: Sendable {
     let stored: PendingUploadQueue.StoredMarker
 
     init(reference: DatabaseReference, base: Data = Data("base-ciphertext".utf8),
-         payload: Data = Data("intended-ciphertext".utf8), install: Bool = true, legacy: Bool = false) throws {
+         payload: Data = Data("intended-ciphertext".utf8), install: Bool = true, legacy: Bool = false,
+         keyChange: PendingUploadQueue.KeyChange? = nil) throws {
         self.reference = reference
         self.base = base
         self.payload = payload
@@ -32,8 +33,9 @@ struct CloudJournalTestContext: Sendable {
                 return try PendingUploadQueue.enqueue(marker, notifying: false)
             }
             let prepared = try PendingUploadQueue.prepare(reference: reference, currentData: base,
-                intendedData: payload, cacheURL: DatabaseListStore.cacheLocation(for: reference))
-            guard install else { return prepared }
+                intendedData: payload, cacheURL: DatabaseListStore.cacheLocation(for: reference), keyChange: keyChange)
+            // A key change replaces the cache only after the upload is confirmed.
+            guard install, keyChange == nil else { return prepared }
             let replacement = try LocalDatabaseSaver.replaceFileAtomically(payload,
                 at: DatabaseListStore.cacheLocation(for: reference), expectedSHA512: FileDigest.sha512(base),
                 authorization: .init(databaseID: reference.id, enforcesEpoch: false, targetIsSharedCopy: true))

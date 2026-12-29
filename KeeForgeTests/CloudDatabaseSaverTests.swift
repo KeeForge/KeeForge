@@ -2169,9 +2169,8 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cache), installed)
     }
 
-    /// Known bug (docs/save-state-machine.md, bug 2): a conflict mark written while an upload is being sent makes its
-    /// confirmation fail to save, so a successful upload ends unresolved.
-    func testConflictMarkDuringASuccessfulUploadLeavesItUnresolved() async throws {
+    /// Decision 2 (docs/save-state-machine.md): a conflict found while an upload is being sent leaves that upload alone.
+    func testAConflictFoundDuringAnUploadDoesNotSpoilItsConfirmation() async throws {
         let reference = try makeCloudReference(remoteRev: "rev-A")
         let context = try makeDirtySaveContext(cacheURL: DatabaseListStore.cacheLocation(for: reference), entryTitle: "Marked while sending")
         let uploads = UploadRecorder()
@@ -2179,7 +2178,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
             CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 0, rev: "rev-A")
         }, upload: { reference, bytes, rev, _ in
             await uploads.record(data: bytes, expectedRev: rev)
-            try PendingUploadQueue.markDatabaseConflicted(for: reference.id)
+            try PendingUploadQueue.markConflictedLineage(PendingUploadQueue.readJournal(for: reference.id))
             return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(bytes.count), rev: "rev-B")
         })
         environment.queue.postDarwinNotification = {}
@@ -2187,15 +2186,10 @@ final class CloudDatabaseSaverTests: XCTestCase {
             openTimeSHA512: context.openTimeSHA512, expectedRev: "rev-A", kdfPolicy: .mainApp, environment: environment)
         let queued = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
 
-        do { _ = try await CloudDatabaseSaver.deliver(queued, reference: reference, environment: environment); XCTFail("Expected today's lost confirmation") }
-        catch { XCTAssertEqual(error as? PendingUploadQueue.UpdateError, .markerChanged) }
-        let sent = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertNil(sent.marker.confirmedAt)
-
-        guard case .conflict? = try await CloudDatabaseSaver.deliver(sent, reference: reference, environment: environment) else {
-            return XCTFail("Expected the uploaded change to be held")
+        guard case .saved? = try await CloudDatabaseSaver.deliver(queued, reference: reference, environment: environment) else {
+            return XCTFail("Expected the upload to be confirmed")
         }
-        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map { CloudJournalDecision.state(of: $0.marker) }, [.unresolved])
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
         let sentCount = await uploads.callCount()
         XCTAssertEqual(sentCount, 1)
     }
@@ -2258,7 +2252,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
                 _ = try await CloudDatabaseSaver.save(draft: context.draft, reference: current, compositeKey: context.compositeKey,
                     openTimeSHA512: context.openTimeSHA512, expectedRev: "rev-A", kdfPolicy: .mainApp, environment: environment)
             }
-            try PendingUploadQueue.markDatabaseConflicted(for: reference.id)
+            try PendingUploadQueue.markConflictedLineage(PendingUploadQueue.readJournal(for: reference.id))
             let held = try PendingUploadQueue.readJournal(for: reference.id)
             XCTAssertEqual(held.count, saves)
             for stored in held {
