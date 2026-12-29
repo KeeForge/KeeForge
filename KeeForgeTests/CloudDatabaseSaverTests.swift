@@ -95,9 +95,9 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let whileSending = try PendingUploadQueue.readJournal(for: reference.id)
         XCTAssertEqual(whileSending.count, 2)
         XCTAssertEqual(whileSending.first?.id, parent.id)
-        XCTAssertEqual(whileSending.first.map { CloudJournalDecision.state(of: $0.marker) }, .attempting)
+        XCTAssertEqual(whileSending.first.map { $0.marker.state }, .sending)
         let child = try XCTUnwrap(whileSending.last)
-        XCTAssertEqual(CloudJournalDecision.state(of: child.marker), .ready)
+        XCTAssertEqual(child.marker.state, .ready)
         XCTAssertEqual(child.marker.predecessorOperationID, parent.id)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(child), secondPayload)
         guard case .retained? = try await CloudDatabaseSaver.deliver(child, reference: current, environment: environment) else {
@@ -144,7 +144,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         uncertain.marker.uploadAttemptID = UUID()
         uncertain.marker.attemptIsFenced = false
         uncertain = try PendingUploadQueue.update(uncertain)
-        XCTAssertEqual(CloudJournalDecision.state(of: uncertain.marker), .attempting)
+        XCTAssertEqual(uncertain.marker.state, .sending)
         let firstPayload = try Data(contentsOf: cacheURL)
 
         let second = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "Second Edit")
@@ -163,7 +163,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
             return XCTFail("An attempt no live upload owns becomes a conflict the user resolves")
         }
         let unresolved = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: unresolved.marker), .unresolved)
+        XCTAssertEqual(unresolved.marker.state, .unresolved)
         XCTAssertTrue(unresolved.marker.isConflicted)
         XCTAssertEqual(unresolved.marker.uploadAttemptID, uncertain.marker.uploadAttemptID)
         guard case .conflict? = try await CloudDatabaseSaver.deliver(unresolved, reference: current, environment: environment) else {
@@ -207,7 +207,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
 
         let journal = try PendingUploadQueue.readJournal(for: reference.id)
         XCTAssertEqual(journal.map(\.id).first, parent.id)
-        XCTAssertEqual(journal.first.map { CloudJournalDecision.state(of: $0.marker) }, .unresolved)
+        XCTAssertEqual(journal.first.map { $0.marker.state }, .unresolved)
         XCTAssertTrue(journal.allSatisfy(\.marker.isConflicted), "The parent and its child become one conflict")
         let child = try XCTUnwrap(journal.last)
         XCTAssertEqual(journal.count, 2)
@@ -276,7 +276,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
                 }
             }
             let after = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: after.marker), .unresolved, "\(failure)")
+            XCTAssertEqual(after.marker.state, .unresolved, "\(failure)")
             XCTAssertTrue(after.marker.isConflicted)
             let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
             guard case .conflict? = try await CloudDatabaseSaver.deliver(after, reference: current, environment: environment) else {
@@ -328,7 +328,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         do { _ = try await delivery.value; XCTFail("Expected the rejection to surface") } catch {}
 
         let journal = try PendingUploadQueue.readJournal(for: reference.id)
-        XCTAssertEqual(journal.map { CloudJournalDecision.state(of: $0.marker) }, [.ready, .ready], "A proven rejection may be sent again")
+        XCTAssertEqual(journal.map { $0.marker.state }, [.ready, .ready], "A proven rejection may be sent again")
         XCTAssertFalse(journal.contains(where: \.marker.isConflicted))
         let child = try XCTUnwrap(journal.last)
         let afterRejection = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
@@ -766,7 +766,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
             XCTFail("The dispatched conflict must remain uncertain")
         } catch { XCTAssertEqual(error as? CloudProviderError, .conflict(remoteRev: "rev-B")) }
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
+        XCTAssertEqual(retained.marker.state, .unresolved)
         for _ in 0..<2 {
             guard case .conflict? = try await CloudDatabaseSaver.deliver(retained, reference: reference, environment: environment) else {
                 return XCTFail("Recovery must not dispatch the same attempt twice")
@@ -2036,11 +2036,11 @@ final class CloudDatabaseSaverTests: XCTestCase {
         let prepared = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         let ciphertext = try Data(contentsOf: cache)
         XCTAssertEqual(FileDigest.sha512(ciphertext), sha)
-        XCTAssertEqual(CloudJournalDecision.state(of: prepared.marker), .ready)
+        XCTAssertEqual(prepared.marker.state, .ready)
         do { _ = try await CloudDatabaseSaver.deliver(prepared, reference: reference, environment: environment); XCTFail("Lost acknowledgement must remain uncertain") }
         catch { XCTAssertEqual(error as? CloudProviderError, .networkUnavailable) }
         let uncertain = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: uncertain.marker), .unresolved)
+        XCTAssertEqual(uncertain.marker.state, .unresolved)
         for _ in 0..<3 {
             guard case .conflict? = try await CloudDatabaseSaver.deliver(uncertain, reference: reference, environment: environment) else {
                 return XCTFail("An uncertain request cannot be redispatched")
@@ -2110,15 +2110,14 @@ final class CloudDatabaseSaverTests: XCTestCase {
     }
 
     func testJournalTransitionTableRejectsEveryUnlistedEffect() {
-        let states: [CloudJournalDecision.State] = [.legacy, .prepared, .ready, .attempting, .unresolved, .confirmed, .recoveryRequired, .invalid]
         let events: [CloudJournalDecision.Event] = [.dispatch, .acknowledged, .rejectedBeforeCommit, .localReconciled]
-        for state in states {
+        for state in UploadState.allCases {
             for event in events {
                 let expected: CloudJournalDecision.Transition?
                 switch (state, event) {
-                case (.ready, .dispatch): expected = .init(state: .attempting, effects: [.persist, .upload])
-                case (.ready, .acknowledged), (.attempting, .acknowledged): expected = .init(state: .confirmed, effects: [.persist, .publishReference])
-                case (.attempting, .rejectedBeforeCommit): expected = .init(state: .ready, effects: [.persist])
+                case (.ready, .dispatch): expected = .init(state: .sending, effects: [.persist, .upload])
+                case (.ready, .acknowledged), (.sending, .acknowledged): expected = .init(state: .confirmed, effects: [.persist, .publishReference])
+                case (.sending, .rejectedBeforeCommit): expected = .init(state: .ready, effects: [.persist])
                 case (.confirmed, .localReconciled): expected = .init(state: .confirmed, effects: [.retire])
                 default: expected = nil
                 }
@@ -2215,7 +2214,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
                 guard case .retained? = try await deliverQueuedSave(reference: reference, environment: environment) else {
                     return XCTFail("Expected the confirmed upload to wait")
                 }
-                XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map { CloudJournalDecision.state(of: $0.marker) }, [.confirmed])
+                XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map { $0.marker.state }, [.confirmed])
             }
             let next = try makeDirtySaveContext(cacheURL: cache, entryTitle: "Fails to encrypt")
             environment.encryptDraft = { _, _, _, _ in throw CocoaError(.fileWriteOutOfSpace) }
@@ -2296,16 +2295,16 @@ final class CloudDatabaseSaverTests: XCTestCase {
             try PendingUploadQueue.prepare(reference: reference, currentData: bytes, intendedData: bytes,
                 cacheURL: DatabaseListStore.cacheLocation(for: reference))
         }
-        XCTAssertEqual(CloudJournalDecision.state(of: marker.marker), .prepared)
+        XCTAssertEqual(marker.marker.state, .prepared)
         XCTAssertFalse(CloudJournalDecision.permitsMutation([marker.marker], changingKey: false))
         var finalized = marker
         finalized.marker.openTimeSHA512 = FileDigest.sha512(bytes)
         finalized = try PendingUploadQueue.finalize(finalized)
         XCTAssertEqual(CloudJournalDecision.transition(from: .ready, on: .dispatch)?.effects, [.persist, .upload])
-        XCTAssertNil(CloudJournalDecision.transition(from: .attempting, on: .dispatch))
+        XCTAssertNil(CloudJournalDecision.transition(from: .sending, on: .dispatch))
         finalized.marker.journalVersion = 900
         let changed = try PendingUploadQueue.update(finalized)
-        XCTAssertEqual(CloudJournalDecision.state(of: changed.marker), .invalid)
+        XCTAssertEqual(changed.marker.state, .unreadable)
         XCTAssertThrowsError(try PendingUploadQueue.readJournal(for: reference.id))
         let resolution = try await CloudSyncCoordinator.syncIfNeededForOpen(reference: reference, providerResolver: { _ in nil })
         XCTAssertEqual(resolution.data, bytes)
@@ -2336,8 +2335,8 @@ final class CloudDatabaseSaverTests: XCTestCase {
         recovery.requiresLocalRecovery = true
         var legacy = ready
         legacy.journalVersion = nil
-        XCTAssertEqual([prepared, ready, attempting, fenced, confirmed, recovery, legacy].map(CloudJournalDecision.state(of:)),
-            [.prepared, .ready, .attempting, .ready, .confirmed, .recoveryRequired, .legacy])
+        XCTAssertEqual([prepared, ready, attempting, fenced, confirmed, recovery, legacy].map(\.state),
+            [.prepared, .ready, .sending, .ready, .confirmed, .localRecovery, .legacyFinalized])
 
         for markers in [[attempting], [attempting, attempting], [attempting, ready], [attempting, confirmed]] {
             XCTAssertFalse(CloudJournalDecision.permitsMutation(markers, changingKey: false))

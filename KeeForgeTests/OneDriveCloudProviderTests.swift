@@ -51,7 +51,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
                 XCTFail("Lost acknowledgement cannot settle or be retried internally")
             } catch { XCTAssertNil(error as? CloudUploadFailure, "Post-dispatch uncertainty is not rejection proof") }
             let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
+            XCTAssertEqual(retained.marker.state, .unresolved)
             XCTAssertNotNil(retained.marker.uploadAttemptID)
             XCTAssertFalse(retained.marker.attemptIsFenced == true)
             let before = probe.puts
@@ -92,7 +92,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTFail("Expected current-request rejection")
         } catch let failure as CloudUploadFailure { XCTAssertEqual(failure.outcome, .uncertain) }
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .unresolved)
+        XCTAssertEqual(retained.marker.state, .unresolved)
         XCTAssertFalse(retained.marker.attemptIsFenced == true)
         XCTAssertEqual(probe.puts.count, 1)
         XCTAssertEqual(probe.acceptedBytes, context.payload)
@@ -134,7 +134,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTAssertEqual(failure.underlying, .notAuthenticated)
         }
         let ready = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: ready.marker), .ready)
+        XCTAssertEqual(ready.marker.state, .ready)
         XCTAssertTrue(ready.marker.attemptIsFenced == true)
         XCTAssertTrue(probe.puts.isEmpty)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(ready), context.payload)

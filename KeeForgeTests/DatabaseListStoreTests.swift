@@ -729,7 +729,7 @@ final class DatabaseListStoreTests: XCTestCase {
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: current.id).first)
         XCTAssertEqual(retained.marker.detachedFilename, "pending.kdbx")
         XCTAssertEqual(retained.marker.uploadAttemptID, attempt.marker.uploadAttemptID)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+        XCTAssertEqual(retained.marker.state, .sending)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), context.payload)
 
         let transport = CloudJournalTransport()

@@ -375,7 +375,7 @@ final class WebDAVCloudProviderTests: XCTestCase {
                 else { XCTAssertNil(error as? CloudUploadFailure) }
             }
             let owner = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), .unresolved, "No status after dispatch proves the PUT did not commit")
+            XCTAssertEqual(owner.marker.state, .unresolved, "No status after dispatch proves the PUT did not commit")
             XCTAssertTrue(owner.marker.isConflicted)
             XCTAssertFalse(owner.marker.attemptIsFenced == true)
             XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(owner), context.payload)

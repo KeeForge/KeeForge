@@ -80,7 +80,7 @@ final class SaveStateMachineTests: XCTestCase {
     func testHeldUploadIsNeverSentAgain() async throws {
         let queued = try queue(.held)
         let stored = try XCTUnwrap(queued.stored)
-        XCTAssertEqual(CloudJournalDecision.state(of: stored.marker), .ready, "Held has no state of its own yet")
+        XCTAssertEqual(stored.marker.state, .ready, "Held has no state of its own yet")
         let transport = CloudJournalTransport()
         let result = try await CloudDatabaseSaver.deliver(stored, reference: queued.reference,
             environment: XCTUnwrap(queued.context).environment(transport: transport))
@@ -92,17 +92,17 @@ final class SaveStateMachineTests: XCTestCase {
     private struct AfterRestart: Equatable {
         let uploads: Int
         /// Nil once the record is gone.
-        let state: CloudJournalDecision.State?
+        let state: UploadState?
     }
 
     /// No upload is live after a restart, so a drain may send only what was provably never sent, and only once.
     @MainActor
     func testDrainingAfterARestartInEveryUploadStateSendsNothingTwice() async throws {
         let expected: [UploadRecord: AfterRestart] = [
-            .legacyUnidentified: .init(uploads: 0, state: .legacy),
-            .legacyFinalized: .init(uploads: 0, state: .legacy),
-            .prepared: .init(uploads: 0, state: .recoveryRequired),
-            .localRecovery: .init(uploads: 0, state: .recoveryRequired),
+            .legacyUnidentified: .init(uploads: 0, state: .legacyFinalized),
+            .legacyFinalized: .init(uploads: 0, state: .legacyFinalized),
+            .prepared: .init(uploads: 0, state: .localRecovery),
+            .localRecovery: .init(uploads: 0, state: .localRecovery),
             .ready: .init(uploads: 1, state: nil),
             .rejected: .init(uploads: 1, state: nil),
             .rebinding: .init(uploads: 1, state: nil),
@@ -111,8 +111,8 @@ final class SaveStateMachineTests: XCTestCase {
             .unresolved: .init(uploads: 0, state: .unresolved),
             .confirmed: .init(uploads: 0, state: nil),
             .readyRekey: .init(uploads: 1, state: nil),
-            .sendingRekey: .init(uploads: 0, state: .attempting),
-            .unreadable: .init(uploads: 0, state: .invalid),
+            .sendingRekey: .init(uploads: 0, state: .sending),
+            .unreadable: .init(uploads: 0, state: .unreadable),
         ]
         for record in UploadRecord.allCases {
             let queued = try queue(record)
@@ -121,7 +121,7 @@ final class SaveStateMachineTests: XCTestCase {
             let drainer = PendingUploadDrainer(environment: context.drainerEnvironment(saver: context.environment(transport: transport)))
             for pass in 1...2 {
                 _ = await drainer.drain(databaseId: queued.reference.id)
-                let left = PendingUploadQueue.listMarkers(for: queued.reference.id).map { CloudJournalDecision.state(of: $0.marker) }
+                let left = PendingUploadQueue.listMarkers(for: queued.reference.id).map { $0.marker.state }
                 XCTAssertLessThanOrEqual(left.count, 1, "\(record)")
                 XCTAssertEqual(AfterRestart(uploads: transport.effects.uploads.count, state: left.first), expected[record],
                                "\(record), drain \(pass)")
@@ -135,7 +135,7 @@ final class SaveStateMachineTests: XCTestCase {
         try context.payload.write(to: context.cacheURL)
         try PendingUploadQueue.withCommitLock(for: reference.id) { try PendingUploadQueue.recoverLocalCommits(for: reference.id) }
         let stored = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: stored.marker), .ready)
+        XCTAssertEqual(stored.marker.state, .ready)
         XCTAssertEqual(try current(reference.id).cloudSyncMetadata?.localHeadOperationID, stored.id)
     }
 
@@ -145,24 +145,24 @@ final class SaveStateMachineTests: XCTestCase {
         let attempting: [String: Any] = ["uploadAttemptID": attempt, "attemptIsFenced": false]
         let rekey: [String: Any] = ["keyChange": ["epoch": UUID().uuidString, "keyFileBookmarkData": digest(7), "keyFileFilename": "example.keyx"]]
         let receipt: [String: Any] = ["confirmedAt": 800_000_100.5, "confirmedRemoteRev": "rev-B", "confirmedRemoteHash": "hash-B"]
-        let records: [(String, [String: Any], CloudJournalDecision.State)] = [
+        let records: [(String, [String: Any], UploadState)] = [
             ("prepared", ["isPayloadFinalized": false], .prepared),
-            ("local recovery", ["isPayloadFinalized": false, "requiresLocalRecovery": true, "isConflicted": true], .recoveryRequired),
+            ("local recovery", ["isPayloadFinalized": false, "requiresLocalRecovery": true, "isConflicted": true], .localRecovery),
             ("ready", [:], .ready),
             ("rejected", ["uploadAttemptID": attempt, "attemptIsFenced": true], .ready),
             ("held", ["uploadAttemptID": attempt, "attemptIsFenced": true, "isConflicted": true,
                       "uploadRecoveryIssue": ["code": "conflict"], "observedUploadRevision": "rev-C"], .ready),
-            ("sending", attempting, .attempting),
+            ("sending", attempting, .sending),
             ("unresolved", attempting.merging(["attemptOutcomeUnknown": true, "isConflicted": true]) { $1 }, .unresolved),
             ("confirmed", attempting.merging(receipt) { $1 }, .confirmed),
             ("ready rekey", rekey.merging(["isPayloadFinalized": false]) { $1 }, .ready),
-            ("sending rekey", rekey.merging(attempting) { $1 }.merging(["isPayloadFinalized": false]) { $1 }, .attempting),
+            ("sending rekey", rekey.merging(attempting) { $1 }.merging(["isPayloadFinalized": false]) { $1 }, .sending),
             ("merged", ["absorbedOperationIDs": [UUID().uuidString], "predecessorOperationID": UUID().uuidString], .ready),
         ]
         for (name, fields, state) in records {
             let json = shippedMarker().merging(fields) { $1 }
             let marker = try JSONDecoder().decode(PendingUploadQueue.Marker.self, from: JSONSerialization.data(withJSONObject: json))
-            XCTAssertEqual(CloudJournalDecision.state(of: marker), state, name)
+            XCTAssertEqual(marker.state, state, name)
             let rewritten = try JSONSerialization.jsonObject(with: PendingUploadQueue.Environment.live.encodeMarker(marker))
             XCTAssertEqual(rewritten as? NSDictionary, json as NSDictionary, name)
         }

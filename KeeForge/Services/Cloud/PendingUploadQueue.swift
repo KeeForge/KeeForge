@@ -223,7 +223,7 @@ enum PendingUploadQueue {
         var detachedFilename: String?
         var uploadRecoveryIssue: CloudSyncIssue?
         var observedUploadRevision: String?
-        /// The attempt ended without a response proving its outcome (`CloudJournalDecision.State.unresolved`).
+        /// The attempt ended without a response proving its outcome (`UploadState.unresolved`).
         var attemptOutcomeUnknown: Bool?
         var requiresLocalRecovery: Bool?
         var absorbedOperationIDs: [UUID]?
@@ -240,6 +240,23 @@ enum PendingUploadQueue {
         var confirmedRemoteRev: String?
         var confirmedRemoteHash: String?
         var confirmedAt: Date?
+
+        /// The one reading of these fields as a state. A combination it does not name is unreadable.
+        var state: UploadState {
+            if let journalVersion, journalVersion != 1 { return .unreadable }
+            if let binding, !binding.isRecognized { return .unbound }
+            guard journalVersion != nil else { return isPayloadFinalized == true ? .legacyFinalized : .legacyUnidentified }
+            guard let binding else { return .unbound }
+            guard intendedPayloadPath != nil, intendedPayloadSHA512 != nil, localCommitBaseline != nil else { return .unreadable }
+            if requiresLocalRecovery == true { return .localRecovery }
+            if binding.alternatePreferenceFingerprint != nil { return .rebinding }
+            if confirmedAt != nil { return .confirmed }
+            if uploadAttemptID != nil && attemptIsFenced != true {
+                return attemptOutcomeUnknown == true && keyChange == nil ? .unresolved : .sending
+            }
+            if keyChange != nil || isPayloadFinalized == true { return .ready }
+            return isPayloadFinalized == false ? .prepared : .unreadable
+        }
 
         init(
             databaseId: UUID,
@@ -470,7 +487,7 @@ enum PendingUploadQueue {
                 guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { throw CocoaError(.fileReadCorruptFile) }
                 let marker = try environment.decodeMarker(environment.readData(file))
                 guard marker.databaseId.uuidString == folder.lastPathComponent,
-                      CloudJournalDecision.state(of: marker) != .invalid else { throw CocoaError(.fileReadCorruptFile) }
+                      marker.state != .unreadable else { throw CocoaError(.fileReadCorruptFile) }
                 records.append(StoredMarker(id: id, fileURL: file, marker: marker))
             }
         }
@@ -483,13 +500,13 @@ enum PendingUploadQueue {
         _ read: () throws -> [StoredMarker], liveAttempts: ((Set<UUID>) -> Set<UUID>)?
     ) throws -> (journal: [StoredMarker], live: Set<UUID>) {
         func attempting(_ journal: [StoredMarker]) -> Set<UUID> {
-            Set(journal.compactMap { CloudJournalDecision.state(of: $0.marker) == .attempting ? $0.marker.uploadAttemptID : nil })
+            Set(journal.compactMap { $0.marker.state == .sending ? $0.marker.uploadAttemptID : nil })
         }
         let first = try read()
         guard let liveAttempts else { return (first, []) }
         let live = liveAttempts(attempting(first))
         guard first.contains(where: {
-            CloudJournalDecision.state(of: $0.marker) == .attempting && !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
+            $0.marker.state == .sending && !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
         }) else { return (first, live) }
         let second = try read()
         return (second, liveAttempts(attempting(second)))
@@ -520,7 +537,7 @@ enum PendingUploadQueue {
             }
             guard (current.journalVersion == nil && current.binding == nil) || current.binding?.isRecognized == true else { return false }
             guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil
-                || (retiringUnresolved && (CloudJournalDecision.state(of: current) == .unresolved || current.keyChange != nil)) else { return false }
+                || (retiringUnresolved && (current.state == .unresolved || current.keyChange != nil)) else { return false }
             let payload = queueDirectoryURL(for: current.databaseId, environment: environment)
                 .appendingPathComponent(storedMarker.id.uuidString + ".kdbx")
             let ownsPayload = if let intendedPath = current.intendedPayloadPath {
@@ -551,7 +568,7 @@ enum PendingUploadQueue {
                 throw UpdateError.markerChanged
             }
             var ended = storedMarker
-            if CloudJournalDecision.state(of: ended.marker) == .attempting, ended.marker.keyChange == nil {
+            if ended.marker.state == .sending, ended.marker.keyChange == nil {
                 ended.marker.attemptOutcomeUnknown = true
                 ended.marker.isConflicted = true
                 ended = try update(ended, environment: environment)
@@ -743,7 +760,7 @@ enum PendingUploadQueue {
         for source in sources where source.id != owner.id {
             guard source.marker.confirmedAt == nil,
                   source.marker.uploadAttemptID == nil || source.marker.attemptIsFenced == true
-                    || CloudJournalDecision.state(of: source.marker) == .unresolved,
+                    || source.marker.state == .unresolved,
                   journal.contains(where: { $0.id == source.id && $0.marker == source.marker }),
                   FileDigest.sha512(try readImmutablePayload(source, environment: environment)) == source.marker.intendedPayloadSHA512 else {
                 throw SaveError.saveContextUnavailable
@@ -886,7 +903,7 @@ enum PendingUploadQueue {
         let (markers, live) = try readWithLiveAttempts(readMarkers, liveAttempts: liveAttempts)
         let merging = authenticatedMergeSources != nil
         guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil, chainingOnto: live, merging: merging),
-              markers.allSatisfy({ marker in CloudJournalDecision.state(of: marker.marker) != .unresolved
+              markers.allSatisfy({ marker in marker.marker.state != .unresolved
                   || authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true }),
               !markers.contains(where: { $0.marker.journalVersion == nil })
                 || (authenticatedMergeSources?.count == markers.count && markers.allSatisfy { marker in
@@ -1107,8 +1124,8 @@ enum PendingUploadQueue {
     /// Use the inspected generations so a stale probe cannot overwrite a delivery attempt or receipt.
     static func markConflictedLineage(_ snapshots: [StoredMarker], environment: Environment = .live) throws {
         for stored in snapshots where !stored.marker.isConflicted {
-            let state = CloudJournalDecision.state(of: stored.marker)
-            guard state != .attempting, state != .confirmed else { continue }
+            let state = stored.marker.state
+            guard state != .sending, state != .confirmed else { continue }
             _ = try markConflicted(stored, environment: environment)
         }
     }

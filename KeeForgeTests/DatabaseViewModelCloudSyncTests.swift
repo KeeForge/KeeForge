@@ -257,7 +257,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
 
             phase = "unresolved"
             let journal = try PendingUploadQueue.readJournal(for: setup.reference.id)
-            XCTAssertEqual(journal.map { CloudJournalDecision.state(of: $0.marker) }, [.unresolved, .ready])
+            XCTAssertEqual(journal.map { $0.marker.state }, [.unresolved, .ready])
             XCTAssertTrue(journal.allSatisfy(\.marker.isConflicted))
             for stored in journal {
                 if case .saved? = try await CloudDatabaseSaver.deliver(stored, reference: setup.vm.databaseReference, environment: setup.saver) {
@@ -503,7 +503,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         guard case .conflict? = try await CloudDatabaseSaver.deliver(setup.source.stored, reference: setup.vm.databaseReference,
             environment: setup.saver) else { return XCTFail("The next drain must hold the interrupted save") }
         let held = try XCTUnwrap(PendingUploadQueue.readJournal(for: setup.reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: held.marker), .recoveryRequired)
+        XCTAssertEqual(held.marker.state, .localRecovery)
         setup.vm.refreshPendingUploadState()
         XCTAssertTrue(setup.vm.hasPendingUploadConflict, "The session offers Merge")
         guard case .recovered(let payloads) = PendingUploadRecovery.lookUpPayloads(for: setup.reference) else {
@@ -1795,7 +1795,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertEqual(vm.openTimeSHA512, FileDigest.sha512(installed))
         let pending = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(pending), installed)
-        XCTAssertEqual(CloudJournalDecision.state(of: pending.marker), .ready)
+        XCTAssertEqual(pending.marker.state, .ready)
         XCTAssertEqual(keyEffects.value, 0)
         XCTAssertEqual(uploads.value, 0)
         XCTAssertEqual(encrypted.value, 1)

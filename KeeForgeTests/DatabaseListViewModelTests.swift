@@ -481,14 +481,14 @@ final class DatabaseListViewModelTests: XCTestCase {
             XCTAssertTrue(PendingUploadQueue.hasBoundAuthority(stored, reference: unchanged))
             XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(stored), context.payload)
             if failure == "registry" {
-                XCTAssertEqual(CloudJournalDecision.state(of: stored.marker), .recoveryRequired)
+                XCTAssertEqual(stored.marker.state, .rebinding)
                 var failedSync = DurableFileWriteIO()
                 failedSync.synchronizeParent = { _ in throw POSIXError(.EIO) }
                 XCTAssertThrowsError(try PendingUploadQueue.withCommitLock(for: reference.id) {
                     try DatabaseListStore.recoverCloudKeyFilePreference(for: reference.id, io: failedSync)
                 })
                 let stillRetained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-                XCTAssertEqual(CloudJournalDecision.state(of: stillRetained.marker), .recoveryRequired)
+                XCTAssertEqual(stillRetained.marker.state, .rebinding)
                 XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(stillRetained), context.payload)
             }
             let transport = CloudJournalTransport()
@@ -567,7 +567,7 @@ final class DatabaseListViewModelTests: XCTestCase {
         let visible = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
         XCTAssertEqual(visible.keyFileBookmarkData, Data([2]))
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .recoveryRequired)
+        XCTAssertEqual(retained.marker.state, .rebinding)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), context.payload)
         let transport = CloudJournalTransport()
         guard case .saved? = try await CloudDatabaseSaver.deliver(retained, reference: visible,
@@ -685,7 +685,7 @@ final class DatabaseListViewModelTests: XCTestCase {
         XCTAssertEqual(outcome, .notPublished)
         XCTAssertEqual(DatabaseListStore.databases.first { $0.id == reference.id }?.keyFileBookmarkData, Data([1]))
         let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: retained.marker), .attempting)
+        XCTAssertEqual(retained.marker.state, .sending)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), context.payload)
     }
 

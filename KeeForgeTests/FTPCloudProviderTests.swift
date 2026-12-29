@@ -311,7 +311,7 @@ final class FTPCloudProviderTests: XCTestCase {
                 } else { XCTAssertNil(error as? CloudUploadFailure) }
             }
             let owner = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-            XCTAssertEqual(CloudJournalDecision.state(of: owner.marker), preflightMismatch ? .ready : .unresolved)
+            XCTAssertEqual(owner.marker.state, preflightMismatch ? .ready : .unresolved)
             XCTAssertEqual(owner.marker.attemptIsFenced == true, preflightMismatch)
             XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(owner), context.payload)
             XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)

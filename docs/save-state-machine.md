@@ -1,6 +1,6 @@
 # Save state machine
 
-**Status: step 1 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. No code has moved yet.
+**Status: step 2 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
@@ -31,10 +31,11 @@ A save replaces an encrypted file on this device, delivers an encrypted file to 
 | Local recovery | Cache did not hold the payload after an interruption | as prepared, plus `requiresLocalRecovery` |
 | Ready | May be sent. A rekey is ready at once, because its cache is replaced only after the upload | finalized or rekey, with no outstanding attempt |
 | Rebinding | Ready, while a key-file preference change is being published | `binding.alternatePreferenceFingerprint` set |
-| Held | Google Drive refused before sending; never sent again | reads as ready, but `uploadRecoveryIssue` is set |
+| Held | Google Drive refused before sending; never sent again | still read as `ready` until step 4, but `uploadRecoveryIssue` is set |
 | Sending | An attempt was recorded and may have reached the provider | `uploadAttemptID` set, `attemptIsFenced` not true |
 | Unresolved | An ordinary attempt ended without proof of its outcome | as sending, plus `attemptOutcomeUnknown` |
 | Confirmed | The provider acknowledged this exact attempt | `confirmedAt` set |
+| Unbound | Not tied to a cloud file this version knows; kept, listed and never changed | `binding` missing or not recognized |
 | Unreadable | Unknown version or a contradictory combination | anything else |
 
 Three facts belong to a record but are not states:
@@ -150,7 +151,7 @@ What may start while a cloud database has queued records. Every listed record mu
 | Unresolved | no: merge or discard | yes | no | yes, keeping copies |
 | Confirmed | yes | no | no | no |
 | Legacy, finalized | no | yes | no | no |
-| Prepared, local recovery, rebinding, legacy unidentified, unreadable, any rekey | no | no | no | no |
+| Prepared, local recovery, rebinding, legacy unidentified, unbound, unreadable, any rekey | no | no | no | no |
 
 A rekey whose attempt ended without an answer therefore blocks everything until the user checks the cloud copy. The app shows that as a session state of its own (`DatabaseViewModel.State.awaitingKeyCheck`), derived from the record and never stored.
 
@@ -216,9 +217,9 @@ Each is pinned as it behaves today, so a fix shows up as a deliberate change.
 Each step leaves the app working and removes what it replaces.
 
 1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
-2. **Upload state and codec.** Existing callers read the state through the core. Replaces `CloudJournalDecision.state` and `transition`.
-3. **Local steps of an upload.** Prepare, finalize, recovery, legacy records and key-file preference changes become events. Removes the direct field writes in the queue and `DatabaseListStore`.
-4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Test it on a device by killing the app during an upload.
+2. **Upload state.** Done. Every caller reads one `UploadState`, which replaces `CloudJournalDecision.state`.
+3. **Local steps of an upload.** Prepare, finalize, recovery, legacy records and key-file preference changes become events, and the queue gets the one function that writes a state back. Removes the direct field writes in the queue and `DatabaseListStore`.
+4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome (replaces `CloudJournalDecision.transition`; sending and confirmed start to carry their data), hold and discard, merge handoff. Test it on a device by killing the app during an upload.
 5. **Admission.** The checks in both savers, `DatabaseListStore` and `DatabaseViewModel` move onto `SaveAdmission`.
 6. **Local replacement.** `PendingLocalSaveStore` and `LocalDatabaseSaver` move onto `LocalSaveState`, including the key witness.
 7. **One cloud commit.** The app and AutoFill share one function. Removes the second copy in `LocalDatabaseSaver`.

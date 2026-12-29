@@ -605,11 +605,11 @@ enum DatabaseListStore {
                                 return sameCloudFile(metadata.provider, metadata.accountId, metadata.fileId,
                                     source.provider, source.accountId, source.fileId)
                             }
-                            let uncertain: [CloudJournalDecision.State] = [.attempting, .unresolved]
-                            let hasUncertainUpload = journal.contains { uncertain.contains(CloudJournalDecision.state(of: $0.marker)) }
+                            let uncertain: [UploadState] = [.sending, .unresolved]
+                            let hasUncertainUpload = journal.contains { uncertain.contains($0.marker.state) }
                             let recoverable = !hasAnotherReference && hasUncertainUpload && journal.allSatisfy { entry in
                                 let marker = entry.marker
-                                let state = CloudJournalDecision.state(of: marker)
+                                let state = marker.state
                                 // A save chained behind the uncertain upload is kept with it.
                                 return (uncertain.contains(state) || state == .ready)
                                     && marker.keyChange == nil && marker.isPayloadFinalized == true
@@ -973,7 +973,7 @@ enum DatabaseListStore {
                 var target = current
                 target.keyFileBookmarkData = desired.bookmarkData
                 target.keyFileFilename = desired.filename
-                guard records.allSatisfy({ $0.marker.keyChange == nil && CloudJournalDecision.state(of: $0.marker) == .ready
+                guard records.allSatisfy({ $0.marker.keyChange == nil && $0.marker.state == .ready
                     && PendingUploadQueue.hasBoundAuthority($0, reference: current) }) else { return .cloudRecoveryRequired }
                 var rebound: [PendingUploadQueue.StoredMarker] = []
                 for var stored in records {

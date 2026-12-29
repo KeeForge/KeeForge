@@ -27,7 +27,7 @@ enum CloudDatabaseSaver {
         var payloadSHA: Data? { lock.withLock { digest } }
     }
 
-    /// Attempts this process is sending; an `.attempting` marker without one is uncertain.
+    /// Attempts this process is sending; a `.sending` marker without one is uncertain.
     /// Each is registered before its attempting write and ended after the delivery's last journal effect,
     /// so an attempt listed after a journal read was still being sent when its marker was read.
     /// Over the same span each holds a `PendingUploadQueue.AttemptLease`, which is how AutoFill sees it.
@@ -593,8 +593,7 @@ enum CloudDatabaseSaver {
                 let live = chainsOntoLiveUploads ? LiveUploads.shared.attempts(database: reference.id) : []
                 requiresRecovery = journal.contains {
                     !CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live)
-                        && ([.prepared, .attempting, .unresolved, .confirmed, .recoveryRequired, .invalid].contains(CloudJournalDecision.state(of: $0.marker))
-                            || $0.marker.keyChange != nil)
+                        && (![.ready, .legacyUnidentified, .legacyFinalized].contains($0.marker.state) || $0.marker.keyChange != nil)
                 }
             } catch {
                 requiresRecovery = true
@@ -823,7 +822,7 @@ enum CloudDatabaseSaver {
             return try PendingUploadQueue.recoverPrepared(current, environment: environment.queue)
         }) else { return nil }
         // Read after the marker, like admission: an attempt missing here has made its last journal effect.
-        if CloudJournalDecision.state(of: stored.marker) == .attempting, stored.marker.keyChange == nil,
+        if stored.marker.state == .sending, stored.marker.keyChange == nil,
            let attempt = stored.marker.uploadAttemptID, !LiveUploads.shared.attempts(database: reference.id).contains(attempt) {
             do { try recordUnknownOutcome(stored, environment: environment) }
             catch is PendingUploadQueue.UpdateError { return .retained(updatedReference: reference) }
@@ -894,7 +893,7 @@ enum CloudDatabaseSaver {
             throw CloudProviderError.invalidConfiguration
         }
         try Task.checkCancellation()
-        guard let dispatch = CloudJournalDecision.transition(from: CloudJournalDecision.state(of: stored.marker), on: .dispatch) else {
+        guard let dispatch = CloudJournalDecision.transition(from: stored.marker.state, on: .dispatch) else {
             return .retained(updatedReference: reference)
         }
         var response: CloudFileMetadata?
@@ -938,7 +937,7 @@ enum CloudDatabaseSaver {
                 }
             }
             if let failure = error as? CloudUploadFailure, failure.provesNoCommit,
-               let rejected = CloudJournalDecision.transition(from: .attempting, on: .rejectedBeforeCommit) {
+               let rejected = CloudJournalDecision.transition(from: .sending, on: .rejectedBeforeCommit) {
                 for effect in rejected.effects {
                     guard effect == .persist else { throw SaveError.saveContextUnavailable }
                     stored.marker.attemptIsFenced = true
@@ -949,7 +948,7 @@ enum CloudDatabaseSaver {
             }
             throw error
         }
-        guard let response, let acknowledged = CloudJournalDecision.transition(from: .attempting, on: .acknowledged) else {
+        guard let response, let acknowledged = CloudJournalDecision.transition(from: .sending, on: .acknowledged) else {
             throw SaveError.saveContextUnavailable
         }
         for effect in acknowledged.effects {
@@ -1165,7 +1164,7 @@ enum CloudDatabaseSaver {
                 guard verifiedCacheReference(owner: owner, referenceID: current.id, environment: environment) != nil else {
                     throw SaveError.saveContextUnavailable
                 }
-                guard let reconciled = CloudJournalDecision.transition(from: CloudJournalDecision.state(of: stored.marker), on: .localReconciled) else {
+                guard let reconciled = CloudJournalDecision.transition(from: stored.marker.state, on: .localReconciled) else {
                     throw SaveError.saveContextUnavailable
                 }
                 for effect in reconciled.effects {

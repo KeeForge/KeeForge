@@ -600,8 +600,8 @@ enum CloudSyncCoordinator {
             var discardedCount = 0
             for stored in journal where discarding.contains(stored.id) {
                 let marker = stored.marker
-                let state = CloudJournalDecision.state(of: marker)
-                guard state != .attempting, marker.confirmedAt == nil else { continue }
+                let state = marker.state
+                guard state != .sending, marker.confirmedAt == nil else { continue }
                 let hasKnownIntendedPayload = marker.intendedPayloadSHA512 != nil && marker.intendedPayloadPath != nil
                 let isLegacyUnidentified = marker.journalVersion == nil && marker.binding == nil && marker.isPayloadFinalized != true
                 guard marker.isPayloadFinalized == true || isLegacyUnidentified

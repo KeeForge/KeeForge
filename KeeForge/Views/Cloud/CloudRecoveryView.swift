@@ -177,7 +177,7 @@ struct CloudRecoveryView: View {
         } catch {
             failure = error.localizedDescription
             uploads = await Task.detached {
-                PendingUploadQueue.listMarkers().filter { CloudJournalDecision.state(of: $0.marker) != .invalid }
+                PendingUploadQueue.listMarkers().filter { $0.marker.state != .unreadable }
             }.value
         }
     }

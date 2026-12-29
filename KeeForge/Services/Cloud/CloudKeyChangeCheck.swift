@@ -25,7 +25,7 @@ enum CloudKeyChangeCheck {
     static func pendingChange(for databaseID: UUID, queue: PendingUploadQueue.Environment = .live) -> PendingUploadQueue.StoredMarker? {
         guard let stored = try? PendingUploadQueue.readJournal(for: databaseID, environment: queue).first(where: {
             $0.marker.keyChange != nil && $0.marker.uploadAttemptID != nil
-                && [.attempting, .ready].contains(CloudJournalDecision.state(of: $0.marker))
+                && [.sending, .ready].contains($0.marker.state)
         }), hasEnded(stored, queue: queue) else { return nil }
         return stored
     }

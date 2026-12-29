@@ -90,7 +90,7 @@ enum PendingUploadRecovery {
             // are ciphertext under the old key.
             // An unresolved attempt merges like any other source; one still being sent has no outcome to merge yet.
             guard storedMarker.marker.uploadAttemptID == nil || storedMarker.marker.attemptIsFenced == true
-                || CloudJournalDecision.state(of: storedMarker.marker) == .unresolved else { return .unavailable }
+                || storedMarker.marker.state == .unresolved else { return .unavailable }
             let markerEpoch = storedMarker.marker.keyEpoch
             let epochMismatch = markerEpoch != nil && markerEpoch != reference.cloudSyncMetadata?.keyEpoch
             let legacyPredatesRekey = markerEpoch == nil && reference.lastMasterKeyChangeAt.map { storedMarker.marker.createdAt < $0 } == true

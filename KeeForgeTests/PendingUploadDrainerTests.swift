@@ -53,7 +53,7 @@ final class PendingUploadDrainerTests: XCTestCase {
         let base = Data("v1.23-base-ciphertext".utf8)
         try DatabaseListStore.cacheDatabaseCopy(base, for: reference)
         let stale = try writeV1_23Marker(for: reference, openTimeSHA512: FileDigest.sha512(base), isPayloadFinalized: false)
-        XCTAssertEqual(CloudJournalDecision.state(of: stale.marker), .legacy)
+        XCTAssertEqual(stale.marker.state, .legacyUnidentified)
         XCTAssertFalse(CloudJournalDecision.permitsMutation([stale.marker], changingKey: false))
         let transport = CloudJournalTransport()
         let outcome = await PendingUploadDrainer(environment: drainerEnvironment(
@@ -345,7 +345,7 @@ final class PendingUploadDrainerTests: XCTestCase {
         } catch { XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission) }
         XCTAssertGreaterThan(faultReached.value, 0)
         let confirmed = try XCTUnwrap(PendingUploadQueue.readJournal(for: context.reference.id).first)
-        XCTAssertEqual(CloudJournalDecision.state(of: confirmed.marker), .confirmed)
+        XCTAssertEqual(confirmed.marker.state, .confirmed)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(confirmed), context.payload)
         XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)
         guard case .saved? = try await CloudDatabaseSaver.deliver(confirmed, reference: context.reference,
@@ -434,7 +434,7 @@ final class PendingUploadDrainerTests: XCTestCase {
         let attempted = try XCTUnwrap(PendingUploadQueue.readJournal(for: context.reference.id).first)
         XCTAssertNotNil(attempted.marker.uploadAttemptID)
         XCTAssertNil(attempted.marker.confirmedAt)
-        XCTAssertEqual(CloudJournalDecision.state(of: attempted.marker), .unresolved)
+        XCTAssertEqual(attempted.marker.state, .unresolved)
         for _ in 0..<2 {
             let retry = await PendingUploadDrainer(environment: environment).drainAll()
             XCTAssertEqual(retry.conflictDatabaseIDs, [context.reference.id], "Reported for the user to merge or discard")

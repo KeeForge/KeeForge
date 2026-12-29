@@ -455,7 +455,7 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cacheURL), source)
         let journal = try PendingUploadQueue.readJournal(for: reference.id)
         XCTAssertEqual(journal.map(\.id), [parent.id])
-        XCTAssertEqual(journal.first.map { CloudJournalDecision.state(of: $0.marker) }, .unresolved)
+        XCTAssertEqual(journal.first.map { $0.marker.state }, .unresolved)
     }
 
     func test_saveNewEntry_cloudSource_uploadAttemptBesideAnotherBlocker_keepsTheGenericRefusal() async throws {
@@ -535,7 +535,7 @@ final class CredentialProviderSaveTests: XCTestCase {
         stored.marker.uploadAttemptID = attemptID
         stored.marker.attemptIsFenced = false
         let updated = try PendingUploadQueue.update(stored)
-        XCTAssertEqual(CloudJournalDecision.state(of: updated.marker), .attempting)
+        XCTAssertEqual(updated.marker.state, .sending)
         return updated
     }
 
