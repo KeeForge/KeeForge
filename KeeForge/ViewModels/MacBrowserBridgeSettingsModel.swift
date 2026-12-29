@@ -115,7 +115,7 @@ final class MacBrowserBridgeSettingsModel {
         switch hostErrors[browser] {
         case nil, .grantCancelled: nil
         case .wrongFolder: String(localized: "Choose the folder KeeForge suggests, then click Grant Access.")
-        case .folderNotCreated: String(localized: "Brave needs a folder named “Chrome”. Set it up again, click New Folder, name it Chrome, then click Grant Access.")
+        case .folderNotCreated: String(localized: "\(browser.displayName) needs a folder named “\(browser.hostFolderName)”. Set it up again, click New Folder, name it \(browser.hostFolderName), then click Grant Access.")
         case .browserParentMissing: String(localized: "Open this browser once, then try again.")
         case .accessLost: String(localized: "KeeForge couldn’t reach this browser’s folder. Try again.")
         case .extensionIDNotConfigured: String(localized: "This version of KeeForge can’t set up this browser yet.")

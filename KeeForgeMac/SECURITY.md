@@ -956,7 +956,7 @@ absolute path and the allowed extension IDs, into that browser's
 ([BrowserHostInstaller](../KeeForge/Services/BrowserBridge/BrowserHostInstaller.swift)).
 Brave reads Chrome's folder, so setting up either one also lets the other start
 the host. If that folder is missing, macOS stops KeeForge from creating it, so the
-user creates it in the open panel. Pairing and the device-owner check still apply to each. Removing one
+user creates it in the open panel; Firefox's `Mozilla` folder works the same way. Pairing and the device-owner check still apply to each. Removing one
 keeps the shared manifest while the other is set up.
 A grant of the browser's own folder is used once to create `NativeMessagingHosts`
 and never bookmarked; the bookmark of `NativeMessagingHosts` itself stays in the

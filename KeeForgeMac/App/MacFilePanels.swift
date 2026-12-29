@@ -113,7 +113,7 @@ final class MacFilePanels: MacFilePanelPresenting {
         panel.allowsMultipleSelection = false
         panel.directoryURL = request.mustCreateFolder ? request.directoryToGrant.deletingLastPathComponent() : request.directoryToGrant
         panel.message = request.mustCreateFolder
-            ? String(localized: "Brave needs a folder named “Chrome” here. Click New Folder, name it Chrome, then click Grant Access.")
+            ? String(localized: "\(request.browser.displayName) needs a folder named “\(request.browser.hostFolderName)” here. Click New Folder, name it \(request.browser.hostFolderName), then click Grant Access.")
             : String(localized: "KeeForge needs access to this folder to tell \(request.browser.displayName) where to find it. Click Grant Access without choosing another folder.")
         panel.prompt = String(localized: "Grant Access")
         return panel

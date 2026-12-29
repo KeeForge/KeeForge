@@ -49,7 +49,10 @@ final class MacFilePanelsTests: XCTestCase {
         XCTAssertTrue(panel.canCreateDirectories)
         XCTAssertFalse(panel.canChooseFiles)
         XCTAssertEqual(panel.directoryURL?.resolvingSymlinksInPath().path, parent.resolvingSymlinksInPath().path)
-        XCTAssertTrue(panel.message.contains("Chrome"))
+        XCTAssertTrue(panel.message.contains("Brave") && panel.message.contains("Chrome"))
+        let firefox = MacFilePanels.makeBrowserFolderPanel(for: .init(browser: .firefox,
+            manifestDirectory: folder.appendingPathComponent("NativeMessagingHosts"), directoryToGrant: folder, mustCreateFolder: true))
+        XCTAssertTrue(firefox.message.contains("Firefox") && firefox.message.contains("Mozilla"))
     }
 
     func testTheChosenKeyFileReachesTheFormOnThePanelsWindow() async throws {
