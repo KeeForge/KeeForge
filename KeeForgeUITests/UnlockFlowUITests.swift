@@ -12,6 +12,26 @@ final class UnlockFlowUITests: KeeForgeUITestCase {
         ]
     }
 
+    override func configureLaunch(app: XCUIApplication) throws {
+        if name.contains("testLockingShowsWhenTheDatabaseWasLastOpened") {
+            // A run that turned the setting off must not decide this test.
+            app.launchArguments += ["-KeeForge.showDatabaseUsageStats", "YES"]
+        }
+    }
+
+    func testLockingShowsWhenTheDatabaseWasLastOpened() {
+        unlockSuccessfully()
+        tapElement(currentLockButton())
+        XCTAssertTrue(waitForLockedState(timeout: 10), "Locked state did not appear after manual lock")
+        XCTAssertTrue(waitForDatabaseList(timeout: 10), "Database list was not visible after locking")
+
+        let deadline = Date().addingTimeInterval(5)
+        while databaseRow(containing: "test-primary").label.contains("Last opened") == false, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertTrue(databaseRow(containing: "test-primary").label.contains("Last opened"), "The list kept the row from before the unlock")
+    }
+
     func testSingleDatabaseLaunchShowsListWhenQuickLaunchIsOff() {
         let databaseRow = app.buttons["database.row"].firstMatch
         XCTAssertTrue(databaseRow.waitForExistence(timeout: 10), "Database list should appear on launch when quick launch is off")

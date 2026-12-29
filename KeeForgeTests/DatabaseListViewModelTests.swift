@@ -899,6 +899,29 @@ final class DatabaseListViewModelTests: XCTestCase {
     }
     #endif
 
+    /// Reads again the moment a change is reported, as SwiftUI does while a lock returns to the list.
+    @MainActor private final class EagerReader {
+        let list: DatabaseListViewModel
+        private(set) var opened: [Date?] = []
+        init(_ list: DatabaseListViewModel) { self.list = list; read() }
+        private func read() {
+            opened = withObservationTracking { list.databases.map(\.lastOpenedAt) } onChange: { [weak self] in
+                MainActor.assumeIsolated { self?.read() }
+            }
+        }
+    }
+
+    func testReloadReachesAReaderThatReadsBeforeTheNewRowsAreInPlace() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "one.kdbx"))
+        let reader = EagerReader(DatabaseListViewModel())
+        XCTAssertEqual(reader.opened, [nil])
+
+        DatabaseListStore.markDatabaseOpened(id: reference.id)
+        reader.list.reload()
+
+        XCTAssertNotNil(reader.opened.first ?? nil)
+    }
+
     func testMoveDatabasesDropsBetweenLaterRows() throws {
         let first = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "one.kdbx"))
         let second = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "two.kdbx"))
