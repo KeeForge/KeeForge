@@ -1947,6 +1947,7 @@ final class EntryEditViewModelTests: XCTestCase {
         XCTAssertEqual(form.template, .creditCard)
         XCTAssertEqual(form.customFields.map(\.key), ["CardNumber", "CardHolderName", "Expiry", "CVV", "PIN"])
         XCTAssertEqual(form.customFields.filter(\.isProtected).map(\.key), ["CardNumber", "CVV", "PIN"])
+        XCTAssertEqual(form.customFields.filter(\.opensNumericKeyboard).map(\.key), ["CardNumber"])
         XCTAssertNil(form.saveBlockedMessage)
 
         let plain = EntryEditViewModel(createIn: UUID())

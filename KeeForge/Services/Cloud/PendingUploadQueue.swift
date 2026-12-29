@@ -507,7 +507,8 @@ enum PendingUploadQueue {
     /// snapshot the caller handled. A late AutoFill finalization changes the
     /// marker in place; deleting by id alone would then discard a different,
     /// still-unuploaded payload.
-    /// `retiringUnresolved` is only for an explicit discard or a merge that consumed the attempt's payload.
+    /// `retiringUnresolved` is only for an explicit discard or a merge that consumed the attempt's payload. It also retires a
+    /// key change whose upload ended without an answer, in one step: fencing it first would let a drain send it.
     @discardableResult
     static func dropIfUnchanged(_ storedMarker: StoredMarker, retiringUnresolved: Bool = false,
                                 environment: Environment = .live) throws -> Bool {
@@ -519,7 +520,7 @@ enum PendingUploadQueue {
             }
             guard (current.journalVersion == nil && current.binding == nil) || current.binding?.isRecognized == true else { return false }
             guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil
-                || (retiringUnresolved && CloudJournalDecision.state(of: current) == .unresolved) else { return false }
+                || (retiringUnresolved && (CloudJournalDecision.state(of: current) == .unresolved || current.keyChange != nil)) else { return false }
             let payload = queueDirectoryURL(for: current.databaseId, environment: environment)
                 .appendingPathComponent(storedMarker.id.uuidString + ".kdbx")
             let ownsPayload = if let intendedPath = current.intendedPayloadPath {

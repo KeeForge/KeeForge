@@ -41,7 +41,7 @@ Loads the shipped manifest in headless Chrome over the debugging pipe, registers
 - what a page can frame, fetch or overhear;
 - the real toolbar popup at 340 px, and overflow, clipping and contrast in each menu state.
 
-Menu actions wait 700 ms first, because a click within 300 ms of a change is refused by design. A second click is allowed at most twice per run and printed, so a menu that refuses settled clicks still fails. `SHOTS=<dir>` saves light and dark screenshots.
+Menu actions wait until the menu itself has been fully visible, with its rows unchanged, for 400 ms, and never less than 700 ms, because a click within 300 ms of a change is refused by design. A second click is allowed at most twice per run and printed, so a menu that refuses settled clicks still fails. Checks that need the page to move during the menu's wait (`REST.limitMs` in `content.js`) time that move in the page and set the scene up again if it came too late, up to eight times; `taskpolicy -b node tools/inline-browser-check.mjs` imitates a slow CI Mac. `SHOTS=<dir>` saves light and dark screenshots.
 
 ### UI screenshots
 
@@ -81,9 +81,9 @@ These runs use a five-minute authentication grace period, so they prove release 
 - `--host <path>` uses the real host. Someone must then press Allow in the app, and `entries.json` must describe its open databases. `--serve` takes commands on stdin, as `MacSiteSweepUITests` does.
 - A site that fails is a lead, not a test. Reproduce the cause as a page in `test/pages/` with a check in the suite above. The [spec](../docs/specs/2026-12-22-extension-site-sweep.md) has the design.
 
-### Periodic check
+### Check before each release
 
-`site-sweep/check.mjs` runs the sweep in ordinary windows over the same 50 sites for every browser, all browsers at once, and says what needs attention. It takes about 20 minutes.
+`site-sweep/check.mjs` runs the sweep in ordinary windows over the same 50 sites for every browser, all browsers at once, and says what needs attention. It takes about 20 minutes. It runs before each extension release, not on a schedule; the [release steps](../.agents/skills/prepare-release/references/browser-extension.md#check-popular-sites) say how.
 
 - `node tools/site-sweep/check.mjs --out <new dir> --reference <builds> [--browsers chrome,firefox,brave] [--previous <report.json>]`. `<builds>` is the `build/` folder of an extension known to work, such as the last release.
 - A site that fails is visited again, then with the reference build. If only the new build fails, the extension broke it; if both fail, the site changed. Exit code 3 means that `report.md` needs reading.

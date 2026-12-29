@@ -3,6 +3,7 @@
 // `API_UNAVAILABLE(macos)`, one-time codes need macOS 15.
 import AuthenticationServices
 import CryptoKit
+import LocalAuthentication
 import os
 import XCTest
 import KDBXKit
@@ -3321,6 +3322,34 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         }
     }
 
+    /// "Use Password" in the biometric prompt asks for the password; a real
+    /// failure still says what went wrong.
+    func test_biometricUnlock_choosingThePassword_asksForItWithoutAnError() async throws {
+        for code in [LAError.userFallback, .authenticationFailed] {
+            DatabaseListStore.clearAll()
+            let (coordinator, presenter) = makeCoordinator()
+            let database = try seedResolvableDefaultDatabase()
+            try seedDatabaseBytes(KDBXTestFixture.test.data(in: Bundle(for: Self.self)), for: database)
+            coordinator.hasQuickUnlockKey = { _ in true }
+            coordinator.expireQuickUnlockIfDue = { _ in false }
+            coordinator.biometricQuickUnlockKeys = { _, _ in throw LAError(code) }
+            coordinator.prepareCredentialList(
+                for: [ASCredentialServiceIdentifier(identifier: "no-such-service.example", type: .domain)]
+            )
+            coordinator.presentationDidBecomeActive()
+            let firstPrompt = try XCTUnwrap(presenter.unlockPrompt)
+            presenter.unlockPrompt = nil
+
+            firstPrompt.onChooseBiometrics()
+            for _ in 0..<500 where presenter.unlockPrompt == nil && presenter.unlockError == nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+
+            XCTAssertEqual(presenter.unlockPrompt != nil, code == .userFallback)
+            XCTAssertEqual(presenter.unlockError != nil, code == .authenticationFailed)
+        }
+    }
+
     func test_passwordUnlock_storesTheOpenedVersionsExpressKey() async throws {
         let bundle = Bundle(for: Self.self)
         let (coordinator, presenter) = makeCoordinator()
@@ -3351,6 +3380,12 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         let (coordinator, presenter) = makeCoordinator()
         let database = try seedKeyFileDefaultDatabase(fixture, bundle: bundle)
         XCTAssertNotNil(DatabaseListStore.resolveKeyFileURL(for: database))
+        #if os(macOS)
+        // The bookmark in the list is bound to the app; the extension has its own.
+        AutoFillKeyFileAccess.refresh { source in
+            try? SecurityScopedBookmarkManager.resolveURL(from: source)?.url.bookmarkData()
+        }
+        #endif
         let persisted = PersistedQuickUnlockKeys()
         coordinator.persistLocalQuickUnlockKeys = { keys, _, masterKeyEntered in
             persisted.record(keys, masterKeyEntered: masterKeyEntered)
@@ -3385,7 +3420,11 @@ final class CredentialProviderCoordinatorTests: XCTestCase {
         await fulfillment(of: [errorPresented], timeout: 60)
 
         let message = try XCTUnwrap(presenter.unlockError?.message)
+        #if os(macOS)
+        XCTAssertEqual(message, String(localized: "AutoFill couldn't read the key file saved for this database. Quit KeeForge, open it again and try again. If that doesn't help, check in KeeForge that the key file is still available."))
+        #else
         XCTAssertEqual(message, String(localized: "AutoFill couldn't read the key file saved for this database. Open the database in the KeeForge app and check that its key file is still available."))
+        #endif
         XCTAssertNil(coordinator.sessionKey)
     }
 

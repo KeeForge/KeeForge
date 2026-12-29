@@ -259,6 +259,72 @@ final class DatabaseListViewModelTests: XCTestCase {
         }
     }
 
+    func testAKeyFilePickedToUnlockIsRememberedOnlyOnceItUnlocks() async throws {
+        let (databaseURL, keyFileURL) = try makeKeyFileDatabase()
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        let list = DatabaseListViewModel()
+        let session = DatabaseViewModel(databaseReference: reference)
+        defer { session.lock() }
+        let keyFileData = try Data(contentsOf: keyFileURL)
+
+        await session.unlock(password: "wrong password", keyFileData: keyFileData,
+                             pickedKeyFileURL: keyFileURL, rememberKeyFile: list.rememberKeyFile)
+        XCTAssertNotEqual(session.state, .unlocked)
+        XCTAssertNil(DatabaseListStore.databases.first?.keyFileBookmarkData, "A failed attempt saves nothing")
+
+        await session.unlock(password: "demo", keyFileData: keyFileData,
+                             pickedKeyFileURL: keyFileURL, rememberKeyFile: list.rememberKeyFile)
+        XCTAssertEqual(session.state, .unlocked)
+        let stored = try XCTUnwrap(DatabaseListStore.databases.first)
+        XCTAssertEqual(stored.keyFileFilename, keyFileURL.lastPathComponent)
+
+        let reopened = DatabaseViewModel(databaseReference: stored)
+        let associated = await reopened.loadAssociatedKeyFile()
+        XCTAssertEqual(associated?.data, keyFileData)
+    }
+
+    func testAKeyFileThatWasNotPickedToUnlockIsNotRemembered() async throws {
+        let (databaseURL, keyFileURL) = try makeKeyFileDatabase()
+        let session = DatabaseViewModel(databaseReference: try DatabaseListStore.add(url: databaseURL))
+        defer { session.lock() }
+
+        await session.unlock(password: "demo", keyFileData: try Data(contentsOf: keyFileURL), pickedKeyFileURL: nil) { _, _ in
+            XCTFail("The database's own key file is not a new choice")
+        }
+        XCTAssertEqual(session.state, .unlocked)
+    }
+
+    func testAKeyFileRememberedLateNeverReplacesANewerSetKeyFile() async throws {
+        let (databaseURL, keyFileURL) = try makeKeyFileDatabase()
+        let newerURL = keyFileURL.deletingLastPathComponent().appendingPathComponent("chosen-later.key")
+        try FileManager.default.copyItem(at: keyFileURL, to: newerURL)
+        let reference = try DatabaseListStore.add(url: databaseURL)
+        let list = DatabaseListViewModel()
+        let session = DatabaseViewModel(databaseReference: reference)
+        defer { session.lock() }
+
+        await session.unlock(password: "demo", keyFileData: try Data(contentsOf: keyFileURL),
+                             pickedKeyFileURL: keyFileURL) { url, unlockedReference in
+            try? await list.setKeyFile(url: newerURL, for: reference)
+            await list.rememberKeyFile(url: url, for: unlockedReference)
+        }
+        XCTAssertEqual(DatabaseListStore.databases.first?.keyFileFilename, "chosen-later.key")
+    }
+
+    /// `demo-keyfile.kdbx` (password `demo`) and its key file in a throwaway folder.
+    private func makeKeyFileDatabase() throws -> (database: URL, keyFile: URL) {
+        let bundle = Bundle(for: Self.self)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let database = directory.appendingPathComponent("demo-keyfile.kdbx")
+        let keyFile = directory.appendingPathComponent("demo-keyfile.key")
+        try FileManager.default.copyItem(at: TestDatabaseSupport.fixtureURL(named: "demo-keyfile", bundle: bundle), to: database)
+        try FileManager.default.copyItem(
+            at: TestDatabaseSupport.fixtureURL(named: "demo-keyfile", extension: "key", bundle: bundle), to: keyFile)
+        return (database, keyFile)
+    }
+
     func testAKeyFileRememberedAfterUnlockNeverCancelsAChoiceStillRunning() async throws {
         let setup = try await makePreferenceDatabase()
         defer { setup.database.lock() }
@@ -832,6 +898,29 @@ final class DatabaseListViewModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: resolved), try Data(contentsOf: keyFileURL))
     }
     #endif
+
+    /// Reads again the moment a change is reported, as SwiftUI does while a lock returns to the list.
+    @MainActor private final class EagerReader {
+        let list: DatabaseListViewModel
+        private(set) var opened: [Date?] = []
+        init(_ list: DatabaseListViewModel) { self.list = list; read() }
+        private func read() {
+            opened = withObservationTracking { list.databases.map(\.lastOpenedAt) } onChange: { [weak self] in
+                MainActor.assumeIsolated { self?.read() }
+            }
+        }
+    }
+
+    func testReloadReachesAReaderThatReadsBeforeTheNewRowsAreInPlace() throws {
+        let reference = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "one.kdbx"))
+        let reader = EagerReader(DatabaseListViewModel())
+        XCTAssertEqual(reader.opened, [nil])
+
+        DatabaseListStore.markDatabaseOpened(id: reference.id)
+        reader.list.reload()
+
+        XCTAssertNotNil(reader.opened.first ?? nil)
+    }
 
     func testMoveDatabasesDropsBetweenLaterRows() throws {
         let first = try DatabaseListStore.add(url: makeTemporaryFileURL(name: "one.kdbx"))

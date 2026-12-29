@@ -1,8 +1,10 @@
 name: Tests
 
 # One workflow for every GitHub test lane; .github/AGENTS.md has the gate map.
-#   pull_request   unit-tests + macos-unit-tests (the required checks) + repo-checks + browser-extension
-#   rc/* tag push  macos-unit-tests + repo-checks + browser-extension + perf-gate + the RC test schemes (ios-rc-tests.yml)
+#   pull_request   unit-tests + macos-unit-tests (the required checks) + repo-checks; browser-extension and
+#                  repo-checks-mac only when the PR changes what they cover (the `changes` job)
+#   rc/* tag push  macos-unit-tests + repo-checks + repo-checks-mac + browser-extension + perf-gate + the RC test
+#                  schemes (ios-rc-tests.yml)
 #   dispatch       the rc/* set against `ref`
 #
 # The job ids `unit-tests` and `macos-unit-tests` are the ruleset's required
@@ -36,10 +38,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The fast checks (no Xcode build), the same script developers run before pushing.
+  # GitHub is often short of Mac runners, and jobs that wait too long are dropped, so a pull request starts the optional
+  # Mac jobs only for changes they cover. Every other event runs them all. A job that reads these outputs tests for
+  # 'false', so it runs when this one fails. Never make a required check depend on it.
+  changes:
+    if: github.event_name != 'push' || github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      extension: ${{ steps.filter.outputs.extension }}
+      mac-scripts: ${{ steps.filter.outputs.mac-scripts }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          # The merge commit and its parents: its first parent is the base branch.
+          fetch-depth: 2
+
+      - name: Compare the pull request with its base
+        id: filter
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          covers() { if grep -qE "$2" <<< "$files"; then echo "$1=true"; else echo "$1=false"; fi; }
+          {
+            covers extension '^(BrowserExtension/|TestFixtures/browser-bridge/|\.github/workflows/tests\.yml$)'
+            covers mac-scripts '^(ci_scripts/|scripts/|\.github/workflows/tests\.yml$)'
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # The fast checks (no Xcode build), the same script developers run before pushing. On Linux it skips the two that need
+  # macOS; repo-checks-mac runs those.
   repo-checks:
     if: github.event_name != 'push' || github.event.deleted == false
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +78,22 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Install actionlint
-        run: brew install actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run the repository checks
+        run: ci_scripts/check.sh
+
+  repo-checks-mac:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.event.deleted == false) && needs.changes.outputs.mac-scripts != 'false' }}
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Run the repository checks
         run: ci_scripts/check.sh
@@ -267,10 +313,10 @@ jobs:
 
   # The browser extension: Node tests, deterministic build, the shipped archive, icons, and real headless Chrome and
   # Firefox against build/chrome and build/firefox. One entry point, so a developer runs exactly what CI runs.
-  # It always runs (no path filter): a skipped required job counts as passing, and the lane takes a few minutes.
-  # macOS because the extension only pairs with the Mac app, and it matches where the checks are proven locally.
+  # macOS because the extension only pairs with the Mac app, and the icon, text layout and cursor checks fail on Linux.
   browser-extension:
-    if: github.event_name != 'push' || github.event.deleted == false
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.event.deleted == false) && needs.changes.outputs.extension != 'false' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:

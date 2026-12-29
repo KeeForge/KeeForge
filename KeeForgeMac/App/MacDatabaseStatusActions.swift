@@ -26,6 +26,9 @@ struct MacDatabaseStatusActions {
         switch action {
         case .reconnect:
             reconnect()
+        case .checkCloudCopy:
+            let check = session.cloudKeyCheck
+            Task { await check.check() }
         case .mergePendingUploads:
             guard !presentation.isDiscardingPendingUpload else { return }
             let session = session

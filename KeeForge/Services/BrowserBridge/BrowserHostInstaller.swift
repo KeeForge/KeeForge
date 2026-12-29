@@ -47,6 +47,16 @@ enum HostBrowser: String, CaseIterable, Sendable {
     }
 
     var isFirefox: Bool { self == .firefox }
+
+    /// The folder `NativeMessagingHosts` goes in.
+    var hostFolderName: String {
+        URL(fileURLWithPath: manifestRelativeDirectory).deletingLastPathComponent().lastPathComponent
+    }
+
+    /// Opening the browser does not create that folder. Firefox keeps its profiles in Firefox, not Mozilla.
+    /// Without Chrome, macOS lets neither Brave nor KeeForge create Google/Chrome, though Brave does create Google.
+    /// Only a folder made in the open panel (or by the user elsewhere) works.
+    var needsUserCreatedHostFolder: Bool { self == .brave || self == .firefox }
 }
 
 enum BrowserHostInstallerState: Equatable {
@@ -275,11 +285,9 @@ final class BrowserHostInstaller {
         catch { return .accessLost }
     }
 
-    /// Without Chrome, macOS lets neither Brave nor KeeForge create Google/Chrome; only a folder made in
-    /// the open panel (or by the user elsewhere) works. Opening Brave does create the Google folder.
     private func userMustCreateParent(of directory: URL, for browser: HostBrowser) -> Bool {
         let parent = directory.deletingLastPathComponent()
-        return browser == .brave && !files.directoryExists(parent)
+        return browser.needsUserCreatedHostFolder && !files.directoryExists(parent)
             && files.directoryExists(parent.deletingLastPathComponent())
     }
 
@@ -294,7 +302,9 @@ final class BrowserHostInstaller {
             throw BrowserHostInstallerError.grantCancelled
         }
         guard isSameFolder(grant, target) else {
-            throw mustCreate ? BrowserHostInstallerError.folderNotCreated : .wrongFolder
+            if mustCreate { throw BrowserHostInstallerError.folderNotCreated }
+            // Without the folder the panel opens somewhere else, so asking for the suggested one leads nowhere.
+            throw files.directoryExists(target) ? BrowserHostInstallerError.wrongFolder : .browserParentMissing
         }
         guard bookmarks.start(grant) else { throw BrowserHostInstallerError.accessLost }
         defer { bookmarks.stop(grant) }

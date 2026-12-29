@@ -31,7 +31,7 @@
 
 ## Fast repository checks
 
-`check.sh` runs every check that needs no Xcode build, in parallel: the validators above, `validate_agent_docs.py` (only links after "See also" in an `AGENTS.md`), string catalog order, plists, DCO sign-off on commits not yet on `origin/main`, the offline script tests, the extension's Node tests, and `actionlint` when installed. The `repo-checks` job runs the same script. Keep it under 30 seconds so it stays usable before every push; put slower checks in CI only.
+`check.sh` runs every check that needs no Xcode build, in parallel: the validators above, `validate_agent_docs.py` (only links after "See also" in an `AGENTS.md`), string catalog order, plists, DCO sign-off on commits not yet on `origin/main`, the offline script tests, the extension's Node tests, and `actionlint` when installed. The `repo-checks` job runs the same script on Linux, so a new check must work there or use `mac_check`, which skips it; `repo-checks-mac` runs the script on a Mac when `ci_scripts/` or `scripts/` change. Keep it under 30 seconds so it stays usable before every push; put slower checks in CI only.
 
 ## RC test partition
 

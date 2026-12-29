@@ -269,7 +269,35 @@ final class BrowserHostInstallerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: manifestURL(directory).path))
     }
 
-    func testOnlyBraveWithAGoogleFolderIsAskedToCreateOne() async throws {
+    // Firefox reads Mozilla but keeps its own data elsewhere, so nothing creates that folder.
+    func testFirefoxWithoutAMozillaFolderAsksTheUserToCreateIt() async throws {
+        let mozilla = root.appendingPathComponent(HostBrowser.firefox.manifestRelativeDirectory, isDirectory: true).deletingLastPathComponent()
+        let support = mozilla.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let subject = installer()
+        granted = support
+        await assertError(.folderNotCreated) { try await subject.setUp(.firefox) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: support.path), [], "KeeForge creates nothing itself")
+
+        granted = nil
+        onRequest = { _ in try FileManager.default.createDirectory(at: mozilla, withIntermediateDirectories: false) }
+        try await subject.setUp(.firefox)
+        XCTAssertEqual(requests.map(\.mustCreateFolder), [true, true])
+        XCTAssertEqual(requests.last?.directoryToGrant.lastPathComponent, HostBrowser.firefox.hostFolderName)
+        XCTAssertEqual(subject.state(for: .firefox), .ready)
+    }
+
+    func testABrowserThatWasNeverOpenedAsksToOpenItWhateverFolderIsChosen() async throws {
+        let support = root.appendingPathComponent("Library/Application Support", isDirectory: true)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        granted = support
+        for browser in HostBrowser.allCases where !browser.needsUserCreatedHostFolder {
+            await assertError(.browserParentMissing) { try await installer().setUp(browser) }
+        }
+        XCTAssertFalse(requests.contains(where: \.mustCreateFolder))
+    }
+
+    func testBraveIsAskedToCreateChromesFolderOnlyInsideGoogle() async throws {
         await assertError(.browserParentMissing) { try await installer().setUp(.brave) }
         let google = root.appendingPathComponent("Library/Application Support/Google", isDirectory: true)
         try FileManager.default.createDirectory(at: google, withIntermediateDirectories: true)

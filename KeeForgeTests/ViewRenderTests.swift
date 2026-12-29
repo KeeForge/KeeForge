@@ -36,6 +36,33 @@ final class ViewRenderTests: XCTestCase {
         }))], named: "local-save-recovery")
     }
 
+    func testCloudKeyCheck() async throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll(); try? PendingUploadQueue.clearAll() }
+        let file = CloudFile(id: "/rekey.kdbx", name: "Family.kdbx", path: "/rekey.kdbx", isFolder: false, modifiedDate: nil, size: nil)
+        let ref = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue, accountId: "account", file: file)
+        let bytes = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
+        try DatabaseListStore.cacheDatabaseCopy(bytes, for: ref)
+        var change = try PendingUploadQueue.withCommitLock(for: ref.id) {
+            try PendingUploadQueue.prepare(reference: ref, currentData: bytes, intendedData: Data("rekeyed".utf8),
+                cacheURL: DatabaseListStore.cacheLocation(for: ref), keyChange: .init(keyFileBookmarkData: nil, keyFileFilename: nil))
+        }
+        change.marker.uploadAttemptID = UUID()
+        _ = try PendingUploadQueue.update(change)
+        let session = DatabaseViewModel(databaseReference: ref, cloudSyncOperation: { reference, _ in
+            CloudSyncResolution(reference: reference, localURL: DatabaseListStore.cacheLocation(for: reference), data: bytes, status: .refreshSkipped)
+        })
+        let model = session.cloudKeyCheck
+        try renderScreens([("Unlock", AnyView(NavigationStack {
+            UnlockView(viewModel: session, onBackToDatabaseList: {}, rememberKeyFile: { _, _ in })
+        }))], named: "cloud-key-check-unlock")
+        XCTAssertTrue(model.isPending, "The unlock form reads the pending change when it appears")
+        let opened = await session.unlock(password: KDBXTestFixture.test.password)
+        XCTAssertTrue(opened)
+        try renderScreens([("Open database", AnyView(DatabaseNavigationView(viewModel: session))),
+                           ("New key", AnyView(CloudKeyCheckKeySheet(model: model)))], named: "cloud-key-check")
+    }
+
     // MARK: Vault root
 
     func testCloudSyncStatusRow() async throws {
@@ -211,7 +238,7 @@ final class ViewRenderTests: XCTestCase {
             let session = DatabaseViewModel(databaseReference: reference)
             try renderScreens(
                 [(hidesName ? "Name hidden" : "Name shown", AnyView(NavigationStack {
-                    UnlockView(viewModel: session, onBackToDatabaseList: {})
+                    UnlockView(viewModel: session, onBackToDatabaseList: {}, rememberKeyFile: { _, _ in })
                 }))],
                 named: hidesName ? "unlock-key-file-hidden" : "unlock-key-file-shown"
             )

@@ -26,7 +26,10 @@
 
 ### Fixes
 
+- On iPhone and iPad, the database list shows the new "Last opened" time as soon as you lock a database (#419). It could keep showing the old time, or none.
+- If KeeForge loses the connection while uploading a master key change, the database is no longer stuck. Unlock it with the old key and choose Check Cloud Copy: KeeForge finds out which key the cloud file uses, then finishes the change, tries it again or keeps the old key.
 - On iPhone and iPad, you can remove a cloud database whose last upload was never confirmed. KeeForge checks its encrypted copies and keeps them in Settings → Cloud → Cloud Recovery, where you can export or discard them. Discard them to add the same cloud file again.
+- On Mac, KeeForge can be set up for Firefox when your Mac doesn't have Firefox's Mozilla folder yet. KeeForge shows you how to create it.
 - In the browser extension, the menu stays open on sites whose field moves or resizes when you click the key button, such as Reddit, Google, Bing and Home Depot. It used to close at once.
 - In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to move into the menu, then again to pick a login.
 - In the browser extension, the key button no longer covers part of the site's show-password button, as it did on Nextdoor and Peacock.
@@ -42,6 +45,7 @@
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - On iPhone and iPad, tapping anywhere in a file's row opens it when you choose a database from a cloud or server account. Before, only taps on the file's name or path worked.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
+- On iPhone and iPad, the CardNumber field of a credit card entry opens the keyboard on its numbers (#458). Tap ABC to type letters.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
 - On iPhone and iPad, iOS no longer quits KeeForge when a save, an upload or a new database is still being written after you leave the app and runs past the time iOS allows in the background. The work pauses instead and continues when you return; an upload cut off while it was being sent is kept for recovery as before.
@@ -49,6 +53,9 @@
 - When KeeForge can't read a database's local save record, Database Details shows one Local Save Recovery section with Try Again, instead of two, and offers Discard only when it can work. A recovery problem found while opening a database is no longer titled "Couldn't Merge Changes".
 - KeeForge recognizes the first additional URL that KeePassXC adds to an entry, a field named `KP2A_URL` (#408). It is shown and edited as one of the entry's URLs, and AutoFill and the browser extension match it. Before, only numbered fields such as `KP2A_URL_1` counted.
 - Passwords, custom fields, user names and URLs that wrap onto another line no longer show a hyphen at the line break that isn't part of the value (#460). The multi-line field for editing a custom field on iPhone and iPad can still show one.
+- On iPhone and iPad, KeeForge remembers a key file you pick on the unlock screen once it has unlocked the database, as it already does on Mac (#448). You no longer pick it again each time, and AutoFill can use it. To change or remove it, touch and hold the database in the list.
+- On Mac, AutoFill can unlock a database that uses a key file with its master password, for example to use or save a passkey (#451, #457). After you choose a key file or restart your Mac, open KeeForge once (quit it first if it is running) so AutoFill can read the file.
+- Choosing Use Password in the Touch ID or Face ID prompt of AutoFill asks for the master password right away instead of showing an error first (#457).
 
 ## v1.24.1 (2026-12-28)
 

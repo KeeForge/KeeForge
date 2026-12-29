@@ -559,6 +559,8 @@ struct EntryEditView: View {
                         }
 
                     customFieldValueInput(field, index: index, valueLabel: valueLabel)
+                        // Opens on digits but, unlike a number pad, can switch to letters.
+                        .keyboardType(field.wrappedValue.opensNumericKeyboard ? .numbersAndPunctuation : .default)
                         .foregroundStyle(Theme.labelSecondary)
                 }
 

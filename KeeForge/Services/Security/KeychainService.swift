@@ -111,6 +111,42 @@ enum KeychainService {
         hasStoredKey(account: legacyAccountKey(forFilename: filename))
     }
 
+    static let autoFillKeyFileAccessAccount = "autoFillKeyFileAccess"
+
+    /// Like every item here it lands in the group only the app and AutoFill are entitled to. No user-presence
+    /// flag: it lets a master-password unlock reach the key file and unlocks nothing by itself.
+    static func autoFillKeyFileAccessItem(_ data: Data, account: String = autoFillKeyFileAccessAccount) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+    }
+
+    /// `nil` only deletes the item.
+    static func replaceAutoFillKeyFileAccess(_ data: Data?, account: String = autoFillKeyFileAccessAccount) throws {
+        deleteItem(account: account)
+        guard let data else { return }
+        let status = SecItemAdd(autoFillKeyFileAccessItem(data, account: account) as CFDictionary, nil)
+        guard status == errSecSuccess else { throw KeychainError.storeFailed(status) }
+    }
+
+    static func autoFillKeyFileAccess(account: String = autoFillKeyFileAccessAccount) -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+    }
+
     static func isItemNotFound(_ error: Error) -> Bool {
         guard let keychainError = error as? KeychainError,
               case .retrieveFailed(errSecItemNotFound) = keychainError else {

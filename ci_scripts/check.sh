@@ -1,6 +1,7 @@
 #!/bin/bash
 # The fast repository checks: no Xcode build, no simulator, no repo lock. CI's `repo-checks` job runs the same script.
 # Checks run in parallel; a failure prints its output. Usage: ci_scripts/check.sh
+# CI runs it on Linux, which skips the two checks of Mac-only scripts; the `repo-checks-mac` job covers those.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 unset NODE_USE_SYSTEM_CA
@@ -22,7 +23,20 @@ signed_off() {
     origin/main..HEAD | awk -F '\t' '$2 == "" { print $1 }')"
   [ -z "$unsigned" ] || { echo "commits without Signed-off-by (git commit -s):"; echo "$unsigned"; return 1; }
 }
-plists() { git ls-files -z '*.plist' '*.entitlements' | xargs -0 plutil -lint -s; }
+plists() {
+  if command -v plutil > /dev/null; then git ls-files -z '*.plist' '*.entitlements' | xargs -0 plutil -lint -s; return; fi
+  git ls-files -z '*.plist' '*.entitlements' | python3 -c '
+import plistlib, sys
+bad = 0
+for path in filter(None, sys.stdin.read().split("\0")):
+    try:
+        plistlib.load(open(path, "rb"))
+    except Exception as error:
+        bad = 1
+        print(f"{path}: {error}")
+sys.exit(bad)'
+}
+mac_check() { if [ "$(uname)" = Darwin ]; then check "$@"; else echo "SKIP $1 (needs macOS)"; fi; }
 extension() { cd BrowserExtension && node --test; }
 
 check architecture    python3 ci_scripts/validate_architecture.py --self-test
@@ -33,8 +47,8 @@ check string-catalogs swift scripts/normalize-xcstrings.swift --check
 check plists          plists
 check sign-off        signed_off
 check xcresult-tests  ci_scripts/test_validate_xcresult_summary.sh
-check restore-tests   ci_scripts/test_restore_pre_ui_state.sh
-check artifact-tests  ci_scripts/test_verify_mac_artifact.sh
+mac_check restore-tests ci_scripts/test_restore_pre_ui_state.sh
+mac_check artifact-tests ci_scripts/test_verify_mac_artifact.sh
 check xcode-cloud-tests python3 ci_scripts/test_xcode_cloud_check.py
 check repo-lock-tests scripts/test_with_repo_lock.sh
 check extension-tests extension

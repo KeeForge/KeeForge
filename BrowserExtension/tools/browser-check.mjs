@@ -2,11 +2,11 @@
 // Runs the real fillDocument in headless Chrome isolated worlds against test/pages; development only, never shipped.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chromePath as findChrome, extensionDir } from './chrome-cdp.mjs';
+import { chromePath as findChrome, extensionDir, removeProfile } from './chrome-cdp.mjs';
 const { fillDocument } = await import(pathToFileURL(join(extensionDir(fileURLToPath(new URL('..', import.meta.url))), 'src/fill.js')));
 
 const chromePath = findChrome();
@@ -66,7 +66,7 @@ async function launch() {
   const close = async () => {
     child.kill('SIGTERM');
     await Promise.race([exited, sleep(3000).then(() => child.kill('SIGKILL'))]);
-    await rm(profile, { recursive: true, force: true });
+    await removeProfile(profile);
   };
   try {
     let active;

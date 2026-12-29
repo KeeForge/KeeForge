@@ -568,6 +568,13 @@ enum CloudSyncCoordinator {
         )
     }
 
+    /// Keeps `bytes` in the database's backups, where pruning leaves them alone.
+    static func retainBackup(of bytes: Data, for reference: DatabaseReference) throws {
+        let filename = String(pendingOverwriteBackupFilename(for: .now).dropLast(5)) + DatabaseListStore.retainedBackupSuffix + ".kdbx"
+        try writeAtomicallyAndDurably(bytes, to: DatabaseListStore.databaseBackupDirectoryURL(for: reference).appendingPathComponent(filename),
+                                      directoryAnchor: AppGroupContainer.url)
+    }
+
     /// User-invoked resolution for a conflicted pending upload (the orange
     /// badge in the database list): retains the exact payload in a non-prunable
     /// backup, then drops the marker. A conflicted commit's journal descendants
@@ -612,10 +619,7 @@ enum CloudSyncCoordinator {
                 guard payload != nil || isLegacyUnidentified else { continue }
                 do {
                     if let payload {
-                        let directory = DatabaseListStore.databaseBackupDirectoryURL(for: reference)
-                        let filename = String(pendingOverwriteBackupFilename(for: .now).dropLast(5)) + DatabaseListStore.retainedBackupSuffix + ".kdbx"
-                        let anchor = AppGroupContainer.url
-                        try writeAtomicallyAndDurably(payload, to: directory.appendingPathComponent(filename), directoryAnchor: anchor)
+                        try retainBackup(of: payload, for: reference)
                     }
                     if try PendingUploadQueue.dropIfUnchanged(stored, retiringUnresolved: true) { discardedCount += 1 }
                 } catch { continue }

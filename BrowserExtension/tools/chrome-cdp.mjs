@@ -3,7 +3,7 @@
 // test/pages server, and the trusted CDP input and closed-shadow-root lookups that drive the key button and its menu.
 import { spawn, execFileSync } from 'node:child_process';
 import { accessSync, constants, readdirSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, basename, delimiter, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -54,6 +54,11 @@ export function findFirefox({ explicit, home, fs, path = [] }) {
   const candidates = explicit ? [explicit] : [...['/Applications', join(home, 'Applications')].map(folder => join(folder, 'Firefox.app/Contents/MacOS/firefox')), ...path.map(folder => join(folder, 'firefox'))];
   return { browser: candidates.find(candidate => fs.isExecutable(candidate)) ?? null, searched: candidates };
 }
+
+// A browser's helper processes can outlive it for a moment and still write to its profile, so a folder being removed can fill up
+// again. Leaving one behind is reported, but never decides a check that has already finished.
+export const removeProfile = profile => rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  .catch(error => console.warn(`note: ${profile} was left behind (${error.code})`));
 
 export const localFs = {
   isExecutable: path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; } },
@@ -123,8 +128,8 @@ export function startChrome(executable, args, { env, onEvent } = {}) {
   });
   const stop = async () => {
     if (!exitInfo) child.kill('SIGTERM');
-    let timer;
-    await Promise.race([exited, new Promise(done => { timer = setTimeout(() => { child.kill('SIGKILL'); done(); }, 3000); })]);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
+    await exited;
     clearTimeout(timer);
     // Chrome's crashpad handler and Google Updater inherit stderr and outlive Chrome; an open pipe would keep Node alive.
     for (const stream of child.stdio) stream?.destroy();
@@ -196,10 +201,19 @@ export function pageTools(send, { onAttach = async () => {} } = {}) {
   const menus = async () => (await send('Target.getTargets')).targetInfos.filter(t => t.type === 'iframe' && t.url.includes('/inline.html'));
   async function openMenu(page, selector) {
     const before = new Set((await menus()).map(t => t.targetId));
-    const b = await waitFor(() => buttonFor(page.session, selector), 'button for ' + selector);
-    await click(page.session, (b.left + b.right) / 2, (b.top + b.bottom) / 2);
-    const target = await waitFor(async () => (await menus()).find(t => !before.has(t.targetId)), 'menu for ' + selector);
-    return attach(target.targetId);
+    // The key must stand still with nothing over it: a page that has just moved, or a menu that is closing, would take the click.
+    let last = null;
+    const [x, y] = await waitFor(async () => {
+      const b = await buttonFor(page.session, selector), at = b && [(b.left + b.right) / 2, (b.top + b.bottom) / 2], still = last && at && last.every((n, i) => n === at[i]);
+      last = at;
+      return still && await evaluate(page.session, `document.elementFromPoint(${at})?.matches(':not(input, form, body, html)') === true`) && at;
+    }, 'button for ' + selector);
+    await click(page.session, x, y);
+    try { return await attach((await waitFor(async () => (await menus()).find(t => !before.has(t.targetId)), 'menu for ' + selector)).targetId); }
+    catch (error) {
+      const seen = await evaluate(page.session, `JSON.stringify({ focus: document.activeElement?.outerHTML.slice(0, 80), under: document.elementFromPoint(${[x, y]})?.outerHTML.slice(0, 80), focused: document.hasFocus(), visible: document.visibilityState })`).catch(String);
+      throw Error(`${error.message}; clicked ${x},${y}; key now ${JSON.stringify(await buttonFor(page.session, selector).catch(String))}; cards ${JSON.stringify(await ui(page.session, 'IFRAME').catch(String))}; page ${seen}`);
+    }
   }
   const text = session => evaluate(session, 'document.body.innerText');
   // A person's pointer comes in over the edge; the menu refuses one it first sees at the point of the click.

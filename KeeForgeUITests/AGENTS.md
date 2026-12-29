@@ -27,7 +27,7 @@ Base commands and repo-wide policy (`-only-testing:` always, no full UI suite un
 | `-ui-testing-layout-switch` | DEBUG only: shows `ui-testing.switch-layout` at the top of the window, which switches between the compact and regular layouts the way an iPhone Duo opening or closing does. |
 | `UI_TEST_DEVICE_OWNER_AUTH_PENDING=1` | Re-arms the reveal/copy gate with an authentication that never completes, to assert nothing is disclosed before it succeeds. |
 | `UI_TEST_ENABLE_QUICK_LAUNCH=1` | Turns Quick Launch on; never rely on the single-database default. |
-| `UI_TEST_SHOW_WHATS_NEW=1`, `UI_TEST_SHOW_AUTOFILL_TIP=1`, `UI_TEST_SHOW_MAC_APP_SUGGESTION=1` | Force a surface that `-ui-testing` otherwise hides. |
+| `UI_TEST_SHOW_WHATS_NEW=1`, `UI_TEST_SHOW_AUTOFILL_TIP=1`, `UI_TEST_SHOW_MAC_APP_SUGGESTION=1` | Force a surface that `-ui-testing` otherwise hides. `UI_TEST_SHOW_WHATS_NEW` also takes a version, such as `1.24.0`, because most patch releases have no What's New sheet. |
 | `UI_TEST_LOCAL_SAVE_CONFLICT_COUNT=<n>`, `UI_TEST_LOCAL_SAVE_CONFLICT_DIVERGES_POOL=1` | Inject real save conflicts; see below. |
 | `UI_TEST_CLOUD_*_JSON`, `UI_TEST_DROPBOX_PAYLOAD_JSON`, `UI_TEST_WEBDAV_PAYLOAD_JSON` | Seed the mock cloud providers; `CloudSyncBaseUITests` and `WebDAVSyncBaseUITests` build the payloads. |
 | `-autofill-store-inspector` | DEBUG only: replaces the app root with the AutoFill store inspector. |
@@ -65,7 +65,7 @@ xcrun xcresulttool export attachments --path <xcresult> --output-path <fresh-dir
 
 - No fixed sleeps (`AutoFillStoreUITests` pauses once before terminating the app, so its store writes land). Poll for the element that proves the state changed; use `ciElementTimeout` (15 s) where Cloud's parallel simulators are slow.
 - A lazy `List`/`Form` never materializes a row below the fold, so `waitForExistence` on it cannot succeed on a small screen. Anchor "did this screen open" on a navigation bar or toolbar item and `revealElement` anything lower.
-- `isHittable` on a zero-frame or off-screen element raises an Objective-C exception that ends the test. On anything mid-transition, check `hasUsableFrame` / `hasOnScreenFrame` first or go through `revealElement`.
+- `isHittable` on a zero-frame or off-screen element raises an Objective-C exception that ends the test. On anything mid-transition, check `hasUsableFrame` / `hasOnScreenFrame` first or go through `revealElement`, which also waits until the element's frame stops moving: under a closing sheet the point to test can lie outside the window.
 - `isHittable` is true for a last row whose center sits under the bottom search bar; `revealElement` then does not scroll and a long press hits the bar. Swipe the list up first and keep the assertion on the context action.
 - On a small screen `swipeUp()` does not scroll the entry editor while the keyboard covers a custom-field row, so `revealElement` falls back and scrolls away. Reach editor rows typed into with the keyboard up through `EntryEditUITestCase.revealFormElement`, which slow-drags until the row clears the keyboard.
 - After a save the workspace is disabled behind `database.saving-overlay` and swallows the next tap. Use `EntryEditUITestCase.waitForAutosaveAttempt()` and its retrying `openAddMenu`, `revealContextMenuButton`, and `revealSwipeDeleteButton`.

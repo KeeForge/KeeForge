@@ -370,7 +370,8 @@ class EntryEditUITestCase: KeeForgeUITestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
 
-        return saveButton.exists == false
+        // One query can outlast the timeout on a busy machine, so the alert may have appeared since the last look.
+        return saveButton.exists == false || (dismissConflict == false && conflictCancelButton.exists)
     }
 
     func waitForSaveConflictAlert(timeout: TimeInterval = 10) -> Bool {

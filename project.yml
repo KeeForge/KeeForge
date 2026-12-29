@@ -369,6 +369,7 @@ targets:
       - path: KeeForge/Views/Components/StatusBadge.swift
       - path: KeeForge/Resources/Theme.xcassets
       - path: KeeForge/Services/Persistence/SecurityScopedBookmarkManager.swift
+      - path: KeeForge/Services/Persistence/AutoFillKeyFileAccess.swift
       - path: KeeForge/Extensions/PlatformCompat.swift
       # <<< SHARED AUTOFILL ALLOW-LIST (maintenance invariant) <<<
 
@@ -446,6 +447,7 @@ targets:
       - path: KeeForge/Views/Components/StatusBadge.swift
       - path: KeeForge/Resources/Theme.xcassets
       - path: KeeForge/Services/Persistence/SecurityScopedBookmarkManager.swift
+      - path: KeeForge/Services/Persistence/AutoFillKeyFileAccess.swift
       - path: KeeForge/Extensions/PlatformCompat.swift
       # <<< SHARED AUTOFILL ALLOW-LIST (maintenance invariant) <<<
 

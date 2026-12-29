@@ -9,6 +9,7 @@ struct MacDatabaseWorkspaceView: View {
     let viewModel: DatabaseViewModel
     let presentation: MacWorkspacePresentation
     @Environment(MacWindowWorkspace.self) private var workspace
+    @State private var exportRequest: DatabaseExportRequest?
 
     var body: some View {
         MacWorkspacePresentationHost(viewModel: viewModel, presentation: presentation) {
@@ -21,6 +22,11 @@ struct MacDatabaseWorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .cloudKeyCheckPrompts(viewModel.cloudKeyCheck,
+                              exportCopy: { exportRequest = .currentCopy(viewModel.databaseReference) },
+                              changeKeyAgain: { MacWorkspaceCommands(session: viewModel, presentation: presentation).changeMasterKey() },
+                              onSettled: { presentation.pendingUploads.reload() })
+        .databaseExporter(request: $exportRequest)
     }
 }
 #endif

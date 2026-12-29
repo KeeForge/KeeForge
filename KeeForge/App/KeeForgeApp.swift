@@ -86,9 +86,12 @@ struct KeeForgeApp: App {
             #if !KEEFORGE_DIRECT_DOWNLOAD
                 StoreKitManager.shared.start()
             #endif
-            pendingUploadDrainer.startObserving {
-                Task {
-                    await listViewModel.drainPendingUploadsOnAppActive()
+            // Unit tests drive drainers of their own; the host's would race them for the same journal and locks.
+            if !AppGroupContainer.isRedirectedForTesting {
+                pendingUploadDrainer.startObserving {
+                    Task {
+                        await listViewModel.drainPendingUploadsOnAppActive()
+                    }
                 }
             }
         }

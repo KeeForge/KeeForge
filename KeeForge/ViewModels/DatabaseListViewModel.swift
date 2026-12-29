@@ -82,7 +82,15 @@ final class DatabaseListViewModel {
         return formatter
     }()
 
-    private(set) var databases: [DatabaseReference] = []
+    var databases: [DatabaseReference] {
+        _ = reloadCount
+        return loadedDatabases
+    }
+
+    private var loadedDatabases: [DatabaseReference] = []
+    /// Counts up once a reload's values are in place. Observation reports a change before the new value is set, and while
+    /// a lock returns to the list SwiftUI redraws right then, with the old rows. An equal later reload reports nothing.
+    private var reloadCount = 0
     private(set) var registryReadError: String?
     private var initializationUnconfirmed = false
     private(set) var rowStatuses: [UUID: DatabaseRowStatus] = [:]
@@ -138,9 +146,10 @@ final class DatabaseListViewModel {
         guard !initializationUnconfirmed else { return }
         do {
             let snapshot = try DatabaseListStore.readDatabasesStrict()
-            databases = snapshot
+            loadedDatabases = snapshot
             registryReadError = nil
             refreshRowStatuses()
+            reloadCount += 1
             referencesDidChange?(databases)
         } catch {
             registryReadError = error.localizedDescription
@@ -269,8 +278,17 @@ final class DatabaseListViewModel {
                     io: io.registry, canPublish: { !request.isCancelled })
             }.value
         } onCancel: { request.cancel() }
+        #if os(macOS)
+        await Task.detached { AutoFillKeyFileAccess.removeOutdated() }.value
+        #endif
         guard !Task.isCancelled, !request.isCancelled, keyFileRequests[reference.id]?.id == request.id else { throw CancellationError() }
         guard outcome == .saved else { throw DatabaseListStore.KeyFilePreferenceError(outcome: outcome) }
+    }
+
+    /// Saves a key file picked on the unlock screen once it has unlocked the database. Refused once a rekey or
+    /// another key-file choice replaced `unlockedReference`; Set Key File remains.
+    func rememberKeyFile(url: URL, for unlockedReference: DatabaseReference) async {
+        try? await setKeyFile(url: url, for: unlockedReference, onlyIfUnchanged: true)
     }
 
     func refreshBookmarks() {
@@ -279,7 +297,8 @@ final class DatabaseListViewModel {
     }
 
     func status(for reference: DatabaseReference) -> DatabaseRowStatus {
-        rowStatuses[reference.id] ?? .init(hasStoredKey: false, hasAccessIssue: false, cloudState: nil)
+        _ = reloadCount
+        return rowStatuses[reference.id] ?? .init(hasStoredKey: false, hasAccessIssue: false, cloudState: nil)
     }
 
     func cloudState(for reference: DatabaseReference) -> CloudRowState? {

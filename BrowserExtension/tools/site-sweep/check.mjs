@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The periodic check of the extension on the fixed list of popular sites (sites.json), the same list for every browser.
+// The check, before each release, of the extension on the fixed list of popular sites (sites.json), the same list for every browser.
 //   check.mjs --out <new dir> --reference <builds> [--extension <builds>] [--browsers chrome,firefox,brave] [--sites a,b]
 //             [--previous <report.json>] [--candidate-name <text>] [--reference-name <text>] [--headless] [--all]
 // <builds> is a folder with chrome/ and firefox/ as tools/build.sh makes them. The reference is an extension known to work,

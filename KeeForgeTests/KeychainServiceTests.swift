@@ -381,6 +381,36 @@ final class KeychainServiceTests: XCTestCase {
         )
     }
 
+    // MARK: - AutoFill key-file access
+
+    func testAutoFillKeyFileAccessStaysOnThisDeviceAndIsReadableOnlyWhileUnlocked() {
+        let item = KeychainService.autoFillKeyFileAccessItem(Data())
+
+        XCTAssertEqual(item[kSecAttrAccessible as String] as? String, kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+        XCTAssertEqual(item[kSecUseDataProtectionKeychain as String] as? Bool, true,
+                       "The file-based Mac keychain has no access groups")
+        XCTAssertNil(item[kSecAttrSynchronizable as String])
+        XCTAssertNil(item[kSecAttrAccessGroup as String], "It must land in the first group, the one shared with AutoFill")
+    }
+
+    func testAutoFillKeyFileAccessRoundTripReplaceAndDelete() throws {
+        let account = "test-\(UUID().uuidString)"
+        defer { try? KeychainService.replaceAutoFillKeyFileAccess(nil, account: account) }
+        XCTAssertNil(KeychainService.autoFillKeyFileAccess(account: account))
+        do {
+            try KeychainService.replaceAutoFillKeyFileAccess(Data("first".utf8), account: account)
+        } catch {
+            throw XCTSkip("Keychain writes are unavailable in the current test host: \(error)")
+        }
+        XCTAssertEqual(KeychainService.autoFillKeyFileAccess(account: account), Data("first".utf8))
+
+        try KeychainService.replaceAutoFillKeyFileAccess(Data("second".utf8), account: account)
+        XCTAssertEqual(KeychainService.autoFillKeyFileAccess(account: account), Data("second".utf8))
+
+        try KeychainService.replaceAutoFillKeyFileAccess(nil, account: account)
+        XCTAssertNil(KeychainService.autoFillKeyFileAccess(account: account))
+    }
+
     // MARK: - Helpers
 
     private func trackedDatabaseID() -> UUID {

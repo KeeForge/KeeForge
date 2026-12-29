@@ -15,6 +15,9 @@ struct MacPendingUploads {
     /// Drops the conflicted uploads after a timestamped backup, as the database list's discard does.
     var discardConflicts: @MainActor (UUID) async -> Void = { _ in }
 
+    /// Counts the queue again after the open session settled a record itself.
+    var reload: @MainActor () -> Void = {}
+
     static let none = MacPendingUploads(counts: { _ in Counts() }, push: { _ in nil })
 
     @MainActor
@@ -34,7 +37,8 @@ struct MacPendingUploads {
             discardConflicts: { databaseID in
                 guard let reference = listViewModel.databases.first(where: { $0.id == databaseID }) else { return }
                 await listViewModel.discardConflictedPendingUploads(for: reference)
-            }
+            },
+            reload: { listViewModel.reload() }
         )
     }
 }
@@ -94,6 +98,7 @@ struct MacDatabaseStatus: Equatable {
     struct Notice: Equatable, Identifiable {
         enum Kind: String {
             case reconnect
+            case keyChange
             case uploadConflict
             case cloud
             case syncResult
@@ -101,12 +106,14 @@ struct MacDatabaseStatus: Equatable {
 
         enum Action: Equatable {
             case reconnect(provider: String)
+            case checkCloudCopy
             case mergePendingUploads
             case dismissSyncResult
 
             var title: String {
                 switch self {
                 case .reconnect(let provider): String(localized: "Reconnect \(provider)")
+                case .checkCloudCopy: String(localized: "Check Cloud Copy")
                 case .mergePendingUploads: String(localized: "Merge Changes")
                 case .dismissSyncResult: String(localized: "Dismiss")
                 }
@@ -124,6 +131,7 @@ struct MacDatabaseStatus: Equatable {
         var accessibilityIdentifier: String {
             switch kind {
             case .reconnect: "cloud-reauth-banner"
+            case .keyChange: "cloud-key-check-banner"
             case .uploadConflict: "pending-upload-banner"
             case .cloud: "cloud-sync-notice"
             case .syncResult: "cloud-sync-result-notice"
@@ -133,6 +141,7 @@ struct MacDatabaseStatus: Equatable {
         var actionAccessibilityIdentifier: String {
             switch kind {
             case .reconnect: "cloud-reauth-banner.reconnect"
+            case .keyChange: "cloud-key-check-banner.check"
             case .uploadConflict: "pending-upload-banner.merge"
             case .cloud: "cloud-sync-notice.action"
             case .syncResult: "cloud-sync-result-notice.dismiss"
@@ -168,6 +177,9 @@ struct MacDatabaseStatus: Equatable {
         var hasSaveConflict = false
         var needsReconnect = false
         var isReconnectInFlight = false
+        /// The notice for a master-key change the cloud never confirmed.
+        var keyChangeNotice: String?
+        var canCheckKeyChange = false
         var hasPendingUploadConflict = false
         var isDiscardingPendingUpload = false
         var pendingUploads = MacPendingUploads.Counts()
@@ -196,6 +208,10 @@ struct MacDatabaseStatus: Equatable {
                 storage = .cloud(provider: reference.cloudProviderKind?.displayName ?? String(localized: "cloud"))
                 pendingUploads = presentation.pendingUploads.counts(reference.id)
                 isSyncing = session.isSyncingCloud
+                if session.cloudKeyCheck.isPending {
+                    keyChangeNotice = session.cloudKeyCheck.noticeText
+                    canCheckKeyChange = session.cloudKeyCheck.canCheck
+                }
                 cachedCopy = session.cloudSyncBannerText.map { text in
                     if session.cloudSyncNeedsReconnect { return .disconnected }
                     return text == CloudSyncResolution.offlineCachedBannerMessage ? .offline : .failed(text)
@@ -290,6 +306,9 @@ struct MacDatabaseStatus: Equatable {
         if state.needsReconnect, let provider {
             return (warning(String(localized: "Reconnect needed")), .reconnect(provider: provider))
         }
+        if state.keyChangeNotice != nil {
+            return (warning(String(localized: "Key change not confirmed")), nil)
+        }
         if state.isDirty {
             return (warning(String(localized: "Changes not saved"), prefixed: false), .retrySave)
         }
@@ -342,7 +361,11 @@ struct MacDatabaseStatus: Equatable {
                                   action: .reconnect(provider: provider), isWarning: true,
                                   isActionEnabled: state.isReconnectInFlight == false))
         }
-        if state.hasUploadConflict, state.isSaving == false {
+        // An unconfirmed key change comes first: Merge cannot settle it.
+        if let text = state.keyChangeNotice {
+            notices.append(Notice(kind: .keyChange, text: text, action: .checkCloudCopy, isWarning: true,
+                                  isActionEnabled: state.canCheckKeyChange))
+        } else if state.hasUploadConflict, state.isSaving == false {
             notices.append(Notice(kind: .uploadConflict, text: String(
                 localized: "A pending change couldn’t be uploaded, or KeeForge couldn’t confirm that it was. Merge it into this database to upload it."
             ), action: .mergePendingUploads, isWarning: true, isActionEnabled: state.isDiscardingPendingUpload == false))
