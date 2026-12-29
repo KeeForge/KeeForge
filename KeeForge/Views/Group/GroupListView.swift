@@ -132,7 +132,7 @@ struct GroupListView: View {
                     }
                     .id(viewModel.contentRevision)
                     .navigationTitle(selectionTitle ?? navigationTitle(for: resolvedGroup))
-                    .modifier(GroupListSubtitle(subtitle: subtitle(for: resolvedGroup), isTitlePinned: pinsCloudTitle))
+                    .modifier(GroupListSubtitle(subtitle: subtitle(for: resolvedGroup)))
                     .toolbar {
                         if usesSelectionToolbar == false || viewModel.workspace.entrySelection == nil {
                         ToolbarItem(placement: .databaseActions) {
@@ -142,8 +142,7 @@ struct GroupListView: View {
                                 // accidental lock a one-tap mistake.
                                 DatabaseLockButton(viewModel: viewModel, isCompact: isCompact)
 
-                                // The root says it in a card of its own.
-                                if viewModel.isReadOnly, isRoot == false {
+                                if viewModel.isReadOnly {
                                     ReadOnlyIndicator(explanation: viewModel.readOnlyExplanation)
                                 }
 
@@ -238,7 +237,7 @@ struct GroupListView: View {
                 )
             }
         }
-        .modifier(CloudBrowsingTitleStyle(view: self))
+        .modifier(CloudPullToRefresh(viewModel: viewModel))
         .modifier(GroupListBottomBar(view: self))
         .modifier(GroupListSearchModifier(view: self))
         // On the outer Group: an alert host on the `resolvedGroup` branch would
@@ -423,30 +422,12 @@ struct GroupListView: View {
         isShowingNewGroupSheet = true
     }
 
-    /// The root's sync status and read-only state in words, then its tiles.
+    /// The root's sync status in words, then its tiles.
     @ViewBuilder
     private var homeSections: some View {
-        if pinsCloudTitle == false, CloudSyncStatusRow.isVisible(for: viewModel) {
+        if CloudSyncStatusRow.isVisible(for: viewModel) {
             Section {
                 CloudSyncStatusRow(viewModel: viewModel)
-            }
-        }
-        if viewModel.isReadOnly {
-            Section {
-                Label {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
-                        Text("Read-only database")
-                            .font(Theme.Font.subhead.weight(.semibold))
-                        Text(viewModel.readOnlyExplanation)
-                            .font(Theme.Font.footnote)
-                            .foregroundStyle(Theme.labelSecondary)
-                    }
-                } icon: {
-                    Image(systemName: "lock")
-                        .foregroundStyle(Theme.labelSecondary)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("database.read-only-indicator")
             }
         }
         let tiles = viewModel.visibleVaultTiles
@@ -469,47 +450,16 @@ struct GroupListView: View {
         }
     }
 
-    private struct CloudBrowsingTitleStyle: ViewModifier {
-        let view: GroupListView
+    private struct CloudPullToRefresh: ViewModifier {
+        let viewModel: DatabaseViewModel
 
         func body(content: Content) -> some View {
-            if view.pinsCloudTitle {
+            if CloudSyncControls.isVisible(for: viewModel) {
                 content
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar(removing: .title)
-                    .refreshable { await view.viewModel.syncCloudNow() }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack(spacing: 8) {
-                                title
-                                Spacer(minLength: 0)
-                            }
-                            HStack {
-                                Spacer(minLength: 0)
-                                CloudSyncControls(viewModel: view.viewModel)
-                            }
-                        }
-                        .padding(.horizontal, Theme.Spacing.side)
-                        .background(Color(.systemBackground))
-                    }
-            } else if CloudSyncControls.isVisible(for: view.viewModel) {
-                content
-                    .refreshable { await view.viewModel.syncCloudNow() }
+                    .refreshable { await viewModel.syncCloudNow() }
             } else {
                 content
             }
-        }
-
-        private var title: some View {
-            Group {
-                if view.viewModel.searchText.isEmpty == false {
-                    Text("Search")
-                } else if let group = view.resolvedGroup {
-                    Text(view.navigationTitle(for: group))
-                }
-            }
-            .font(.largeTitle.bold())
-            .lineLimit(1)
         }
     }
 
@@ -519,7 +469,7 @@ struct GroupListView: View {
         let view: GroupListView
 
         func body(content: Content) -> some View {
-            if view.isRoot, view.usesBottomToolbar, view.pinsCloudTitle == false,
+            if view.isRoot, view.usesBottomToolbar,
                view.viewModel.workspace.entrySelection == nil {
                 content.toolbarTitleDisplayMode(.inlineLarge)
             } else {
@@ -603,11 +553,10 @@ struct GroupListView: View {
     /// keeps list screens on a large title.
     private struct GroupListSubtitle: ViewModifier {
         let subtitle: String?
-        let isTitlePinned: Bool
 
         func body(content: Content) -> some View {
             if #available(iOS 26.0, *) {
-                if let subtitle, isTitlePinned == false {
+                if let subtitle {
                     content
                         .navigationBarTitleDisplayMode(.large)
                         .navigationSubtitle(Text(subtitle))
@@ -634,13 +583,6 @@ struct GroupListView: View {
             return viewModel.databaseDisplayName
         }
         return collection?.title ?? group.name
-    }
-
-    /// The iPad sidebar has no toolbar of its own for Sync Now, so it keeps
-    /// the controls pinned above the list. On iPhone the root shows the sync
-    /// status as a row and the bar's actions stay in the bar.
-    private var pinsCloudTitle: Bool {
-        return onSelectEntry != nil && CloudSyncControls.isVisible(for: viewModel)
     }
 
     @ViewBuilder

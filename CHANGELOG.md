@@ -19,6 +19,8 @@
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
 - The browser extension's menu in a page is smaller and opens beside the field when there is room, so it no longer covers the password field or the sign-in button there. It also appears in shorter sign-in frames.
 - With logins from several databases, the browser extension's menu names the database in each row, so that two logins fit without scrolling.
+- On iPad, the sidebar leaves more room for your entries. A cloud database's name sits beside the toolbar buttons (on iPadOS 18 it scrolls away with the list), as a local database's already does, and Sync Now no longer stays below it: a sync row appears only while KeeForge syncs or when something needs your attention. Sync Now is still in the More menu, and pulling the list down syncs too.
+- On iPhone and iPad, a read-only database shows a small eyeglasses button at the top of its main screen instead of a notice above the list. Tap it to see why you can't edit.
 - When KeeForge can't connect to a WebDAV, Nextcloud or FTP server, the reason appears in an alert instead of below the form, where it could be out of view. What you typed stays in place.
 
 ### Fixes
