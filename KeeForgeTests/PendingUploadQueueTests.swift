@@ -271,40 +271,6 @@ final class PendingUploadQueueTests: XCTestCase {
         )
     }
 
-    /// The drainer can run between the AutoFill cache write and finalization:
-    /// it sees the new cache against the provisional base hash and flags the
-    /// marker conflicted, bumping its generation. Finalization must still land
-    /// on that marker — a generation-checked `update` failed here and left the
-    /// provisional marker behind, which blocks every later recovery lookup.
-    func test_finalize_afterADrainerFlaggedTheProvisionalMarker_finalizesThatMarker() throws {
-        let environment = makeEnvironment()
-        var provisional = makeMarker(openTimeSHA512: Data("base-sha".utf8))
-        provisional.isPayloadFinalized = false
-        let extensionSnapshot = try PendingUploadQueue.enqueue(provisional, environment: environment)
-
-        var drainerSnapshot = extensionSnapshot
-        drainerSnapshot.marker.isConflicted = true
-        drainerSnapshot.marker.expectedRev = "rev-2"
-        _ = try PendingUploadQueue.update(drainerSnapshot, environment: environment)
-
-        var saved = extensionSnapshot
-        saved.marker.openTimeSHA512 = Data("payload-sha".utf8)
-        saved.marker.isPayloadFinalized = true
-        XCTAssertThrowsError(try PendingUploadQueue.update(saved, environment: environment)) { error in
-            XCTAssertEqual(error as? PendingUploadQueue.UpdateError, .markerChanged)
-        }
-        let finalized = try PendingUploadQueue.finalize(saved, environment: environment)
-
-        let markers = PendingUploadQueue.listMarkers(for: provisional.databaseId, environment: environment)
-        XCTAssertEqual(markers.map(\.id), [extensionSnapshot.id])
-        XCTAssertEqual(markers.first?.marker, finalized.marker)
-        XCTAssertEqual(finalized.marker.openTimeSHA512, Data("payload-sha".utf8))
-        XCTAssertEqual(finalized.marker.isPayloadFinalized, true)
-        XCTAssertFalse(finalized.marker.isConflicted)
-        XCTAssertEqual(finalized.marker.expectedRev, "rev-2", "The drainer's rebase must survive finalization")
-        XCTAssertEqual(finalized.marker.generation, 2)
-    }
-
     func test_finalize_afterDrop_throwsInsteadOfRecreatingTheMarker() throws {
         let environment = makeEnvironment()
         var provisional = makeMarker()

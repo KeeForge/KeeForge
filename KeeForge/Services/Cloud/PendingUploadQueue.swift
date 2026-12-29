@@ -258,6 +258,27 @@ enum PendingUploadQueue {
             return isPayloadFinalized == false ? .prepared : .unreadable
         }
 
+        /// Writes the state `event` leads to. The fields must read back as that state, so reading and writing cannot drift apart.
+        mutating func apply(_ event: UploadEvent, binding newBinding: JournalBinding? = nil) throws {
+            guard let next = state.after(event) else { throw UpdateError.markerChanged }
+            var updated = self
+            switch event {
+            case .cacheReplaced:
+                updated.isPayloadFinalized = true
+                updated.isConflicted = false
+                updated.requiresLocalRecovery = nil
+            case .cacheHoldsSomethingElse:
+                updated.requiresLocalRecovery = true
+                updated.isConflicted = true
+            case .legacyPayloadIdentified:
+                updated.isPayloadFinalized = true
+            case .preferenceChangeStarted, .preferenceChangeSettled:
+                updated.binding = newBinding
+            }
+            guard updated.state == next else { throw UpdateError.markerChanged }
+            self = updated
+        }
+
         init(
             databaseId: UUID,
             encryptedBytesCacheURL: String,
@@ -613,15 +634,11 @@ enum PendingUploadQueue {
                   var current = try? environment.decodeMarker(data) else {
                 throw UpdateError.markerNoLongerExists
             }
-            guard current.isPayloadFinalized == false,
-                  current.binding == nil || current.binding?.isRecognized == true,
-                  current.intendedPayloadSHA512 == nil || current.intendedPayloadSHA512 == storedMarker.marker.openTimeSHA512 else {
+            guard current.intendedPayloadSHA512 == nil || current.intendedPayloadSHA512 == storedMarker.marker.openTimeSHA512 else {
                 throw UpdateError.markerChanged
             }
             current.openTimeSHA512 = storedMarker.marker.openTimeSHA512
-            current.isPayloadFinalized = true
-            current.isConflicted = false
-            current.requiresLocalRecovery = nil
+            try current.apply(.cacheReplaced)
             current.generation += 1
             let finalized = StoredMarker(id: storedMarker.id, fileURL: storedMarker.fileURL, marker: current)
             try persist(finalized, environment: environment)
@@ -991,7 +1008,7 @@ enum PendingUploadQueue {
         }
         var identified = stored
         identified.marker.openTimeSHA512 = cacheSHA
-        identified.marker.isPayloadFinalized = true
+        try identified.marker.apply(.legacyPayloadIdentified)
         try promoteLegacy(identified, payload: cache, conflicted: true, environment: environment)
     }
 
@@ -1029,8 +1046,7 @@ enum PendingUploadQueue {
         }
         guard stored.marker.requiresLocalRecovery != true else { return stored }
         var recoverable = stored
-        recoverable.marker.requiresLocalRecovery = true
-        recoverable.marker.isConflicted = true
+        try recoverable.marker.apply(.cacheHoldsSomethingElse)
         return try update(recoverable, environment: environment)
     }
 

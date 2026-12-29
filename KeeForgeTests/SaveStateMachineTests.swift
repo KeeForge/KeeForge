@@ -77,6 +77,54 @@ final class SaveStateMachineTests: XCTestCase {
         }
     }
 
+    func testLocalStepsAcceptOnlyTheListedTransitions() {
+        let listed: [UploadState: [UploadEvent: UploadState]] = [
+            .prepared: [.cacheReplaced: .ready, .cacheHoldsSomethingElse: .localRecovery],
+            .localRecovery: [.cacheReplaced: .ready],
+            .legacyUnidentified: [.legacyPayloadIdentified: .legacyFinalized],
+            .ready: [.preferenceChangeStarted: .rebinding],
+            .rebinding: [.preferenceChangeSettled: .ready],
+        ]
+        for state in UploadState.allCases {
+            for event in UploadEvent.allCases {
+                XCTAssertEqual(state.after(event), listed[state]?[event], "\(event) in \(state)")
+            }
+        }
+    }
+
+    /// A drain can run between the cache replacement and finalization and change the record. Finalization must still land
+    /// on it, or the interrupted record blocks every later save.
+    func testFinalizingReadsWhatADrainWroteMeanwhile() throws {
+        let context = try CloudJournalTestContext(reference: makeCloudReference(), install: false)
+        var drained = context.stored
+        drained.marker.isConflicted = true
+        drained.marker.expectedRev = "rev-2"
+        _ = try PendingUploadQueue.update(drained)
+
+        var saved = context.stored
+        saved.marker.openTimeSHA512 = FileDigest.sha512(context.payload)
+        XCTAssertThrowsError(try PendingUploadQueue.update(saved)) {
+            XCTAssertEqual($0 as? PendingUploadQueue.UpdateError, .markerChanged)
+        }
+        let finalized = try PendingUploadQueue.finalize(saved)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: context.reference.id).map(\.marker), [finalized.marker])
+        XCTAssertEqual(finalized.marker.state, .ready)
+        XCTAssertEqual(finalized.marker.openTimeSHA512, FileDigest.sha512(context.payload))
+        XCTAssertFalse(finalized.marker.isConflicted)
+        XCTAssertEqual(finalized.marker.expectedRev, "rev-2")
+    }
+
+    func testARefusedLocalStepLeavesTheRecordUntouched() throws {
+        for record in UploadRecord.allCases {
+            let marker = try XCTUnwrap(queue(record).stored).marker
+            for event in UploadEvent.allCases where marker.state.after(event) == nil {
+                var changed = marker
+                XCTAssertThrowsError(try changed.apply(event), "\(event) in \(record)")
+                XCTAssertEqual(changed, marker)
+            }
+        }
+    }
+
     func testHeldUploadIsNeverSentAgain() async throws {
         let queued = try queue(.held)
         let stored = try XCTUnwrap(queued.stored)

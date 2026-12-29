@@ -26,3 +26,27 @@ enum UploadState: CaseIterable, Sendable {
         }
     }
 }
+
+/// What happened to a queued save on this device.
+enum UploadEvent: CaseIterable, Sendable {
+    case cacheReplaced
+    /// An interrupted save left the cache holding neither its base nor its result for certain.
+    case cacheHoldsSomethingElse
+    case legacyPayloadIdentified
+    case preferenceChangeStarted
+    case preferenceChangeSettled
+}
+
+extension UploadState {
+    /// The state `event` leads to, or nil when it is refused.
+    func after(_ event: UploadEvent) -> UploadState? {
+        switch (self, event) {
+        case (.prepared, .cacheReplaced), (.localRecovery, .cacheReplaced): .ready
+        case (.prepared, .cacheHoldsSomethingElse): .localRecovery
+        case (.legacyUnidentified, .legacyPayloadIdentified): .legacyFinalized
+        case (.ready, .preferenceChangeStarted): .rebinding
+        case (.rebinding, .preferenceChangeSettled): .ready
+        default: nil
+        }
+    }
+}

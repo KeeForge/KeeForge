@@ -979,7 +979,8 @@ enum DatabaseListStore {
                 for var stored in records {
                     guard canPublish(), let binding = stored.marker.binding else { return .rejected }
                     _ = try PendingUploadQueue.readImmutablePayload(stored, environment: queue)
-                    stored.marker.binding = try binding.authorizingPreferenceChange(from: current, to: target, operationID: stored.id)
+                    try stored.marker.apply(.preferenceChangeStarted,
+                        binding: binding.authorizingPreferenceChange(from: current, to: target, operationID: stored.id))
                     rebound.append(try PendingUploadQueue.update(stored, environment: queue))
                 }
                 guard canPublish() else { return .rejected }
@@ -988,7 +989,8 @@ enum DatabaseListStore {
                 do {
                     for var stored in rebound {
                         guard let binding = stored.marker.binding else { throw SaveError.saveContextUnavailable }
-                        stored.marker.binding = try binding.finalizingPreferenceChange(reference: target, operationID: stored.id)
+                        try stored.marker.apply(.preferenceChangeSettled,
+                            binding: binding.finalizingPreferenceChange(reference: target, operationID: stored.id))
                         _ = try PendingUploadQueue.update(stored, environment: queue)
                     }
                 } catch { return .publishedWithoutConfirmedDurability }
@@ -1026,7 +1028,8 @@ enum DatabaseListStore {
                 for var stored in pending {
                     guard let binding = stored.marker.binding else { throw SaveError.saveContextUnavailable }
                     _ = try PendingUploadQueue.readImmutablePayload(stored, environment: queue)
-                    stored.marker.binding = try binding.finalizingPreferenceChange(reference: current, operationID: stored.id)
+                    try stored.marker.apply(.preferenceChangeSettled,
+                        binding: binding.finalizingPreferenceChange(reference: current, operationID: stored.id))
                     _ = try PendingUploadQueue.update(stored, environment: queue)
                 }
             }

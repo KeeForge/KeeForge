@@ -1,6 +1,6 @@
 # Save state machine
 
-**Status: step 2 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record.
+**Status: step 3 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. The local steps are `UploadEvent`s, which only `Marker.apply` writes back.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
@@ -218,7 +218,7 @@ Each step leaves the app working and removes what it replaces.
 
 1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
 2. **Upload state.** Done. Every caller reads one `UploadState`, which replaces `CloudJournalDecision.state`.
-3. **Local steps of an upload.** Prepare, finalize, recovery, legacy records and key-file preference changes become events, and the queue gets the one function that writes a state back. Removes the direct field writes in the queue and `DatabaseListStore`.
+3. **Local steps of an upload.** Done. Finalize, recovery, legacy records and key-file preference changes are events, and `Marker.apply` is the one function that writes a state back. It replaces the direct field writes in the queue and `DatabaseListStore`.
 4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome (replaces `CloudJournalDecision.transition`; sending and confirmed start to carry their data), hold and discard, merge handoff. Test it on a device by killing the app during an upload.
 5. **Admission.** The checks in both savers, `DatabaseListStore` and `DatabaseViewModel` move onto `SaveAdmission`.
 6. **Local replacement.** `PendingLocalSaveStore` and `LocalDatabaseSaver` move onto `LocalSaveState`, including the key witness.
