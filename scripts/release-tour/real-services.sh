@@ -50,10 +50,10 @@ case "$command" in
     xcrun simctl launch "$device" com.keevault.app > /dev/null
     # Xcode 27 shows simulators in Device Hub, earlier versions in Simulator.
     viewer="$(xcode-select -p)/Applications/Simulator.app"
-    [ -d "$viewer" ] || viewer="$(xcode-select -p)/Applications/DeviceHub.app"
+    [ -d "$viewer" ] || viewer="$(xcode-select -p)/../Applications/DeviceHub.app"
     open "$viewer" --args -CurrentDeviceUDID "$device"
     echo "KeeForge is open on the simulator \"$simulator\", in $(basename "$viewer" .app). In it, for Dropbox and then OneDrive:"
-    echo "Add Database, choose the service, sign in, then close the file list without choosing a file."
+    echo "tap +, choose the service, sign in, then close the file list without choosing a file."
     ;;
   run)
     [ -n "$device" ] || { echo "nobody has signed in yet: run $0 sign-in" >&2; exit 2; }
