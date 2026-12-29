@@ -1,4 +1,4 @@
-// What a sweep's results mean for the periodic check (check.mjs). A site that fails is visited again, and then with the
+// What a sweep's results mean for the check before each release (check.mjs). A site that fails is visited again, and then with the
 // reference build of the extension: only a failure the reference does not have is the extension's own regression.
 export const working = record => ['pass', 'partial'].includes(record?.verdict);
 export const failing = record => record?.verdict === 'fail' && !record.harnessError && !/^timed out/.test(record.reason ?? '');

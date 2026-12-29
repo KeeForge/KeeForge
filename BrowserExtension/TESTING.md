@@ -81,9 +81,9 @@ These runs use a five-minute authentication grace period, so they prove release 
 - `--host <path>` uses the real host. Someone must then press Allow in the app, and `entries.json` must describe its open databases. `--serve` takes commands on stdin, as `MacSiteSweepUITests` does.
 - A site that fails is a lead, not a test. Reproduce the cause as a page in `test/pages/` with a check in the suite above. The [spec](../docs/specs/2026-12-22-extension-site-sweep.md) has the design.
 
-### Periodic check
+### Check before each release
 
-`site-sweep/check.mjs` runs the sweep in ordinary windows over the same 50 sites for every browser, all browsers at once, and says what needs attention. It takes about 20 minutes.
+`site-sweep/check.mjs` runs the sweep in ordinary windows over the same 50 sites for every browser, all browsers at once, and says what needs attention. It takes about 20 minutes. It runs before each extension release, not on a schedule; the [release steps](../.agents/skills/prepare-release/references/browser-extension.md#check-popular-sites) say how.
 
 - `node tools/site-sweep/check.mjs --out <new dir> --reference <builds> [--browsers chrome,firefox,brave] [--previous <report.json>]`. `<builds>` is the `build/` folder of an extension known to work, such as the last release.
 - A site that fails is visited again, then with the reference build. If only the new build fails, the extension broke it; if both fail, the site changed. Exit code 3 means that `report.md` needs reading.

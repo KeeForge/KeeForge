@@ -62,6 +62,34 @@ copy. Only the store copy check [after publication](#verify-and-record) covers t
 
 A failure blocks the release under test. Fix that side, because users already have the other one.
 
+## Check popular sites
+
+Run `check.mjs` on the 50 sites of `sites.json` before each extension release. It takes about 20 minutes,
+never submits a form, and opens browser windows, so use a Mac where they disturb neither a person nor a
+running UI test. The reference is the last published extension:
+
+```bash
+RELEASES="$(ci_scripts/release_dir.sh)/extension"
+OUT="$RELEASES/{extensionVersion}"
+REFERENCE="$(mktemp -d)"
+for browser in chrome firefox; do
+  unzip -q "$RELEASES/{publishedVersion}/$browser.zip" -d "$REFERENCE/$browser"
+done
+mkdir -p "$OUT/evidence"
+BrowserExtension/tools/build.sh
+env -u NODE_USE_SYSTEM_CA node BrowserExtension/tools/site-sweep/check.mjs --out "$OUT/evidence/site-check" \
+  --reference "$REFERENCE" --previous "$RELEASES/{publishedVersion}/evidence/site-check/report.json"
+```
+
+Exit code 3 means that `report.md` needs reading:
+
+- **Broken by the extension:** blocks the release until it is fixed.
+- **Site changed or unclear:** the published extension has the problem too, or nobody knows yet. Tell the
+  owner, who decides whether it waits.
+- **Not checked:** never report it as passed. Never answer or work around a bot check.
+
+If the shipped files change afterwards, run it again. `BrowserExtension/TESTING.md` has the details.
+
 ## Decide whether to submit
 
 Judge each store separately, against the commit of the package it last published:
@@ -84,9 +112,10 @@ built packages. Otherwise every change in the diff must be meant for this releas
    the middle one for features, the first for a change users must act on. Commit and push.
 2. Run `BrowserExtension/tools/ci.sh`, and the test
    [with the latest released app](#test-with-the-latest-release-of-the-other).
-3. If permissions, hosts, or data flows changed, draft the new store answers now (below) and get the
+3. Run the [check on popular sites](#check-popular-sites).
+4. If permissions, hosts, or data flows changed, draft the new store answers now (below) and get the
    owner's approval. A new permission can make browsers ask every user again, so say so.
-4. Build from a clean checkout of the pushed commit:
+5. Build from a clean checkout of the pushed commit:
    ```bash
    OUT="$(ci_scripts/release_dir.sh)/extension/{extensionVersion}"
    mkdir -p "$OUT/evidence"
@@ -96,7 +125,7 @@ built packages. Otherwise every change in the diff must be meant for this releas
      && cp BrowserExtension/build/chrome.zip BrowserExtension/build/firefox.zip "$OUT/" \
      && (cd "$OUT" && shasum -a 256 chrome.zip firefox.zip > SHA256SUMS)
    ```
-5. Record in `$OUT/release.json`: `version`, `commitSHA`, `sourceTree`, both SHA-256 values, the check
+6. Record in `$OUT/release.json`: `version`, `commitSHA`, `sourceTree`, both SHA-256 values, the check
    results, the app version tested against, and each store's decision (`submit` or `not needed`) under
    `stores`.
 
