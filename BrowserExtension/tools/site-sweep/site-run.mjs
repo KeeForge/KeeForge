@@ -204,8 +204,8 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
     if (submit && m) result.submitCovered = Math.round(100 * Math.max(0, Math.min(submit.right, m.right) - Math.max(submit.left, m.left)) * Math.max(0, Math.min(submit.bottom, m.bottom) - Math.max(submit.top, m.top)) / (submit.width * submit.height));
     if (m) result.leftOfBox = Math.round(m.left - drawn.left);
     if (m && (Math.abs(result.leftOfBox) > 3 || (m.top < drawn.bottom && m.bottom > drawn.top + 1))) result.drawing = await ask(field.frame, 'drawing', field.n);
-    const overlap = result.box && Math.min(result.box.rect.bottom, drawn.bottom) - Math.max(result.box.rect.top, drawn.top);
-    if (overlap > 1) rough('menu', `the menu covers the bottom ${Math.round(overlap)} px of the ${field.role} field's own box`);
+    const across = m ? Math.min(m.right, drawn.right) - Math.max(m.left, drawn.left) : 0, overlap = across > 1 ? Math.min(m.bottom, drawn.bottom) - Math.max(m.top, drawn.top) : 0;
+    if (overlap > 1) rough('menu', `the menu covers ${Math.round(overlap)} px of the height of the ${field.role} field's own box`);
     if (result.focused && result.focused !== 'keeforge' && !result.fieldFocused) rough('menu', `focus left the open ${field.role} menu for ${result.focused}`);
     if (result.state?.state !== 'logins') { fail(['empty'].includes(result.state?.state) ? 'match' : 'menu', `the ${field.role} menu shows ${result.state?.state}: ${result.state?.status}`); }
     else {
@@ -234,6 +234,7 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
     const before = await Promise.all(targets.map(async field => (await ask(field.frame, 'acceptance', field.n))));
     const urlBefore = (await ask(top, 'page'))?.url;
     const buttonsBefore = await buttons();
+    for (const field of targets) await ask(field.frame, 'census');
     gate.shut(); await sleep(400);
     if (!gate.stats.shut) throw Error('the network gate did not shut');
     const values = async () => (await Promise.all((await frames()).map(async frame => (await ask(frame, 'values', login) ?? []).map(v => ({ ...v, frame: frame.id }))))).flat();
@@ -292,7 +293,7 @@ export async function visit({ site, browser, gate, expected, record, shoot, setS
         const buttonsAfter = await buttons();
         for (const field of targets) {
           const a = buttonOf(buttonsBefore, field), b = buttonOf(buttonsAfter, field), shift = a && b ? Math.round(Math.hypot(a.rect.left - b.rect.left, a.rect.top - b.rect.top)) : 0;
-          if (shift > 2) rough('accept', `the ${field.role} button moved ${shift} px once the field was filled`);
+          if (shift > 2) { rough('accept', `the ${field.role} button moved ${shift} px once the field was filled`); (accept.arrivals ??= {})[field.role] = await ask(field.frame, 'arrivals', a.rect); }
           if (a && !b) rough('accept', `the ${field.role} button disappeared once the field was filled`);
         }
         const submit = accept.fields.at(-1);
