@@ -31,6 +31,7 @@
 - `KDFPolicyTestSupport.swift` gives parser, writer, and saver calls a `.mainApp` KDF policy when `kdfPolicy:` is omitted. A test about policy selection passes the policy explicitly.
 - Drive reveal/copy authentication through `SecretAccessGateHarness` (pass `harness.gate` as the `secretAccess:` argument of `DatabaseViewModel.init`). Assigning `gracePeriod` announces the change to live gates as Settings does; set `announcesSettingChanges = false` to model a bare write.
 - `YubiKeyEmulator.fixtureSecret` must match `HMAC_SECRET` in `../../TestFixtures/generators/challenge_response.py`.
+- `CloudServiceStandIns.swift` and `CloudSDKServiceStandIns.swift` hold one database behind each shipped provider and refuse a stale revision as the service does. Park a transfer with `HeldTransferProvider` instead of scripting a provider's answers.
 - `FakeFTPServer` sits behind `FTPClient`'s connector seam and runs the real command, reply, and data-connection logic. Script failures through its hooks rather than stubbing the client. Its source is in `../../Packages/RemoteFileTransports/Sources/RemoteFileTransportsTestSupport/`, compiled into both app test targets (`../../project.yml`).
 
 ## See also
