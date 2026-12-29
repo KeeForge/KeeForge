@@ -55,8 +55,11 @@ struct DatabaseNavigationView: View {
                         UnsavedChangesBanner(viewModel: viewModel)
                     }
 
+                    // An unconfirmed key change comes first: neither Merge nor an export settles it.
+                    if viewModel.cloudKeyCheck.isPending && viewModel.isSaving == false {
+                        CloudKeyCheckBanner(model: viewModel.cloudKeyCheck)
                     // An unresolved Drive upload is also a conflict; Merge is how it resolves.
-                    if viewModel.hasPendingUploadConflict && viewModel.isSaving == false {
+                    } else if viewModel.hasPendingUploadConflict && viewModel.isSaving == false {
                         PendingUploadConflictBanner(viewModel: viewModel)
                     } else if let issue = viewModel.driveUploadRecoveryIssue, !viewModel.isSaving {
                         DriveUploadRecoveryBanner(issue: issue)
@@ -85,6 +88,7 @@ struct DatabaseNavigationView: View {
             }
         }
         .saveConflictAlert(viewModel: viewModel)
+        .modifier(CloudKeyCheckHost(viewModel: viewModel))
         .onChange(of: viewModel.saveError) { _, newValue in
             if let newValue {
                 presentedSaveError = newValue

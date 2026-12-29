@@ -59,7 +59,6 @@ final class MacDatabaseSettingsSheet {
         masterKeySheet = child
         presentChild(child.shell, parent) { [weak self, weak child] _ in
             if let self, self.masterKeySheet === child { self.masterKeySheet = nil }
-            Task { await self?.model.cloudKeyCheck.refresh() }
         }
     }
 
@@ -136,7 +135,6 @@ private struct MacDatabaseSettingsContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                CloudKeyCheckSection(model: model.cloudKeyCheck)
                 if !model.current.isCloudBacked && (model.showsLocalDraftExport || recoveryContents.hasContent) {
                     Form {
                         if model.showsLocalDraftExport, let session = model.session {
@@ -188,8 +186,6 @@ private struct MacDatabaseSettingsContent: View {
                 NavigationStack { CustomIconsView(viewModel: session) }.macSheetFrame()
             }
         }
-        .cloudKeyCheckPrompts(model.cloudKeyCheck, exportCopy: { exportRequest = .currentCopy(model.current) },
-                              changeKeyAgain: changeMasterKey, onSettled: { model.list.reload(); Task { await model.reloadFacts() } })
         .databaseExporter(request: $exportRequest)
     }
 
@@ -199,7 +195,6 @@ private struct MacDatabaseSettingsContent: View {
     }
 
     private func refreshRecovery() async {
-        await model.cloudKeyCheck.refresh()
         guard !model.current.isCloudBacked else { return }
         model.list.reload()
         await model.localRecovery.refresh(reference: model.current)

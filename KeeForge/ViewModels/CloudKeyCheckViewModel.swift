@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 import KDBXKit
 
-/// Database Details' way out of a master-key change whose upload was never confirmed (`CloudKeyChangeCheck`).
+/// An open database's way out of a master-key change whose upload was never confirmed (`CloudKeyChangeCheck`).
+/// The session owns it and refreshes it with its other pending-upload state.
 @MainActor @Observable
 final class CloudKeyCheckViewModel {
     enum Prompt: Equatable {
@@ -12,7 +13,6 @@ final class CloudKeyCheckViewModel {
         case otherKey
         case confirmStartingAgain
         case checkFailed
-        case needsUnlock
         case failed(String)
     }
 
@@ -55,18 +55,34 @@ final class CloudKeyCheckViewModel {
     var canCheck: Bool { !isWorking && !hasUnsavedChanges && session?.isSaving != true }
     var canCheckNewKey: Bool { !isWorking && (!newPassword.isEmpty || keyFileData != nil) }
 
-    func refresh() async {
-        let queue = environment.saver.queue
-        let id = databaseID
-        change = await Task.detached { CloudKeyChangeCheck.pendingChange(for: id, queue: queue) }.value
-        isPending = change != nil
+    var noticeText: String {
+        let text = String(localized: "KeeForge couldn’t confirm that the new master key reached the cloud. Until you check, keep both keys. You can’t save or sync this database.")
+        guard hasUnsavedChanges else { return text }
+        return text + " " + String(localized: "Discard your unsaved changes before you check the cloud copy.")
+    }
+
+    func refresh() {
+        change = CloudKeyChangeCheck.pendingChange(for: databaseID, queue: environment.saver.queue)
+        if isPending != (change != nil) { isPending = change != nil }
+    }
+
+    func sessionDidLock() {
+        prompt = nil
+        closeKeyPrompt()
+        copy = nil
+    }
+
+    /// The session's other pending-upload notices describe the same record.
+    private func refreshAfterChange() {
+        refresh()
+        session?.refreshPendingUploadState()
     }
 
     func check() async {
         guard canCheck else { return }
         isWorking = true
         defer { isWorking = false }
-        await refresh()
+        refresh()
         guard let change, let reference = environment.reference(databaseID) else { return }
         let saver = environment.saver
         let downloaded: CloudKeyChangeCheck.CloudCopy
@@ -77,7 +93,7 @@ final class CloudKeyCheckViewModel {
         case .arrived: await finish()
         case .notArrived: prompt = .notChanged
         case .savedSince:
-            guard session?.state == .unlocked, let oldKey = session?.compositeKey else { prompt = .needsUnlock; return }
+            guard session?.state == .unlocked, let oldKey = session?.compositeKey else { return }
             do {
                 if try await opens(downloaded.data, with: oldKey) { prompt = .notChanged }
                 else { await askForNewKey(change) }
@@ -137,15 +153,15 @@ final class CloudKeyCheckViewModel {
             guard CloudKeyChangeCheck.finding(copy, for: change) == .notArrived else {
                 try await discard(change, reference: reference)
                 await session?.syncCloudNow()
-                await refresh()
+                refreshAfterChange()
                 return true
             }
             let result = try await CloudKeyChangeCheck.sendAgain(change, reference: reference, copy: copy, environment: saver)
-            await refresh()
+            refreshAfterChange()
             // Anything but a confirmed upload leaves the section in place, asking for another check.
             if case .saved = result { await show(.changed) }
         } catch {
-            await refresh()
+            refreshAfterChange()
             await show(.failed(error.localizedDescription))
         }
         return false
@@ -157,7 +173,7 @@ final class CloudKeyCheckViewModel {
         defer { isWorking = false }
         do { try await discard(change, reference: reference) }
         catch { await show(.failed(error.localizedDescription)) }
-        await refresh()
+        refreshAfterChange()
     }
 
     func startAgain() async {
@@ -166,11 +182,11 @@ final class CloudKeyCheckViewModel {
         defer { isWorking = false }
         do {
             try await discard(change, reference: reference, keepingCacheBackup: true)
-            await refresh()
+            refreshAfterChange()
             try await environment.sync(reference)
             session?.lockAfterKeyCheck()
         } catch {
-            await refresh()
+            refreshAfterChange()
             await show(.failed(CloudProviderError.message(for: error)))
         }
     }
@@ -193,10 +209,10 @@ final class CloudKeyCheckViewModel {
                 // The next open downloads it otherwise.
                 try? await environment.sync(updated)
             }
-            await refresh()
+            refreshAfterChange()
             prompt = .changed
         } catch {
-            await refresh()
+            refreshAfterChange()
             prompt = .failed(error.localizedDescription)
         }
     }

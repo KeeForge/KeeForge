@@ -44654,60 +44654,60 @@
         }
       }
     },
-    "KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to find out which key it uses. Until then, keep both keys. You can’t save or sync this database." : {
+    "KeeForge couldn’t confirm that the new master key reached the cloud. Until you check, keep both keys. You can’t save or sync this database." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge konnte nicht bestätigen, dass der neue Master-Schlüssel in der Cloud angekommen ist. Prüfe die Cloud-Kopie, um herauszufinden, welchen Schlüssel sie verwendet. Behalte bis dahin beide Schlüssel. Du kannst diese Datenbank so lange weder sichern noch synchronisieren."
+            "value" : "KeeForge konnte nicht bestätigen, dass der neue Master-Schlüssel in der Cloud angekommen ist. Behalte beide Schlüssel, bis du das geprüft hast. Du kannst diese Datenbank weder sichern noch synchronisieren."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to find out which key it uses. Until then, keep both keys. You can’t save or sync this database."
+            "value" : "KeeForge couldn’t confirm that the new master key reached the cloud. Until you check, keep both keys. You can’t save or sync this database."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge no pudo confirmar que la nueva clave maestra llegara a la nube. Comprueba la copia de la nube para saber qué clave usa. Hasta entonces, conserva ambas claves. No puedes guardar ni sincronizar esta base de datos."
+            "value" : "KeeForge no pudo confirmar que la nueva clave maestra llegara a la nube. Hasta que lo compruebes, conserva ambas claves. No puedes guardar ni sincronizar esta base de datos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge n'a pas pu confirmer que la nouvelle clé principale est arrivée dans le cloud. Vérifiez la copie du cloud pour savoir quelle clé elle utilise. D'ici là, conservez les deux clés. Vous ne pouvez ni enregistrer ni synchroniser cette base de données."
+            "value" : "KeeForge n'a pas pu confirmer que la nouvelle clé principale est arrivée dans le cloud. Conservez les deux clés jusqu'à la vérification. Vous ne pouvez ni enregistrer ni synchroniser cette base de données."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge non ha potuto confermare che la nuova chiave principale sia arrivata nel cloud. Controlla la copia nel cloud per scoprire quale chiave usa. Fino ad allora, conserva entrambe le chiavi. Non puoi salvare né sincronizzare questo database."
+            "value" : "KeeForge non ha potuto confermare che la nuova chiave principale sia arrivata nel cloud. Finché non controlli, conserva entrambe le chiavi. Non puoi salvare né sincronizzare questo database."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新しいマスターキーがクラウドに届いたことを KeeForge が確認できませんでした。クラウドのコピーを確認して、どちらのキーが使われているかを調べてください。それまでは両方のキーを保管してください。このデータベースは保存も同期もできません。"
+            "value" : "新しいマスターキーがクラウドに届いたことを KeeForge が確認できませんでした。確認が済むまで、両方のキーを保管してください。このデータベースは保存も同期もできません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge не смог подтвердить, что новый мастер-ключ попал в облако. Проверьте облачную копию, чтобы узнать, какой ключ она использует. До этого храните оба ключа. Сохранять и синхронизировать эту базу данных нельзя."
+            "value" : "KeeForge не смог подтвердить, что новый мастер-ключ попал в облако. Пока вы это не проверите, храните оба ключа. Сохранять и синхронизировать эту базу данных нельзя."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 无法确认新的主密钥已到达云端。请检查云端副本，了解它使用的是哪个密钥。在此之前，请保留两个密钥。你无法保存或同步此数据库。"
+            "value" : "KeeForge 无法确认新的主密钥已到达云端。检查之前，请保留两个密钥。你无法保存或同步此数据库。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "KeeForge 無法確認新的主金鑰已送達雲端。請檢查雲端副本，了解它使用的是哪個金鑰。在此之前，請保留兩個金鑰。你無法儲存或同步此資料庫。"
+            "value" : "KeeForge 無法確認新的主金鑰已送達雲端。檢查之前，請保留兩個金鑰。你無法儲存或同步此資料庫。"
           }
         }
       }
@@ -48443,6 +48443,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次此項目變更時，KeePass 都會保留一份副本。保留數量由資料庫設定決定。"
+          }
+        }
+      }
+    },
+    "Key change not confirmed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüsseländerung unbestätigt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key change not confirmed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambio de clave sin confirmar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changement de clé non confirmé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambio chiave non confermato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーの変更は未確認"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Смена ключа не подтверждена"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥更改未确认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰更改未確認"
           }
         }
       }
@@ -79601,64 +79659,6 @@
         }
       }
     },
-    "The cloud copy has been saved again since the change. Unlock this database, then check again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Cloud-Kopie wurde seit der Änderung erneut gesichert. Entsperre diese Datenbank und prüfe dann noch einmal."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The cloud copy has been saved again since the change. Unlock this database, then check again."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La copia de la nube se ha vuelto a guardar desde el cambio. Desbloquea esta base de datos y vuelve a comprobarla."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La copie du cloud a été enregistrée à nouveau depuis le changement. Déverrouillez cette base de données, puis vérifiez à nouveau."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La copia nel cloud è stata salvata di nuovo dopo il cambio. Sblocca questo database, poi controlla di nuovo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "変更後にクラウドのコピーが再度保存されました。このデータベースのロックを解除してから、もう一度確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "После смены ключа облачная копия была сохранена ещё раз. Разблокируйте эту базу данных и проверьте снова."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更改后，云端副本又被保存过。请解锁此数据库，然后再次检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更改後，雲端副本又被儲存過。請解鎖此資料庫，然後再次檢查。"
-          }
-        }
-      }
-    },
     "The cloud copy has changed since this database was last synced. Nothing was lost. Choose Sync Now in the Database menu to get the latest copy, then choose Merge Changes again." : {
       "localizations" : {
         "de" : {
@@ -99758,6 +99758,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的群組更動尚未儲存到此資料庫。"
+          }
+        }
+      }
+    },
+    "Your master key change isn’t confirmed yet. Unlock with the old key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung deines Master-Schlüssels ist noch nicht bestätigt. Entsperre mit dem alten Schlüssel."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your master key change isn’t confirmed yet. Unlock with the old key."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El cambio de tu clave maestra aún no está confirmado. Desbloquea con la clave antigua."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le changement de votre clé principale n'est pas encore confirmé. Déverrouillez avec l'ancienne clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il cambio della chiave principale non è ancora confermato. Sblocca con la vecchia chiave."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マスターキーの変更はまだ確認されていません。古いキーでロックを解除してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Смена мастер-ключа ещё не подтверждена. Разблокируйте старым ключом."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主密钥更改尚未确认。请用旧密钥解锁。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主金鑰更改尚未確認。請用舊金鑰解鎖。"
           }
         }
       }

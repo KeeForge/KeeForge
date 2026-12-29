@@ -39,7 +39,6 @@ final class MacDatabaseSettingsModel {
     let reference: DatabaseReference
     let session: DatabaseViewModel?
     let localRecovery: PendingLocalRecoveryViewModel
-    let cloudKeyCheck: CloudKeyCheckViewModel
     /// Set by a database window: its status card's status, and that card's actions.
     @ObservationIgnored var windowStatus: (@MainActor () -> MacDatabaseStatus)?
     @ObservationIgnored var performStatusAction: (@MainActor (MacDatabaseStatus.Action) -> Void)?
@@ -59,7 +58,6 @@ final class MacDatabaseSettingsModel {
         self.localRecovery = PendingLocalRecoveryViewModel(databaseID: reference.id, reference: reference)
         self.reference = reference
         self.session = session
-        self.cloudKeyCheck = CloudKeyCheckViewModel(databaseID: reference.id, session: session)
         self.list = list ?? DatabaseListViewModel()
         self.loadFileInfo = loadFileInfo
         nickname = reference.nickname ?? ""

@@ -23,6 +23,8 @@ struct MacUnlockView: View {
         MacLockedPageLayout {
             VStack(spacing: 0) {
                 MacLockedPageHeader(tile: .brand, title: summary.name, subtitle: summary.subline)
+                CloudKeyCheckUnlockNote(model: session.cloudKeyCheck)
+                    .padding(.top, 14)
                 switch form.layout {
                 case .biometricPrimary: biometricPrimaryForm
                 case .passwordPrimary: passwordPrimaryForm
@@ -40,6 +42,7 @@ struct MacUnlockView: View {
                     .accessibilityIdentifier("unlock.lock-reason")
             }
         }
+        .onAppear { session.cloudKeyCheck.refresh() }
         .task { await form.loadAssociatedKeyFileIfNeeded() }
         .sheet(item: $feedbackContext) { context in
             FeedbackComposerView(context: context)

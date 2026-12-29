@@ -143,3 +143,22 @@ struct CloudReauthBanner: View {
     }
 }
 
+#if os(iOS)
+/// The key check's prompts and the screens they lead to, on both open-database layouts.
+struct CloudKeyCheckHost: ViewModifier {
+    let viewModel: DatabaseViewModel
+    @State private var exportRequest: DatabaseExportRequest?
+    @State private var changesMasterKey = false
+
+    func body(content: Content) -> some View {
+        content
+            .cloudKeyCheckPrompts(viewModel.cloudKeyCheck,
+                                  exportCopy: { exportRequest = .currentCopy(viewModel.databaseReference) },
+                                  changeKeyAgain: { changesMasterKey = true })
+            .databaseExporter(request: $exportRequest)
+            .sheet(isPresented: $changesMasterKey) {
+                NavigationStack { MasterKeyChangeView(sessionViewModel: viewModel) }
+            }
+    }
+}
+#endif

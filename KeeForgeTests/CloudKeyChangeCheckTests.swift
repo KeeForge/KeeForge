@@ -126,7 +126,7 @@ final class CloudKeyChangeCheckTests: XCTestCase {
             try DatabaseListStore.cacheDatabaseCopy(cloud.download(), for: reference)
         }
         let model = CloudKeyCheckViewModel(databaseID: reference.id, session: session, environment: environment)
-        await model.refresh()
+        model.refresh()
         XCTAssertTrue(model.isPending)
         XCTAssertEqual(cloud.uploads, 1)
         return Lost(reference: reference, cloud: cloud, original: original, session: session, model: model)
@@ -271,14 +271,46 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         XCTAssertEqual(lost.cache, lost.original)
     }
 
-    func testALockedDatabaseIsAskedToUnlockOnlyWhenAKeyIsNeeded() async throws {
+    func testTheSessionShowsTheNoticeAsSoonAsTheChangeIsLostAndTheUnlockNoteAfterLocking() async throws {
         let lost = try await loseKeyChange(.dropped)
-        lost.cloud.replace(with: try savedElsewhere(lost.original, password: password))
+        XCTAssertTrue(lost.session.cloudKeyCheck.isPending)
+        XCTAssertFalse(CloudSyncControls.showsPendingUploadNote(for: lost.session))
+        lost.session.cloudKeyCheck.prompt = .notChanged
         lost.session.lock()
-        await lost.model.check()
-        XCTAssertEqual(lost.model.prompt, .needsUnlock)
-        XCTAssertNotNil(lost.change)
+        XCTAssertNil(lost.session.cloudKeyCheck.prompt)
+        XCTAssertTrue(lost.session.cloudKeyCheck.isPending)
+        XCTAssertNil(lost.session.cloudKeyCheck.keyError)
+        let withNewKey = await lost.session.unlock(password: newPassword)
+        XCTAssertFalse(withNewKey)
+        let withOldKey = await lost.session.unlock(password: password)
+        XCTAssertTrue(withOldKey)
+        XCTAssertTrue(lost.session.cloudKeyCheck.isPending)
     }
+
+    func testSettlingTheChangeClearsTheSessionsNotice() async throws {
+        let lost = try await loseKeyChange(.dropped)
+        await lost.model.check()
+        await lost.model.keepOldKey()
+        XCTAssertFalse(lost.session.cloudKeyCheck.isPending)
+        XCTAssertFalse(lost.session.hasPendingCloudUploads)
+    }
+
+    #if os(macOS)
+    func testTheWindowStatusNamesTheKeyChangeInsteadOfAPendingUpload() async throws {
+        var state = MacDatabaseStatus.State()
+        state.storage = .cloud(provider: "WebDAV")
+        state.pendingUploads = .init(waiting: 1, conflicts: 1)
+        state.hasPendingUploadConflict = true
+        state.keyChangeNotice = "Notice"
+        state.canCheckKeyChange = true
+        let status = MacDatabaseStatus(state)
+        XCTAssertEqual(status.line.state, String(localized: "Key change not confirmed"))
+        XCTAssertNil(status.action)
+        XCTAssertEqual(status.notices.map(\.kind), [.keyChange])
+        XCTAssertEqual(status.notices.first?.action, .checkCloudCopy)
+        XCTAssertEqual(status.notices.first?.isActionEnabled, true)
+    }
+    #endif
 
     func testARunningUploadIsNotOfferedForChecking() async throws {
         let lost = try await loseKeyChange(.dropped)

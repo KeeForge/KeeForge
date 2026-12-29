@@ -716,6 +716,7 @@ final class DatabaseViewModel {
     /// An AutoFill save for this database could not be uploaded because the
     /// cloud copy moved on. Checked at unlock and after a pending merge.
     private(set) var hasPendingUploadConflict = false
+    @ObservationIgnored private(set) lazy var cloudKeyCheck = CloudKeyCheckViewModel(databaseID: databaseReference.id, session: self)
     private(set) var driveUploadRecoveryIssue: CloudSyncIssue?
     var needsGoogleDriveReconnect: Bool {
         guard databaseReference.cloudProviderKind == .googleDrive,
@@ -2853,6 +2854,7 @@ final class DatabaseViewModel {
         mergeFailure = nil
         mergeSummaryMessage = nil
         hasPendingUploadConflict = false
+        cloudKeyCheck.sessionDidLock()
         driveUploadRecoveryIssue = nil
         conflictedPendingUploadSHA512s = []
         pendingUploadMergeFailure = nil
@@ -3376,6 +3378,7 @@ final class DatabaseViewModel {
             }
             if !succeeded { failedSettingsWriteCount += 1 }
             isSaving = false
+            refreshPendingUploadState()
         }
 
         try await refreshSameEpochKeyFilePreference()
@@ -4605,6 +4608,7 @@ final class DatabaseViewModel {
             : []
         hasPendingUploadConflict = hashes.isEmpty == false
         if conflictedPendingUploadSHA512s != hashes { conflictedPendingUploadSHA512s = hashes }
+        if databaseReference.isCloudBacked { cloudKeyCheck.refresh() }
     }
 
     func acknowledgeMergeSummary() {

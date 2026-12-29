@@ -55,8 +55,6 @@ struct DatabaseDetailsView: View {
         let abandonKeyRecord: Bool
     }
     @State private var pendingLocalDiscard: LocalDiscardRequest?
-    @State private var cloudKeyCheck: CloudKeyCheckViewModel
-    @State private var changesMasterKeyAgain = false
 
     /// True when this view created its own `DatabaseListViewModel` because the
     /// caller could not reach the app's, and therefore has to install the
@@ -75,7 +73,6 @@ struct DatabaseDetailsView: View {
         self.ownsListViewModel = listViewModel == nil
         _listViewModel = State(initialValue: listViewModel ?? DatabaseListViewModel())
         _localRecoveryViewModel = State(initialValue: PendingLocalRecoveryViewModel(databaseID: reference.id, reference: reference))
-        _cloudKeyCheck = State(initialValue: CloudKeyCheckViewModel(databaseID: reference.id, session: sessionViewModel))
     }
 
     private var currentReference: DatabaseReference {
@@ -86,7 +83,6 @@ struct DatabaseDetailsView: View {
         NavigationStack {
             Form {
                 headerSection
-                CloudKeyCheckSection(model: cloudKeyCheck)
                 areasSection
                 localRecoverySection
                 if currentReference.isCloudBacked {
@@ -110,9 +106,6 @@ struct DatabaseDetailsView: View {
                         EncryptionSettingsView(sessionViewModel: sessionViewModel, current: summary)
                     }
                 }
-            }
-            .navigationDestination(isPresented: $changesMasterKeyAgain) {
-                if let sessionViewModel { MasterKeyChangeView(sessionViewModel: sessionViewModel) }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -139,9 +132,6 @@ struct DatabaseDetailsView: View {
         .alert(String(localized: "Local Save Recovery"), isPresented: Binding(
             get: { recoveryExportError != nil }, set: { if !$0 { recoveryExportError = nil } }
         )) { Button("OK") { recoveryExportError = nil } } message: { Text(recoveryExportError ?? "") }
-        .cloudKeyCheckPrompts(cloudKeyCheck, exportCopy: { exportRequest = .currentCopy(currentReference) },
-                              changeKeyAgain: { changesMasterKeyAgain = sessionViewModel != nil },
-                              onSettled: { Task { await refreshLocalRecovery() } })
         .task { await refreshLocalRecovery() }
         .onDisappear {
             listViewModel.cancelKeyFilePreference(for: reference.id)
@@ -683,7 +673,6 @@ struct DatabaseDetailsView: View {
 
     private func refreshLocalRecovery() async {
         listViewModel.reload()
-        await cloudKeyCheck.refresh()
         await localRecoveryViewModel.refresh(reference: currentReference)
         backups = DatabaseExportService.backups(for: currentReference)
     }

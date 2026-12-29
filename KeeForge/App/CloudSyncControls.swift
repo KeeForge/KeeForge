@@ -17,9 +17,10 @@ enum CloudSyncControls {
 
     /// A conflicted AutoFill upload is not waiting: `PendingUploadConflictBanner`
     /// right below says it failed and offers Merge Changes, so this line would
-    /// contradict it.
+    /// contradict it. `CloudKeyCheckBanner` replaces it the same way.
     static func showsPendingUploadNote(for viewModel: DatabaseViewModel) -> Bool {
         viewModel.hasPendingCloudUploads && viewModel.hasPendingUploadConflict == false && viewModel.driveUploadRecoveryIssue == nil
+            && viewModel.cloudKeyCheck.isPending == false
     }
 
     /// The note under the title, unless Sync Now's result already says it.

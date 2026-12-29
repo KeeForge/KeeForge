@@ -49,12 +49,17 @@ final class ViewRenderTests: XCTestCase {
         }
         change.marker.uploadAttemptID = UUID()
         _ = try PendingUploadQueue.update(change)
-        let model = CloudKeyCheckViewModel(databaseID: ref.id, session: nil)
-        await model.refresh()
-        XCTAssertTrue(model.isPending)
-        try renderScreens([("Section", AnyView(NavigationStack {
-                               Form { CloudKeyCheckSection(model: model) }.navigationTitle("Database Details")
-                           })),
+        let session = DatabaseViewModel(databaseReference: ref, cloudSyncOperation: { reference, _ in
+            CloudSyncResolution(reference: reference, localURL: DatabaseListStore.cacheLocation(for: reference), data: bytes, status: .refreshSkipped)
+        })
+        let model = session.cloudKeyCheck
+        try renderScreens([("Unlock", AnyView(NavigationStack {
+            UnlockView(viewModel: session, onBackToDatabaseList: {}, rememberKeyFile: { _, _ in })
+        }))], named: "cloud-key-check-unlock")
+        XCTAssertTrue(model.isPending, "The unlock form reads the pending change when it appears")
+        let opened = await session.unlock(password: KDBXTestFixture.test.password)
+        XCTAssertTrue(opened)
+        try renderScreens([("Open database", AnyView(DatabaseNavigationView(viewModel: session))),
                            ("New key", AnyView(CloudKeyCheckKeySheet(model: model)))], named: "cloud-key-check")
     }
 

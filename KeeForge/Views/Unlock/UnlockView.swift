@@ -73,6 +73,7 @@ struct UnlockView: View {
         }
         .onAppear {
             loadUITestKeyFileIfNeeded()
+            viewModel.cloudKeyCheck.refresh()
         }
         .task {
             await loadAssociatedKeyFileIfNeeded()
@@ -133,6 +134,8 @@ struct UnlockView: View {
 
     private var credentialsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.cardGap) {
+            CloudKeyCheckUnlockNote(model: viewModel.cloudKeyCheck)
+
             designedFieldLabel("Master Password")
 
             HStack(spacing: Theme.Spacing.iconText) {

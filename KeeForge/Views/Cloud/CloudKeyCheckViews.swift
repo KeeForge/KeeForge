@@ -1,82 +1,56 @@
 import SwiftUI
 
-/// Shown in Database Details (iOS) and Database Settings (Mac) while a cloud master-key change is unconfirmed.
-/// The alerts and the key sheet are in `cloudKeyCheckPrompts`, which must sit where they stay on screen.
-struct CloudKeyCheckSection: View {
+#if os(iOS)
+/// Beside the open database's other cloud banners. On the Mac, `MacDatabaseStatus` carries the same notice.
+struct CloudKeyCheckBanner: View {
     let model: CloudKeyCheckViewModel
 
     var body: some View {
-        if model.isPending {
-            #if os(macOS)
-            MacCloudKeyCheckCard { message; action }
-            #else
-            Section {
-                message
-                action
-            } header: {
-                Text("Master Key Change Not Confirmed")
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.noticeText)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if model.isWorking {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking the cloud copy…").foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Button("Check Cloud Copy") { Task { await model.check() } }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(PlatformDesign.followsIOSDesign ? .capsule : .automatic)
+                    .disabled(!model.canCheck)
+                    .accessibilityIdentifier("cloud-key-check-banner.check")
             }
-            #endif
         }
-    }
-
-    private var message: some View {
-        Text("KeeForge couldn’t confirm that the new master key reached the cloud. Check the cloud copy to find out which key it uses. Until then, keep both keys. You can’t save or sync this database.")
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private var action: some View {
-        if model.isWorking {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Checking the cloud copy…").foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-        } else {
-            Button("Check Cloud Copy") { Task { await model.check() } }
-                .disabled(!model.canCheck)
-                .accessibilityIdentifier("database-details.cloud-key-check")
-        }
-        if model.hasUnsavedChanges {
-            Text("Discard your unsaved changes before you check the cloud copy.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
-#if os(macOS)
-/// Spans both settings columns above the tab's own rows, because it concerns the whole database.
-private struct MacCloudKeyCheckCard<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 15))
-                .foregroundStyle(.orange)
-                .padding(.top, 1)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Master Key Change Not Confirmed").fontWeight(.semibold)
-                content
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(12)
-        .background(Color.orange.opacity(0.1), in: shape)
-        .overlay { shape.strokeBorder(Color.orange.opacity(0.3), lineWidth: 1) }
+        .vaultNoticeCard()
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cloud-key-check-banner")
     }
 }
 #endif
 
+/// On the unlock form: the new key does not open the copy on this device until the change is settled.
+/// The form refreshes the model when it appears; an empty view never gets `onAppear`.
+struct CloudKeyCheckUnlockNote: View {
+    let model: CloudKeyCheckViewModel
+
+    var body: some View {
+        if model.isPending {
+            Label("Your master key change isn’t confirmed yet. Unlock with the old key.", systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(Theme.State.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("unlock.key-change-note")
+        }
+    }
+}
+
 extension View {
+    /// The check's alerts and key sheet, for the open database's root.
     func cloudKeyCheckPrompts(_ model: CloudKeyCheckViewModel, exportCopy: @escaping () -> Void,
-                              changeKeyAgain: @escaping () -> Void, onSettled: @escaping () -> Void) -> some View {
+                              changeKeyAgain: @escaping () -> Void, onSettled: @escaping () -> Void = {}) -> some View {
         modifier(CloudKeyCheckPrompts(model: model, exportCopy: exportCopy, changeKeyAgain: changeKeyAgain, onSettled: onSettled))
     }
 }
@@ -89,7 +63,6 @@ private struct CloudKeyCheckPrompts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { await model.refresh() }
             .alert(title, isPresented: Binding(get: { model.prompt != nil }, set: { if !$0 { model.prompt = nil } }),
                    presenting: model.prompt, actions: actions, message: message)
             .sheet(isPresented: $model.asksForNewKey, onDismiss: { model.closeKeyPrompt() }) { CloudKeyCheckKeySheet(model: model) }
@@ -103,7 +76,7 @@ private struct CloudKeyCheckPrompts: ViewModifier {
         case .confirmKeepingOldKey: Text("Keep the Old Master Key?")
         case .otherKey: Text("Cloud Copy Uses Another Key")
         case .confirmStartingAgain: Text("Start Again from the Cloud Copy?")
-        case .checkFailed, .needsUnlock: Text("Couldn’t Check the Cloud Copy")
+        case .checkFailed: Text("Couldn’t Check the Cloud Copy")
         case .failed, nil: Text("Master Key Change Not Confirmed")
         }
     }
@@ -132,7 +105,7 @@ private struct CloudKeyCheckPrompts: ViewModifier {
             Button("Start Again", role: .destructive) { Task { await model.startAgain() } }
                 .accessibilityIdentifier("cloud-key-check.start-again.confirm")
             Button("Cancel", role: .cancel) {}
-        case .checkFailed, .needsUnlock, .failed:
+        case .checkFailed, .failed:
             Button("OK", role: .cancel) {}
         }
     }
@@ -145,7 +118,6 @@ private struct CloudKeyCheckPrompts: ViewModifier {
         case .otherKey: Text("Neither the old nor the new master key opens the cloud copy. It may have been changed on another device. Your copy is still on this device.")
         case .confirmStartingAgain: Text("KeeForge replaces the copy on this device with the cloud copy and keeps a backup. You need the cloud copy’s master key to open it.")
         case .checkFailed: Text("KeeForge couldn’t download the cloud copy. Nothing was changed. Check your connection and try again.")
-        case .needsUnlock: Text("The cloud copy has been saved again since the change. Unlock this database, then check again.")
         case .failed(let reason): Text(verbatim: reason)
         }
     }
