@@ -36,8 +36,20 @@ enum TourServer {
     /// Whether `path`, as `entries` lists it, is an entry titled `title`: `Group/Title`, or just `Title` in the root.
     static func path(_ path: String, isEntry title: String) -> Bool { path == title || path.hasSuffix("/" + title) }
 
-    /// A WebDAV server of this test's own, with seeded databases.
-    struct Session {
+    /// The servers a session can have. The raw value is the server's name in `server.py` and in `checklist.json`.
+    enum Service: String {
+        case webdav, nextcloud, ftp
+
+        /// What the app calls it, in its Add Database menu and its Connect to Server window.
+        var name: String { ["webdav": "WebDAV", "nextcloud": "Nextcloud", "ftp": "FTP"][rawValue] ?? rawValue }
+        /// Nextcloud shares WebDAV's form.
+        var formPrefix: String { self == .ftp ? "ftp.connect" : "webdav.connect" }
+        var unencryptedToggle: String { formPrefix + (self == .ftp ? ".allow-unencrypted-toggle" : ".allow-http-toggle") }
+    }
+
+    /// A server of this test's own, with seeded databases.
+    struct Session: Codable {
+        let service: String
         let id: String
         let url: String
         let user: String
@@ -45,14 +57,15 @@ enum TourServer {
         let files: String
         let exports: String
 
-        /// `dav` and `files` map a file name to its fixture, or to `large` for the 25 MB database.
-        init(dav: [String: String] = [:], files: [String: String] = [:]) throws {
+        /// `dav` (on the server) and `files` (on this machine) map a file name to its fixture, or to `large` for the 25 MB database.
+        init(service: Service = .webdav, dav: [String: String] = [:], files: [String: String] = [:]) throws {
             func list(_ names: [String: String]) -> String { names.map { "\($0.value):\($0.key)" }.joined(separator: ",") }
-            let reply = try TourServer.call("open", ["dav": list(dav), "files": list(files)])
+            let reply = try TourServer.call("open", ["service": service.rawValue, "dav": list(dav), "files": list(files)])
             func field(_ name: String) throws -> String {
                 guard let value = reply[name] as? String else { throw TourFailure("the server's reply has no \(name)") }
                 return value
             }
+            self.service = service.rawValue
             id = try field("id")
             url = try field("url")
             user = try field("user")
@@ -61,9 +74,9 @@ enum TourServer {
             exports = try field("exports")
         }
 
-        func setOnline(_ online: Bool) throws { try call(online ? "webdav-up" : "webdav-down") }
+        func setOnline(_ online: Bool) throws { try call(online ? "server-up" : "server-down") }
 
-        /// File names on the WebDAV server with their SHA-256.
+        /// File names on the server with their SHA-256.
         func remoteFiles() throws -> [String: String] { try call("list")["files"] as? [String: String] ?? [:] }
 
         /// A database's entry paths, read by KeePassXC.

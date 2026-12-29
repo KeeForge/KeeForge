@@ -55,6 +55,11 @@ extension TourTest {
         }
     }
 
+    /// `step` for the checklist item of the server the test runs against (`"service"` in `checklist.json`).
+    func serviceStep(_ service: TourServer.Service, _ title: String, _ body: () throws -> String) {
+        step("everyday-\(service.rawValue)", title, body)
+    }
+
     private func report(_ result: String, _ item: String, _ title: String, _ detail: String) {
         let line = detail.replacingOccurrences(of: "|", with: "/").split(whereSeparator: \.isNewline).joined(separator: " ")
         print("TOUR|\(result)|\(tourPlatform)|\(item)|\(title)|\(line.prefix(1200))")

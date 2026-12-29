@@ -9,12 +9,10 @@ final class DropboxStandIn: CloudServiceStandIn {
     let kind = CloudProviderKind.dropbox
     let fileID = "/vault.kdbx"
     let provider: CloudProvider
-    private let file: StandInFile
     private let host = "dropbox-\(UUID().uuidString.lowercased()).invalid"
 
     init(bytes: Data) {
         let file = StandInFile(bytes)
-        self.file = file
         let address = "https://\(host)"
         provider = DropboxCloudProvider(clientForAccount: { _ in
             var configuration = NetworkSessionConfiguration(kind: .default)
@@ -25,8 +23,6 @@ final class DropboxStandIn: CloudServiceStandIn {
         StandInURLProtocol.serve(host) { try Self.respond(to: $0, file: file) }
     }
 
-    var bytes: Data { file.snapshot.bytes }
-    func saveElsewhere(_ data: Data) { file.replace(data) }
     func close() { StandInURLProtocol.stopServing(host) }
 
     private static func revision(_ generation: Int) -> String { String(format: "%015x", generation) }
@@ -70,13 +66,11 @@ final class OneDriveStandIn: CloudServiceStandIn {
     let kind = CloudProviderKind.oneDrive
     let fileID = "/vault.kdbx"
     let provider: CloudProvider
-    private let file: StandInFile
     private let session: URLSession
     private let token = UUID().uuidString
 
     init(bytes: Data) {
         let file = StandInFile(bytes)
-        self.file = file
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StandInURLProtocol.self]
         session = URLSession(configuration: configuration)
@@ -84,8 +78,6 @@ final class OneDriveStandIn: CloudServiceStandIn {
         StandInURLProtocol.serve(token) { try Self.respond(to: $0, file: file) }
     }
 
-    var bytes: Data { file.snapshot.bytes }
-    func saveElsewhere(_ data: Data) { file.replace(data) }
     func close() {
         session.invalidateAndCancel()
         StandInURLProtocol.stopServing(token)

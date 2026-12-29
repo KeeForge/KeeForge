@@ -4,16 +4,22 @@ import Foundation
 import RemoteFileTransports
 @testable import KeeForge
 
-/// A cloud service holding one database, reached through the provider the app ships. Uploads check the
-/// revision the way the service does, so another device's change is refused rather than overwritten.
-protocol CloudServiceStandIn: AnyObject, Sendable {
+/// A cloud service holding one database, reached through the provider the app ships.
+protocol CloudService: Sendable {
     var kind: CloudProviderKind { get }
+    var accountID: String { get }
     var fileID: String { get }
     var provider: CloudProvider { get }
-    var bytes: Data { get }
-    /// Another device saves the file.
-    func saveElsewhere(_ data: Data)
+}
+
+/// Answers like the service on this machine. Uploads check the revision the way the service does, so another
+/// device's change is refused rather than overwritten.
+protocol CloudServiceStandIn: CloudService, AnyObject {
     func close()
+}
+
+extension CloudServiceStandIn {
+    var accountID: String { "stand-in" }
 }
 
 enum CloudServiceStandIns {
@@ -31,13 +37,12 @@ enum CloudServiceStandIns {
 final class StandInFile: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: Data
-    private var generation = 1
+    /// 0 while there is no file yet.
+    private var generation: Int
 
-    init(_ bytes: Data) { stored = bytes }
+    init(_ bytes: Data?) { (stored, generation) = (bytes ?? Data(), bytes == nil ? 0 : 1) }
 
     var snapshot: (bytes: Data, generation: Int) { lock.withLock { (stored, generation) } }
-
-    func replace(_ bytes: Data) { lock.withLock { stored = bytes; generation += 1 } }
 
     /// Writes only over `expected`; nil writes over anything. Returns the new generation, or nil when refused.
     func write(_ bytes: Data, over expected: Int?) -> Int? {
@@ -67,22 +72,18 @@ extension URLRequest {
     }
 }
 
-/// WebDAV with strong ETags, as Nextcloud and Apache answer.
+/// WebDAV with strong ETags, as Nextcloud and Apache answer. Without bytes, the file has yet to be created.
 final class WebDAVStandIn: CloudServiceStandIn {
     let kind = CloudProviderKind.webDAV
     let fileID = "/vault.kdbx"
     let provider: CloudProvider
-    private let file: StandInFile
 
-    init(bytes: Data) {
+    init(bytes: Data?) {
         let file = StandInFile(bytes)
-        self.file = file
         provider = WebDAVCloudProvider(client: WebDAVClient(transport: { request in try Self.respond(to: request, file: file) }),
             credentialLoader: { _ in WebDAVCredential(serverURL: "https://dav.example.com/", username: "alex", password: "test") })
     }
 
-    var bytes: Data { file.snapshot.bytes }
-    func saveElsewhere(_ data: Data) { file.replace(data) }
     func close() {}
 
     private static func respond(to request: URLRequest, file: StandInFile) throws -> (Data, HTTPURLResponse) {
@@ -93,9 +94,12 @@ final class WebDAVStandIn: CloudServiceStandIn {
         }
         let current = file.snapshot
         switch request.httpMethod {
+        case "PROPFIND" where current.generation == 0, "GET" where current.generation == 0:
+            return try reply(404)
         case "PROPFIND":
+            let path = request.url?.path(percentEncoded: true) ?? ""
             let xml = """
-            <d:multistatus xmlns:d="DAV:"><d:response><d:href>/vault.kdbx</d:href><d:propstat><d:prop>
+            <d:multistatus xmlns:d="DAV:"><d:response><d:href>\(path)</d:href><d:propstat><d:prop>
             <d:getcontentlength>\(current.bytes.count)</d:getcontentlength><d:getetag>"\(current.generation)"</d:getetag>
             <d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
             """
@@ -103,7 +107,8 @@ final class WebDAVStandIn: CloudServiceStandIn {
         case "GET":
             return try reply(200, current.bytes, etag: current.generation)
         case "PUT":
-            let expected = request.value(forHTTPHeaderField: "If-Match").map { Int($0.trimmingCharacters(in: ["\""])) ?? -1 }
+            let create = request.value(forHTTPHeaderField: "If-None-Match") == "*"
+            let expected = create ? 0 : request.value(forHTTPHeaderField: "If-Match").map { Int($0.trimmingCharacters(in: ["\""])) ?? -1 }
             guard let written = file.write(request.standInBody, over: expected) else { return try reply(412) }
             return try reply(204, etag: written)
         default:
@@ -125,8 +130,6 @@ final class FTPStandIn: CloudServiceStandIn {
         })
     }
 
-    var bytes: Data { server.file("vault.kdbx")?.data ?? Data() }
-    func saveElsewhere(_ data: Data) { server.setFile("vault.kdbx", data: data) }
     func close() {}
 }
 
@@ -136,8 +139,13 @@ final class HeldTransferProvider: CloudProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var downloadGate: SaveGate?
     private var uploadGate: SaveGate?
+    private var offline = false
 
     init(_ base: CloudProvider) { self.base = base }
+
+    /// This device loses its connection; others keep theirs.
+    func setOffline(_ isOffline: Bool) { lock.withLock { offline = isOffline } }
+    private func requireConnection() throws { if lock.withLock({ offline }) { throw CloudProviderError.networkUnavailable } }
 
     /// The bytes have arrived but the app has not seen them yet.
     func holdNextDownload(on gate: SaveGate) { lock.withLock { downloadGate = gate } }
@@ -156,18 +164,21 @@ final class HeldTransferProvider: CloudProvider, @unchecked Sendable {
     func signOut(accountId: String) {}
 
     func listFiles(accountId: String, path: String?, query: String?, includesAllFiles: Bool) async throws -> [CloudFile] {
-        try await base.listFiles(accountId: accountId, path: path, query: query, includesAllFiles: includesAllFiles)
+        try requireConnection()
+        return try await base.listFiles(accountId: accountId, path: path, query: query, includesAllFiles: includesAllFiles)
     }
 
     func download(accountId: String, fileId: String, to localURL: URL,
                   progress: @escaping @Sendable (Double) -> Void) async throws -> CloudFileMetadata? {
+        try requireConnection()
         let metadata = try await base.download(accountId: accountId, fileId: fileId, to: localURL, progress: progress)
         await pass(lock.withLock { defer { downloadGate = nil }; return downloadGate })
         return metadata
     }
 
     func getMetadata(accountId: String, fileId: String) async throws -> CloudFileMetadata {
-        try await base.getMetadata(accountId: accountId, fileId: fileId)
+        try requireConnection()
+        return try await base.getMetadata(accountId: accountId, fileId: fileId)
     }
 
     func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
@@ -178,6 +189,7 @@ final class HeldTransferProvider: CloudProvider, @unchecked Sendable {
 
     func upload(accountId: String, fileId: String, data: Data, expectedRev: String?,
                 progress: @escaping @Sendable (Double) -> Void) async throws -> CloudFileMetadata {
+        try requireConnection()
         await pass(lock.withLock { defer { uploadGate = nil }; return uploadGate })
         return try await base.upload(accountId: accountId, fileId: fileId, data: data, expectedRev: expectedRev, progress: progress)
     }
