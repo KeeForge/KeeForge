@@ -14,6 +14,7 @@ final class BrowserHostInstallerTests: XCTestCase {
     private var starts = 0
     private var stops = 0
     private var requests: [BrowserHostInstaller.FolderGrantRequest] = []
+    private var onRequest: ((BrowserHostInstaller.FolderGrantRequest) throws -> Void)?
     private var bookmarked: [URL] = []
 
     override func setUp() async throws {
@@ -41,6 +42,7 @@ final class BrowserHostInstallerTests: XCTestCase {
             isInstalled: { _ in installed },
             grantFolder: { [unowned self] request in
                 requests.append(request)
+                try onRequest?(request)
                 return cancel ? nil : (granted ?? request.directoryToGrant)
             }
         )
@@ -234,6 +236,45 @@ final class BrowserHostInstallerTests: XCTestCase {
 
         try subject.remove(.chrome)
         XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+    }
+
+    // Without Chrome, opening Brave leaves an empty Google folder, and only the user can add Chrome to it.
+    func testBraveWithoutChromeAsksTheUserToCreateChromesFolder() async throws {
+        let directory = root.appendingPathComponent(HostBrowser.brave.manifestRelativeDirectory, isDirectory: true)
+        let chrome = directory.deletingLastPathComponent(), google = chrome.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: google, withIntermediateDirectories: true)
+        let subject = installer()
+
+        granted = google
+        await assertError(.folderNotCreated) { try await subject.setUp(.brave) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: google.path), [], "KeeForge creates nothing itself")
+        XCTAssertEqual(subject.state(for: .brave), .notSetUp)
+
+        try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: false)
+        granted = chrome
+        try await subject.setUp(.brave)
+        XCTAssertEqual(subject.state(for: .brave), .ready)
+        XCTAssertEqual(requests.map(\.mustCreateFolder), [true, false])
+    }
+
+    func testAFolderCreatedInThePanelIsUsedAtOnce() async throws {
+        let directory = root.appendingPathComponent(HostBrowser.brave.manifestRelativeDirectory, isDirectory: true)
+        let chrome = directory.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: chrome.deletingLastPathComponent(), withIntermediateDirectories: true)
+        onRequest = { _ in try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: false) }
+        let subject = installer()
+        try await subject.setUp(.brave)
+        XCTAssertEqual(requests.map(\.mustCreateFolder), [true])
+        XCTAssertEqual(subject.state(for: .brave), .ready)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: manifestURL(directory).path))
+    }
+
+    func testOnlyBraveWithAGoogleFolderIsAskedToCreateOne() async throws {
+        await assertError(.browserParentMissing) { try await installer().setUp(.brave) }
+        let google = root.appendingPathComponent("Library/Application Support/Google", isDirectory: true)
+        try FileManager.default.createDirectory(at: google, withIntermediateDirectories: true)
+        await assertError(.browserParentMissing) { try await installer().setUp(.chrome) }
+        XCTAssertEqual(requests.map(\.mustCreateFolder), [false, false])
     }
 
     func testRemoveAllDeletesASharedManifest() async throws {

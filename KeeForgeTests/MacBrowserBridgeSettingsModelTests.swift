@@ -87,6 +87,7 @@ final class MacBrowserBridgeSettingsModelTests: XCTestCase {
 
         let expected: [(BrowserHostInstallerError, String)] = [
             (.wrongFolder, String(localized: "Choose the folder KeeForge suggests, then click Grant Access.")),
+            (.folderNotCreated, String(localized: "Brave needs a folder named “Chrome”. Set it up again, click New Folder, name it Chrome, then click Grant Access.")),
             (.browserParentMissing, String(localized: "Open this browser once, then try again.")),
             (.accessLost, String(localized: "KeeForge couldn’t reach this browser’s folder. Try again.")),
             (.extensionIDNotConfigured, String(localized: "This version of KeeForge can’t set up this browser yet.")),

@@ -8,7 +8,8 @@
 
 - Opening a cloud or WebDAV database no longer fails with the error `cloud.unexpected` when the database list refreshes at the same moment (#449).
 - Fix a Mac App Group path comparison that could block database saves or recovery.
-- On Mac, the browser extension connects in Brave (#452). Brave looks for KeeForge in Chrome's folder, so if you had already set it up, set it up again in Settings → Browsers and grant access to that folder.
+- On Mac, the browser extension connects in Brave (#452). Brave looks for KeeForge in Chrome's folder, so if you had already set it up, set it up again in Settings → Browsers and grant access to that folder. If your Mac doesn't have that folder, KeeForge shows you how to create it.
+- The direct-download Mac app uses version 2.11.1 of its updater, Sparkle.
 
 ## v1.24.0 (2026-12-22)
 
