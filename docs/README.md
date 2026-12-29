@@ -18,7 +18,7 @@ The threat model, the browser bridge protocol, the performance doc and the `i18n
 
 [performance.md](performance.md) is **living**: the open/save benchmark (`scripts/perf/`), its recorded baseline, the release performance gate, and how to profile unlock, save, and lock with the app's signposts and Xcode Organizer. Replace the baseline when a change moves it. [performance-budgets.json](performance-budgets.json) holds the gate's budgets and per-machine baselines.
 
-[cloud-journal-recovery-contract.md](cloud-journal-recovery-contract.md) describes the journal for existing cloud databases and its remaining limits; [local-save-durability-contract.md](local-save-durability-contract.md) remains the local replacement contract.
+[cloud-journal-recovery-contract.md](cloud-journal-recovery-contract.md) describes the journal for existing cloud databases and its remaining limits; [local-save-durability-contract.md](local-save-durability-contract.md) remains the local replacement contract. [save-state-machine.md](save-state-machine.md) lists the states, transitions and admission rules of both, and the plan for moving them onto one tested core (#443).
 
 ## `specs/` — Feature Design Specs
 
