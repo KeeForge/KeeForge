@@ -6,10 +6,12 @@ import Foundation
 /// Read-only key-file access the app hands to the Mac AutoFill extension.
 ///
 /// The bookmark in the database list is bound to the app, so the extension
-/// cannot use it. A plain bookmark carries access any process can use, until
-/// the Mac restarts, and carries exactly the access its creator holds: made in
-/// a session where the user picked the file, it would be writable. The app
-/// therefore makes them only at launch, from a read-only bookmark.
+/// cannot use it. A plain bookmark carries access any process that has it can
+/// use, until the Mac restarts, so it is kept only in the Keychain group of the
+/// app and AutoFill, never in the App Group. It also carries exactly the access
+/// its creator holds: made in a session where the user picked the file, it would
+/// be writable. The app therefore makes them only at launch, from a read-only
+/// bookmark.
 enum AutoFillKeyFileAccess {
     private struct Grant: Codable {
         /// SHA-256 of the list's key-file bookmark this was made from.
@@ -17,8 +19,11 @@ enum AutoFillKeyFileAccess {
         let bookmark: Data
     }
 
-    static let defaultsKey = "KeeForge.autoFillKeyFileAccess"
     private static let lock = NSLock()
+    #if DEBUG
+    /// Stands in for the Keychain item in a unit-test host, which must not replace the developer's own.
+    nonisolated(unsafe) static var itemForTesting: Data?
+    #endif
 
     /// Replaces every stored grant. Call once, at launch.
     static func refresh(makeBookmark: (Data) -> Data? = makeReadOnlyBookmark) {
@@ -35,8 +40,8 @@ enum AutoFillKeyFileAccess {
     /// Drops access the list no longer calls for. Call after a list change that ends it.
     static func removeOutdated() {
         lock.withLock {
-            let grants = load()
-            guard !grants.isEmpty else { return }
+            // An item that cannot be read cannot be checked, so it goes too.
+            guard let grants = load() else { return store([:]) }
             let references = DatabaseListStore.databases.filter(\.autoFillEnabled)
             let current = grants.filter { id, grant in
                 references.contains { $0.id.uuidString == id && $0.keyFileBookmarkData.map(digest) == grant.source }
@@ -48,7 +53,7 @@ enum AutoFillKeyFileAccess {
     /// The key file, if access was handed over for the one the list names now.
     static func resolveURL(for reference: DatabaseReference) -> URL? {
         guard let source = reference.keyFileBookmarkData,
-              let grant = load()[reference.id.uuidString], grant.source == digest(source) else { return nil }
+              let grant = lock.withLock({ load() })?[reference.id.uuidString], grant.source == digest(source) else { return nil }
         var isStale = false
         return try? URL(resolvingBookmarkData: grant.bookmark, options: [.withoutUI, .withoutMounting],
                         relativeTo: nil, bookmarkDataIsStale: &isStale)
@@ -79,17 +84,30 @@ enum AutoFillKeyFileAccess {
 
     private static func digest(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
 
-    private static func load() -> [String: Grant] {
-        guard let data = AppGroupContainer.defaults.data(forKey: defaultsKey) else { return [:] }
-        return (try? PropertyListDecoder().decode([String: Grant].self, from: data)) ?? [:]
+    private static func load() -> [String: Grant]? {
+        readItem().flatMap { try? PropertyListDecoder().decode([String: Grant].self, from: $0) }
     }
 
     private static func store(_ grants: [String: Grant]) {
-        guard !grants.isEmpty, let data = try? PropertyListEncoder().encode(grants) else {
-            AppGroupContainer.defaults.removeObject(forKey: defaultsKey)
+        replaceItem(grants.isEmpty ? nil : try? PropertyListEncoder().encode(grants))
+    }
+
+    private static func readItem() -> Data? {
+        #if DEBUG
+        if AppGroupContainer.isRedirectedForTesting { return itemForTesting }
+        #endif
+        return KeychainService.autoFillKeyFileAccess()
+    }
+
+    /// Without the item AutoFill reports the key file as unreadable; there is no less protected place to fall back to.
+    private static func replaceItem(_ data: Data?) {
+        #if DEBUG
+        if AppGroupContainer.isRedirectedForTesting {
+            itemForTesting = data
             return
         }
-        AppGroupContainer.defaults.set(data, forKey: defaultsKey)
+        #endif
+        try? KeychainService.replaceAutoFillKeyFileAccess(data)
     }
 }
 #endif

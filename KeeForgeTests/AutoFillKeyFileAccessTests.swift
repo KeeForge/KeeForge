@@ -7,14 +7,14 @@ final class AutoFillKeyFileAccessTests: XCTestCase {
 
     override func setUpWithError() throws {
         DatabaseListStore.clearAll()
-        AppGroupContainer.defaults.removeObject(forKey: AutoFillKeyFileAccess.defaultsKey)
+        AutoFillKeyFileAccess.itemForTesting = nil
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
     override func tearDown() {
         DatabaseListStore.clearAll()
-        AppGroupContainer.defaults.removeObject(forKey: AutoFillKeyFileAccess.defaultsKey)
+        AutoFillKeyFileAccess.itemForTesting = nil
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -47,7 +47,7 @@ final class AutoFillKeyFileAccessTests: XCTestCase {
         AutoFillKeyFileAccess.refresh(makeBookmark: { _ in nil })
 
         XCTAssertNil(AutoFillKeyFileAccess.resolveURL(for: reference))
-        XCTAssertNil(AppGroupContainer.defaults.data(forKey: AutoFillKeyFileAccess.defaultsKey))
+        XCTAssertNil(AutoFillKeyFileAccess.itemForTesting)
     }
 
     func testRemovingADatabaseRemovesItsAccess() throws {
@@ -69,7 +69,7 @@ final class AutoFillKeyFileAccessTests: XCTestCase {
             return self.plainBookmark(source)
         }
 
-        XCTAssertNil(AppGroupContainer.defaults.data(forKey: AutoFillKeyFileAccess.defaultsKey))
+        XCTAssertNil(AutoFillKeyFileAccess.itemForTesting)
     }
 
     func testTurningAutoFillOffRemovesItsAccess() throws {
@@ -79,7 +79,35 @@ final class AutoFillKeyFileAccessTests: XCTestCase {
 
         XCTAssertEqual(DatabaseListStore.setAutoFillEnabled(false, for: reference), .saved)
 
-        XCTAssertNil(AppGroupContainer.defaults.data(forKey: AutoFillKeyFileAccess.defaultsKey))
+        XCTAssertNil(AutoFillKeyFileAccess.itemForTesting)
+    }
+
+    func testAnUnreadableItemIsRemovedInsteadOfKept() throws {
+        _ = try seed("key")
+        AutoFillKeyFileAccess.itemForTesting = Data("damaged".utf8)
+
+        AutoFillKeyFileAccess.removeOutdated()
+
+        XCTAssertNil(AutoFillKeyFileAccess.itemForTesting)
+    }
+
+    /// Any process that can read the App Group could use a plain bookmark kept there.
+    func testAccessNeverReachesTheAppGroup() throws {
+        let reference = try seed("key")
+        let bookmark = try XCTUnwrap(plainBookmark(try XCTUnwrap(reference.keyFileBookmarkData)))
+
+        AutoFillKeyFileAccess.refresh(makeBookmark: { _ in bookmark })
+
+        XCTAssertNotNil(AutoFillKeyFileAccess.itemForTesting?.range(of: bookmark))
+        let defaults = try PropertyListSerialization.data(
+            fromPropertyList: AppGroupContainer.defaults.dictionaryRepresentation(), format: .binary, options: 0)
+        XCTAssertNil(defaults.range(of: bookmark))
+        let files = FileManager.default.enumerator(at: AppGroupContainer.url.resolvingSymlinksInPath(), includingPropertiesForKeys: nil)
+        for case let file as URL in try XCTUnwrap(files) {
+            guard let data = try? Data(contentsOf: file) else { continue }
+            XCTAssertNil(data.range(of: bookmark), file.lastPathComponent)
+            XCTAssertNil(data.range(of: Data(bookmark.base64EncodedString().utf8)), file.lastPathComponent)
+        }
     }
 
     @MainActor
@@ -90,7 +118,7 @@ final class AutoFillKeyFileAccessTests: XCTestCase {
 
         try await DatabaseListViewModel().setKeyFile(url: nil, for: reference)
 
-        XCTAssertNil(AppGroupContainer.defaults.data(forKey: AutoFillKeyFileAccess.defaultsKey))
+        XCTAssertNil(AutoFillKeyFileAccess.itemForTesting)
     }
 
     /// The test host can write to its own temporary folder, as the app can to
