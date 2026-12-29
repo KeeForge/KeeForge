@@ -348,12 +348,17 @@ class Nextcloud:
         try:
             port = int(cls.docker("port", NEXTCLOUD_CONTAINER, "80/tcp").splitlines()[0].rsplit(":", 1)[1])
 
-            def installed():
+            # The container starts Apache only once its setup has let go of the database.
+            def ready():
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                 try:
-                    return "installed: true" in cls.occ("status")
-                except TourError:
+                    connection.request("GET", "/status.php")
+                    return json.loads(connection.getresponse().read()).get("installed") is True
+                except (OSError, http.client.HTTPException, ValueError):
                     return False
-            if not wait_until(installed, 180):
+                finally:
+                    connection.close()
+            if not wait_until(ready, 180):
                 raise TourError("Nextcloud did not finish installing")
             cls.occ("config:system:set", "skeletondirectory", "--value", "")  # new users start with no sample files
         except Exception:
