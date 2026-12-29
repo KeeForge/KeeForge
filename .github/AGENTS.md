@@ -6,8 +6,8 @@
 
 | When | Where | What runs |
 | --- | --- | --- |
-| Every pull request, any base branch | `workflows/tests.yml` | Jobs `unit-tests` (`KeeForgeTests`, iOS simulator) and `macos-unit-tests` (each `Packages/*/scripts/coverage.sh` with its coverage floors, then `KeeForgeMacTests`). Both are required status checks. Into a branch with a merge queue they run only the tests the PR affects ("Affected tests" below); into any other branch, every test. No UI tests. |
-| Every pull request leaving the merge queue, just before it merges | `workflows/tests.yml` | `unit-tests` and `macos-unit-tests` with every test, on the merged result, plus `repo-checks`. |
+| Every pull request, any base branch | `workflows/tests.yml` | Jobs `unit-tests` (`KeeForgeTests`, iOS simulator) and `macos-unit-tests` (each `Packages/*/scripts/coverage.sh` with its coverage floors, then `KeeForgeMacTests`). Both are required status checks. Into `main` they run only the tests the PR affects ("Affected tests" below); into any other branch, every test. No UI tests. |
+| Daily at 10:17 UTC, on `main` | `workflows/tests.yml` | Not a gate. `unit-tests` and `macos-unit-tests` with every test, plus `repo-checks`. The test jobs stop early when a daily run already passed on the same commit. |
 | Pull requests that change the extension, every `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `browser-extension`: `BrowserExtension/tools/ci.sh` on `macos-26` (Node tests with zero skips, deterministic build, the shipped archives, icons, real headless Chrome and Firefox against the built extension, with `mock-host.mjs` standing in for the app). Not a required check. Not a candidate-manifest release gate. |
 | Every pull request, `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `repo-checks`: `ci_scripts/check.sh`, the checks that need no Xcode build, on Linux. Not yet a required check: add `repo-checks` to the rulesets. |
 | Pull requests that change `ci_scripts/` or `scripts/`, every `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `repo-checks-mac`: the same script on `macos-26`, for the two checks of Mac-only scripts that Linux skips (`restore-tests`, `artifact-tests`). Not a required check. |
@@ -36,16 +36,16 @@ Every `tests.yml` Xcode run judges on `ci_scripts/validate_xcresult_summary.py`,
 
 ## Affected tests
 
-`../ci_scripts/affected_tests.py` picks what `unit-tests` and `macos-unit-tests` run on a pull request; its header has the rules. A real failure can slip past it, so it is only safe in front of the merge queue's full run:
+`../ci_scripts/affected_tests.py` picks what `unit-tests` and `macos-unit-tests` run on a pull request into `main`; its header has the rules. A real failure can slip past it, so the daily run has to stay green:
 
-- Each job first asks GitHub whether the PR's base branch has a merge queue, and runs every test when it has none or the answer does not come. So `release/**`, whose wildcard ruleset cannot have a queue, always gets the full set, and removing the queue from `main` brings it back there.
-- An admin who merges past the queue skips the full run. Test first, as for a push to `main`.
+- A red daily run means `main` is broken, by a pull request whose choice missed a test or by a direct push, which runs no tests. Fix it before merging more.
+- A pull request into any other branch runs every test, because the daily run covers only `main`. So does every `rc/*` tag.
 - The choice is a step inside each required job, not a job of its own: a skipped required job counts as passing. A PR that changes nothing the jobs build (docs, the extension) ends after that step.
 - To see what a branch selects: `ci_scripts/affected_tests.py --platform mac --base "$(git merge-base origin/main HEAD)"`.
 
 ## Branch rulesets
 
-Three repository rulesets, all with admin bypass. They live in GitHub settings, not in this repo. Collaborators with the Write role merge PRs on green checks but cannot push `main`, touch `release/**`, or create tags. A push to `main` runs no tests, so whoever pushes past the required checks tests first.
+Three repository rulesets, all with admin bypass. They live in GitHub settings, not in this repo. Collaborators with the Write role merge PRs on green checks but cannot push `main`, touch `release/**`, or create tags. A push to `main` runs no tests until the daily run, so whoever pushes past the required checks tests first.
 
 - `main` (`~DEFAULT_BRANCH`): no deletion, no force-push, required `unit-tests` + `macos-unit-tests` + `DCO`, and a PR rule with zero required approvals but required code-owner review. Linear history is deliberately **not** required: release-branch backports land as real merge commits, so "does `main` have every release fix?" is answerable with `git merge-base --is-ancestor`.
 - `release branches` (`refs/heads/release/**`): the same status checks, no deletion or force-push, required linear history (nothing is merged *into* a release branch), and restricted creation and updates.
@@ -58,8 +58,6 @@ Three repository rulesets, all with admin bypass. They live in GitHub settings, 
 - Every workflow declares `permissions: contents: read` at the top. A job that needs more asks for it on the job itself, and a called workflow cannot exceed its caller.
 - Renaming the `unit-tests` or `macos-unit-tests` job breaks the rulesets, which match the check by job name.
 - GitHub drops a job that waits too long for a Mac runner ("not acquired by Runner"), and all Mac jobs of the organization share a small concurrency limit. So put a job on Linux when it can run there, and start an optional Mac job on a pull request only when the `changes` job says the PR touches what it covers. A dropped job is no test result: rerun that job alone (`gh run rerun --job <id>`).
-- The merge queue takes a PR out when a required check fails or does not report in time, so a dropped Mac job means queueing the PR again.
-- Every required check has to report on the `merge_group` event or the queue stalls. `DCO` is an outside app: it reports there only once the organization has accepted its "Merge queues" permission.
 - Never put `unit-tests` or `macos-unit-tests` behind `changes`: a skipped required job counts as passing. The filtered jobs run when `changes` itself fails.
 - `browser-extension` runs on macOS because the extension only works with the Mac app, and on Linux its `icons`, `ui-chrome` and `inline-aim` stages fail (other fonts and rendering; tried on `ubuntu-latest`, December 2026). It uses the runner's preinstalled Node, Chrome and Firefox (`ci.sh` prints their versions), and uploads `BrowserExtension/build/ci` (logs, screenshots) on failure. A test that reads a file outside `BrowserExtension/` needs that path in the `changes` filter.
 - `macos-unit-tests` runs on `xcode-27`: Xcode 26.6, the newest on `macos-26`, crashes in the Swift 6.3 compiler on the Mac app. The PR `unit-tests` job runs on `macos-26`.

@@ -2,9 +2,10 @@ name: Tests
 
 # One workflow for every GitHub test lane; .github/AGENTS.md has the gate map.
 #   pull_request   unit-tests + macos-unit-tests (the required checks) + repo-checks; browser-extension and
-#                  repo-checks-mac only when the PR changes what they cover (the `changes` job). When the base branch has
-#                  a merge queue, the required checks run only the tests the PR affects.
-#   merge_group    unit-tests + macos-unit-tests with every test + repo-checks, just before a queued PR merges
+#                  repo-checks-mac only when the PR changes what they cover (the `changes` job). Into `main`, the
+#                  required checks run only the tests the PR affects.
+#   daily          unit-tests + macos-unit-tests with every test + repo-checks on `main`, unless that commit already
+#                  passed; finds what a pull request's choice missed and what was pushed directly
 #   rc/* tag push  macos-unit-tests + repo-checks + repo-checks-mac + browser-extension + perf-gate + the RC test
 #                  schemes (ios-rc-tests.yml)
 #   dispatch       the rc/* set against `ref`
@@ -22,7 +23,8 @@ name: Tests
 
 on:
   pull_request:
-  merge_group:
+  schedule:
+    - cron: '17 10 * * *'
   push:
     tags:
       - 'rc/*'
@@ -37,15 +39,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ inputs.ref || github.ref }}
+  # The daily run has its own group, so a manual run on main does not cancel it.
+  group: tests-${{ github.event_name == 'schedule' && 'daily' || inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # GitHub is often short of Mac runners, and jobs that wait too long are dropped, so a pull request starts the optional
-  # Mac jobs only for changes they cover. Every other event runs them all. A job that reads these outputs tests for
-  # 'false', so it runs when this one fails. Never make a required check depend on it.
+  # Mac jobs only for changes they cover. The daily run starts none of them; every other event runs them all. A job that
+  # reads these outputs tests for 'false', so it runs when this one fails. Never make a required check depend on it.
   changes:
-    if: github.event_name != 'merge_group' && (github.event_name != 'push' || github.event.deleted == false)
+    if: github.event_name != 'schedule' && (github.event_name != 'push' || github.event.deleted == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -90,7 +93,7 @@ jobs:
 
   repo-checks-mac:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'push' || github.event.deleted == false) && needs.changes.outputs.mac-scripts != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'push' || github.event.deleted == false) && needs.changes.outputs.mac-scripts != 'false' }}
     runs-on: macos-26
     timeout-minutes: 10
     steps:
@@ -102,7 +105,7 @@ jobs:
         run: ci_scripts/check.sh
 
   unit-tests:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
     runs-on: macos-26
     # The job takes about 36 minutes; slow runners have taken the same commit
     # up to half again as long, and the rest is headroom.
@@ -111,6 +114,9 @@ jobs:
       SCHEME: KeeForge
       PROJECT: KeeForge.xcodeproj
       DESTINATION: 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest'
+    permissions:
+      contents: read
+      actions: read # the daily run looks up earlier ones
 
     steps:
       - uses: actions/checkout@v7
@@ -118,16 +124,22 @@ jobs:
           # The merge commit and its parents, to compare a pull request with its base.
           fetch-depth: 2
 
-      # Every test, unless this is a pull request into a branch whose merge queue runs every test before the merge. The
-      # job itself always runs, because GitHub counts a skipped required check as passed.
+      # Every test, except on a pull request into main, which the daily run covers. A daily run on a commit that already
+      # passed one runs none. The job itself always runs, because GitHub counts a skipped required check as passed.
       - name: Choose the tests
         id: tests
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            gh api "repos/$GITHUB_REPOSITORY/rules/branches/$BASE_REF" --jq '.[].type' | grep -x merge_queue; then
+          passed=0
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?event=schedule&status=success&head_sha=$GITHUB_SHA" \
+              --jq .total_count) || passed=0
+          fi
+          if [[ $passed =~ ^[1-9] ]]; then
+            echo mode=none > "$RUNNER_TEMP/tests.txt"
+          elif [ "$GITHUB_EVENT_NAME/$BASE_REF" = pull_request/main ]; then
             python3 ci_scripts/affected_tests.py --platform ios --base HEAD^1 > "$RUNNER_TEMP/tests.txt"
           else
             printf 'mode=all\ntests=-only-testing:KeeForgeTests\n' > "$RUNNER_TEMP/tests.txt"
@@ -231,6 +243,9 @@ jobs:
       SCHEME: KeeForgeMac
       PROJECT: KeeForge.xcodeproj
       DESTINATION: 'platform=macOS'
+    permissions:
+      contents: read
+      actions: read # the daily run looks up earlier ones
 
     steps:
       - uses: actions/checkout@v7
@@ -239,16 +254,22 @@ jobs:
           # The merge commit and its parents, to compare a pull request with its base.
           fetch-depth: 2
 
-      # Every test, unless this is a pull request into a branch whose merge queue runs every test before the merge. The
-      # job itself always runs, because GitHub counts a skipped required check as passed.
+      # Every test, except on a pull request into main, which the daily run covers. A daily run on a commit that already
+      # passed one runs none. The job itself always runs, because GitHub counts a skipped required check as passed.
       - name: Choose the tests
         id: tests
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            gh api "repos/$GITHUB_REPOSITORY/rules/branches/$BASE_REF" --jq '.[].type' | grep -x merge_queue; then
+          passed=0
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?event=schedule&status=success&head_sha=$GITHUB_SHA" \
+              --jq .total_count) || passed=0
+          fi
+          if [[ $passed =~ ^[1-9] ]]; then
+            echo mode=none > "$RUNNER_TEMP/tests.txt"
+          elif [ "$GITHUB_EVENT_NAME/$BASE_REF" = pull_request/main ]; then
             python3 ci_scripts/affected_tests.py --platform mac --base HEAD^1 > "$RUNNER_TEMP/tests.txt"
           else
             printf 'mode=all\ntests=-only-testing:KeeForgeMacTests\n' > "$RUNNER_TEMP/tests.txt"
@@ -372,7 +393,7 @@ jobs:
   # macOS because the extension only pairs with the Mac app, and the icon, text layout and cursor checks fail on Linux.
   browser-extension:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'push' || github.event.deleted == false) && needs.changes.outputs.extension != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'push' || github.event.deleted == false) && needs.changes.outputs.extension != 'false' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
