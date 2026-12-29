@@ -44,6 +44,7 @@
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - On iPhone and iPad, tapping anywhere in a file's row opens it when you choose a database from a cloud or server account. Before, only taps on the file's name or path worked.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
+- On iPhone and iPad, the CardNumber field of a credit card entry opens the keyboard on its numbers (#458). Tap ABC to type letters.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
 - On iPhone and iPad, iOS no longer quits KeeForge when a save, an upload or a new database is still being written after you leave the app and runs past the time iOS allows in the background. The work pauses instead and continues when you return; an upload cut off while it was being sent is kept for recovery as before.

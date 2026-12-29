@@ -16,6 +16,8 @@ enum EntryTemplate: String, CaseIterable, Identifiable, Sendable {
         let isProtected: Bool
     }
 
+    static let cardNumberKey = "CardNumber"
+
     var id: Self { self }
 
     var displayName: String {
@@ -34,7 +36,7 @@ enum EntryTemplate: String, CaseIterable, Identifiable, Sendable {
             []
         case .creditCard:
             [
-                Field(key: "CardNumber", isProtected: true),
+                Field(key: Self.cardNumberKey, isProtected: true),
                 Field(key: "CardHolderName", isProtected: false),
                 Field(key: "Expiry", isProtected: false),
                 Field(key: "CVV", isProtected: true),
