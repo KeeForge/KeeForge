@@ -136,13 +136,7 @@ private struct MacDatabaseSettingsContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if model.cloudKeyCheck.isPending {
-                    Form { CloudKeyCheckSection(model: model.cloudKeyCheck) }.formStyle(.columns)
-                }
-                if model.current.isCloudBacked {
-                    Button("Cloud Recovery", action: showCloudRecovery)
-                        .accessibilityIdentifier("database-details.cloud-recovery")
-                }
+                CloudKeyCheckSection(model: model.cloudKeyCheck)
                 if !model.current.isCloudBacked && (model.showsLocalDraftExport || recoveryContents.hasContent) {
                     Form {
                         if model.showsLocalDraftExport, let session = model.session {
@@ -169,7 +163,7 @@ private struct MacDatabaseSettingsContent: View {
                 switch model.selection {
                 case .general: MacDatabaseGeneralTab(model: model, showIcons: { icons = true })
                 case .security: MacDatabaseSecurityTab(model: model, changeMasterKey: changeMasterKey, changeEncryption: changeEncryption)
-                case .sync: MacDatabaseSyncTab(model: model)
+                case .sync: MacDatabaseSyncTab(model: model, showCloudRecovery: showCloudRecovery)
                 case .autoFill: MacDatabaseAutoFillTab(model: model, window: window)
                 case .backups: MacDatabaseBackupsTab(model: model, export: exportDatabaseCopy)
                 }
@@ -291,6 +285,7 @@ private struct MacDatabaseSecurityTab: View {
 
 private struct MacDatabaseSyncTab: View {
     let model: MacDatabaseSettingsModel
+    let showCloudRecovery: () -> Void
     var body: some View {
         if let metadata = model.current.cloudSyncMetadata, let state = model.list.cloudState(for: model.current) {
             let status = model.syncStatus
@@ -351,6 +346,11 @@ private struct MacDatabaseSyncTab: View {
                         }
                     }
                     if let note = model.syncNowNote { noteCaption(note) }
+                }
+                MacSettingsSeparator()
+                MacSettingsRow("Recovery:") {
+                    Button("Cloud Recovery", action: showCloudRecovery)
+                        .accessibilityIdentifier("database-details.cloud-recovery")
                 }
             }
         }
