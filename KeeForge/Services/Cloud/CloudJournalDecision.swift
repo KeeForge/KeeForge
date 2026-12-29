@@ -27,7 +27,7 @@ enum CloudJournalDecision {
         }
         if marker.state == .confirmed { return .reconcile }
         if marker.state == .unresolved { return .conflict }
-        if marker.uploadRecoveryIssue != nil { return .retain }
+        if case .provider? = marker.hold { return .retain }
         if snapshot.siblings.contains(where: {
             $0.keyChange != nil || ($0.uploadAttemptID != nil && $0.confirmedAt == nil && $0.attemptIsFenced != true)
         }) { return .retain }
@@ -73,12 +73,10 @@ enum CloudJournalDecision {
 
     static func permitsAuthenticatedMergeSource(_ source: PendingUploadQueue.StoredMarker, reference: DatabaseReference) -> Bool {
         let marker = source.marker
-        let unresolved = marker.state == .unresolved
-        guard marker.databaseId == reference.id, marker.isPayloadFinalized == true,
-              marker.confirmedAt == nil, marker.uploadAttemptID == nil || marker.attemptIsFenced == true || unresolved,
+        guard marker.state.canBeMerged, marker.databaseId == reference.id, marker.isPayloadFinalized == true,
               marker.intendedPayloadPath != nil, marker.intendedPayloadSHA512 != nil else { return false }
-        if marker.journalVersion == nil && marker.binding == nil { return true }
-        return (marker.state == .ready || unresolved) && marker.keyEpoch == reference.cloudSyncMetadata?.keyEpoch
+        if marker.state == .legacyFinalized { return marker.binding == nil }
+        return marker.keyEpoch == reference.cloudSyncMetadata?.keyEpoch
             && marker.localCommitBaseline?.hasCompatibleEpoch(reference) == true
             && PendingUploadQueue.hasBoundAuthority(source, reference: reference)
     }

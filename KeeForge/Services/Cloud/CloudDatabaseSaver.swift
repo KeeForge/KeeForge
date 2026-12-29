@@ -879,9 +879,7 @@ enum CloudDatabaseSaver {
             let remoteSHA = FileDigest.sha512(remoteBytes)
             guard remoteSHA == marker.remoteBaseSHA512 else {
                 if reference.cloudProviderKind == .googleDrive {
-                    stored.marker.uploadRecoveryIssue = .conflict
-                    stored.marker.isConflicted = true
-                    _ = try PendingUploadQueue.update(stored, environment: environment.queue)
+                    _ = try PendingUploadQueue.record(.putOnHold(.provider(.conflict)), on: stored, environment: environment.queue)
                 } else {
                     try PendingUploadQueue.markConflictedLineage(all, environment: environment.queue)
                 }
@@ -1116,12 +1114,10 @@ enum CloudDatabaseSaver {
                     current = updated
                 }
                 // A confirmed parent transfers its exact remote ancestry before its journal can disappear.
-                for var child in PendingUploadQueue.listMarkers(for: current.id, environment: environment.queue)
+                for child in PendingUploadQueue.listMarkers(for: current.id, environment: environment.queue)
                 where child.marker.predecessorOperationID == stored.id || child.marker.absorbedOperationIDs?.contains(stored.id) == true {
-                    child.marker.expectedRev = stored.marker.confirmedRemoteRev
-                    child.marker.baseRev = stored.marker.confirmedRemoteRev
-                    child.marker.remoteBaseSHA512 = payloadSHA
-                    _ = try PendingUploadQueue.update(child, environment: environment.queue)
+                    _ = try PendingUploadQueue.record(.parentConfirmed(revision: stored.marker.confirmedRemoteRev, sha512: payloadSHA),
+                                                      on: child, environment: environment.queue)
                 }
                 guard verifiedCacheReference(owner: owner, referenceID: current.id, environment: environment) != nil else {
                     throw SaveError.saveContextUnavailable

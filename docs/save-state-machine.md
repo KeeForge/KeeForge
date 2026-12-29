@@ -1,6 +1,6 @@
 # Save state machine
 
-**Status: step 4 of #443, first of three changes.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back.
+**Status: step 4 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
@@ -31,7 +31,7 @@ A save replaces an encrypted file on this device, delivers an encrypted file to 
 | Local recovery | Cache did not hold the payload after an interruption | as prepared, plus `requiresLocalRecovery` |
 | Ready | May be sent. A rekey is ready at once, because its cache is replaced only after the upload | finalized or rekey, with no outstanding attempt |
 | Rebinding | Ready, while a key-file preference change is being published | `binding.alternatePreferenceFingerprint` set |
-| Held | Google Drive refused before sending; never sent again | still read as `ready` until step 4, but `uploadRecoveryIssue` is set |
+| Held | Google Drive refused before sending; never sent again | `ready` with a provider hold: `uploadRecoveryIssue` is set |
 | Sending | An attempt was recorded and may have reached the provider | `uploadAttemptID` set, `attemptIsFenced` not true |
 | Unresolved | An ordinary attempt ended without proof of its outcome | as sending, plus `attemptOutcomeUnknown` |
 | Confirmed | The provider acknowledged this exact attempt | `confirmedAt` set |
@@ -186,7 +186,7 @@ No upload is live after a restart. The next start finds:
 
 - **Pure core.** One new file holds `UploadState`, `LocalSaveState`, their events, both transition functions and `SaveAdmission`. Events carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
 - **Typed at the edge.** `Marker` and `OwnerState` remain the on-disk format, with the same names and fields. One function decodes a record into a state and one encodes it back. A combination the table does not name decodes to unreadable and blocks changes, as it does today.
-- **One hold with a reason.** Today `isConflicted` and `uploadRecoveryIssue` together say why an upload waits for the user. In the core, Ready carries one optional hold: a provider issue, or a conflict. The stored Boolean cannot tell a changed base from trouble in a related upload, so both decode to a conflict. The rules above do not change.
+- **One hold with a reason.** Today `isConflicted` and `uploadRecoveryIssue` together say why an upload waits for the user. `Marker.hold` reads them as one optional hold: a provider issue, or a conflict. The stored Boolean cannot tell a changed base from trouble in a related upload, so both decode to a conflict. The rules above do not change.
 - **One writer.** Marker fields become private to the queue. Callers send an event, and the queue persists it before they act on it. `Marker` field assignments in `CloudDatabaseSaver` and `DatabaseListStore` go away.
 - **Facts, not decisions.** Hashes, leases, bindings and file identities are checked by the adapters, which pass the result as part of the event. The locks and their order do not change.
 - **Checked document.** A test parses the transition and admission tables in this file and compares each cell with the code.
@@ -219,7 +219,7 @@ Each step leaves the app working and removes what it replaces.
 1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
 2. **Upload state.** Done. Every caller reads one `UploadState`, which replaces `CloudJournalDecision.state`.
 3. **Local steps of an upload.** Done. Finalize, recovery, legacy records and key-file preference changes are events, and `Marker.apply` is the one function that writes a state back. It replaces the direct field writes in the queue and `DatabaseListStore`.
-4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome (done; replaces `CloudJournalDecision.transition`), hold and discard, merge handoff. Test it on a device by killing the app during an upload.
+4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Written; the device test is still to do. Test it on a device by killing the app during an upload.
 5. **Admission.** The checks in both savers, `DatabaseListStore` and `DatabaseViewModel` move onto `SaveAdmission`.
 6. **Local replacement.** `PendingLocalSaveStore` and `LocalDatabaseSaver` move onto `LocalSaveState`, including the key witness.
 7. **One cloud commit.** The app and AutoFill share one function. Removes the second copy in `LocalDatabaseSaver`.
@@ -239,4 +239,4 @@ Uploading only the newest of several queued saves (#396) builds on step 4. It ad
 
 `CloudKeyChangeCheckTests` covers the ways out of a key change without an answer. The known bugs are pinned in the suite of the type that has them, each with a comment that names its number.
 
-`testAnUploadAcceptsOnlyTheListedTransitions` checks every event in every state. Holds, removals, and the comparison of this file with the code, get their table tests in the step that moves them.
+`testAnUploadAcceptsOnlyTheListedTransitions` checks every event in every state. `testAnUploadIsDiscardedMergedAndRemovedOnlyAsListed` checks who may retire a record. The comparison of this file with the code, get their table tests in the step that moves them.

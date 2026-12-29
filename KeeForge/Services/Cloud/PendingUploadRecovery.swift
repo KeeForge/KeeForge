@@ -89,8 +89,7 @@ enum PendingUploadRecovery {
             // Same rule as the drainer: bytes saved before a master-key change
             // are ciphertext under the old key.
             // An unresolved attempt merges like any other source; one still being sent has no outcome to merge yet.
-            guard storedMarker.marker.uploadAttemptID == nil || storedMarker.marker.attemptIsFenced == true
-                || storedMarker.marker.state == .unresolved else { return .unavailable }
+            guard storedMarker.marker.state != .sending, storedMarker.marker.state != .confirmed else { return .unavailable }
             let markerEpoch = storedMarker.marker.keyEpoch
             let epochMismatch = markerEpoch != nil && markerEpoch != reference.cloudSyncMetadata?.keyEpoch
             let legacyPredatesRekey = markerEpoch == nil && reference.lastMasterKeyChangeAt.map { storedMarker.marker.createdAt < $0 } == true

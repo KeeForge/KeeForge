@@ -258,6 +258,11 @@ enum PendingUploadQueue {
             return isPayloadFinalized == false ? .prepared : .unreadable
         }
 
+        /// The flag cannot tell a changed base from trouble in a related upload, so both read as a conflict.
+        var hold: UploadHold? {
+            uploadRecoveryIssue.map(UploadHold.provider) ?? (isConflicted ? .conflict : nil)
+        }
+
         /// Writes the state `event` leads to. The fields must read back as that state, so reading and writing cannot drift apart.
         mutating func apply(_ event: UploadEvent) throws {
             guard let next = state.after(event, changingKey: keyChange != nil) else { throw UpdateError.markerChanged }
@@ -292,6 +297,13 @@ enum PendingUploadQueue {
                     updated.attemptOutcomeUnknown = true
                     updated.isConflicted = true
                 }
+            case .putOnHold(let hold):
+                if case .provider(let issue) = hold { updated.uploadRecoveryIssue = issue }
+                updated.isConflicted = true
+            case .parentConfirmed(let revision, let sha512):
+                updated.expectedRev = revision
+                updated.baseRev = revision
+                updated.remoteBaseSHA512 = sha512
             case .keyChangeFoundInCloud(let receipt):
                 updated.record(receipt)
                 updated.isConflicted = false
@@ -596,9 +608,7 @@ enum PendingUploadQueue {
                   current == storedMarker.marker else {
                 return false
             }
-            guard (current.journalVersion == nil && current.binding == nil) || current.binding?.isRecognized == true else { return false }
-            guard current.uploadAttemptID == nil || current.attemptIsFenced == true || current.confirmedAt != nil
-                || (retiringUnresolved && (current.state == .unresolved || current.keyChange != nil)) else { return false }
+            guard current.state.canBeRemoved(settled: retiringUnresolved, changingKey: current.keyChange != nil) else { return false }
             let payload = queueDirectoryURL(for: current.databaseId, environment: environment)
                 .appendingPathComponent(storedMarker.id.uuidString + ".kdbx")
             let ownsPayload = if let intendedPath = current.intendedPayloadPath {
@@ -692,9 +702,7 @@ enum PendingUploadQueue {
     }
 
     static func markConflicted(_ storedMarker: StoredMarker, environment: Environment = .live) throws -> StoredMarker {
-        var updated = storedMarker
-        updated.marker.isConflicted = true
-        return try update(updated, environment: environment)
+        try record(.putOnHold(.conflict), on: storedMarker, environment: environment)
     }
 
     /// Drops every marker for `databaseId` whose recorded payload SHA-512
@@ -820,9 +828,7 @@ enum PendingUploadQueue {
         }
         let journal = try readJournal(for: databaseID, environment: environment)
         for source in sources where source.id != owner.id {
-            guard source.marker.confirmedAt == nil,
-                  source.marker.uploadAttemptID == nil || source.marker.attemptIsFenced == true
-                    || source.marker.state == .unresolved,
+            guard source.marker.state.canBeMerged,
                   journal.contains(where: { $0.id == source.id && $0.marker == source.marker }),
                   FileDigest.sha512(try readImmutablePayload(source, environment: environment)) == source.marker.intendedPayloadSHA512 else {
                 throw SaveError.saveContextUnavailable

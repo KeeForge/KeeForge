@@ -80,7 +80,7 @@ final class SaveStateMachineTests: XCTestCase {
     private enum Step: CaseIterable {
         case cacheReplaced, cacheHoldsSomethingElse, legacyPayloadIdentified, preferenceChangeStarted, preferenceChangeSettled
         case dispatched, acknowledged, rejectedBeforeCommit, refusedByPreflight, endedWithoutProof
-        case keyChangeFoundInCloud, keyChangeMayBeSentAgain
+        case putOnHold, parentConfirmed, keyChangeFoundInCloud, keyChangeMayBeSentAgain
 
         func event(binding: PendingUploadQueue.JournalBinding) -> UploadEvent {
             let receipt = UploadReceipt(revision: "rev-B", contentHash: nil, date: .now)
@@ -95,6 +95,8 @@ final class SaveStateMachineTests: XCTestCase {
             case .rejectedBeforeCommit: .rejectedBeforeCommit
             case .refusedByPreflight: .refusedByPreflight(.init(issue: .conflict, observedRevision: nil))
             case .endedWithoutProof: .endedWithoutProof(nil)
+            case .putOnHold: .putOnHold(.conflict)
+            case .parentConfirmed: .parentConfirmed(revision: "rev-B", sha512: Data([1]))
             case .keyChangeFoundInCloud: .keyChangeFoundInCloud(receipt)
             case .keyChangeMayBeSentAgain: .keyChangeMayBeSentAgain(over: "rev-A", sha512: Data([1]))
             }
@@ -118,10 +120,27 @@ final class SaveStateMachineTests: XCTestCase {
         ]
         for (changingKey, own) in [(false, ordinary), (true, keyChange)] {
             for state in UploadState.allCases {
+                let takesFacts = ![.sending, .confirmed, .unreadable].contains(state)
                 for step in Step.allCases {
+                    let fact = takesFacts && (step == .putOnHold || step == .parentConfirmed) ? state : nil
                     XCTAssertEqual(state.after(step.event(binding: binding), changingKey: changingKey),
-                                   shared[state]?[step] ?? own[state]?[step], "\(step) in \(state), key change: \(changingKey)")
+                                   shared[state]?[step] ?? own[state]?[step] ?? fact, "\(step) in \(state), key change: \(changingKey)")
                 }
+            }
+        }
+    }
+
+    func testAnUploadIsDiscardedMergedAndRemovedOnlyAsListed() {
+        let discarded: Set<UploadState> = [.legacyUnidentified, .legacyFinalized, .localRecovery, .ready, .rebinding, .unresolved]
+        let merged: Set<UploadState> = [.legacyFinalized, .ready, .unresolved]
+        let removed: Set<UploadState> = [.legacyUnidentified, .legacyFinalized, .prepared, .localRecovery, .ready, .rebinding, .confirmed]
+        for state in UploadState.allCases {
+            XCTAssertEqual(state.canBeDiscarded, discarded.contains(state), "\(state)")
+            XCTAssertEqual(state.canBeMerged, merged.contains(state), "\(state)")
+            for changingKey in [false, true] {
+                XCTAssertEqual(state.canBeRemoved(settled: false, changingKey: changingKey), removed.contains(state), "\(state)")
+                XCTAssertEqual(state.canBeRemoved(settled: true, changingKey: changingKey),
+                               removed.contains(state) || state == .unresolved || (state == .sending && changingKey), "\(state)")
             }
         }
     }
@@ -169,7 +188,8 @@ final class SaveStateMachineTests: XCTestCase {
     func testHeldUploadIsNeverSentAgain() async throws {
         let queued = try queue(.held)
         let stored = try XCTUnwrap(queued.stored)
-        XCTAssertEqual(stored.marker.state, .ready, "Held has no state of its own yet")
+        XCTAssertEqual(stored.marker.state, .ready)
+        XCTAssertEqual(stored.marker.hold, .provider(.conflict))
         let transport = CloudJournalTransport()
         let result = try await CloudDatabaseSaver.deliver(stored, reference: queued.reference,
             environment: XCTUnwrap(queued.context).environment(transport: transport))

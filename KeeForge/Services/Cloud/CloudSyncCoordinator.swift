@@ -600,12 +600,8 @@ enum CloudSyncCoordinator {
             var discardedCount = 0
             for stored in journal where discarding.contains(stored.id) {
                 let marker = stored.marker
-                let state = marker.state
-                guard state != .sending, marker.confirmedAt == nil else { continue }
-                let hasKnownIntendedPayload = marker.intendedPayloadSHA512 != nil && marker.intendedPayloadPath != nil
-                let isLegacyUnidentified = marker.journalVersion == nil && marker.binding == nil && marker.isPayloadFinalized != true
-                guard marker.isPayloadFinalized == true || isLegacyUnidentified
-                    || (hasKnownIntendedPayload && (marker.requiresLocalRecovery == true || marker.keyChange != nil)) else { continue }
+                guard marker.state.canBeDiscarded else { continue }
+                let isLegacyUnidentified = marker.state == .legacyUnidentified
                 let payloadSHA = marker.intendedPayloadSHA512 ?? marker.openTimeSHA512
                 let candidates = [marker.intendedPayloadPath.map { PendingUploadQueue.resolveAppGroupURL(for: $0) },
                     PendingUploadQueue.resolveAppGroupURL(for: marker.encryptedBytesCacheURL), DatabaseListStore.cacheLocation(for: reference)]

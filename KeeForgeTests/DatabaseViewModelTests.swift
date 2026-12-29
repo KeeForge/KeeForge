@@ -9422,8 +9422,9 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cacheURL), original)
 
         // Neither Discard nor removal from the list settles it; only Check Cloud Copy does.
-        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
-        _ = try PendingUploadQueue.markConflicted(retained)
+        var retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+        retained.marker.isConflicted = true
+        _ = try PendingUploadQueue.update(retained)
         let discarded = await CloudSyncCoordinator.discardConflictedPendingUploads(for: reference)
         XCTAssertEqual(discarded, 0)
         let listed = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })

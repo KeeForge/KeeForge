@@ -25,6 +25,38 @@ enum UploadState: CaseIterable, Sendable {
         case .legacyFinalized, .ready, .confirmed: false
         }
     }
+
+    /// Whether the user may give this save up, keeping its bytes as a backup.
+    var canBeDiscarded: Bool {
+        switch self {
+        case .legacyUnidentified, .legacyFinalized, .localRecovery, .ready, .rebinding, .unresolved: true
+        case .prepared, .sending, .confirmed, .unbound, .unreadable: false
+        }
+    }
+
+    /// Whether a merge may take over this save's content.
+    var canBeMerged: Bool {
+        switch self {
+        case .legacyFinalized, .ready, .unresolved: true
+        case .legacyUnidentified, .prepared, .localRecovery, .rebinding, .sending, .confirmed, .unbound, .unreadable: false
+        }
+    }
+
+    /// Whether the record may be deleted. `settled` means that the user discarded it or a merge took it over.
+    func canBeRemoved(settled: Bool, changingKey: Bool) -> Bool {
+        switch self {
+        case .legacyUnidentified, .legacyFinalized, .prepared, .localRecovery, .ready, .rebinding, .confirmed: true
+        case .unresolved: settled
+        case .sending: settled && changingKey
+        case .unbound, .unreadable: false
+        }
+    }
+}
+
+/// Why an upload waits for the user. It holds back related uploads too.
+enum UploadHold: Equatable, Sendable {
+    case provider(CloudSyncIssue)
+    case conflict
 }
 
 /// Proof that the provider stored a save. A validator is nil when none describes exactly the stored bytes.
@@ -58,6 +90,10 @@ enum UploadEvent: Sendable {
     case refusedByPreflight(UploadProblem)
     case endedWithoutProof(UploadProblem?)
 
+    case putOnHold(UploadHold)
+    /// The save this one builds on reached the cloud, so its file is the new base.
+    case parentConfirmed(revision: String?, sha512: Data)
+
     /// The user checked the cloud file of a key change that got no answer.
     case keyChangeFoundInCloud(UploadReceipt)
     case keyChangeMayBeSentAgain(over: String?, sha512: Data)
@@ -79,6 +115,8 @@ extension UploadState {
         case (.sending, .endedWithoutProof): changingKey ? .sending : .unresolved
         case (.sending, .keyChangeFoundInCloud), (.ready, .keyChangeFoundInCloud): changingKey ? .confirmed : nil
         case (.sending, .keyChangeMayBeSentAgain), (.ready, .keyChangeMayBeSentAgain): changingKey ? .ready : nil
+        case (.sending, _), (.confirmed, _), (.unreadable, _): nil
+        case (_, .putOnHold), (_, .parentConfirmed): self
         default: nil
         }
     }
