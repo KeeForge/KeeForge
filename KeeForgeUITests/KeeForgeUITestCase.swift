@@ -193,6 +193,8 @@ class KeeForgeUITestCase: XCTestCase {
             if lockButtonQuery.allElementsBoundByIndex.contains(where: \.exists) {
                 return .unlocked
             }
+            // A portrait iPad on iPadOS 18 opens the database with its sidebar, and so the Lock button, hidden.
+            if app.secureTextFields["unlock.password.field"].exists == false { revealSidebarIfNeeded(timeout: 1) }
             if errorLabel.exists,
                errorLabel.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
                 return .failed
@@ -546,6 +548,8 @@ class KeeForgeUITestCase: XCTestCase {
             if lockButtonQuery.allElementsBoundByIndex.contains(where: \.exists) {
                 return true
             }
+            // A portrait iPad on iPadOS 18 opens the database with its sidebar, and so the Lock button, hidden.
+            if app.secureTextFields["unlock.password.field"].exists == false { revealSidebarIfNeeded(timeout: 1) }
 
             if errorLabel.exists {
                 let message = errorLabel.label.trimmingCharacters(in: .whitespacesAndNewlines)
