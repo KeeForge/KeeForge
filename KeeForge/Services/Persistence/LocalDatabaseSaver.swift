@@ -442,10 +442,11 @@ enum LocalDatabaseSaver {
             let (journal, live) = try PendingUploadQueue.readWithLiveAttempts({
                 try PendingUploadQueue.readJournal(for: reference.id)
             }, liveAttempts: leasedAttempts)
-            let markers = journal.map(\.marker)
-            guard CloudJournalDecision.permitsMutation(markers, changingKey: false, chainingOnto: live) else {
-                if CloudJournalDecision.mutationAwaitsUploadAttempts(markers, chainingOnto: live) { throw CloudUploadInProgress() }
-                throw CloudJournalDecision.mutationAwaitsResolution(markers) ? CloudUploadUnresolved() : SaveError.saveContextUnavailable
+            switch CloudJournalDecision.admission(of: .ordinarySave, beside: journal, liveAttempts: live) {
+            case .admitted: break
+            case .waitsForUpload: throw CloudUploadInProgress()
+            case .waitsForUser: throw CloudUploadUnresolved()
+            case .refused: throw SaveError.saveContextUnavailable
             }
         }
 
@@ -549,7 +550,9 @@ enum LocalDatabaseSaver {
                 if reference.isCloudBacked {
                     replaceOutcome = try PendingUploadQueue.withCommitLock(for: reference.id) {
                         guard let latest = DatabaseListStore.databases.first(where: { $0.id == reference.id }),
-                              PendingUploadQueue.LocalCommitBaseline(reference: reference).hasCompatibleEpoch(latest) else { throw SaveError.saveContextUnavailable }
+                              PendingUploadQueue.LocalCommitBaseline(reference: reference).hasCompatibleEpoch(latest) else {
+                            throw LocalSaveBeforeReplacementFailure(underlying: SaveError.saveContextUnavailable)
+                        }
                         var intent: PendingUploadQueue.StoredMarker
                         do {
                             intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
@@ -558,6 +561,8 @@ enum LocalDatabaseSaver {
                             throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadInProgress())
                         } catch is PendingUploadQueue.AwaitsResolution {
                             throw LocalSaveBeforeReplacementFailure(underlying: CloudUploadUnresolved())
+                        } catch let refusal as SaveError {
+                            throw LocalSaveBeforeReplacementFailure(underlying: refusal)
                         }
                         let outcome: ReplaceOutcome
                         do { outcome = try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization) }

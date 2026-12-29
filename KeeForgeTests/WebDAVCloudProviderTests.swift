@@ -388,7 +388,7 @@ final class WebDAVCloudProviderTests: XCTestCase {
                 }
             }
             XCTAssertEqual(puts.value, 1)
-            XCTAssertFalse(CloudJournalDecision.permitsMutation([owner.marker], changingKey: true))
+            XCTAssertNotEqual(CloudJournalDecision.admission(of: .keyChange, beside: [owner]), .admitted)
             XCTAssertFalse(DatabaseListStore.remove(id: reference.id))
         }
     }

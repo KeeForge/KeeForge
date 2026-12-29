@@ -1,6 +1,6 @@
 # Save state machine
 
-**Status: step 4 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back.
+**Status: step 5 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
@@ -10,7 +10,7 @@ A save replaces an encrypted file on this device, delivers an encrypted file to 
 | --- | --- | --- | --- |
 | **Upload delivery** | queued save of a cloud database | `PendingUploadQueue`, `CloudDatabaseSaver` | `pending-uploads/<database>/<operation>.json` |
 | **Local replacement** | database with a local original | `PendingLocalSaveStore`, `LocalDatabaseSaver` | `pending-local-save-owners/<database>/owner.json` |
-| **Admission** | request to save, merge, change the key, or remove | repeated in five files | nothing; it is computed |
+| **Admission** | request to save, merge, change the key, or remove | `SaveAdmission`, asked by both savers, `prepare` and the merge | nothing; it is computed |
 
 - **Not one machine.** The two records have different lifetimes, locks and cardinality: many uploads can be queued for one database, but it has only one local owner. A single state type would be their product, and most of its values would be impossible.
 - **Key change is not a third machine.** It is a kind of save that both machines already carry. It changes which transitions are allowed, not which states exist.
@@ -204,7 +204,7 @@ Made by the maintainer on 2026-12-28:
 
 Each is pinned as it behaves today, so a fix shows up as a deliberate change.
 
-1. **AutoFill reports an unknown result when nothing was written.** Beside a finalized 1.23 record, or when the key epoch changes while it encrypts, `prepare` refuses the save, and `LocalDatabaseSaver` reports that the file may have been replaced.
+1. **Fixed:** AutoFill reported an unknown result when `prepare` refused a save before anything was written.
 2. **Fixed in #353:** a conflict mark could spoil a successful upload by changing the record's generation while it was being sent.
 3. **Fixed:** a key change without an answer had no way out.
 4. **Merge is offered but always refused in local recovery.** Discard, which keeps a backup, is the only exit.
@@ -220,7 +220,7 @@ Each step leaves the app working and removes what it replaces.
 2. **Upload state.** Done. Every caller reads one `UploadState`, which replaces `CloudJournalDecision.state`.
 3. **Local steps of an upload.** Done. Finalize, recovery, legacy records and key-file preference changes are events, and `Marker.apply` is the one function that writes a state back. It replaces the direct field writes in the queue and `DatabaseListStore`.
 4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Written; the device test is still to do. Test it on a device by killing the app during an upload.
-5. **Admission.** The checks in both savers, `DatabaseListStore` and `DatabaseViewModel` move onto `SaveAdmission`.
+5. **Admission.** Done. Both savers, `prepare` and the merge ask `SaveAdmission`. Removal and key-file preference changes keep their own checks, which also read bindings and payloads.
 6. **Local replacement.** `PendingLocalSaveStore` and `LocalDatabaseSaver` move onto `LocalSaveState`, including the key witness.
 7. **One cloud commit.** The app and AutoFill share one function. Removes the second copy in `LocalDatabaseSaver`.
 8. **Documents.** Fold the remaining rules of the two contract documents into this one, delete them and the unused code, and update `docs/threat-model.md` and the `AGENTS.md` files.

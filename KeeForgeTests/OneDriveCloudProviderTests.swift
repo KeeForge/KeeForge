@@ -66,7 +66,7 @@ final class OneDriveCloudProviderTests: XCTestCase {
             XCTAssertEqual(probe.puts.count, before.count)
             XCTAssertEqual(probe.sessionStatusReads, 0, "Replacement cannot fall back to a possibly accepted range")
             XCTAssertEqual(probe.acceptedBytes, context.payload)
-            XCTAssertFalse(CloudJournalDecision.permitsMutation([retained.marker], changingKey: true))
+            XCTAssertNotEqual(CloudJournalDecision.admission(of: .keyChange, beside: [retained]), .admitted)
             XCTAssertFalse(DatabaseListStore.remove(id: reference.id))
             XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(retained), context.payload)
             XCTAssertEqual(try Data(contentsOf: context.cacheURL), context.payload)

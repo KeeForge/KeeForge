@@ -66,15 +66,39 @@ final class SaveStateMachineTests: XCTestCase {
         }
     }
 
-    /// The savers ask this rule before they touch the cache; `prepare` checks again and is alone in refusing beside a finalized legacy record.
-    func testAdmissionRuleAloneRefusesWhatTheQueueRefuses() throws {
-        for record in UploadRecord.allCases where record != .legacyFinalized {
-            let queued = try queue(record)
-            let markers = [try XCTUnwrap(queued.stored).marker]
-            XCTAssertEqual(CloudJournalDecision.permitsMutation(markers, changingKey: false),
-                [.ready, .rejected, .held, .confirmed].contains(record), "ordinary save beside \(record)")
-            XCTAssertFalse(CloudJournalDecision.permitsMutation(markers, changingKey: true), "key change beside \(record)")
+    private func queued(_ state: UploadState, changesKey: Bool = false, isLive: Bool = false) -> SaveAdmission.Queued {
+        .init(state: state, changesKey: changesKey, isLive: isLive)
+    }
+
+    func testAdmissionRuleBesideEveryUploadState() {
+        let ordinary: [UploadState: SaveAdmission] = [
+            .ready: .admitted, .confirmed: .admitted, .sending: .waitsForUpload, .unresolved: .waitsForUser,
+        ]
+        let merge: [UploadState: SaveAdmission] = [.ready: .admitted, .unresolved: .admitted, .legacyFinalized: .admitted]
+        for state in UploadState.allCases {
+            XCTAssertEqual(SaveAdmission.decide(.ordinarySave, beside: [queued(state)]), ordinary[state] ?? .refused, "\(state)")
+            XCTAssertEqual(SaveAdmission.decide(.merge, beside: [queued(state)]), merge[state] ?? .refused, "\(state)")
+            XCTAssertEqual(SaveAdmission.decide(.keyChange, beside: [queued(state)]), .refused, "\(state)")
+            for request in SaveAdmission.Request.allCases {
+                XCTAssertEqual(SaveAdmission.decide(request, beside: [queued(state, changesKey: true)]), .refused, "\(request) beside \(state)")
+            }
         }
+        let live = queued(.sending, isLive: true)
+        XCTAssertEqual(SaveAdmission.decide(.ordinarySave, beside: [live]), .admitted)
+        XCTAssertEqual(SaveAdmission.decide(.merge, beside: [live]), .refused)
+        XCTAssertEqual(SaveAdmission.decide(.keyChange, beside: [live]), .refused)
+    }
+
+    func testAdmissionNamesAWaitOnlyWhenNothingElseIsInTheWay() {
+        func ordinary(_ uploads: SaveAdmission.Queued...) -> SaveAdmission { SaveAdmission.decide(.ordinarySave, beside: uploads) }
+        let live = queued(.sending, isLive: true), lost = queued(.sending), unresolved = queued(.unresolved)
+        XCTAssertEqual(ordinary(), .admitted)
+        XCTAssertEqual(ordinary(live, queued(.ready), queued(.confirmed)), .admitted)
+        XCTAssertEqual(ordinary(live, lost, queued(.ready)), .waitsForUpload)
+        XCTAssertEqual(ordinary(live, unresolved, queued(.ready)), .waitsForUser)
+        XCTAssertEqual(ordinary(lost, unresolved), .refused)
+        XCTAssertEqual(ordinary(lost, queued(.prepared)), .refused)
+        XCTAssertEqual(ordinary(unresolved, queued(.legacyFinalized)), .refused)
     }
 
     private enum Step: CaseIterable {

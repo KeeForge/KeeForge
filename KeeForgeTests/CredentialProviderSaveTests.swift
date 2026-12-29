@@ -489,9 +489,8 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 2)
     }
 
-    /// Known bug (docs/save-state-machine.md, bug 1): the early check admits a finalized record from 1.23, `prepare` refuses
-    /// it, and the refusal is reported as an unknown result although nothing was written.
-    func test_saveNewEntry_cloudSource_besideAFinalizedV1_23Record_reportsAnUnknownResultWithoutWriting() async throws {
+    /// Such a record waits for the user's merge, so the save is refused before anything is written.
+    func test_saveNewEntry_cloudSource_besideAFinalizedV1_23Record_isRefusedWithoutWriting() async throws {
         let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
         let reference = try registerCloud(loaded)
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
@@ -500,17 +499,20 @@ final class CredentialProviderSaveTests: XCTestCase {
             openTimeSHA512: FileDigest.sha512(loaded.sourceData), expectedRev: "rev-9", createdAt: .now,
             isConflicted: false, baseRev: "rev-9", isPayloadFinalized: true), notifying: false)
 
-        let result = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "Refused",
-            environment: makeLiveCloudEnvironment(local: .autoFillExtension, recorder: SaveRecorder()))
-
-        guard case .indeterminate(.sharedCopy) = result else { return XCTFail("Expected today's unknown result, got \(result)") }
+        do {
+            let result = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "Refused",
+                environment: makeLiveCloudEnvironment(local: .autoFillExtension, recorder: SaveRecorder()))
+            XCTFail("Expected a refusal, got \(result)")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            guard case .saveContextUnavailable? = failure.underlying as? SaveError else {
+                return XCTFail("Unexpected error: \(failure.underlying)")
+            }
+        }
         XCTAssertEqual(try Data(contentsOf: cacheURL), loaded.sourceData)
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [legacy.id])
     }
 
-    /// Known bug (docs/save-state-machine.md, bug 1): a key epoch that changes while AutoFill encrypts is refused before
-    /// anything is written, but reported as an unknown result.
-    func test_saveNewEntry_cloudSource_keyEpochChangedWhileEncrypting_reportsAnUnknownResultWithoutWriting() async throws {
+    func test_saveNewEntry_cloudSource_keyEpochChangedWhileEncrypting_isRefusedWithoutWriting() async throws {
         let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
         let reference = try registerCloud(loaded)
         var local = LocalDatabaseSaver.Environment.autoFillExtension
@@ -522,10 +524,15 @@ final class CredentialProviderSaveTests: XCTestCase {
             return try encrypt(draft, key, header, policy)
         }
 
-        let result = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "Refused",
-            environment: makeLiveCloudEnvironment(local: local, recorder: SaveRecorder()))
-
-        guard case .indeterminate(.sharedCopy) = result else { return XCTFail("Expected today's unknown result, got \(result)") }
+        do {
+            let result = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "Refused",
+                environment: makeLiveCloudEnvironment(local: local, recorder: SaveRecorder()))
+            XCTFail("Expected a refusal, got \(result)")
+        } catch let failure as LocalSaveBeforeReplacementFailure {
+            guard case .saveContextUnavailable? = failure.underlying as? SaveError else {
+                return XCTFail("Unexpected error: \(failure.underlying)")
+            }
+        }
         XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference)), loaded.sourceData)
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
     }

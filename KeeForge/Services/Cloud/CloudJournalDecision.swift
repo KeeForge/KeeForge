@@ -81,18 +81,13 @@ enum CloudJournalDecision {
             && PendingUploadQueue.hasBoundAuthority(source, reference: reference)
     }
 
-    /// An ordinary commit may chain onto `liveAttempts`, the attempts the app is still sending; an attempt that ended uncertain still blocks.
-    /// A merge (`merging`) is the one commit that may consume unresolved attempts: it writes their content into a new payload.
-    static func permitsMutation(
-        _ markers: [PendingUploadQueue.Marker], changingKey: Bool, chainingOnto liveAttempts: Set<UUID> = [], merging: Bool = false
-    ) -> Bool {
-        let blocking = changingKey ? markers : markers.filter {
-            !isLiveOrdinaryAttempt($0, liveAttempts) && !(merging && $0.state == .unresolved)
-        }
-        guard !blocking.contains(where: {
-            $0.state.blocksOtherSaves || $0.keyChange != nil
-        }) else { return false }
-        return !changingKey || markers.isEmpty
+    /// An ordinary save may build on `liveAttempts`, the uploads a running process is still sending.
+    static func admission(of request: SaveAdmission.Request, beside journal: [PendingUploadQueue.StoredMarker],
+                          liveAttempts: Set<UUID> = []) -> SaveAdmission {
+        SaveAdmission.decide(request, beside: journal.map { stored in
+            .init(state: stored.marker.state, changesKey: stored.marker.keyChange != nil,
+                  isLive: isLiveOrdinaryAttempt(stored.marker, liveAttempts))
+        })
     }
 
     static func isLiveOrdinaryAttempt(_ marker: PendingUploadQueue.Marker, _ liveAttempts: Set<UUID>) -> Bool {
@@ -108,23 +103,6 @@ enum CloudJournalDecision {
             hop = current.marker.predecessorOperationID.flatMap { id in journal.first { $0.id == id } }
         }
         return ancestors.allSatisfy { lineage.contains($0.id) }
-    }
-
-    /// Refused only by ordinary upload attempts outside `liveAttempts`. Admits nothing; it only picks the refusal's message.
-    static func mutationAwaitsUploadAttempts(
-        _ markers: [PendingUploadQueue.Marker], chainingOnto liveAttempts: Set<UUID> = []
-    ) -> Bool {
-        let blocking = markers.filter { !isLiveOrdinaryAttempt($0, liveAttempts) }
-        let remaining = blocking.filter { $0.state != .sending || $0.keyChange != nil }
-        return remaining.count < blocking.count && permitsMutation(remaining, changingKey: false)
-            && !remaining.contains { $0.journalVersion == nil }
-    }
-
-    /// Refused only by unresolved attempts, which wait for the user's Merge or Discard in the app.
-    static func mutationAwaitsResolution(_ markers: [PendingUploadQueue.Marker]) -> Bool {
-        let remaining = markers.filter { $0.state != .unresolved }
-        return remaining.count < markers.count && permitsMutation(remaining, changingKey: false)
-            && !remaining.contains { $0.journalVersion == nil }
     }
 
     static func trustedBaseUnchanged(

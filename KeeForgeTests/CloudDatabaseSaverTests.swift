@@ -2279,7 +2279,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
                 cacheURL: DatabaseListStore.cacheLocation(for: reference))
         }
         XCTAssertEqual(marker.marker.state, .prepared)
-        XCTAssertFalse(CloudJournalDecision.permitsMutation([marker.marker], changingKey: false))
+        XCTAssertNotEqual(CloudJournalDecision.admission(of: .ordinarySave, beside: [marker]), .admitted)
         var finalized = marker
         finalized.marker.openTimeSHA512 = FileDigest.sha512(bytes)
         finalized = try PendingUploadQueue.finalize(finalized)
@@ -2292,51 +2292,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
         var published = false
         XCTAssertThrowsError(try DatabaseListStore.withCloudKeyPublication(for: reference, sha512: FileDigest.sha512(bytes), permit: .init(actionID: UUID(), lockCycleID: 0)) { published = true })
         XCTAssertFalse(published)
-    }
-
-    func testJournalDecisionAwaitsOnlyOrdinaryUploadAttempts() throws {
-        let reference = try makeCloudReference(remoteRev: "rev-A")
-        let bytes = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
-        let prepared = try PendingUploadQueue.withCommitLock(for: reference.id) {
-            try PendingUploadQueue.prepare(reference: reference, currentData: bytes, intendedData: bytes,
-                cacheURL: DatabaseListStore.cacheLocation(for: reference))
-        }.marker
-        var ready = prepared
-        ready.isPayloadFinalized = true
-        var attempting = ready
-        attempting.uploadAttemptID = UUID()
-        attempting.attemptIsFenced = false
-        var fenced = attempting
-        fenced.attemptIsFenced = true
-        var confirmed = attempting
-        confirmed.confirmedAt = .now
-        var rekey = attempting
-        rekey.keyChange = .init(keyFileBookmarkData: nil, keyFileFilename: nil)
-        var recovery = ready
-        recovery.requiresLocalRecovery = true
-        var legacy = ready
-        legacy.journalVersion = nil
-        XCTAssertEqual([prepared, ready, attempting, fenced, confirmed, recovery, legacy].map(\.state),
-            [.prepared, .ready, .sending, .ready, .confirmed, .localRecovery, .legacyFinalized])
-
-        for markers in [[attempting], [attempting, attempting], [attempting, ready], [attempting, confirmed]] {
-            XCTAssertFalse(CloudJournalDecision.permitsMutation(markers, changingKey: false))
-            XCTAssertTrue(CloudJournalDecision.mutationAwaitsUploadAttempts(markers))
-        }
-        for markers in [[], [ready], [fenced], [confirmed], [rekey], [attempting, prepared], [attempting, recovery], [attempting, rekey], [attempting, legacy]] {
-            XCTAssertFalse(CloudJournalDecision.mutationAwaitsUploadAttempts(markers))
-        }
-
-        let live: Set<UUID> = [try XCTUnwrap(attempting.uploadAttemptID)]
-        var unregistered = attempting
-        unregistered.uploadAttemptID = UUID()
-        for markers in [[attempting], [attempting, ready], [attempting, fenced], [attempting, confirmed]] {
-            XCTAssertTrue(CloudJournalDecision.permitsMutation(markers, changingKey: false, chainingOnto: live))
-        }
-        for markers in [[unregistered], [attempting, unregistered], [rekey], [attempting, prepared], [attempting, recovery]] {
-            XCTAssertFalse(CloudJournalDecision.permitsMutation(markers, changingKey: false, chainingOnto: live))
-        }
-        XCTAssertFalse(CloudJournalDecision.permitsMutation([attempting], changingKey: true, chainingOnto: live), "A key change never chains")
     }
 
     func testCloudRekeyRejectsOldReadEffectsAndKeepsFreshRestoreSemantics() async throws {

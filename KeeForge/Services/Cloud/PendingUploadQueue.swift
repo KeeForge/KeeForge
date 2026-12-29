@@ -969,23 +969,26 @@ enum PendingUploadQueue {
             try readJournal(for: reference.id, environment: environment).map { try recoverPrepared($0, environment: environment) }
         }
         let (markers, live) = try readWithLiveAttempts(readMarkers, liveAttempts: liveAttempts)
-        let merging = authenticatedMergeSources != nil
-        guard CloudJournalDecision.permitsMutation(markers.map(\.marker), changingKey: keyChange != nil, chainingOnto: live, merging: merging),
-              markers.allSatisfy({ marker in marker.marker.state != .unresolved
-                  || authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true }),
-              !markers.contains(where: { $0.marker.journalVersion == nil })
-                || (authenticatedMergeSources?.count == markers.count && markers.allSatisfy { marker in
-                    authenticatedMergeSources?.contains(where: { $0.id == marker.id && $0.marker == marker.marker }) == true
-                        && CloudJournalDecision.permitsAuthenticatedMergeSource(marker, reference: reference)
-                }) else {
-            guard keyChange == nil else { throw SaveError.saveContextUnavailable }
-            if CloudJournalDecision.mutationAwaitsUploadAttempts(markers.map(\.marker), chainingOnto: live) { throw AwaitsUploadAttempts() }
-            throw CloudJournalDecision.mutationAwaitsResolution(markers.map(\.marker)) ? AwaitsResolution() : SaveError.saveContextUnavailable
+        let request: SaveAdmission.Request = keyChange != nil ? .keyChange : authenticatedMergeSources != nil ? .merge : .ordinarySave
+        switch CloudJournalDecision.admission(of: request, beside: markers, liveAttempts: live) {
+        case .admitted: break
+        case .waitsForUpload: throw AwaitsUploadAttempts()
+        case .waitsForUser: throw AwaitsResolution()
+        case .refused: throw SaveError.saveContextUnavailable
+        }
+        if let authenticatedMergeSources {
+            // Content whose outcome or origin is uncertain must be exactly what the merge read.
+            func isSource(_ marker: StoredMarker) -> Bool {
+                authenticatedMergeSources.contains { $0.id == marker.id && $0.marker == marker.marker }
+            }
+            guard markers.allSatisfy({ $0.marker.state != .unresolved || isSource($0) }),
+                  !markers.contains(where: { $0.marker.state == .legacyFinalized })
+                    || (authenticatedMergeSources.count == markers.count && markers.allSatisfy {
+                        isSource($0) && CloudJournalDecision.permitsAuthenticatedMergeSource($0, reference: reference)
+                    }) else { throw SaveError.saveContextUnavailable }
         }
         if let keyChange {
-            guard markers.isEmpty, keyChange.epoch != reference.cloudSyncMetadata?.keyEpoch else {
-                throw SaveError.saveContextUnavailable
-            }
+            guard keyChange.epoch != reference.cloudSyncMetadata?.keyEpoch else { throw SaveError.saveContextUnavailable }
         }
         let predecessor = markers.last { $0.marker.isPayloadFinalized == true && $0.marker.openTimeSHA512 == currentSHA }
         guard CloudJournalDecision.descends(from: markers.filter { CloudJournalDecision.isLiveOrdinaryAttempt($0.marker, live) },

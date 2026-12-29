@@ -333,7 +333,7 @@ final class FTPCloudProviderTests: XCTestCase {
                     }
                 }
                 XCTAssertEqual(server.commandLog.filter { $0.hasPrefix("RNTO") }.count, installs)
-                XCTAssertFalse(CloudJournalDecision.permitsMutation([owner.marker], changingKey: true))
+                XCTAssertNotEqual(CloudJournalDecision.admission(of: .keyChange, beside: [owner]), .admitted)
                 XCTAssertFalse(DatabaseListStore.remove(id: reference.id))
             }
         }

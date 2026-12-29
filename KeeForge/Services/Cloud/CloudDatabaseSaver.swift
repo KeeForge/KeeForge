@@ -625,9 +625,8 @@ enum CloudDatabaseSaver {
                 try PendingUploadQueue.readJournal(for: reference.id, environment: environment.queue)
             }, liveAttempts: liveAttempts)
         }
-        guard CloudJournalDecision.permitsMutation(existing.map(\.marker), changingKey: keyChange != nil, chainingOnto: live,
-                                                   merging: mergeContext != nil),
-              mergeContext != nil || !existing.contains(where: { $0.marker.journalVersion == nil }) else {
+        let request: SaveAdmission.Request = keyChange != nil ? .keyChange : mergeContext != nil ? .merge : .ordinarySave
+        guard CloudJournalDecision.admission(of: request, beside: existing, liveAttempts: live) == .admitted else {
             throw JournalAdmissionRefused()
         }
         let cacheURL = environment.cacheURL(reference)

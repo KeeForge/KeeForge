@@ -18,14 +18,6 @@ enum UploadState: CaseIterable, Sendable {
     case unbound
     case unreadable
 
-    /// Whether another save must wait for this one, or for the user to settle it.
-    var blocksOtherSaves: Bool {
-        switch self {
-        case .prepared, .localRecovery, .rebinding, .sending, .unresolved, .unbound, .unreadable, .legacyUnidentified: true
-        case .legacyFinalized, .ready, .confirmed: false
-        }
-    }
-
     /// Whether the user may give this save up, keeping its bytes as a backup.
     var canBeDiscarded: Bool {
         switch self {
@@ -118,6 +110,45 @@ extension UploadState {
         case (.sending, _), (.confirmed, _), (.unreadable, _): nil
         case (_, .putOnHold), (_, .parentConfirmed): self
         default: nil
+        }
+    }
+}
+
+/// Whether a save of a cloud database may start beside the uploads already queued for it.
+enum SaveAdmission: Equatable, Sendable {
+    enum Request: CaseIterable, Sendable { case ordinarySave, merge, keyChange }
+
+    /// What admission needs to know about one queued upload.
+    struct Queued: Equatable, Sendable {
+        let state: UploadState
+        let changesKey: Bool
+        /// A running process is still sending it. Never stored.
+        let isLive: Bool
+    }
+
+    case admitted
+    /// Refused only until uploads that lost their sender are settled.
+    case waitsForUpload
+    /// Refused only until the user merges or discards an upload whose outcome is unknown.
+    case waitsForUser
+    case refused
+
+    static func decide(_ request: Request, beside uploads: [Queued]) -> SaveAdmission {
+        let refusals = Set(uploads.map { decide(request, beside: $0) }).subtracting([.admitted])
+        return refusals.count > 1 ? .refused : refusals.first ?? .admitted
+    }
+
+    private static func decide(_ request: Request, beside upload: Queued) -> SaveAdmission {
+        guard request != .keyChange, !upload.changesKey else { return .refused }
+        switch upload.state {
+        case .ready: return .admitted
+        case .confirmed: return request == .merge ? .refused : .admitted
+        case .legacyFinalized: return request == .merge ? .admitted : .refused
+        case .unresolved: return request == .merge ? .admitted : .waitsForUser
+        case .sending:
+            if request == .merge { return .refused }
+            return upload.isLive ? .admitted : .waitsForUpload
+        case .legacyUnidentified, .prepared, .localRecovery, .rebinding, .unbound, .unreadable: return .refused
         }
     }
 }

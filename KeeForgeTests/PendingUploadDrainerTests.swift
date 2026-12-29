@@ -54,7 +54,7 @@ final class PendingUploadDrainerTests: XCTestCase {
         try DatabaseListStore.cacheDatabaseCopy(base, for: reference)
         let stale = try writeV1_23Marker(for: reference, openTimeSHA512: FileDigest.sha512(base), isPayloadFinalized: false)
         XCTAssertEqual(stale.marker.state, .legacyUnidentified)
-        XCTAssertFalse(CloudJournalDecision.permitsMutation([stale.marker], changingKey: false))
+        XCTAssertNotEqual(CloudJournalDecision.admission(of: .ordinarySave, beside: [stale]), .admitted)
         let transport = CloudJournalTransport()
         let outcome = await PendingUploadDrainer(environment: drainerEnvironment(
             saver: transportEnvironment(reference: reference, transport: transport))).drainAll()
