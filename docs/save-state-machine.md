@@ -1,0 +1,177 @@
+# Save state machine
+
+**Status: design proposal for #443.** The tables describe what the code does today. The section "Target shape" describes where it should go. No code has moved yet.
+
+A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
+
+## Design decision: two machines and one admission rule
+
+| Part | One instance per | Owned by today | Persisted in |
+| --- | --- | --- | --- |
+| **Upload delivery** | queued save of a cloud database | `PendingUploadQueue`, `CloudDatabaseSaver` | `pending-uploads/<database>/<operation>.json` |
+| **Local replacement** | database with a local original | `PendingLocalSaveStore`, `LocalDatabaseSaver` | `pending-local-save-owners/<database>/owner.json` |
+| **Admission** | request to save, merge, change the key, or remove | repeated in five files | nothing; it is computed |
+
+- **Not one machine.** The two records have different lifetimes, locks and cardinality: many uploads can be queued for one database, but it has only one local owner. A single state type would be their product, and most of its values would be impossible.
+- **Key change is not a third machine.** It is a kind of save that both machines already carry. It changes which transitions are allowed, not which states exist.
+- **AutoFill has no machine of its own.** It drives the same two and never sends an upload.
+- **File creation stays out.** Its journal has its own phases, never replaces a file, and shares no transitions with the two above.
+
+## Upload delivery
+
+### States
+
+`Marker` stores these as combinations of optional fields. "Rekey" means `keyChange` is set.
+
+| State | Meaning | Stored as today |
+| --- | --- | --- |
+| Legacy, unidentified | Written before 1.24; its hash may be the base, not the save | no `journalVersion`, `isPayloadFinalized` false or absent |
+| Legacy, finalized | Written before 1.24; payload known, remote base unknown | no `journalVersion`, `isPayloadFinalized` true |
+| Prepared | Payload retained, cache not proven replaced | `isPayloadFinalized` false, ordinary |
+| Local recovery | Cache did not hold the payload after an interruption | as prepared, plus `requiresLocalRecovery` |
+| Ready | May be sent. A rekey is ready at once, because its cache is replaced only after the upload | finalized or rekey, with no outstanding attempt |
+| Rebinding | Ready, while a key-file preference change is being published | `binding.alternatePreferenceFingerprint` set |
+| Held | Google Drive refused before sending; never sent again | reads as ready, but `uploadRecoveryIssue` is set |
+| Sending | An attempt was recorded and may have reached the provider | `uploadAttemptID` set, `attemptIsFenced` not true |
+| Unresolved | An ordinary attempt ended without proof of its outcome | as sending, plus `attemptOutcomeUnknown` |
+| Confirmed | The provider acknowledged this exact attempt | `confirmedAt` set |
+| Unreadable | Unknown version or a contradictory combination | anything else |
+
+Three facts belong to a record but are not states:
+
+- **Conflicted** is a cached verdict for the user interface. It blocks siblings that were never sent.
+- **Detached** means the database left the list and the record is kept only for export or discard.
+- **Live** means a running process is still sending the attempt. It is never persisted; it is known only from `LiveUploads` in the app, or from the attempt's lease in AutoFill.
+
+### Transitions
+
+Any pair not listed is refused and changes nothing.
+
+| From | Event | To | Effects |
+| --- | --- | --- | --- |
+| Prepared, local recovery | cache proven to hold the payload | Ready | persist, publish local head |
+| Prepared | cache proven unchanged by the failed replacement | removed | retire |
+| Prepared | cache holds something else after an interruption | Local recovery | persist, mark conflicted |
+| Legacy, unidentified | cache still holds the recorded base (phase false only) | removed | retire |
+| Legacy, unidentified | cache holds anything else | Legacy, finalized | retain payload, mark conflicted |
+| Ready | dispatch | Sending | persist, then upload |
+| Ready | remote base moved | Ready; Held on Google Drive | mark conflicted (with its lineage, except on Google Drive) |
+| Ready | parent confirmed | Ready | take over the parent's revision and hash |
+| Ready | preference change started | Rebinding | persist |
+| Rebinding | preference change confirmed | Ready | persist |
+| Sending | acknowledged | Confirmed | persist, publish reference |
+| Sending | rejected, with proof that nothing was committed | Ready | persist |
+| Sending | refused in the provider's own preflight | Held | persist, mark conflicted |
+| Sending, ordinary | ended without proof, or no live sender | Unresolved | persist, mark lineage conflicted |
+| Sending, rekey | ended without proof | Sending | record the issue; export is the only recovery |
+| Confirmed | cache, registry and ancestry proven | removed | retire marker, then payload |
+| Ready, held, unresolved, legacy finalized | consumed by a merge whose output is owned | removed | retire |
+| Legacy, local recovery, ready, rebinding, held, unresolved | explicit discard while the database is listed | removed | write a retained backup, retire with descendants |
+| Any detached record except confirmed | explicit discard of a kept copy | removed | retire; an ordinary attempt becomes unresolved first |
+
+### Invariants
+
+1. An attempt is persisted before the request is sent.
+2. Only the response to that attempt confirms it. Equal remote bytes, a changed revision, or a missing file never do.
+3. An unresolved attempt is never sent again.
+4. A confirmed record leaves only through local reconciliation. It cannot be discarded or merged.
+5. A marker is removed durably before its payload.
+6. Legacy records are never delivered.
+
+## Local replacement
+
+`OwnerState` holds one operation, the AutoFill sources waiting to be merged, and a key witness after a key change.
+
+### Operation states
+
+| State | Meaning | Stored as today |
+| --- | --- | --- |
+| Idle | Nothing in progress | `.idle` |
+| Admitted | A save may replace the file once, using its token | `.admitted` |
+| Outcome unknown | Replacement was entered; the result is not known | `.recoveryRequired`, no `knownTarget` |
+| Installed, unconfirmed | The new file is known to be in place; its durability is not | `.recoveryRequired`, `knownTarget` set |
+| Publishing key | A key change replaced the file; its key-file association is not settled | `.recoveryRequired`, purpose `masterKeyChange` |
+| Preference | A key-file preference is being published while a key witness exists | `.preference` |
+| Retiring | A confirmed discard is removing its snapshot | `retirementID` set |
+| Removed | Writes are revoked permanently | `removed`, or the tombstone file |
+
+Sources are provisional until the shared copy is known to be replaced, then eligible. The key witness is planned, unconfirmed, confirmed, or ready to retire.
+
+### Transitions
+
+| From | Event | To | Effects |
+| --- | --- | --- | --- |
+| Idle | admit an ordinary save or merge | Admitted | persist before encryption |
+| Installed, unconfirmed | admit an ordinary save of exactly that file | Admitted | persist, keep the earlier commit for unwinding |
+| Admitted | about to replace, and target and baseline still match | Outcome unknown | persist, then replace |
+| Idle, no sources | key change about to replace | Publishing key | persist, then replace |
+| Admitted, outcome unknown | proof that nothing was replaced | Idle, or the earlier installed state | persist |
+| Outcome unknown | ordinary replacement observed, durability not confirmed | Installed, unconfirmed | persist |
+| Outcome unknown | replacement confirmed durable | Idle | remove merged sources, then persist |
+| Publishing key | target and association proven | Idle | persist epoch and witness; return older sources to provisional |
+| Idle, with a key witness | preference change started | Preference | persist, then write the registry |
+| Preference | published or proven unpublished | Idle | persist |
+| Any except removed | confirmed discard of an unchanged snapshot | Retiring | persist, then remove the snapshot |
+| Retiring | snapshot removed | Idle; Removed if a key record was abandoned | persist |
+| Idle, no sources | database removed | Removed | write tombstone, persist |
+| Removed | registry removal proven not to have landed | Idle | persist, withdraw tombstone |
+
+### Invariants
+
+1. A save is admitted before anything is encrypted.
+2. "Outcome unknown" is written before the replacement, so a crash in between keeps recovery.
+3. A thrown error after entering the replacement never proves that nothing was replaced.
+4. Merged sources are removed durably before idle becomes visible.
+5. Removing a database never destroys a source that has not been resolved.
+
+## Admission
+
+What may start while a cloud database has queued records. Every listed record must allow the request.
+
+| Queued record | Ordinary save | Merge | Key change | Remove from list |
+| --- | --- | --- | --- | --- |
+| None | yes | yes | yes | yes |
+| Ready, held | yes | yes | no | only beside an uncertain record |
+| Sending, live | yes, chained onto it | no | no | no |
+| Sending, not live | no: wait | no | no | yes, keeping copies |
+| Unresolved | no: merge or discard | yes | no | yes, keeping copies |
+| Confirmed | yes | no | no | no |
+| Legacy, finalized | no | yes | no | no |
+| Prepared, local recovery, rebinding, legacy unidentified, unreadable, any rekey | no | no | no | no |
+
+A local database admits one operation at a time, as the transition table above lists. Two more facts restrict it while it is idle:
+
+| While idle | Ordinary save | Merge | Key change | Preference change | Remove from list |
+| --- | --- | --- | --- | --- | --- |
+| Provisional source | no | no | no | yes | no |
+| Eligible source | yes, the source stays | yes | no | yes | no |
+| Planned key witness | no | no | no | no | no |
+
+## Target shape
+
+- **Pure core.** One new file holds `UploadState`, `LocalSaveState`, their events, both transition functions and `SaveAdmission`. States carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
+- **Typed at the edge.** `Marker` and `OwnerState` remain the on-disk format, with the same names and fields. One function decodes a record into a state and one encodes it back. A combination the table does not name decodes to unreadable and blocks changes, as it does today.
+- **One writer.** Marker fields become private to the queue. Callers send an event and run the returned effects. `Marker` field assignments in `CloudDatabaseSaver` and `DatabaseListStore` go away.
+- **Facts, not decisions.** Hashes, leases, bindings and file identities are checked by the adapters, which pass the result as part of the event. The locks and their order do not change.
+- **Checked document.** A test parses the transition and admission tables in this file and compares each cell with the code.
+
+## Steps
+
+Each step is one pull request that leaves the app working and removes what it replaces.
+
+1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
+2. **Upload delivery.** Move `CloudJournalDecision`, the queue and `CloudDatabaseSaver` onto `UploadState`.
+3. **Local replacement.** Move `PendingLocalSaveStore` and `LocalDatabaseSaver` onto `LocalSaveState`.
+4. **Admission.** Move the checks in both savers, `DatabaseListStore` and `DatabaseViewModel` onto `SaveAdmission`.
+5. **Documents.** Fold the remaining rules of the two contract documents into this one, delete them, and update `docs/threat-model.md` and the `AGENTS.md` files.
+
+### What the tests pin
+
+`SaveStateMachineTests` pins these parts against the current stores, so later steps can show that they did not change:
+
+- the admission of an ordinary save, a merge, a key change and a removal beside every kind of queued upload record,
+- the admission of an ordinary save, a merge without sources, a key change, a preference change and a removal after a restart in every persisted owner state, and that a refused request leaves `owner.json` untouched,
+- fixed upload and owner records in the shape 1.24.0 writes, including that rewriting an upload record keeps every field,
+- that a held upload is never sent again, and that a local replacement is recorded as unknown before it runs.
+
+The transition table of `CloudJournalDecision` is tested in `CloudDatabaseSaverTests`. Transitions that happen outside it, and the comparison of this file with the code, get their table tests in the step that moves them.

@@ -2110,7 +2110,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
     }
 
     func testJournalTransitionTableRejectsEveryUnlistedEffect() {
-        let states: [CloudJournalDecision.State] = [.legacy, .prepared, .ready, .attempting, .confirmed, .recoveryRequired, .invalid]
+        let states: [CloudJournalDecision.State] = [.legacy, .prepared, .ready, .attempting, .unresolved, .confirmed, .recoveryRequired, .invalid]
         let events: [CloudJournalDecision.Event] = [.dispatch, .acknowledged, .rejectedBeforeCommit, .localReconciled]
         for state in states {
             for event in events {

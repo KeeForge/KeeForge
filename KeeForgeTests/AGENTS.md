@@ -19,6 +19,7 @@ Classes are named after the type they test; each folder's `AGENTS.md` lists the 
 - Something else happening while a cloud database opens, saves or syncs (a list refresh, AutoFill use, a finished upload, another device's save): `CloudTimingTests`, which runs each case on every provider in `Support/CloudServiceStandIns.swift`. A new provider or a new kind of interruption joins there, so it is tried against all the others.
 - The real Dropbox and OneDrive: `RealCloudServiceTests`, skipped unless `scripts/release-tour/real-services.sh` runs it. It uses somebody's own accounts, so every call goes through `ReleaseCheckFolder`; never give it the provider itself.
 - `PendingLocalSaveTests` covers the Mac AutoFill write-back, conflict, merge, retained backup and rekey paths. Run it with the saver, credential registration, and compatibility suites when that flow changes.
+- `SaveStateMachineTests` pins the state and admission tables of `../docs/save-state-machine.md`, with fixed records from shipped versions. A changed expectation there is a behavior change; run it with either saver suite.
 - `MacSidebarSnapshotTests`, `MacSidebarGroupActionsTests` and `MacDatabaseStatusTests` are all in `MacSidebarModelTests.swift`.
 - `BrowserHostRelayTests` compiles the native-messaging host's relay logic directly into the Mac test bundle.
 - Not unit-testable here: the live `FTPNetworkStream` (needs a server), live StoreKit purchases, and typed key events in an inactive Mac app (covered in `KeeForgeMacUITests`).
