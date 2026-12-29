@@ -218,21 +218,23 @@ class KeeForgeUITestCase: XCTestCase {
                 continue
             }
 
-            // A centre tap can leave the caret mid-text on a narrow field, where
-            // backspaces miss everything after it. Tap the trailing edge: on a
-            // trailing-aligned field the text ends there.
-            if element.elementType == .textField {
-                element.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-                    .withOffset(CGVector(dx: -1, dy: 0))
-                    .tap()
+            // Clearing an empty field is needless work, and on iPad it has left the app
+            // animating until the test ran out of time.
+            if isEmptyTextField(element) == false {
+                if element.elementType == .textField {
+                    // A centre tap can leave the caret mid-text on a narrow field, where
+                    // backspaces miss everything after it. Tap the trailing edge: on a
+                    // trailing-aligned field the text ends there.
+                    element.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                        .withOffset(CGVector(dx: -1, dy: 0))
+                        .tap()
+                    // A tap can leave the caret in front of trailing-aligned text,
+                    // where backspaces delete nothing; selecting all does not
+                    // depend on where the caret landed.
+                    element.typeKey("a", modifierFlags: .command)
+                }
+                element.typeText(deleteSequence(for: element))
             }
-            if element.elementType == .textField {
-                // A tap can leave the caret in front of trailing-aligned text,
-                // where backspaces delete nothing; selecting all does not
-                // depend on where the caret landed.
-                element.typeKey("a", modifierFlags: .command)
-            }
-            element.typeText(deleteSequence(for: element))
             element.typeText(text)
 
             if enteredTextMatches(element, expected: text) {
@@ -313,6 +315,12 @@ class KeeForgeUITestCase: XCTestCase {
             keyboard.waitForNonExistence(timeout: 2),
             "Return did not dismiss the password fixture keyboard"
         )
+    }
+
+    /// An empty text field reports its placeholder as its value. Secure fields never count: their value can lag.
+    private func isEmptyTextField(_ element: XCUIElement) -> Bool {
+        guard element.elementType == .textField, let value = element.value as? String else { return false }
+        return value.isEmpty || value == element.placeholderValue
     }
 
     private func deleteSequence(for element: XCUIElement) -> String {
@@ -1192,8 +1200,25 @@ class KeeForgeUITestCase: XCTestCase {
     }
 
     private func isSafeToHitTest(_ element: XCUIElement) -> Bool {
-        guard element.exists, hasUsableFrame(element) else { return false }
+        guard element.exists, waitForFrameToSettle(element),
+              let frame = try? element.snapshot().frame,
+              let windowFrame = try? app.windows.firstMatch.snapshot().frame,
+              windowFrame.intersects(frame) else { return false }
         return element.isHittable
+    }
+
+    /// `isHittable` fails the test outright, rather than returning false, for a row that is off screen
+    /// or caught while a dismissing sheet still moves the list. Waits until two reads agree.
+    private func waitForFrameToSettle(_ element: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(3)
+        var previous: CGRect?
+        repeat {
+            let frame = try? element.snapshot().frame
+            if let frame, isUsable(frame), frame == previous { return true }
+            previous = frame
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < deadline
+        return hasUsableFrame(element)
     }
 
     /// iOS 27 drops accessibility identifiers from buttons inside a `Section`
