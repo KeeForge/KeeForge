@@ -45,7 +45,7 @@ Three facts belong to a record but are not states:
 
 ### Transitions
 
-Any pair not listed is refused and changes nothing.
+Any pair not listed is refused and changes nothing, with one exception: `CloudJournalDecision.transition` also permits Ready + acknowledged → Confirmed, and `CloudDatabaseSaverTests` pins it. No caller uses it, because an acknowledgement is only ever applied to Sending.
 
 | From | Event | To | Effects |
 | --- | --- | --- | --- |
