@@ -398,6 +398,39 @@ scripts/release-tour/run.sh mac --out "$CANDIDATE/evidence/tour-mac"   # needs a
 - An item already covered on an earlier candidate stays covered if the candidate's changes cannot
   affect it; say which changes you compared.
 
+## Cloud database checks
+
+Four checks open, save and sync a database on each cloud service. They exist because 1.24.0 shipped a bug that
+stopped people opening cloud databases when the database list changed during an unlock. They start with
+the release after 1.24.1; do not hold 1.24.1 for them.
+
+| Check | Services | How it runs | If it fails |
+| --- | --- | --- | --- |
+| Something else happens during an unlock, save or sync | Dropbox, OneDrive, WebDAV and FTP, imitated in the tests | `CloudTimingTests`, in the unit suites of every pull request and RC tag | Blocks the candidate |
+| Everyday steps | WebDAV, a real Nextcloud and FTP, on local servers | The release tour's `everyday-*` items, on iPhone and Mac | Blocks the candidate |
+| Update from the last version, with a change still waiting to upload | WebDAV | `upgrade.sh` on a simulator | Blocks the candidate |
+| Everyday steps on real accounts | Dropbox and OneDrive | `real-services.sh run` | Find out why before distributing |
+
+The everyday steps are: add, unlock, edit, save, lock, reopen, work offline, and pick up a change from another
+device. The first two checks need no extra command. Run the other two from the RC tag's checkout:
+
+```bash
+scripts/release-tour/upgrade.sh --from v{previous} \
+  --destination 'platform=iOS Simulator,name=<simulator>' --out "$CANDIDATE/evidence/upgrade-check-cloud"
+scripts/release-tour/real-services.sh run --out "$CANDIDATE/evidence/real-services"
+```
+
+- The upgrade check here is in addition to the one on the test device, which cannot reach the local server.
+- A real-account failure can be the service's own outage or an expired sign-in. Run it again; for a sign-in,
+  ask the owner to repeat `real-services.sh sign-in`. If it still fails, tell the owner what failed and let them
+  decide. Never sign in for them.
+- The real-account check touches only the `KeeForge release check` folder. It leaves one small test database there
+  each run, which the owner can delete at any time.
+- Google Drive is not finished, so no check covers it. When it is, add it to `CloudServiceStandIns` and
+  `RealCloudServiceTests`.
+
+Record the results under `deviceChecks.cloudDatabases`.
+
 ## Test with the published browser extension
 
 The extension is released separately, so users will run this app with the extension the stores have now, not
