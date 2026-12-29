@@ -89,6 +89,56 @@ final class SaveStateMachineTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: queued.reference.id).map(\.marker), [stored.marker])
     }
 
+    private struct AfterRestart: Equatable {
+        let uploads: Int
+        /// Nil once the record is gone.
+        let state: CloudJournalDecision.State?
+    }
+
+    /// No upload is live after a restart, so a drain may send only what was provably never sent, and only once.
+    @MainActor
+    func testDrainingAfterARestartInEveryUploadStateSendsNothingTwice() async throws {
+        let expected: [UploadRecord: AfterRestart] = [
+            .legacyUnidentified: .init(uploads: 0, state: .legacy),
+            .legacyFinalized: .init(uploads: 0, state: .legacy),
+            .prepared: .init(uploads: 0, state: .recoveryRequired),
+            .localRecovery: .init(uploads: 0, state: .recoveryRequired),
+            .ready: .init(uploads: 1, state: nil),
+            .rejected: .init(uploads: 1, state: nil),
+            .rebinding: .init(uploads: 1, state: nil),
+            .held: .init(uploads: 0, state: .ready),
+            .sending: .init(uploads: 0, state: .unresolved),
+            .unresolved: .init(uploads: 0, state: .unresolved),
+            .confirmed: .init(uploads: 0, state: nil),
+            .readyRekey: .init(uploads: 1, state: nil),
+            .sendingRekey: .init(uploads: 0, state: .attempting),
+            .unreadable: .init(uploads: 0, state: .invalid),
+        ]
+        for record in UploadRecord.allCases {
+            let queued = try queue(record)
+            let context = try XCTUnwrap(queued.context)
+            let transport = CloudJournalTransport()
+            let drainer = PendingUploadDrainer(environment: context.drainerEnvironment(saver: context.environment(transport: transport)))
+            for pass in 1...2 {
+                _ = await drainer.drain(databaseId: queued.reference.id)
+                let left = PendingUploadQueue.listMarkers(for: queued.reference.id).map { CloudJournalDecision.state(of: $0.marker) }
+                XCTAssertLessThanOrEqual(left.count, 1, "\(record)")
+                XCTAssertEqual(AfterRestart(uploads: transport.effects.uploads.count, state: left.first), expected[record],
+                               "\(record), drain \(pass)")
+            }
+        }
+    }
+
+    func testASaveInterruptedAfterItReplacedTheCacheBecomesReady() throws {
+        let reference = try makeCloudReference()
+        let context = try CloudJournalTestContext(reference: reference, install: false)
+        try DatabaseListStore.cacheDatabaseCopy(context.payload, for: reference)
+        try PendingUploadQueue.withCommitLock(for: reference.id) { try PendingUploadQueue.recoverLocalCommits(for: reference.id) }
+        let stored = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+        XCTAssertEqual(CloudJournalDecision.state(of: stored.marker), .ready)
+        XCTAssertEqual(try current(reference.id).cloudSyncMetadata?.localHeadOperationID, stored.id)
+    }
+
     /// Literal records in the shape 1.24.0 writes. Re-encoding must keep every field, because a drain rewrites the file.
     func testShippedUploadRecordsKeepTheirStateAndFields() throws {
         let attempt = UUID().uuidString

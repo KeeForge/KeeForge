@@ -1,6 +1,6 @@
 # Save state machine
 
-**Status: design proposal for #443.** The tables describe what the code does today. The section "Target shape" describes where it should go. No code has moved yet.
+**Status: step 1 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. No code has moved yet.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
@@ -63,7 +63,10 @@ Any pair not listed is refused and changes nothing, with one exception: `CloudJo
 | Sending | rejected, with proof that nothing was committed | Ready | persist |
 | Sending | refused in the provider's own preflight | Held | persist, mark conflicted |
 | Sending, ordinary | ended without proof, or no live sender | Unresolved | persist, mark lineage conflicted |
-| Sending, rekey | ended without proof | Sending | record the issue; export is the only recovery |
+| Sending, rekey | ended without proof | Sending | record the issue; only Check Cloud Copy settles it |
+| Sending, rekey, not live | the user checked: the cloud file is the one sent, or opens with the new key | Confirmed | persist, reconcile |
+| Sending, rekey, not live | the user checked: the cloud file is the one from before, and chose to try again | Ready | persist, then dispatch over exactly that file |
+| Ready or sending rekey, attempted, not live | the user gave up the change | removed | write a retained backup, retire |
 | Confirmed | cache, registry and ancestry proven | removed | retire marker, then payload |
 | Ready, held, unresolved, legacy finalized | consumed by a merge whose output is owned | removed | retire |
 | Legacy, local recovery, ready, rebinding, held, unresolved | explicit discard while the database is listed | removed | write a retained backup, retire with descendants |
@@ -72,8 +75,8 @@ Any pair not listed is refused and changes nothing, with one exception: `CloudJo
 ### Invariants
 
 1. An attempt is persisted before the request is sent.
-2. Only the response to that attempt confirms it. Equal remote bytes, a changed revision, or a missing file never do.
-3. An unresolved attempt is never sent again.
+2. Only the response to that attempt confirms it. Equal remote bytes, a changed revision, or a missing file never do. The one exception is a key change that the user settles through Check Cloud Copy (`CloudKeyChangeCheck`).
+3. An unresolved attempt is never sent again. A key change without an answer is sent again only when the user asks, and only over the exact file it was meant to replace.
 4. A confirmed record leaves only through local reconciliation. It cannot be discarded or merged.
 5. A marker is removed durably before its payload.
 6. Legacy records are never delivered.
@@ -139,6 +142,8 @@ What may start while a cloud database has queued records. Every listed record mu
 | Legacy, finalized | no | yes | no | no |
 | Prepared, local recovery, rebinding, legacy unidentified, unreadable, any rekey | no | no | no | no |
 
+A rekey whose attempt ended without an answer therefore blocks everything until the user checks the cloud copy.
+
 A local database admits one operation at a time, as the transition table above lists. Two more facts restrict it while it is idle:
 
 | While idle | Ordinary save | Merge | Key change | Preference change | Remove from list |
@@ -147,6 +152,25 @@ A local database admits one operation at a time, as the transition table above l
 | Eligible source | yes, the source stays | yes | no | yes | no |
 | Planned key witness | no | no | no | no | no |
 
+### After a restart
+
+No upload is live after a restart. The next start finds:
+
+| Stopped in | What happens |
+| --- | --- |
+| Payload written, no record yet | An unused file. The cache is unchanged and the save was never reported as done |
+| Prepared | Ready if the cache holds the payload, otherwise local recovery |
+| Ready | The base is checked again, then it is sent |
+| Sending, ordinary | Unresolved; never sent again |
+| Sending, rekey | Stays until the user checks the cloud copy |
+| Held, unresolved, local recovery, legacy | Waits for the user |
+| Confirmed | Finishes locally, without contacting the provider |
+| Rebinding | Keeps the preference the list holds, then is ready |
+| Admitted, outcome unknown | Blocks until the user resolves it in Database Details |
+| Installed, unconfirmed | The next save of exactly that file continues |
+| Publishing key, preference | Finished or released from the stored intent |
+| Retiring | The user repeats the discard |
+
 ## Target shape
 
 - **Pure core.** One new file holds `UploadState`, `LocalSaveState`, their events, both transition functions and `SaveAdmission`. States carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
@@ -154,6 +178,27 @@ A local database admits one operation at a time, as the transition table above l
 - **One writer.** Marker fields become private to the queue. Callers send an event and run the returned effects. `Marker` field assignments in `CloudDatabaseSaver` and `DatabaseListStore` go away.
 - **Facts, not decisions.** Hashes, leases, bindings and file identities are checked by the adapters, which pass the result as part of the event. The locks and their order do not change.
 - **Checked document.** A test parses the transition and admission tables in this file and compares each cell with the code.
+
+## Decisions
+
+Made by the maintainer on 2026-12-28:
+
+1. **A key change whose upload got no answer has a way out:** Check Cloud Copy. It landed separately, before the migration.
+2. **A conflict stops marking uploads that are being sent or already confirmed.** Today it can mark them (known bug 2). Step 2 changes this; it is the one place where the migration changes a transition on purpose.
+3. **Two held uploads keep blocking each other during the migration.** One rule for one and for several is chosen afterwards.
+4. **Unused code is deleted:** the Ready + acknowledged transition, the rekey branches in `CloudJournalDecision.completion` and after the early return in `finishDelivery`, the two `writeGuarantee == .disabled` guards, and `enqueue`, `drop`, `dropMarkers` and `removeAllMarkers`, which only tests call.
+
+## Known bugs
+
+Each is pinned as it behaves today, so a fix shows up as a deliberate change.
+
+1. **AutoFill reports an unknown result when nothing was written.** Beside a finalized 1.23 record, or when the key epoch changes while it encrypts, `prepare` refuses the save, and `LocalDatabaseSaver` reports that the file may have been replaced.
+2. **A conflict mark can spoil a successful upload.** Marking a record that is being sent changes its generation, so the confirmation cannot be saved and the upload becomes unresolved. It takes two deliveries at once.
+3. **Fixed:** a key change without an answer had no way out.
+4. **Merge is offered but always refused in local recovery.** Discard, which keeps a backup, is the only exit.
+5. **Unrelated save errors can be hidden** by the general recovery warning while a confirmed upload waits for local cleanup.
+6. **Some reads skip records they cannot decode.** `listMarkers` ignores them while `readJournal` stops. The pending badge and Discard use the lenient one.
+7. **Revision and hash are compared in a different order** when opening and when uploading, so the two can disagree about whether the cloud file changed.
 
 ## Steps
 
@@ -172,6 +217,9 @@ Each step is one pull request that leaves the app working and removes what it re
 - the admission of an ordinary save, a merge, a key change and a removal beside every kind of queued upload record,
 - the admission of an ordinary save, a merge without sources, a key change, a preference change and a removal after a restart in every persisted owner state, and that a refused request leaves `owner.json` untouched,
 - fixed upload and owner records in the shape 1.24.0 writes, including that rewriting an upload record keeps every field,
+- what draining does after a restart in every upload state, and that nothing is sent twice,
 - that a held upload is never sent again, and that a local replacement is recorded as unknown before it runs.
+
+`CloudKeyChangeCheckTests` covers the ways out of a key change without an answer. The known bugs are pinned in the suite of the type that has them, each with a comment that names its number.
 
 The transition table of `CloudJournalDecision` is tested in `CloudDatabaseSaverTests`. Transitions that happen outside it, and the comparison of this file with the code, get their table tests in the step that moves them.
