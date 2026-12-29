@@ -54,7 +54,7 @@ enum BrowserHostInstallerState: Equatable {
 }
 
 enum BrowserHostInstallerError: Error, Equatable {
-    case grantCancelled, wrongFolder, browserParentMissing, accessLost
+    case grantCancelled, wrongFolder, folderNotCreated, browserParentMissing, accessLost
     case extensionIDNotConfigured, foreignManifest, unsafeManifest
 }
 
@@ -176,6 +176,8 @@ final class BrowserHostInstaller {
         let browser: HostBrowser
         let manifestDirectory: URL
         let directoryToGrant: URL
+        /// The folder to grant is missing and only the user can create it, in the panel.
+        var mustCreateFolder = false
     }
 
     typealias FolderGrant = @MainActor (FolderGrantRequest) async throws -> URL?
@@ -273,15 +275,27 @@ final class BrowserHostInstaller {
         catch { return .accessLost }
     }
 
+    /// Without Chrome, macOS lets neither Brave nor KeeForge create Google/Chrome; only a folder made in
+    /// the open panel (or by the user elsewhere) works. Opening Brave does create the Google folder.
+    private func userMustCreateParent(of directory: URL, for browser: HostBrowser) -> Bool {
+        let parent = directory.deletingLastPathComponent()
+        return browser == .brave && !files.directoryExists(parent)
+            && files.directoryExists(parent.deletingLastPathComponent())
+    }
+
     // A browser-parent grant is used only to create NativeMessagingHosts; its bookmark is never stored.
     func setUp(_ browser: HostBrowser) async throws {
         let data = try manifest(for: browser)
         let directory = manifestDirectory(for: browser)
         let target = files.directoryExists(directory) ? directory : directory.deletingLastPathComponent()
-        guard let grant = try await grantFolder(.init(browser: browser, manifestDirectory: directory, directoryToGrant: target)) else {
+        let mustCreate = userMustCreateParent(of: directory, for: browser)
+        guard let grant = try await grantFolder(.init(browser: browser, manifestDirectory: directory, directoryToGrant: target,
+                                                      mustCreateFolder: mustCreate)) else {
             throw BrowserHostInstallerError.grantCancelled
         }
-        guard isSameFolder(grant, target) else { throw BrowserHostInstallerError.wrongFolder }
+        guard isSameFolder(grant, target) else {
+            throw mustCreate ? BrowserHostInstallerError.folderNotCreated : .wrongFolder
+        }
         guard bookmarks.start(grant) else { throw BrowserHostInstallerError.accessLost }
         defer { bookmarks.stop(grant) }
         guard files.isCanonicalPath(grant), files.isCanonicalPath(directory) else { throw BrowserHostInstallerError.unsafeManifest }

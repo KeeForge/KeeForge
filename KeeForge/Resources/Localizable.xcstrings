@@ -13608,6 +13608,110 @@
         }
       }
     },
+    "Brave needs a folder named “Chrome” here. Click New Folder, name it Chrome, then click Grant Access." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave braucht hier einen Ordner namens „Chrome“. Klicke auf „Neuer Ordner“, nenne ihn „Chrome“ und klicke dann auf „Zugriff erlauben“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave necesita aquí una carpeta llamada «Chrome». Haz clic en «Nueva carpeta», llámala «Chrome» y haz clic en «Conceder acceso»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave a besoin ici d’un dossier nommé « Chrome ». Cliquez sur « Nouveau dossier », nommez-le « Chrome », puis cliquez sur « Autoriser l’accès »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave ha bisogno di una cartella chiamata “Chrome” in questa posizione. Fai clic su “Nuova cartella”, chiamala “Chrome”, poi fai clic su “Consenti accesso”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave には、ここに「Chrome」という名前のフォルダが必要です。「新規フォルダ」をクリックし、名前を「Chrome」にしてから「アクセスを許可」をクリックしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave нужна здесь папка с именем «Chrome». Нажмите «Новая папка», назовите её «Chrome» и нажмите «Предоставить доступ»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要此处有一个名为“Chrome”的文件夹。请点按“新建文件夹”，将其命名为“Chrome”，然后点按“授予访问权限”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要此處有一個名為「Chrome」的資料夾。請按一下「新增檔案夾」，將其命名為「Chrome」，然後按一下「授予取用權限」。"
+          }
+        }
+      }
+    },
+    "Brave needs a folder named “Chrome”. Set it up again, click New Folder, name it Chrome, then click Grant Access." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave braucht einen Ordner namens „Chrome“. Richte Brave erneut ein, klicke auf „Neuer Ordner“, nenne ihn „Chrome“ und klicke dann auf „Zugriff erlauben“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave necesita una carpeta llamada «Chrome». Configúralo de nuevo, haz clic en «Nueva carpeta», llámala «Chrome» y haz clic en «Conceder acceso»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave a besoin d’un dossier nommé « Chrome ». Configurez-le à nouveau, cliquez sur « Nouveau dossier », nommez le dossier « Chrome », puis cliquez sur « Autoriser l’accès »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave ha bisogno di una cartella chiamata “Chrome”. Configuralo di nuovo, fai clic su “Nuova cartella”, chiamala “Chrome”, poi fai clic su “Consenti accesso”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave には「Chrome」という名前のフォルダが必要です。もう一度設定し、「新規フォルダ」をクリックして名前を「Chrome」にしてから「アクセスを許可」をクリックしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave нужна папка с именем «Chrome». Настройте его ещё раз, нажмите «Новая папка», назовите её «Chrome» и нажмите «Предоставить доступ»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要一个名为“Chrome”的文件夹。请重新设置，点按“新建文件夹”，将其命名为“Chrome”，然后点按“授予访问权限”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brave 需要一個名為「Chrome」的資料夾。請重新設定，按一下「新增檔案夾」，將其命名為「Chrome」，然後按一下「授予取用權限」。"
+          }
+        }
+      }
+    },
     "Bring All to Front" : {
       "localizations" : {
         "de" : {

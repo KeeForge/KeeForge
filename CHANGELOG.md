@@ -36,7 +36,6 @@
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
 - On iPhone and iPad, tapping anywhere in a file's row opens it when you choose a database from a cloud or server account. Before, only taps on the file's name or path worked.
-- The direct-download Mac app uses version 2.11.1 of its updater, Sparkle.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
 - The database list records when a database was last opened even if saving its unlock key to the Keychain fails, and no longer drops a nickname, Quick Launch, read-only, sync, AutoFill group or reorder change made while the list is busy (#419).
 - On Mac, the Import Passwords sheet works again (#415). Since KeeForge 1.23 it opened with every control disabled, including Choose Export File…, so an Apple Passwords export couldn't be imported.
@@ -52,7 +51,8 @@
 
 - Opening a cloud or WebDAV database no longer fails with the error `cloud.unexpected` when the database list refreshes at the same moment (#449).
 - Fix a Mac App Group path comparison that could block database saves or recovery.
-- On Mac, the browser extension connects in Brave (#452). Brave looks for KeeForge in Chrome's folder, so if you had already set it up, set it up again in Settings → Browsers and grant access to that folder.
+- On Mac, the browser extension connects in Brave (#452). Brave looks for KeeForge in Chrome's folder, so if you had already set it up, set it up again in Settings → Browsers and grant access to that folder. If your Mac doesn't have that folder, KeeForge shows you how to create it.
+- The direct-download Mac app uses version 2.11.1 of its updater, Sparkle.
 
 ## v1.24.0 (2026-12-22)
 
