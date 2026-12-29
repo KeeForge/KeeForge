@@ -273,6 +273,12 @@ final class DatabaseListViewModel {
         guard outcome == .saved else { throw DatabaseListStore.KeyFilePreferenceError(outcome: outcome) }
     }
 
+    /// Saves a key file picked on the unlock screen once it has unlocked the database. Refused once a rekey or
+    /// another key-file choice replaced `unlockedReference`; Set Key File remains.
+    func rememberKeyFile(url: URL, for unlockedReference: DatabaseReference) async {
+        try? await setKeyFile(url: url, for: unlockedReference, onlyIfUnchanged: true)
+    }
+
     func refreshBookmarks() {
         DatabaseListStore.refreshBookmarks()
         reload()

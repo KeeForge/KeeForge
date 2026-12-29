@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct UnlockView: View {
     @Bindable var viewModel: DatabaseViewModel
     let onBackToDatabaseList: () -> Void
+    /// Saves a key file picked here as the database's own once it has unlocked the database.
+    let rememberKeyFile: @MainActor (URL, DatabaseReference) async -> Void
     var showsChooseDifferentFileAction = true
 
     @State private var password = ""
@@ -12,6 +14,8 @@ struct UnlockView: View {
     @State private var selectionAlert: DocumentPickerService.SelectionAlert?
     @State private var keyFileData: Data?
     @State private var keyFileName: String?
+    /// Where a key file picked here was read from; `nil` for the database's own.
+    @State private var pickedKeyFileURL: URL?
     @State private var keyFileSelection = UnlockKeyFileSelection()
     @State private var keyFileSelectionTask: Task<Void, Never>?
     @State private var feedbackContext: FeedbackComposerContext?
@@ -426,6 +430,7 @@ struct UnlockView: View {
                 cancelPendingKeyFileSelection()
                 keyFileData = nil
                 keyFileName = nil
+                pickedKeyFileURL = nil
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
@@ -573,7 +578,11 @@ struct UnlockView: View {
     private func unlockWithPassword() {
         guard hasKeyComponent, !keyFileSelection.isLoading else { return }
         Task {
-            await viewModel.unlock(password: password, keyFileData: keyFileData)
+            await viewModel.unlock(password: password, keyFileData: keyFileData,
+                                   pickedKeyFileURL: pickedKeyFileURL) { url, unlockedReference in
+                password = ""
+                await rememberKeyFile(url, unlockedReference)
+            }
             if case .unlocked = viewModel.state {
                 password = ""
             }
@@ -650,6 +659,7 @@ struct UnlockView: View {
             cancelPendingKeyFileSelection()
             keyFileData = nil
             keyFileName = nil
+            pickedKeyFileURL = nil
             keyFileSelectionTask = Task {
                 guard let result = await keyFileSelection.read(url: url) else { return }
                 keyFileSelectionTask = nil
@@ -657,6 +667,7 @@ struct UnlockView: View {
                 case .success(let data):
                     keyFileData = data
                     keyFileName = url.lastPathComponent
+                    pickedKeyFileURL = url
                 case .failure(let error):
                     selectionAlert = UnlockKeyFileSelection.readFailureAlert(
                         for: error, hidesFileName: hidesKeyFileName)

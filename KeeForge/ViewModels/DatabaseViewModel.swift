@@ -1641,6 +1641,17 @@ final class DatabaseViewModel {
         }
     }
 
+    /// Unlocks, then hands a key file picked for this attempt to `rememberKeyFile` if the attempt itself
+    /// unlocked the database, with the reference the attempt started from.
+    func unlock(
+        password: String, keyFileData: Data?, pickedKeyFileURL: URL?,
+        rememberKeyFile: @MainActor (URL, DatabaseReference) async -> Void
+    ) async {
+        let unlockedReference = databaseReference
+        guard await unlock(password: password, keyFileData: keyFileData), let pickedKeyFileURL else { return }
+        await rememberKeyFile(pickedKeyFileURL, unlockedReference)
+    }
+
     func loadAssociatedKeyFile() async -> (data: Data, filename: String)? {
         let reference = databaseReference
         guard let associatedKeyFile = try? await CoordinatedFileReader.performBlocking(

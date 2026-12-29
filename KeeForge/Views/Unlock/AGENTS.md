@@ -42,6 +42,7 @@
 
 ## Tests
 
+- A key file picked on the iOS page and saved once it has unlocked the database: `DatabaseListViewModelTests`; the system picker itself is checked by hand.
 - A key file picked on the Mac form and saved for the database through the real list, never over a later rekey or Set Key File: `MacWindowCoordinatorTests`. The form's lifetime with its window: `DatabaseWindowControllerTests`. `MacServerReconnectTests` runs Reconnect against the real WebDAV and FTP providers.
 - Visual: `ViewRenderTests.testUnlockFailureCards` renders `UnlockFailureCard` in each shipped language; the Mac pages are audit captures `02`–`02e`.
 
