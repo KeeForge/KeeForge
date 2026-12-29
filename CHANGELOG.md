@@ -17,7 +17,8 @@
 
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
-- The browser extension's menu in a page is smaller, so it covers less of the site and also appears in shorter sign-in frames.
+- The browser extension's menu in a page is smaller and opens beside the field when there is room, so it no longer covers the password field or the sign-in button there. It also appears in shorter sign-in frames.
+- With logins from several databases, the browser extension's menu names the database in each row, so that two logins fit without scrolling.
 - When KeeForge can't connect to a WebDAV, Nextcloud or FTP server, the reason appears in an alert instead of below the form, where it could be out of view. What you typed stays in place.
 
 ### Fixes
@@ -28,7 +29,7 @@
 - In the browser extension, the menu lines up with the field you see on sites that draw the box around the input, such as Instagram, Facebook and X, instead of covering its lower edge.
 - In the browser extension, the key button and menu appear at the field in dialogs and pages positioned with a CSS transform, such as many centered sign-in dialogs, or scaled with CSS zoom.
 - The browser extension shows its key button on a first sign-in step whose email or username field is identified only by its label, as on Temu.
-- The browser extension no longer shows its key button on a newsletter email field in a page's footer, or one whose label says it is for a newsletter.
+- The browser extension no longer shows its key button on a newsletter email field in a page's footer, one whose label says it is for a newsletter, or one whose only button is for signing up, as on Target.
 - The browser extension ignores password fields too thin to see. On a sign-in step with one, it could draw an extra key button and say "No visible, editable fields on this page." after filling the email address.
 - OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
 - When a WebDAV server returns an invalid file version tag, KeeForge checks that the file on the server is unchanged before saving over it.

@@ -115,14 +115,14 @@ function render(reply) {
     return;
   }
   content.replaceChildren(); stateBlock.hidden = true; status.textContent = '';
-  renderGroups(content, reply.entries, entry => {
+  renderGroups(content, reply.entries, (entry, database) => {
     const fields = { entry: entry.entry, db: entry.db };
-    const { row, login, code, reveal } = loginRow(entry, { codeOnly: kind === 'code' });
+    const { row, login, code, reveal } = loginRow(entry, { codeOnly: kind === 'code', database });
     fillButton(login, row, fields);
     if (code) fillButton(code, row, { ...fields, totp: true });
     reveal.addEventListener('click', event => void act(event, 'reveal', fields));
     return row;
-  });
+  }, { databaseHeadings: false });
   if (reply.locked) { const unlock = primary(message('unlock'), 'unlock'); unlock.className = 'kf-secondary'; content.append(unlock); }
 }
 async function refresh() {
