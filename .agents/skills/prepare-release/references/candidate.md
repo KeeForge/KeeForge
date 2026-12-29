@@ -176,8 +176,15 @@ copy or rendering must be re-approved before this commit; unchanged approved con
    ```
    Add `CHANGELOG.md` and the What's New files too if this candidate actually changed them.
 2. Commit with `-s`: `Release candidate v{version} repo build {repoBuild}`
-3. Push the branch: `git push origin release/{major}.{minor}`
-4. Tag the candidate. **One tag per build**, carrying the build number so the tag identifies the
+3. Check that Xcode Cloud receives GitHub's updates, because a tag it never hears about builds nothing:
+   ```bash
+   ci_scripts/xcode_cloud_check.py updates --out "$CANDIDATE/evidence/xcode-cloud-updates.json"
+   ```
+   If it fails, expect to start the run by hand after tagging. If the last candidate tag had no run,
+   also have the owner confirm in App Store Connect that **Next Build Number** is `{repoBuild}`
+   before you tag: the skipped run did not use its number up, and the API does not show the counter.
+4. Push the branch: `git push origin release/{major}.{minor}`
+5. Tag the candidate. **One tag per build**, carrying the build number so the tag identifies the
    commit each candidate was built from:
    ```bash
 git tag -a rc/{version}-b{repoBuild} -m "RC v{version} repo build {repoBuild}"
@@ -198,7 +205,17 @@ no tests, see [xcode-cloud-setup.md](xcode-cloud-setup.md)) and `.github/workflo
 carries every hosted test gate: the Mac unit suite in `macos-unit-tests`, the three RC test schemes
 on iPhone 18 Pro and iPhone SE (3rd generation) in six `ios-rc-tests` jobs, and the two
 regular-width UI classes in `ios-rc-tests / KeeForge (iPad (A16))`. The iPhone Duo job is not a
-manifest gate. If Xcode Cloud shows no run for the tag, follow "Recovering a missing
+manifest gate.
+
+Then confirm that Xcode Cloud builds this candidate. Do it for every tag:
+
+```bash
+ci_scripts/xcode_cloud_check.py run --rc-tag rc/{version}-b{repoBuild} --wait 20 \
+  --out "$CANDIDATE/evidence/xcode-cloud-run.json"
+```
+
+It passes only for a run of the tagged commit whose build number equals `repoBuild`. A run with another
+number or commit is not this candidate: accept none of its uploads. If Xcode Cloud shows no run for the tag, follow "Recovering a missing
 tag-triggered run" in [xcode-cloud-setup.md](xcode-cloud-setup.md); never move or re-create the RC tag to retrigger it.
 
 ## Wait for all cloud gates and local Mac smoke
@@ -232,6 +249,15 @@ testers or the direct build is called a release candidate.
    Canonical XCTest failures, including ones behind a green console summary, require the exact
    [gate-adjudication.md](gate-adjudication.md) path. Any other nonzero `xcodebuild` exit or a missing/malformed result
    bundle is a failed non-test gate and cannot be adjudicated.
+   When the archives are done, confirm that both finished and that App Store Connect processed both
+   uploads with this version and build:
+   ```bash
+   ci_scripts/xcode_cloud_check.py uploads --rc-tag rc/{version}-b{repoBuild} --wait 60 \
+     --out "$CANDIDATE/evidence/xcode-cloud-uploads.json"
+   ```
+   Add `--mac-uploaded-locally` only after the [local Mac App Store upload](candidate.md#mac-app-store-build-when-the-xcode-cloud-archive-fails).
+   Name both result files in `gates.xcodeCloud`. Without a passing `run` and `uploads` check, nothing
+   goes to external testers and no soak starts.
 4. Run `KeeForgeMacUITests/MacSmokeUITests` from the RC tag in a disposable macOS VM on the
    designated test machine when one is available: it needs no owner session and touches no live
    state. Record the run's commit, result and logs as `gates.localMacSmoke`. Use the local procedure

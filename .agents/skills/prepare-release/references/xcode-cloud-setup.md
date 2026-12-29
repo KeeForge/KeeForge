@@ -154,7 +154,8 @@ appear for over 20 minutes although the Xcode Cloud GitHub app had access to all
 was not suspended. The cause is unknown: do not assume permissions, and do not expect a no-op push,
 a reconnect, or permission changes to fix it.
 
-1. Check for active or queued **Tests (RC)** runs on the RC SHA first, so recovery never duplicates
+1. Run `ci_scripts/xcode_cloud_check.py updates`: it names what Xcode Cloud did not receive. On
+   2026-12-28 it had stopped seeing branch and tag changes hours before `rc/1.24.1-b95`. Check for active or queued **Tests (RC)** runs on the RC SHA first, so recovery never duplicates
    a run that is merely slow to appear.
 2. Verify the source before starting: `git ls-remote origin refs/heads/release/{major}.{minor}
    'refs/tags/rc/{version}-b{repoBuild}^{}'` must show the branch head equal to the peeled RC tag

@@ -31,6 +31,9 @@ Push the fix and merge it back promptly using
 
 ## Bump the build number
 
+If Xcode Cloud never ran the replaced candidate, its counter still holds that number: the owner has to
+set **Next Build Number** to the new build first.
+
 Run the App Store Connect build-number preflight again for this respin; never reuse the observation
 from the prior candidate. Then run [build-number selection](../prepare-release/references/candidate.md#set-the-candidate-build-number)'s repository-floor command and apply [build-number selection](../prepare-release/references/candidate.md#set-the-candidate-build-number)'s comparison and edit
 rules. Set `repoBuild` to exactly the verified `xcodeCloudNextBuild` on
