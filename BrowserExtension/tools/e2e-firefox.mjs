@@ -4,6 +4,8 @@
 // BiDi cannot open a toolbar popup. Started the same way (e2e-client-launcher.sh, outside the runner's sandbox).
 // Firefox reads per-user native hosts only from ~/Library/Application Support/Mozilla/NativeMessagingHosts, whatever
 // its profile, so `start` puts this run's manifest there, keeping an existing one, and `quit` puts that one back.
+// With --installed-manifest the one KeeForge installed there is used as it is. --extension loads that unpacked
+// Firefox build instead of building this source tree.
 // The login page is https://<domain>:<port>: network.dns.localDomains maps the name to loopback and the BiDi session
 // accepts this run's throwaway certificate.
 // Exit codes: 0 after "quit" or stdin end, 2 bad arguments or host not executable.
@@ -81,7 +83,8 @@ const KEY = { Alt: '\uE00A', ArrowDown: '\uE015', Escape: '\uE00C', Enter: '\uE0
 
 async function start() {
   if (!discovery.browser) throw browserMissing('Firefox', discovery.searched);
-  execFileSync('/bin/bash', [join(root, 'tools/build.sh')], { env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: account.homedir }, stdio: 'ignore' });
+  const given = option('--extension');
+  if (!given) execFileSync('/bin/bash', [join(root, 'tools/build.sh')], { env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: account.homedir }, stdio: 'ignore' });
   profile = await mkdtemp(join(tmpdir(), 'keeforge-e2e-firefox-'));
   const prefs = { 'browser.shell.checkDefaultBrowser': false, 'datareporting.policy.dataSubmissionEnabled': false, 'app.update.enabled': false,
     'browser.startup.homepage_override.mstone': 'ignore', 'extensions.originControls.grantByDefault': true, 'network.dns.localDomains': domain,
@@ -92,11 +95,13 @@ async function start() {
   await listen(server, '127.0.0.1');
   const port = server.address().port;
   origin = `https://${domain}:${port}`;
-  await mkdir(dirname(manifest), { recursive: true });
-  // A kept manifest left by a killed run is the real one; never replace it with that run's.
-  if (existsSync(manifest) && !existsSync(keptManifest)) await rename(manifest, keptManifest);
-  wroteManifest = true;
-  await writeFile(manifest, JSON.stringify({ name: 'com.keevault.browser', description: 'KeeForge end-to-end test', path: hostPath, type: 'stdio', allowed_extensions: [GECKO_ID] }));
+  if (!process.argv.includes('--installed-manifest')) {
+    await mkdir(dirname(manifest), { recursive: true });
+    // A kept manifest left by a killed run is the real one; never replace it with that run's.
+    if (existsSync(manifest) && !existsSync(keptManifest)) await rename(manifest, keptManifest);
+    wroteManifest = true;
+    await writeFile(manifest, JSON.stringify({ name: 'com.keevault.browser', description: 'KeeForge end-to-end test', path: hostPath, type: 'stdio', allowed_extensions: [GECKO_ID] }));
+  }
   const debugPort = 9300 + Math.floor(Math.random() * 500);
   firefox = spawn(discovery.browser, ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', String(debugPort), '--remote-allow-system-access', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...browserEnvironment, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   firefox.stderr.on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-4000); });
@@ -104,7 +109,7 @@ async function start() {
   if (!socket) throw Error('Firefox did not open WebDriver BiDi');
   socket.onmessage = event => { const message = JSON.parse(event.data); const waiter = message.id && pending.get(message.id); if (waiter) { pending.delete(message.id); message.type === 'error' ? waiter.reject(Error(`${message.error}: ${message.message}`)) : waiter.resolve(message.result); } };
   const session = await bidi('session.new', { capabilities: { alwaysMatch: { acceptInsecureCerts: true } } });
-  const installed = await bidi('webExtension.install', { extensionData: { type: 'path', path: join(root, 'build/firefox') } });
+  const installed = await bidi('webExtension.install', { extensionData: { type: 'path', path: given ?? join(root, 'build/firefox') } });
   if (installed.extension !== GECKO_ID) throw Error(`unexpected extension id ${installed.extension}`);
   context = (await tree())[0].context;
   await bidi('browsingContext.setViewport', { context, viewport: { width: 1100, height: 760 } }).catch(() => {});

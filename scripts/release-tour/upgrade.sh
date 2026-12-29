@@ -1,6 +1,7 @@
 #!/bin/bash
-# The upgrade check: install a shipped version, save a local database in it, install this tree's build
-# over it, then open, save and relaunch (TourUITests/iOS/UpgradeCheckUITests.swift).
+# The upgrade check: install a shipped version, save a database in it, install this tree's build over it,
+# then open, save and relaunch. A device checks a local database (TourUITests/iOS/UpgradeCheckUITests.swift).
+# A simulator also checks a WebDAV database with a change still waiting to upload (UpgradeCloudCheckUITests.swift).
 #
 #   scripts/release-tour/upgrade.sh --from v1.23.0 --destination 'platform=iOS,name=<device>'
 #   scripts/release-tour/upgrade.sh --from v1.23.0 --destination 'platform=iOS Simulator,name=<simulator>'
@@ -20,20 +21,31 @@ while [ $# -gt 0 ]; do
     --destination) destination="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
     --work) work="$2"; shift 2 ;;
-    *) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;
   esac
 done
-[ -n "$from" ] && [ -n "$destination" ] || { sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2; }
+[ -n "$from" ] && [ -n "$destination" ] || { sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2; }
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 main="$(git -C "$root" worktree list --porcelain | sed -n '1s/^worktree //p')"
 scratch="$main/scratch/upgrade-check"
 out="${out:-$scratch/$(date +%Y%m%d-%H%M%S)}"
 keep_builds=1
+# The cloud check's server is on this machine, which only a simulator can reach.
+cloud=0
+case "$destination" in *Simulator*) cloud=1 ;; esac
 [ -n "$work" ] || { keep_builds=0; work="$scratch/build-$$"; }
 old="$work/$from"
 mkdir -p "$out" "$work"
 git -C "$root" rev-parse --verify --quiet "$from^{commit}" >/dev/null || { echo "no such version: $from" >&2; exit 2; }
+
+session=""
+close_session() {
+  local id
+  id="$(printf '%s' "$session" | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')"
+  [ -z "$id" ] || tour_server "close?session=$id" >/dev/null 2>&1 || true
+  [ "$started_server" = 0 ] || "$root/scripts/release-tour/server.py" stop || true
+}
 
 run() { # name, deadline, command...
   local name="$1" deadline="$2" status=0
@@ -49,7 +61,8 @@ run() { # name, deadline, command...
 
 # Both builds take the private signing settings the tree has.
 if [ ! -d "$old" ]; then git -C "$root" worktree add --detach "$old" "$from" > "$out/checkout.log" 2>&1; fi
-trap 'git -C "$root" worktree remove --force "$old" >/dev/null 2>&1; [ "$keep_builds" = 1 ] || rm -rf "$work"' EXIT
+started_server=0
+trap 'close_session; git -C "$root" worktree remove --force "$old" >/dev/null 2>&1; [ "$keep_builds" = 1 ] || rm -rf "$work"' EXIT
 settings="$root/BuildConfig.local.xcconfig"
 [ -f "$settings" ] || settings="$main/BuildConfig.local.xcconfig"
 if [ -f "$settings" ]; then cp "$settings" "$old/"; fi
@@ -91,14 +104,28 @@ build() { /usr/bin/plutil -extract CFBundleVersion raw "$1/Info.plist"; }
   echo "Where:     $destination"
 } | tee "$out/versions.txt"
 
-test_phase() { # name, xctestrun, test
-  run "$1" 15m xcodebuild test-without-building -xctestrun "$2" -destination "$destination" \
-    -test-timeouts-enabled YES -resultBundlePath "$out/$1.xcresult" \
-    -only-testing:"KeeForgeTourUITests/UpgradeCheckUITests/$3"
+tour_server() { /usr/bin/curl -fsS -m 120 -X POST -H 'X-KeeForge-Tour: 1' "http://127.0.0.1:47824/$1"; }
+if [ "$cloud" = 1 ]; then
+  "$root/scripts/release-tour/server.py" status >/dev/null || started_server=1
+  "$root/scripts/release-tour/server.py" start
+  session="$(tour_server 'open?service=webdav&dav=test.kdbx:upgrade-cloud.kdbx')"
+  # xcodebuild hands TEST_RUNNER_ variables to the tests without the prefix.
+  export TEST_RUNNER_TOUR_SESSION="$session"
+fi
+
+test_phase() { # name, xctestrun, tests
+  local tests=("-only-testing:KeeForgeTourUITests/UpgradeCheckUITests/$3")
+  [ "$cloud" = 0 ] || tests+=("-only-testing:KeeForgeTourUITests/UpgradeCloudCheckUITests/$3")
+  run "$1" 20m xcodebuild test-without-building -xctestrun "$2" -destination "$destination" \
+    -test-timeouts-enabled YES -resultBundlePath "$out/$1.xcresult" "${tests[@]}"
 }
+platforms=(--platform upgrade)
+[ "$cloud" = 0 ] || platforms+=(--platform upgrade-cloud)
 status=0
 test_phase before-update "$before" testBeforeUpdate && test_phase after-update "$xctestrun" testAfterUpdate || status=$?
 
-"$root/scripts/release-tour/tour.py" summary --platform upgrade "$out/before-update.log" "$out/after-update.log" 2>&1 | tee "$out/summary.md" || status=1
+logs=()
+for phase in before-update after-update; do [ ! -f "$out/$phase.log" ] || logs+=("$out/$phase.log"); done
+"$root/scripts/release-tour/tour.py" summary "${platforms[@]}" "${logs[@]}" 2>&1 | tee "$out/summary.md" || status=1
 echo "Logs: $out"
 exit "$status"

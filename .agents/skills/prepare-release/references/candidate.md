@@ -35,8 +35,8 @@ Reference files, read on demand:
   distinction to the macOS workflow and never override a non-test failure with a local pass.
 - [xcode-cloud-setup.md](xcode-cloud-setup.md) — the one-time App Store Connect workflow configuration this process
   depends on. Read it if archives or TestFlight uploads are not appearing as expected.
-- [browser-extension.md](browser-extension.md) — whether the extension needs a store update, and how to build, record,
-  submit, and verify its packages.
+- [browser-extension.md](browser-extension.md) — how to test the candidate with the published browser extension, and the
+  extension's own, separate release procedure.
 - [direct-distribution.md](direct-distribution.md) — the direct Mac build's safety contract, expected artifact-verifier
   output, appcast stage/handoff/publish commands, and the manual Sparkle rehearsal.
 
@@ -176,8 +176,15 @@ copy or rendering must be re-approved before this commit; unchanged approved con
    ```
    Add `CHANGELOG.md` and the What's New files too if this candidate actually changed them.
 2. Commit with `-s`: `Release candidate v{version} repo build {repoBuild}`
-3. Push the branch: `git push origin release/{major}.{minor}`
-4. Tag the candidate. **One tag per build**, carrying the build number so the tag identifies the
+3. Check that Xcode Cloud receives GitHub's updates, because a tag it never hears about builds nothing:
+   ```bash
+   ci_scripts/xcode_cloud_check.py updates --out "$CANDIDATE/evidence/xcode-cloud-updates.json"
+   ```
+   If it fails, expect to start the run by hand after tagging. If the last candidate tag had no run,
+   also have the owner confirm in App Store Connect that **Next Build Number** is `{repoBuild}`
+   before you tag: the skipped run did not use its number up, and the API does not show the counter.
+4. Push the branch: `git push origin release/{major}.{minor}`
+5. Tag the candidate. **One tag per build**, carrying the build number so the tag identifies the
    commit each candidate was built from:
    ```bash
 git tag -a rc/{version}-b{repoBuild} -m "RC v{version} repo build {repoBuild}"
@@ -198,14 +205,24 @@ no tests, see [xcode-cloud-setup.md](xcode-cloud-setup.md)) and `.github/workflo
 carries every hosted test gate: the Mac unit suite in `macos-unit-tests`, the three RC test schemes
 on iPhone 18 Pro and iPhone SE (3rd generation) in six `ios-rc-tests` jobs, and the two
 regular-width UI classes in `ios-rc-tests / KeeForge (iPad (A16))`. The iPhone Duo job is not a
-manifest gate. If Xcode Cloud shows no run for the tag, follow "Recovering a missing
+manifest gate.
+
+Then confirm that Xcode Cloud builds this candidate. Do it for every tag:
+
+```bash
+ci_scripts/xcode_cloud_check.py run --rc-tag rc/{version}-b{repoBuild} --wait 20 \
+  --out "$CANDIDATE/evidence/xcode-cloud-run.json"
+```
+
+It passes only for a run of the tagged commit whose build number equals `repoBuild`. A run with another
+number or commit is not this candidate: accept none of its uploads. If Xcode Cloud shows no run for the tag, follow "Recovering a missing
 tag-triggered run" in [xcode-cloud-setup.md](xcode-cloud-setup.md); never move or re-create the RC tag to retrigger it.
 
 ## Wait for all cloud gates and local Mac smoke
 
 The RC tag starts four cloud verdicts: the Xcode Cloud archives and the Mac, iPhone, and iPad
 GitHub Actions gates. All four, plus the two KDBX verdicts from [KDBX gates](candidate.md#regenerate-and-run-the-kdbx-gates), the
-[performance gate](candidate.md#run-the-performance-gate), and the local Mac smoke suite, must be accepted before either App Store build is distributed to external
+[performance gate](candidate.md#run-the-performance-gate), the local Mac smoke suite, and the browser extension check, must be accepted before either App Store build is distributed to external
 testers or the direct build is called a release candidate.
 
 1. Monitor Xcode Cloud through GitHub — it mirrors onto the RC commit as check runs for both
@@ -222,8 +239,8 @@ testers or the direct build is called a release candidate.
    ```
    Find the run whose `headBranch` is the RC tag and whose `headSha` is the RC commit. The run's
    overall conclusion also covers the iPhone Duo job, so read each gate job's own conclusion.
-   Read the `browser-extension` job too: it is not a manifest gate, but its failure blocks submitting
-   the [extension packages](browser-extension.md).
+   The `browser-extension` job is not a manifest gate: it tests the extension in this tree, which this
+   release does not ship.
 3. Record the Xcode Cloud URL and every gate job URL, commit SHA, status, and conclusion in the manifest
    (`gates.xcodeCloud`, `gates.githubMac`, `gates.githubIPhone`, `gates.githubIPad`). All four must target the same RC
    commit.
@@ -232,6 +249,15 @@ testers or the direct build is called a release candidate.
    Canonical XCTest failures, including ones behind a green console summary, require the exact
    [gate-adjudication.md](gate-adjudication.md) path. Any other nonzero `xcodebuild` exit or a missing/malformed result
    bundle is a failed non-test gate and cannot be adjudicated.
+   When the archives are done, confirm that both finished and that App Store Connect processed both
+   uploads with this version and build:
+   ```bash
+   ci_scripts/xcode_cloud_check.py uploads --rc-tag rc/{version}-b{repoBuild} --wait 60 \
+     --out "$CANDIDATE/evidence/xcode-cloud-uploads.json"
+   ```
+   Add `--mac-uploaded-locally` only after the [local Mac App Store upload](candidate.md#mac-app-store-build-when-the-xcode-cloud-archive-fails).
+   Name both result files in `gates.xcodeCloud`. Without a passing `run` and `uploads` check, nothing
+   goes to external testers and no soak starts.
 4. Run `KeeForgeMacUITests/MacSmokeUITests` from the RC tag in a disposable macOS VM on the
    designated test machine when one is available: it needs no owner session and touches no live
    state. Record the run's commit, result and logs as `gates.localMacSmoke`. Use the local procedure
@@ -275,6 +301,28 @@ testers or the direct build is called a release candidate.
    preserved for an absent original/live App Group or any unproven extra. The sole
    removable extra is one database-cache `.kdbx` whose SHA-256 exactly matches `TestFixtures/test.kdbx`.
    It finishes only after original hashes, semantic defaults equality, and the no-extra comparison pass.
+5. Run the browser extension check, the one test of browser setup against real folders and real browsers
+   (`KeeForgeMacUITests/AGENTS.md`). For Chrome, Firefox and Brave it sets the browser up from KeeForge,
+   pairs the extension and fills a login. On the designated test machine, build the RC tag with
+   `build-for-testing` (scheme `KeeForgeMac`, signed), then run, about ten minutes:
+
+   ```bash
+   scripts/extension-check/run.py --products <folder with the .xctestrun and Debug/> \
+     --app-source rc/{version}-b{repoBuild} --shipped <KeeForge.app 1.24.0, signed like the candidate> \
+     --extension-packages <folder with the chrome.zip and firefox.zip the stores hold> \
+     --extension-source "<version, commit, and whether the public package was confirmed>" \
+     --base <Tart base image> --key <SSH key of its account> --lock <VM slot lock of the test runner> \
+     --out "$CANDIDATE/evidence/extension-check"
+   ```
+
+   Record it as `gates.browserExtension` with `summary.json`, which has a result per browser. It passes
+   only when every case ran and passed. A respin repeats it. It uses the latest Brave and the Chrome and
+   Firefox in the test machine's `/Applications`, so update those two first. A failure can come from a
+   browser or macOS: rerun once, then find the cause before accepting anything. `BROWSERS` in `run.py` is
+   the list of browsers.
+   It cannot reach the Touch ID prompt or the store copies of the extension: it loads the extension from
+   source, which debug builds also accept. Whenever browser setup or the bridge changed, the owner fills one
+   login with the TestFlight build and the store extension in each listed browser.
 6. If any cloud gate is not green, **read [gate-adjudication.md](gate-adjudication.md)** and follow it. Do not distribute
    a build whose gates are unresolved; a local pass cannot override a non-test infrastructure
    failure.
@@ -350,12 +398,14 @@ scripts/release-tour/run.sh mac --out "$CANDIDATE/evidence/tour-mac"   # needs a
 - An item already covered on an earlier candidate stays covered if the candidate's changes cannot
   affect it; say which changes you compared.
 
-## Browser extension packages
+## Test with the published browser extension
 
-Decide whether either store needs a new extension version, and if so build and record its packages, as
-[browser-extension.md](browser-extension.md#build-and-record) describes. Submit nothing to a store
-here. Record the extension version and commit the release tour tested in the manifest, as
-`artifacts.browserExtension`: `version`, `commitSHA`, and per store `submit` or `not needed`.
+The extension is released separately, so users will run this app with the extension the stores have now, not
+with the one in this tree. The browser extension check, step 5 of
+[the gates above](#wait-for-all-cloud-gates-and-local-mac-smoke), is that test: give it the packages
+the stores hold, as [browser-extension.md](browser-extension.md#test-with-the-latest-release-of-the-other)
+describes. It is `gates.browserExtension` in the manifest, and a failure blocks the candidate. Build and submit
+no extension package here.
 
 ## Verify all three artifacts, assign the App Store builds, and distribute when approved
 

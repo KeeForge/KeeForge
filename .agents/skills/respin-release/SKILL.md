@@ -31,6 +31,9 @@ Push the fix and merge it back promptly using
 
 ## Bump the build number
 
+If Xcode Cloud never ran the replaced candidate, its counter still holds that number: the owner has to
+set **Next Build Number** to the new build first.
+
 Run the App Store Connect build-number preflight again for this respin; never reuse the observation
 from the prior candidate. Then run [build-number selection](../prepare-release/references/candidate.md#set-the-candidate-build-number)'s repository-floor command and apply [build-number selection](../prepare-release/references/candidate.md#set-the-candidate-build-number)'s comparison and edit
 rules. Set `repoBuild` to exactly the verified `xcodeCloudNextBuild` on
@@ -50,14 +53,13 @@ reviews. Reuse the previous copy approval and screenshot confirmation when that 
 
 Run [KDBX gates](../prepare-release/references/candidate.md#regenerate-and-run-the-kdbx-gates) (regenerate + KDBX gate) and the [performance gate](../prepare-release/references/candidate.md#run-the-performance-gate), then [RC tag and manifest](../prepare-release/references/candidate.md#commit-push-and-tag-the-candidate) with the new build number, then [candidate gates](../prepare-release/references/candidate.md#wait-for-all-cloud-gates-and-local-mac-smoke) and [artifact verification and beta distribution](../prepare-release/references/candidate.md#verify-all-three-artifacts-assign-the-app-store-builds-and-distribute-when-approved).
 
-Both KDBX gates and the performance gate run again for this build. They are not inherited from the previous candidate.
+Both KDBX gates, the performance gate, the Mac smoke and the browser extension check run again for this build. They are not inherited from the previous candidate.
 Run the [real-device check](../prepare-release/references/candidate.md#real-device-check) on the new build,
 and carry forward [release tour](../prepare-release/references/candidate.md#automated-release-tour) results
 only for items the fix cannot affect; rerun the rest.
 
-The [browser extension packages](../prepare-release/references/browser-extension.md) carry over unless the
-fix changed the extension's shipped files. If it did, rebuild them, and cancel any Chrome Web Store
-submission of the old package.
+The [test with the published browser extension](../prepare-release/references/candidate.md#test-with-the-published-browser-extension)
+carries over only if the fix cannot affect the browser bridge and both stores still publish the version that was tested.
 
 ## Restart the soak
 

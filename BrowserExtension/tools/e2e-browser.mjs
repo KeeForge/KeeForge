@@ -2,11 +2,11 @@
 // Drives this extension in a real, disposable headless Chromium against a real native host: the browser half of
 // KeeForgeMacUITests/MacBrowserExtensionUITests. One JSON command per stdin line, one JSON object per stdout line,
 // like e2e-client.mjs, and started the same way (e2e-client-launcher.sh, outside the runner's sandbox).
-// The native-host manifest goes only into the temporary profile's NativeMessagingHosts folder. The login page is
+// The native-host manifest goes only into the temporary profile's NativeMessagingHosts folder (but see --installed-manifest). The login page is
 // test/pages/inline.html served over HTTPS as https://<domain> (default alpha.example.com, the fixture entry's site):
 // Chrome maps that name to a loopback port and trusts only this run's throwaway certificate.
 // Exit codes: 0 after "quit" or stdin end, 2 bad arguments or host not executable.
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { createServer as createHttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +22,21 @@ const EXTENSION_ID = 'pihelgeaeflnpjjdajbdmfmcpgeoefbf';
 const origin = `https://${domain}`;
 let profile, server, chrome, tools, page, menu, pair, worker, extension;
 
+// Chrome reads per-user native hosts from <user-data-dir>/NativeMessagingHosts, so ~/Library is never touched.
+// --extension loads that unpacked build instead of this source tree; its manifest needs the development key.
+// --installed-manifest uses the manifest KeeForge installed instead of writing one. Brave reads Chrome's folder
+// itself, whatever its profile, so it gets nothing here; any other browser gets a copy in its temporary profile.
+async function registerHost() {
+  const name = 'NativeMessagingHosts/com.keevault.browser.json';
+  let manifest = JSON.stringify({ name: 'com.keevault.browser', description: 'KeeForge end-to-end test', path: hostPath, type: 'stdio', allowed_origins: [`chrome-extension://${EXTENSION_ID}/`] });
+  if (process.argv.includes('--installed-manifest')) {
+    if (/Brave/.test(discovery.browser)) return;
+    manifest = await readFile(join(account.homedir, 'Library/Application Support/Google/Chrome', name));
+  }
+  await mkdir(join(profile, 'NativeMessagingHosts'));
+  await writeFile(join(profile, name), manifest);
+}
+
 async function start() {
   if (!discovery.browser) throw browserMissing('Chromium-family browser', discovery.searched);
   profile = await mkdtemp(join(tmpdir(), 'keeforge-e2e-browser-'));
@@ -29,16 +44,13 @@ async function start() {
   server = createHttpsServer(tls, pagesHandler);
   await listen(server, '127.0.0.1');
   const port = server.address().port;
-  // Chrome reads per-user native hosts from <user-data-dir>/NativeMessagingHosts, so ~/Library is never touched.
-  await mkdir(join(profile, 'NativeMessagingHosts'));
-  const manifest = join(profile, 'NativeMessagingHosts/com.keevault.browser.json');
-  await writeFile(manifest, JSON.stringify({ name: 'com.keevault.browser', description: 'KeeForge end-to-end test', path: hostPath, type: 'stdio', allowed_origins: [`chrome-extension://${EXTENSION_ID}/`] }));
+  await registerHost();
   chrome = startChrome(discovery.browser, [...chromeArgs(profile),
     `--host-resolver-rules=MAP ${domain} 127.0.0.1:${port}, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`,
     `--ignore-certificate-errors-spki-list=${tls.spki}`, '--window-size=1100,760'], { env: browserEnvironment });
   tools = pageTools(chrome.send);
   const product = (await chrome.send('Browser.getVersion')).product;
-  const { id } = await chrome.send('Extensions.loadUnpacked', { path: root });
+  const { id } = await chrome.send('Extensions.loadUnpacked', { path: option('--extension') ?? root });
   if (id !== EXTENSION_ID) throw Error(`unexpected extension id ${id}; the manifest key must give ${EXTENSION_ID}`);
   extension = `chrome-extension://${id}/`;
   worker = await tools.attachWorker(extension);

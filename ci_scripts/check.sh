@@ -35,6 +35,7 @@ check sign-off        signed_off
 check xcresult-tests  ci_scripts/test_validate_xcresult_summary.sh
 check restore-tests   ci_scripts/test_restore_pre_ui_state.sh
 check artifact-tests  ci_scripts/test_verify_mac_artifact.sh
+check xcode-cloud-tests python3 ci_scripts/test_xcode_cloud_check.py
 check repo-lock-tests scripts/test_with_repo_lock.sh
 check extension-tests extension
 if command -v actionlint > /dev/null; then check workflows actionlint -shellcheck=; else echo "SKIP workflows (actionlint is not installed)"; fi

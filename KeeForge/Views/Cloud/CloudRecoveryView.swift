@@ -12,6 +12,7 @@ struct CloudRecoveryView: View {
     @State private var document = KDBXExportDocument(data: Data())
     @State private var filename = "KeeForge.kdbx"
     @State private var creationToDiscard: PendingUploadQueue.StoredCreation?
+    @State private var uploadToDiscard: PendingUploadQueue.StoredMarker?
     @State private var unreadableToRemove: PendingUploadQueue.UnreadableCreation?
 
     init(creationLifetime: CloudCreationLifetime = CloudCreationLifetime()) {
@@ -78,7 +79,7 @@ struct CloudRecoveryView: View {
                 }
             }
             ForEach(uploads, id: \.id) { stored in
-                Section(references[stored.marker.databaseId]?.displayName ?? String(localized: "Cloud")) {
+                Section(references[stored.marker.databaseId]?.displayName ?? stored.marker.detachedFilename ?? String(localized: "Cloud")) {
                     if let issue = CloudJournalDecision.driveUploadRecoveryIssue(for: stored.marker) {
                         Text(issue.localizedDescription)
                     }
@@ -86,10 +87,16 @@ struct CloudRecoveryView: View {
                         let reference = references[stored.marker.databaseId]
                         perform {
                             let data = try PendingUploadQueue.readImmutablePayload(stored)
-                            let name = reference.map { DatabaseExportService.currentCopyFilename(for: $0, date: .now) }
+                            let name = (reference?.filename ?? stored.marker.detachedFilename)
+                                .map { DatabaseExportService.currentCopyFilename(forFilename: $0, date: .now) }
                                 ?? "KeeForge copy \(Int(Date().timeIntervalSince1970)).kdbx"
                             return (data, name)
                         }
+                    }
+                    if stored.marker.detachedFilename != nil, references[stored.marker.databaseId] == nil {
+                        Button("Discard Changes", role: .destructive) { uploadToDiscard = stored }
+                            .macPlainRowButton()
+                            .accessibilityIdentifier("cloud.recovery.upload.\(stored.id.uuidString).discard")
                     }
                 }
             }
@@ -110,6 +117,14 @@ struct CloudRecoveryView: View {
             } else {
                 Text("This encrypted copy will be deleted. Export it first if you want to keep it.")
             }
+        }
+        .alert("Discard changes?", isPresented: Binding(
+            get: { uploadToDiscard != nil }, set: { if !$0 { uploadToDiscard = nil } }
+        ), presenting: uploadToDiscard) { stored in
+            Button("Discard Changes", role: .destructive) { discardUpload(stored) }
+            Button("Cancel", role: .cancel) { uploadToDiscard = nil }
+        } message: { _ in
+            Text("The cloud file may or may not contain this change. Discarding deletes this encrypted copy from this device. Export it first if you want to keep it.")
         }
         .alert("Discard changes?", isPresented: Binding(
             get: { unreadableToRemove != nil }, set: { if !$0 { unreadableToRemove = nil } }
@@ -198,6 +213,20 @@ struct CloudRecoveryView: View {
                     try CloudFileCreationCoordinator.discard(stored)
                 }.value
             } catch { failure = error.localizedDescription }
+            busy = false
+            let actionFailure = failure
+            await reload()
+            if let actionFailure { failure = actionFailure }
+        }
+    }
+
+    private func discardUpload(_ stored: PendingUploadQueue.StoredMarker) {
+        uploadToDiscard = nil
+        busy = true
+        failure = nil
+        Task {
+            do { try await Task.detached { try PendingUploadQueue.discardUnlisted(stored) }.value }
+            catch { failure = error.localizedDescription }
             busy = false
             let actionFailure = failure
             await reload()

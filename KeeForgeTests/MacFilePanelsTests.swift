@@ -41,6 +41,17 @@ final class MacFilePanelsTests: XCTestCase {
         XCTAssertTrue(panel.message.contains("Brave"))
     }
 
+    func testBrowserFolderPanelLetsTheUserCreateAMissingFolderInItsParent() {
+        let parent = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let folder = parent.appendingPathComponent("Chrome", isDirectory: true)
+        let panel = MacFilePanels.makeBrowserFolderPanel(for: .init(browser: .brave,
+            manifestDirectory: folder.appendingPathComponent("NativeMessagingHosts"), directoryToGrant: folder, mustCreateFolder: true))
+        XCTAssertTrue(panel.canCreateDirectories)
+        XCTAssertFalse(panel.canChooseFiles)
+        XCTAssertEqual(panel.directoryURL?.resolvingSymlinksInPath().path, parent.resolvingSymlinksInPath().path)
+        XCTAssertTrue(panel.message.contains("Chrome"))
+    }
+
     func testTheChosenKeyFileReachesTheFormOnThePanelsWindow() async throws {
         let url = try makeFile(named: "personal.keyx", contents: Data(repeating: 3, count: 32))
         let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)

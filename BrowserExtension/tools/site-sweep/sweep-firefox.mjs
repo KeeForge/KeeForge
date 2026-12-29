@@ -1,53 +1,42 @@
 // Firefox for the site sweep, over WebDriver BiDi. Same interface as sweep-chrome.mjs.
-// Firefox reads per-user native hosts only from ~/Library, whatever its profile, so `prepare` puts this run's manifest
-// there, keeping an existing one as e2e-firefox.mjs does, and `restore` puts that one back. Never run two at once.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { root, sleep, firefoxPath } from '../chrome-cdp.mjs';
-import { account, browserEnvironment } from '../e2e-driver.mjs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { sleep, firefoxPath } from '../chrome-cdp.mjs';
+import { browserEnvironment } from '../e2e-driver.mjs';
+import { borrowedManifest } from './borrowed-manifest.mjs';
 import { probeSource } from './page-probe.mjs';
 import { HAND_MS, aimAtRow, handPath, needSameAim } from './hand.mjs';
 
 const GECKO_ID = 'browser-extension@keeforge.com', UUID = '6b656566-6f72-4765-8000-737765657021', SANDBOX = 'keeforge-sweep';
-const manifest = join(account.homedir, 'Library/Application Support/Mozilla/NativeMessagingHosts/com.keevault.browser.json');
-const kept = manifest + '.keeforge-e2e-kept';
-let wrote = false;
+const manifest = borrowedManifest('Mozilla');
 export const label = 'firefox';
 
 export async function prepare(work, hostPath) {
   await mkdir(join(work, 'template'), { recursive: true });
-  await mkdir(dirname(manifest), { recursive: true });
-  // A kept manifest left by a killed run is the real one; never replace it with that run's.
-  if (existsSync(manifest) && !existsSync(kept)) await rename(manifest, kept);
-  wrote = true;
-  await writeFile(manifest, JSON.stringify({ name: 'com.keevault.browser', description: 'KeeForge site sweep', path: hostPath, type: 'stdio', allowed_extensions: [GECKO_ID] }));
+  await manifest.write({ name: 'com.keevault.browser', description: 'KeeForge site sweep', path: hostPath, type: 'stdio', allowed_extensions: [GECKO_ID] });
 }
-export async function restore() {
-  if (!wrote) return;
-  wrote = false;
-  await rm(manifest, { force: true });
-  if (existsSync(kept)) await rename(kept, manifest);
-}
+export const { restore } = manifest;
 export async function cleanProfile(profile) { for (const name of ['.parentlock', 'lock']) await rm(join(profile, name), { force: true }); }
 
 function deserialize(v) {
   if (v?.type === 'array') return v.value.map(deserialize);
   return v?.value;
 }
-export async function launch({ profile, port }) {
+export async function launch({ profile, port, window, builds }) {
   // The add-on is temporary; the last three keep its UUID and storage (the pairing) from one launch to the next.
   const prefs = { 'browser.shell.checkDefaultBrowser': false, 'datareporting.policy.dataSubmissionEnabled': false, 'app.update.enabled': false, 'browser.startup.homepage_override.mstone': 'ignore',
     'extensions.originControls.grantByDefault': true, 'browser.tabs.warnOnClose': false, 'signon.rememberSignons': false, 'browser.aboutwelcome.enabled': false,
     'network.proxy.type': 1, 'network.proxy.http': '127.0.0.1', 'network.proxy.http_port': port, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': port, 'network.proxy.no_proxies_on': '',
     'network.proxy.allow_hijacking_localhost': true, 'network.proxy.failover_direct': false, 'network.proxy.allow_bypass': false, 'network.trr.mode': 5, 'media.peerconnection.ice.proxy_only': true,
     'network.captive-portal-service.enabled': false, 'network.connectivity-service.enabled': false,
+    // Keep drawing while the window is behind another or the screen is locked.
+    ...(window ? { 'widget.macos.window-occlusion-tracking.enabled': false } : {}),
     'extensions.webextensions.uuids': JSON.stringify({ [GECKO_ID]: UUID }), 'extensions.webextensions.keepStorageOnUninstall': true, 'extensions.webextensions.keepUuidOnUninstall': true };
   await writeFile(join(profile, 'user.js'), Object.entries(prefs).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n') + '\n');
   const debugPort = 9300 + Math.floor(Math.random() * 500), pending = new Map(), errors = [];
   let socket = null, nextId = 0, stderr = '', context = null;
-  const child = spawn(firefoxPath(), ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', String(debugPort), '--remote-allow-system-access', '--width', '1280', '--height', '1000', 'about:blank'],
+  const child = spawn(firefoxPath(), [...(window ? [] : ['--headless']), '--no-remote', '--profile', profile, '--remote-debugging-port', String(debugPort), '--remote-allow-system-access', '--width', '1280', '--height', '1000', 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe'], env: { ...browserEnvironment, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
   const exited = new Promise(done => child.once('exit', () => { for (const { reject } of pending.values()) reject(Error('Firefox exited')); pending.clear(); done(); }));
@@ -67,7 +56,7 @@ export async function launch({ profile, port }) {
   };
   const session = await bidi('session.new', { capabilities: {} });
   await bidi('session.subscribe', { events: ['log.entryAdded'] });
-  const installed = await bidi('webExtension.install', { extensionData: { type: 'path', path: join(root, 'build/firefox') } });
+  const installed = await bidi('webExtension.install', { extensionData: { type: 'path', path: join(builds, 'firefox') } });
   if (installed.extension !== GECKO_ID) throw Error(`unexpected extension id ${installed.extension}`);
 
   async function invoke(ctx, functionDeclaration, args = [], { sandbox = SANDBOX, serializationOptions } = {}) {
