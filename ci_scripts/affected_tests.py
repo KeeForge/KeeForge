@@ -79,6 +79,8 @@ def suites_in(text, platform):
     for line in text.splitlines():
         if line.startswith("#if"):
             excluded.append(line.strip() in left_out)
+        elif line.startswith("#else") and excluded:
+            excluded[-1] = False  # Naming a suite the build lacks does no harm.
         elif line.startswith("#endif") and excluded:
             excluded.pop()
         elif not any(excluded):
@@ -203,6 +205,8 @@ def self_test():
             "KeeForgeTests/HubTypeTests.swift": suite("HubTypeTests", "HubType()"),
             "KeeForgeTests/MacTests.swift": f"#if os(macOS)\n{suite('MacTests', 'LeafType()')}#endif\n",
             "KeeForgeTests/PhoneTests.swift": f"#if os(iOS)\n{suite('PhoneTests', 'LeafType()')}#endif\n",
+            "KeeForge/Else.swift": "struct ElseType {}\n",
+            "KeeForgeTests/ElseTests.swift": f"#if os(macOS)\n#else\n{suite('ElseTests', 'ElseType()')}#endif\n",
             "KeeForgeTests/WordTests.swift": suite("WordTests", '"a".shout(); LowType()'),
             **{f"KeeForgeTests/Many{i}Tests.swift": suite(f"Many{i}Tests", "HubType(); LonelyHub()") for i in range(HUB + 1)},
         })
@@ -218,6 +222,7 @@ def self_test():
             ("a hub without a suite selects its users", {"KeeForge/Lonely.swift": "struct LonelyHub { }\n"}, "ios", "some", many, set()),
             ("an extension of an app type", {"KeeForge/More.swift": edit}, "mac", "some", {"MacTests"}, set()),
             ("an extension of a system type", {"KeeForge/Text.swift": edit}, "ios", "some", {"WordTests"}, set()),
+            ("a suite in an #else", {"KeeForge/Else.swift": edit}, "ios", "some", {"ElseTests"}, set()),
             ("a deleted file", {"KeeForge/Leaf.swift": None}, "mac", "some", {"MacTests"}, set()),
             ("a view no suite mentions", {"KeeForge/View.swift": edit}, "ios", "some", set(), set()),
             ("a changed suite", {"KeeForgeTests/WordTests.swift": suite("WordTests", "1")}, "ios", "some", {"WordTests"}, set()),
