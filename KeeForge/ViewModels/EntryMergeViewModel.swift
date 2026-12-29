@@ -1,7 +1,8 @@
 import Foundation
 
 /// Merge into Entry…: which entry the source goes into, then what to keep
-/// where the two disagree. Holds IDs and choices, never a secret.
+/// where the two disagree. Holds IDs and choices, and reads
+/// entries from the session each time, so a lock leaves no value behind.
 @MainActor
 @Observable
 final class EntryMergeViewModel {
@@ -12,13 +13,7 @@ final class EntryMergeViewModel {
     let sourceID: UUID
     let session: DatabaseViewModel
 
-    private(set) var suggestedTargets: [KPEntry] = []
-    private(set) var otherTargets: [KPEntry] = []
-    var searchText = "" {
-        didSet {
-            if oldValue != searchText { filterTargets() }
-        }
-    }
+    var searchText = ""
 
     /// The entry that stays. Another pick starts the choices over.
     var targetID: UUID? {
@@ -30,7 +25,7 @@ final class EntryMergeViewModel {
         }
     }
     private(set) var takingFromSource: Set<EntryMergeField> = []
-    private(set) var preview: EntryMerge?
+    private(set) var preview: EntryMergePreview?
     /// Whether the review shows the two passwords and any protected user name.
     var showsProtectedValues: Bool { isRevealCurrent?() == true }
     /// Set by a reveal. Answers false once the unlock it was granted in ends.
@@ -39,42 +34,40 @@ final class EntryMergeViewModel {
     private(set) var keepsTargetVersion = false
 
     @ObservationIgnored let revealAction = EntrySecretAction()
-    @ObservationIgnored private let allSuggested: [KPEntry]
-    @ObservationIgnored private let allOthers: [KPEntry]
-    @ObservationIgnored private let searchIndex: EntrySearchIndex
+    /// False until `loadTargets()` has an answer.
+    private(set) var hasLoadedTargets = false
+    private var suggestedIDs: [UUID] = []
+    private var otherIDs: [UUID] = []
 
     init(sourceID: UUID, session: DatabaseViewModel) {
         self.sourceID = sourceID
         self.session = session
-        let targets = session.mergeTargets(forEntryID: sourceID)
-        allSuggested = targets.suggested
-        allOthers = session.sortedEntries(targets.others)
-        var index = EntrySearchIndex(includesProtectedFields: session.searchesProtectedFields)
-        for entry in allSuggested + allOthers {
-            index.append(entry, tags: entry.tags)
-        }
-        searchIndex = index
-        filterTargets()
+    }
+
+    func loadTargets() async {
+        guard hasLoadedTargets == false else { return }
+        (suggestedIDs, otherIDs) = await session.mergeTargets(forEntryID: sourceID)
+        hasLoadedTargets = true
     }
 
     var source: KPEntry? { session.entry(withID: sourceID) }
     var target: KPEntry? { targetID.flatMap(session.entry(withID:)) }
 
-    var hasTargets: Bool { allSuggested.isEmpty == false || allOthers.isEmpty == false }
+    var hasTargets: Bool { suggestedIDs.isEmpty == false || otherIDs.isEmpty == false }
 
     /// Entries with a passkey of their own are missing from the list.
     var omitsPasskeyEntries: Bool {
         source.map(PasskeyCredential.hasStoredData) ?? false
     }
 
-    private func filterTargets() {
+    /// The entries to list. A search drops the grouping and finds what the
+    /// app's own search finds.
+    var targets: (suggested: [KPEntry], others: [KPEntry]) {
         guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-            suggestedTargets = allSuggested
-            otherTargets = allOthers
-            return
+            return (suggestedIDs.compactMap(session.entry(withID:)), otherIDs.compactMap(session.entry(withID:)))
         }
-        suggestedTargets = []
-        otherTargets = searchIndex.entries(matching: searchText)
+        let matches = Dictionary(session.entries(matching: searchText).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ([], (suggestedIDs + otherIDs).compactMap { matches[$0] })
     }
 
     // MARK: - Review

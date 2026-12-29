@@ -15,19 +15,23 @@ final class EntryMergeViewModelTests: XCTestCase {
         let gone = try entry("Gone", url: "https://example.com")
         let session = try await makeSession([other, sameTitle, source, ownPasskey, sameSite], recycled: [gone])
         let model = EntryMergeViewModel(sourceID: source.id, session: session)
+        XCTAssertFalse(model.hasLoadedTargets)
+        await model.loadTargets()
+        XCTAssertTrue(model.hasLoadedTargets)
 
-        XCTAssertEqual(model.suggestedTargets.map(\.id), [sameSite.id, sameTitle.id])
-        XCTAssertEqual(model.otherTargets.map(\.id), [other.id])
+        XCTAssertEqual(model.targets.suggested.map(\.id), [sameSite.id, sameTitle.id])
+        XCTAssertEqual(model.targets.others.map(\.id), [other.id])
         XCTAssertTrue(model.omitsPasskeyEntries)
 
         model.searchText = "ban"
-        XCTAssertEqual(model.suggestedTargets.map(\.id), [])
-        XCTAssertEqual(model.otherTargets.map(\.id), [other.id])
+        XCTAssertEqual(model.targets.suggested.map(\.id), [])
+        XCTAssertEqual(model.targets.others.map(\.id), [other.id])
         model.searchText = " "
-        XCTAssertEqual(model.suggestedTargets.count, 2)
+        XCTAssertEqual(model.targets.suggested.count, 2)
 
         let plain = EntryMergeViewModel(sourceID: other.id, session: session)
-        XCTAssertTrue((plain.suggestedTargets + plain.otherTargets).contains { $0.id == ownPasskey.id },
+        await plain.loadTargets()
+        XCTAssertTrue((plain.targets.suggested + plain.targets.others).contains { $0.id == ownPasskey.id },
                       "Only a source with a passkey leaves passkey entries out")
         XCTAssertFalse(plain.omitsPasskeyEntries)
     }
@@ -63,14 +67,14 @@ final class EntryMergeViewModelTests: XCTestCase {
         model.targetID = target.id
         XCTAssertEqual(model.conflicts, [.title, .username, .password])
         model.choose(.source, for: .username)
-        XCTAssertEqual(model.preview?.merged.username, "ada")
         XCTAssertEqual(model.additions, [], "A chosen field is not listed again")
-        model.choose(.target, for: .username)
-        XCTAssertEqual(model.preview?.merged.username, "bob")
         model.choose(.source, for: .title)
         model.targetID = other.id
         XCTAssertEqual(model.takingFromSource, [])
-        XCTAssertEqual(model.preview?.merged.title, "C")
+        model.choose(.source, for: .username)
+        XCTAssertTrue(model.merge())
+        XCTAssertEqual(session.entry(withID: other.id)?.username, "ada")
+        XCTAssertEqual(session.entry(withID: other.id)?.title, "C", "The choice made for the first target is gone")
     }
 
     func testPasswordsStayConcealedUntilTheDeviceOwnerGateAllowsThem() async throws {
@@ -123,10 +127,20 @@ final class EntryMergeViewModelTests: XCTestCase {
         let recycled = try await makeSession([target], recycled: [source])
         XCTAssertFalse(EntryRowActions(entryID: source.id, session: recycled).canMerge)
         let model = EntryMergeViewModel(sourceID: source.id, session: session)
+        await model.loadTargets()
+        XCTAssertEqual(model.targets.others.map(\.id), [target.id])
         model.targetID = target.id
+        let lateModel = EntryMergeViewModel(sourceID: source.id, session: session)
+        let lateLoad = Task { await lateModel.loadTargets() }
+        await Task.yield()
         session.lockRequest(force: true)
+        await lateLoad.value
+        XCTAssertFalse(lateModel.hasTargets, "A list that finishes after a lock is dropped")
         XCTAssertFalse(EntryRowActions(entryID: source.id, session: session).canMerge)
         XCTAssertFalse(model.canMerge)
+        XCTAssertTrue(model.targets.suggested.isEmpty && model.targets.others.isEmpty, "A lock leaves no entry behind")
+        model.searchText = "B"
+        XCTAssertTrue(model.targets.others.isEmpty)
     }
 
     // MARK: - Helpers

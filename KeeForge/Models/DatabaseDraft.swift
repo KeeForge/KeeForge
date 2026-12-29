@@ -1015,12 +1015,13 @@ struct DatabaseDraft: Sendable {
         }
     }
 
-    /// What `.mergeEntry` would produce, for the review before it is applied.
+    /// What `.mergeEntry` would produce.
     func entryMerge(sourceID: UUID, targetID: UUID, takingFromSource: Set<EntryMergeField>) throws -> EntryMerge {
         let (source, target) = try mergeLocations(sourceID: sourceID, targetID: targetID)
         return try EntryMerge(
             source: source.entry,
             target: target.entry,
+            entries: currentRootGroupStorage.allEntries,
             takingFromSource: takingFromSource,
             binaryPoolFields: currentBinaryPoolFields,
             sessionKey: sessionKey

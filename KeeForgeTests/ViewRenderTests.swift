@@ -589,8 +589,10 @@ final class ViewRenderTests: XCTestCase {
         revealed.choose(.source, for: .password)
         await revealed.toggleProtectedValues()?.value
         XCTAssertTrue(revealed.showsProtectedValues)
+        let choosing = EntryMergeViewModel(sourceID: source.id, session: session)
+        await choosing.loadTargets()
         try renderScreens([
-            ("Choose entry", AnyView(EntryMergeView(model: EntryMergeViewModel(sourceID: source.id, session: session), onFinished: {}))),
+            ("Choose entry", AnyView(EntryMergeView(model: choosing, onFinished: {}))),
             ("Review", AnyView(NavigationStack { EntryMergeReview(model: concealed) })),
             ("Review, revealed", AnyView(NavigationStack { EntryMergeReview(model: revealed) })),
         ], named: "entry-merge")

@@ -34,18 +34,24 @@ final class EntryMergeTests: XCTestCase {
     }
 
     func testTwoDifferentPasskeysAreRefusedAndTheSameOneIsNot() throws {
-        let fields = [PasskeyCredential.credentialIDKey: "one", PasskeyCredential.relyingPartyKey: "example.com"]
+        let fields = [
+            PasskeyCredential.credentialIDKey: "one", PasskeyCredential.relyingPartyKey: "example.com",
+            PasskeyCredential.usernameKey: "ada", PasskeyCredential.userHandleKey: "handle",
+        ]
         let source = try entry("A", customFields: fields, passkeyPEM: "pem")
         let copy = try entry("A", customFields: fields, passkeyPEM: "pem")
-        let otherKey = try entry("A", customFields: fields, passkeyPEM: "other")
+        let otherPasskey = try entry("A", customFields: fields.merging([PasskeyCredential.credentialIDKey: "two"]) { $1 }, passkeyPEM: "pem")
+        let keyless = try entry("A", customFields: fields)
+        let keylessCopy = try entry("A", customFields: fields)
         let incomplete = try entry("A", customFields: [PasskeyCredential.usernameKey: "ada"])
 
         XCTAssertNoThrow(try merge(source, into: copy))
-        for target in [otherKey, incomplete] {
+        for target in [otherPasskey, keyless, incomplete] {
             XCTAssertThrowsError(try merge(source, into: target)) {
                 XCTAssertEqual($0 as? EntryMerge.MergeError, .bothHavePasskeys)
             }
         }
+        XCTAssertThrowsError(try merge(keyless, into: keylessCopy), "Without a key the ID proves nothing")
         XCTAssertNoThrow(try merge(try entry("No passkey"), into: source))
         XCTAssertThrowsError(try merge(source, into: source)) { XCTAssertEqual($0 as? EntryMerge.MergeError, .sameEntry) }
     }
@@ -100,6 +106,28 @@ final class EntryMergeTests: XCTestCase {
         let reversed = try merge(target, into: source, taking: [.password])
         XCTAssertEqual(try password(reversed.merged), "secret", "The reference would point at itself")
         XCTAssertEqual(reversed.conflicts, [])
+    }
+
+    func testASelfReferenceFoundByTextIsRemovedAndTheRestOfTheNotesStays() throws {
+        let target = try entry("Shop login", username: "ada", url: "https://shop.test", notes: "Kept")
+        let source = try entry("Other", username: "{REF:U@T:Shop}", url: "{REF:A@T:Shop}", notes: "{REF:N@T:Shop}")
+        let merged = try merge(source, into: target)
+        XCTAssertEqual(merged.merged.notes, "Kept")
+        XCTAssertEqual(merged.merged.username, "ada")
+        XCTAssertEqual(merged.merged.url, "https://shop.test")
+        XCTAssertEqual(merged.conflicts, [.title])
+        XCTAssertEqual(merged.additions, [])
+
+        let mixed = try entry("Shop login", notes: "PIN 1234, user {REF:U@T:Shop}, {REF:N@T:Shop}")
+        XCTAssertEqual(try merge(mixed, into: target).merged.notes, "Kept\n\nPIN 1234, user {REF:U@T:Shop}, ",
+                       "Only the circular reference goes, and none is flattened")
+
+        let pointsAtSource = try entry("Shop login", notes: "Mine {REF:N@T:Other}")
+        XCTAssertEqual(try merge(try entry("Other", notes: "Theirs"), into: pointsAtSource).merged.notes, "Mine \n\nTheirs")
+
+        let earlier = try entry("Shop archive", notes: "Elsewhere")
+        XCTAssertEqual(try merge(source, into: target, among: [earlier, target, source]).merged.notes, "Kept\n\n{REF:N@T:Shop}",
+                       "The first match is another entry, so the reference is not circular")
     }
 
     // MARK: - Verification codes
@@ -168,7 +196,7 @@ final class EntryMergeTests: XCTestCase {
         source.attachments = [KPAttachment(name: "a.txt", ref: 1), KPAttachment(name: "same.txt", ref: 2), KPAttachment(name: "b", ref: 1)]
         var target = try entry("A")
         target.attachments = [KPAttachment(name: "a.txt", ref: 0), KPAttachment(name: "same.txt", ref: 0)]
-        let merge = try EntryMerge(source: source, target: target, binaryPoolFields: pool, sessionKey: key)
+        let merge = try EntryMerge(source: source, target: target, entries: [target, source], binaryPoolFields: pool, sessionKey: key)
         XCTAssertEqual(merge.merged.attachments.map(\.name), ["a.txt", "same.txt", "a (2).txt", "b"])
         XCTAssertEqual(merge.merged.attachments.map(\.ref), [0, 0, 1, 1])
         XCTAssertEqual(merge.additions, [.attachments(2)])
@@ -277,8 +305,9 @@ final class EntryMergeTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func merge(_ source: KPEntry, into target: KPEntry, taking: Set<EntryMergeField> = []) throws -> EntryMerge {
-        try EntryMerge(source: source, target: target, takingFromSource: taking, sessionKey: key)
+    private func merge(_ source: KPEntry, into target: KPEntry, taking: Set<EntryMergeField> = [], among entries: [KPEntry]? = nil) throws
+        -> EntryMerge {
+        try EntryMerge(source: source, target: target, entries: entries ?? [target, source], takingFromSource: taking, sessionKey: key)
     }
 
     private func password(_ entry: KPEntry) throws -> String {

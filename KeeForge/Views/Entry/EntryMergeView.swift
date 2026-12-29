@@ -14,6 +14,7 @@ struct EntryMergeView: View {
 
     var body: some View {
         content
+            .task { await model.loadTargets() }
             .onDisappear { model.concealValues() }
     }
 
@@ -85,17 +86,18 @@ struct EntryMergeTargetList: View {
     let model: EntryMergeViewModel
 
     var body: some View {
+        let targets = model.targets
         List {
-            if model.suggestedTargets.isEmpty == false {
+            if targets.suggested.isEmpty == false {
                 Section("Suggested") {
-                    rows(model.suggestedTargets)
+                    rows(targets.suggested)
                 }
             }
-            if model.otherTargets.isEmpty == false {
+            if targets.others.isEmpty == false {
                 Section {
-                    rows(model.otherTargets)
+                    rows(targets.others)
                 } header: {
-                    if model.suggestedTargets.isEmpty == false {
+                    if targets.suggested.isEmpty == false {
                         Text("Other Entries")
                     }
                 }
@@ -108,9 +110,11 @@ struct EntryMergeTargetList: View {
             }
         }
         .overlay {
-            if model.hasTargets == false {
+            if model.hasLoadedTargets == false {
+                ProgressView()
+            } else if model.hasTargets == false {
                 ContentUnavailableView("No Entries to Merge With", systemImage: "arrow.triangle.merge")
-            } else if model.suggestedTargets.isEmpty, model.otherTargets.isEmpty {
+            } else if targets.suggested.isEmpty, targets.others.isEmpty {
                 ContentUnavailableView.search(text: model.searchText)
             }
         }

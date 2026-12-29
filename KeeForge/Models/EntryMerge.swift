@@ -17,6 +17,12 @@ enum EntryMergeAddition: Hashable, Sendable {
     case attachments(Int)
 }
 
+/// What a merge would do, without any value of either entry.
+struct EntryMergePreview: Equatable, Sendable {
+    let conflicts: [EntryMergeField]
+    let additions: [EntryMergeAddition]
+}
+
 /// Combines two entries of one database into the target, which keeps its
 /// identity, group, icon and place in the file.
 ///
@@ -47,19 +53,22 @@ struct EntryMerge {
     let conflicts: [EntryMergeField]
     let additions: [EntryMergeAddition]
 
+    /// `entries` is the whole tree in file order, which decides what a
+    /// reference that searches by text finds.
     init(
         source: KPEntry,
         target: KPEntry,
+        entries: @escaping @autoclosure () -> [KPEntry],
         takingFromSource: Set<EntryMergeField> = [],
         binaryPoolFields: [Data]? = nil,
         sessionKey: SymmetricKey
     ) throws {
         guard source.id != target.id else { throw MergeError.sameEntry }
-        guard try Self.passkeysAllowMerge(source: source, target: target, sessionKey: sessionKey) else {
+        guard Self.passkeysAllowMerge(source: source, target: target) else {
             throw MergeError.bothHavePasskeys
         }
         var builder = Builder(
-            source: source, target: target, takingFromSource: takingFromSource,
+            source: source, target: target, entries: entries, takingFromSource: takingFromSource,
             binaryPoolFields: binaryPoolFields ?? [], sessionKey: sessionKey
         )
         try builder.mergeSingleValues()
@@ -75,14 +84,14 @@ struct EntryMerge {
     }
 
     /// False when both entries hold passkey data that differs: an entry stores
-    /// one passkey, and dropping the other would lose a sign-in.
-    static func passkeysAllowMerge(source: KPEntry, target: KPEntry, sessionKey: SymmetricKey) throws -> Bool {
+    /// one passkey, and dropping the other would lose a sign-in. A credential
+    /// ID names one key pair, so the private keys stay sealed.
+    static func passkeysAllowMerge(source: KPEntry, target: KPEntry) -> Bool {
         guard PasskeyCredential.hasStoredData(in: source), PasskeyCredential.hasStoredData(in: target) else { return true }
         func fields(_ entry: KPEntry) -> [String: String] {
             entry.customFields.filter { PasskeyCredential.allFieldKeys.contains($0.key) }
         }
-        return try fields(source) == fields(target)
-            && source.passkeyPrivateKey?.decrypt(using: sessionKey) == target.passkeyPrivateKey?.decrypt(using: sessionKey)
+        return source.passkeyCredential != nil && target.passkeyCredential != nil && fields(source) == fields(target)
     }
 }
 
@@ -91,16 +100,20 @@ struct EntryMerge {
 private struct Builder {
     let source: KPEntry
     let target: KPEntry
+    let entries: () -> [KPEntry]
     let takingFromSource: Set<EntryMergeField>
     let binaryPoolFields: [Data]
     let sessionKey: SymmetricKey
     var result: KPEntry
     var conflicts: [EntryMergeField] = []
     var additions: [EntryMergeAddition] = []
+    private lazy var resolver = FieldReferenceResolver(entries: entries(), sessionKey: nil)
 
-    init(source: KPEntry, target: KPEntry, takingFromSource: Set<EntryMergeField>, binaryPoolFields: [Data], sessionKey: SymmetricKey) {
+    init(source: KPEntry, target: KPEntry, entries: @escaping () -> [KPEntry], takingFromSource: Set<EntryMergeField>,
+         binaryPoolFields: [Data], sessionKey: SymmetricKey) {
         self.source = source
         self.target = target
+        self.entries = entries
         self.takingFromSource = takingFromSource
         self.binaryPoolFields = binaryPoolFields
         self.sessionKey = sessionKey
@@ -111,29 +124,31 @@ private struct Builder {
 
     private enum Choice { case target, fill, source }
 
-    /// A value that is only a reference to the other entry never wins: after
-    /// the merge it would point at itself or into the recycle bin.
-    private mutating func choose(_ field: EntryMergeField, source sourceValue: String, target targetValue: String) -> Choice {
-        if sourceValue.isEmpty || sourceValue == targetValue || Self.references(sourceValue, entry: target.id) { return .target }
-        if targetValue.isEmpty || Self.references(targetValue, entry: source.id) { return .fill }
+    /// A value that only refers to the same field of the other entry never
+    /// wins: after the merge it would point at itself or into the recycle bin.
+    private mutating func choose(
+        _ field: EntryMergeField, _ code: FieldReferenceResolver.FieldCode, source sourceValue: String, target targetValue: String
+    ) -> Choice {
+        if sourceValue.isEmpty || sourceValue == targetValue || isReference(sourceValue, to: code, of: target) { return .target }
+        if targetValue.isEmpty || isReference(targetValue, to: code, of: source) { return .fill }
         conflicts.append(field)
         return takingFromSource.contains(field) ? .source : .target
     }
 
     mutating func mergeSingleValues() throws {
-        if choose(.title, source: source.title, target: target.title) != .target {
+        if choose(.title, .title, source: source.title, target: target.title) != .target {
             result.title = source.title
             adoptProtection(of: "Title")
             additions.append(.title)
         }
-        if choose(.username, source: source.username, target: target.username) != .target {
+        if choose(.username, .username, source: source.username, target: target.username) != .target {
             result.username = source.username
             adoptProtection(of: ProtectedStandardField.username.key)
             additions.append(.username)
         }
 
         let passwordChoice = choose(
-            .password,
+            .password, .password,
             source: try source.password.decrypt(using: sessionKey),
             target: try target.password.decrypt(using: sessionKey)
         )
@@ -194,11 +209,11 @@ private struct Builder {
     // MARK: Values that keep both
 
     mutating func mergeNotes() {
-        guard !source.notes.isEmpty, !target.notes.contains(source.notes),
-              !Self.references(source.notes, entry: target.id) else { return }
-        result.notes = target.notes.isEmpty || Self.references(target.notes, entry: source.id)
-            ? source.notes
-            : target.notes + "\n\n" + source.notes
+        // Each side's reference to the other's notes gives way to the notes themselves.
+        let sourceNotes = resolver.removingReferences(to: .notes, of: target.id, in: source.notes)
+        guard !Self.isBlank(sourceNotes), !target.notes.contains(sourceNotes) else { return }
+        let targetNotes = resolver.removingReferences(to: .notes, of: source.id, in: target.notes)
+        result.notes = Self.isBlank(targetNotes) ? sourceNotes : targetNotes + "\n\n" + sourceNotes
         adoptProtection(of: ProtectedStandardField.notes.key)
         additions.append(.notes)
     }
@@ -216,8 +231,8 @@ private struct Builder {
         let websites = [(source.url, source.isProtected(.url))]
             + sourceFields.map { (source.customFields[$0] ?? "", source.protectedStringKeys.contains($0)) }
 
-        for (value, isProtected) in websites where !value.isEmpty && !Self.references(value, entry: target.id) {
-            if result.url.isEmpty || Self.references(result.url, entry: source.id) {
+        for (value, isProtected) in websites where !value.isEmpty && !isReference(value, to: .url, of: target) {
+            if result.url.isEmpty || isReference(result.url, to: .url, of: source) {
                 result.url = value
                 if isProtected { result.protectedStringKeys.insert(ProtectedStandardField.url.key) }
             } else if !isCovered(value) {
@@ -351,9 +366,13 @@ private struct Builder {
         return "\(name) (\(number))\(suffix)"
     }
 
-    /// Whether `value` holds a `{REF:…@I:…}` to the entry with this ID.
-    private static func references(_ value: String, entry id: UUID) -> Bool {
+    /// Whether `value` is nothing but a reference to this field of `entry`.
+    private mutating func isReference(_ value: String, to field: FieldReferenceResolver.FieldCode, of entry: KPEntry) -> Bool {
         FieldReferenceResolver.containsReference(value)
-            && value.range(of: "@I:" + id.uuidString.replacingOccurrences(of: "-", with: ""), options: .caseInsensitive) != nil
+            && Self.isBlank(resolver.removingReferences(to: field, of: entry.id, in: value))
+    }
+
+    private static func isBlank(_ value: String) -> Bool {
+        value.allSatisfy(\.isWhitespace)
     }
 }
