@@ -9420,6 +9420,15 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertEqual(transport.effects.uploads.count, 1)
         XCTAssertEqual(try PendingUploadQueue.readImmutablePayload(XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)), payload)
         XCTAssertEqual(try Data(contentsOf: cacheURL), original)
+
+        // Neither Discard nor removal from the list settles it; only Check Cloud Copy does.
+        let retained = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+        _ = try PendingUploadQueue.markConflicted(retained)
+        let discarded = await CloudSyncCoordinator.discardConflictedPendingUploads(for: reference)
+        XCTAssertEqual(discarded, 0)
+        let listed = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        XCTAssertEqual(DatabaseListStore.remove(observed: listed), .cloudRecoveryRequired(canKeepRecoveryCopies: false))
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [marker.id])
     }
 
     func testChangeMasterKeyWhenReadOnlyThrowsWithoutSaving() async throws {

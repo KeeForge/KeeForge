@@ -42,7 +42,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         let diagnostics: TestDatabaseSupport.LocalPublicationTrace
     }
 
-    private func pendingMergeSetup(payload: Data? = nil, conflicted: Bool = true, sourceAfterUnlock: Bool = false, legacy: Bool = false,
+    private func pendingMergeSetup(payload: Data? = nil, conflicted: Bool = true, sourceAfterUnlock: Bool = false, legacy: Bool = false, interrupted: Bool = false,
         beforeSave: (@MainActor @Sendable (DatabaseReference) async throws -> Void)? = nil,
         failFinalization: Bool = false, diagnostics: TestDatabaseSupport.LocalPublicationTrace = .init(),
         configureSaver: @Sendable (inout CloudDatabaseSaver.Environment) -> Void = { _ in },
@@ -141,7 +141,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         do {
         if sourceAfterUnlock { await vm.unlock(password: fixturePassword) }
         let source = try CloudJournalTestContext(reference: reference, base: base,
-            payload: payload ?? mergeVariant(title: "AutoFill Entry"), legacy: legacy)
+            payload: payload ?? mergeVariant(title: "AutoFill Entry"), install: !interrupted, legacy: legacy)
         if conflicted && !legacy { _ = try PendingUploadQueue.markConflicted(source.stored) }
         if !sourceAfterUnlock { await vm.unlock(password: fixturePassword) }
         XCTAssertEqual(vm.state, .unlocked)
@@ -492,6 +492,38 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertEqual(setup.replacements.value, 0)
         XCTAssertTrue(setup.vm.hasPendingUploadConflict)
         XCTAssertNil(setup.vm.mergeSummaryMessage)
+    }
+
+    /// Known bug (docs/save-state-machine.md, bug 4): a save that stopped between preparing its upload and replacing the
+    /// cache is offered for merging, but the merge always refuses it. Discard is the only way out.
+    func testMergeIsOfferedButRefusedForASaveInterruptedBeforeItReplacedTheCache() async throws {
+        let setup = try await pendingMergeSetup(conflicted: false, interrupted: true)
+        defer { setup.vm.lock() }
+        XCTAssertEqual(try Data(contentsOf: setup.source.cacheURL), setup.base)
+        guard case .conflict? = try await CloudDatabaseSaver.deliver(setup.source.stored, reference: setup.vm.databaseReference,
+            environment: setup.saver) else { return XCTFail("The next drain must hold the interrupted save") }
+        let held = try XCTUnwrap(PendingUploadQueue.readJournal(for: setup.reference.id).first)
+        XCTAssertEqual(CloudJournalDecision.state(of: held.marker), .recoveryRequired)
+        setup.vm.refreshPendingUploadState()
+        XCTAssertTrue(setup.vm.hasPendingUploadConflict, "The session offers Merge")
+        guard case .recovered(let payloads) = PendingUploadRecovery.lookUpPayloads(for: setup.reference) else {
+            return XCTFail("The lookup offers the payload")
+        }
+        XCTAssertEqual(payloads.map(\.data), [setup.source.payload])
+
+        for _ in 0..<2 {
+            do { try await setup.vm.mergePendingUploads(); XCTFail("Expected today's refusal") }
+            catch { XCTAssertTrue(error is CloudSaveRecoveryWarning, "\(error)") }
+        }
+        XCTAssertEqual(setup.encryptions.value, 0)
+        XCTAssertEqual(setup.replacements.value, 0)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: setup.reference.id).map(\.marker), [held.marker])
+
+        let discarded = await CloudSyncCoordinator.discardConflictedPendingUploads(for: setup.reference)
+        XCTAssertEqual(discarded, 1)
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: setup.reference.id).isEmpty)
+        let backups = try DatabaseListStore.recentBackups(for: setup.reference).map { try Data(contentsOf: $0) }
+        XCTAssertTrue(backups.contains(setup.source.payload), "Discard keeps the encrypted change")
     }
 
     func testMergePendingUploadsWithAnUnreadableChangeWritesNothing() async throws {

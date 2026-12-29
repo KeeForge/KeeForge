@@ -212,6 +212,17 @@ final class PendingUploadQueueTests: XCTestCase {
         XCTAssertEqual(PendingUploadQueue.listMarkers(environment: environment).count, 4)
     }
 
+    /// Known difference (docs/save-state-machine.md, bug 6): the lenient list skips a record that stops the strict read.
+    func test_undecodableMarker_isSkippedByTheListButStopsTheJournalRead() throws {
+        let environment = makeEnvironment()
+        let stored = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)
+        let unreadable = stored.fileURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".json")
+        try Data("{".utf8).write(to: unreadable)
+
+        XCTAssertEqual(PendingUploadQueue.listMarkers(for: stored.marker.databaseId, environment: environment).map(\.id), [stored.id])
+        XCTAssertThrowsError(try PendingUploadQueue.readJournal(for: stored.marker.databaseId, environment: environment))
+    }
+
     func test_drop_removesMarker_fromDisk() throws {
         let environment = makeEnvironment()
         let storedMarker = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)

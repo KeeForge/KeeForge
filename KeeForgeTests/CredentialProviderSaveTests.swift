@@ -489,6 +489,47 @@ final class CredentialProviderSaveTests: XCTestCase {
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, 2)
     }
 
+    /// Known bug (docs/save-state-machine.md, bug 1): the early check admits a finalized record from 1.23, `prepare` refuses
+    /// it, and the refusal is reported as an unknown result although nothing was written.
+    func test_saveNewEntry_cloudSource_besideAFinalizedV1_23Record_reportsAnUnknownResultWithoutWriting() async throws {
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
+        let reference = try registerCloud(loaded)
+        let cacheURL = DatabaseListStore.cacheLocation(for: reference)
+        let legacy = try PendingUploadQueue.enqueue(.init(databaseId: reference.id,
+            encryptedBytesCacheURL: PendingUploadQueue.makeRelativeAppGroupPath(for: cacheURL),
+            openTimeSHA512: FileDigest.sha512(loaded.sourceData), expectedRev: "rev-9", createdAt: .now,
+            isConflicted: false, baseRev: "rev-9", isPayloadFinalized: true), notifying: false)
+
+        let result = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "Refused",
+            environment: makeLiveCloudEnvironment(local: .autoFillExtension, recorder: SaveRecorder()))
+
+        guard case .indeterminate(.sharedCopy) = result else { return XCTFail("Expected today's unknown result, got \(result)") }
+        XCTAssertEqual(try Data(contentsOf: cacheURL), loaded.sourceData)
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map(\.id), [legacy.id])
+    }
+
+    /// Known bug (docs/save-state-machine.md, bug 1): a key epoch that changes while AutoFill encrypts is refused before
+    /// anything is written, but reported as an unknown result.
+    func test_saveNewEntry_cloudSource_keyEpochChangedWhileEncrypting_reportsAnUnknownResultWithoutWriting() async throws {
+        let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
+        let reference = try registerCloud(loaded)
+        var local = LocalDatabaseSaver.Environment.autoFillExtension
+        let encrypt = local.encryptDraft
+        local.encryptDraft = { draft, key, header, policy in
+            var rekeyed = reference
+            rekeyed.updateCloudSyncMetadata { $0.keyEpoch = UUID() }
+            DatabaseListStore.testUpsert(rekeyed)
+            return try encrypt(draft, key, header, policy)
+        }
+
+        let result = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "Refused",
+            environment: makeLiveCloudEnvironment(local: local, recorder: SaveRecorder()))
+
+        guard case .indeterminate(.sharedCopy) = result else { return XCTFail("Expected today's unknown result, got \(result)") }
+        XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference)), loaded.sourceData)
+        XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
+    }
+
     private func markAttempting(_ stored: PendingUploadQueue.StoredMarker, attemptID: UUID = UUID()) throws -> PendingUploadQueue.StoredMarker {
         var stored = stored
         stored.marker.uploadAttemptID = attemptID

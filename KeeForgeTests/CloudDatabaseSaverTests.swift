@@ -2169,6 +2169,132 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cache), installed)
     }
 
+    /// Known bug (docs/save-state-machine.md, bug 2): a conflict mark written while an upload is being sent makes its
+    /// confirmation fail to save, so a successful upload ends unresolved.
+    func testConflictMarkDuringASuccessfulUploadLeavesItUnresolved() async throws {
+        let reference = try makeCloudReference(remoteRev: "rev-A")
+        let context = try makeDirtySaveContext(cacheURL: DatabaseListStore.cacheLocation(for: reference), entryTitle: "Marked while sending")
+        let uploads = UploadRecorder()
+        var environment = makeEnvironment(getMetadata: { _ in
+            CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 0, rev: "rev-A")
+        }, upload: { reference, bytes, rev, _ in
+            await uploads.record(data: bytes, expectedRev: rev)
+            try PendingUploadQueue.markDatabaseConflicted(for: reference.id)
+            return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(bytes.count), rev: "rev-B")
+        })
+        environment.queue.postDarwinNotification = {}
+        _ = try await CloudDatabaseSaver.save(draft: context.draft, reference: reference, compositeKey: context.compositeKey,
+            openTimeSHA512: context.openTimeSHA512, expectedRev: "rev-A", kdfPolicy: .mainApp, environment: environment)
+        let queued = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+
+        do { _ = try await CloudDatabaseSaver.deliver(queued, reference: reference, environment: environment); XCTFail("Expected today's lost confirmation") }
+        catch { XCTAssertEqual(error as? PendingUploadQueue.UpdateError, .markerChanged) }
+        let sent = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first)
+        XCTAssertNil(sent.marker.confirmedAt)
+
+        guard case .conflict? = try await CloudDatabaseSaver.deliver(sent, reference: reference, environment: environment) else {
+            return XCTFail("Expected the uploaded change to be held")
+        }
+        XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map { CloudJournalDecision.state(of: $0.marker) }, [.unresolved])
+        let sentCount = await uploads.callCount()
+        XCTAssertEqual(sentCount, 1)
+    }
+
+    /// Known bug (docs/save-state-machine.md, bug 5): while a confirmed upload waits for local cleanup, an unrelated
+    /// save error is replaced by the cloud recovery warning.
+    func testUnrelatedSaveErrorIsHiddenWhileAConfirmedUploadWaitsForCleanup() async throws {
+        for confirmedWaits in [false, true] {
+            DatabaseListStore.clearAll()
+            let reference = try makeCloudReference(remoteRev: "rev-A")
+            let cache = DatabaseListStore.cacheLocation(for: reference)
+            var environment = makeEnvironment(getMetadata: { _ in
+                CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 0, rev: "rev-A")
+            }, upload: { _, bytes, _, _ in
+                CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(bytes.count), rev: "rev-B")
+            })
+            environment.queue.postDarwinNotification = {}
+            if confirmedWaits {
+                let first = try makeDirtySaveContext(cacheURL: cache, entryTitle: "Confirmed")
+                _ = try await CloudDatabaseSaver.save(draft: first.draft, reference: reference, compositeKey: first.compositeKey,
+                    openTimeSHA512: first.openTimeSHA512, expectedRev: "rev-A", kdfPolicy: .mainApp, environment: environment)
+                environment.synchronizeCacheFile = { _ in throw CocoaError(.fileWriteNoPermission) }
+                guard case .retained? = try await deliverQueuedSave(reference: reference, environment: environment) else {
+                    return XCTFail("Expected the confirmed upload to wait")
+                }
+                XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).map { CloudJournalDecision.state(of: $0.marker) }, [.confirmed])
+            }
+            let next = try makeDirtySaveContext(cacheURL: cache, entryTitle: "Fails to encrypt")
+            environment.encryptDraft = { _, _, _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+            let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+            do {
+                _ = try await CloudDatabaseSaver.save(draft: next.draft, reference: current, compositeKey: next.compositeKey,
+                    openTimeSHA512: next.openTimeSHA512, expectedRev: "rev-A", kdfPolicy: .mainApp, environment: environment)
+                XCTFail("Expected the save to fail")
+            } catch {
+                XCTAssertEqual(error is CloudSaveRecoveryWarning, confirmedWaits, "\(error)")
+                XCTAssertEqual((error as? CocoaError)?.code == .fileWriteOutOfSpace, !confirmedWaits, "\(error)")
+            }
+        }
+    }
+
+    /// Today's rule (docs/save-state-machine.md, decision 3): one held upload is checked again and can clear itself,
+    /// two held uploads wait for the user even though the cloud file still matches their base.
+    func testOneHeldUploadIsCheckedAgainButTwoBlockEachOther() async throws {
+        for saves in [1, 2] {
+            DatabaseListStore.clearAll()
+            let reference = try makeCloudReference(remoteRev: "rev-A")
+            let cache = DatabaseListStore.cacheLocation(for: reference)
+            let uploads = UploadRecorder()
+            var environment = makeEnvironment(getMetadata: { _ in
+                CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: 0, rev: "rev-A")
+            }, upload: { _, bytes, rev, _ in
+                await uploads.record(data: bytes, expectedRev: rev)
+                return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(bytes.count), rev: "rev-B")
+            })
+            environment.queue.postDarwinNotification = {}
+            for index in 1...saves {
+                let context = try makeDirtySaveContext(cacheURL: cache, entryTitle: "Held \(index)")
+                let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+                _ = try await CloudDatabaseSaver.save(draft: context.draft, reference: current, compositeKey: context.compositeKey,
+                    openTimeSHA512: context.openTimeSHA512, expectedRev: "rev-A", kdfPolicy: .mainApp, environment: environment)
+            }
+            try PendingUploadQueue.markDatabaseConflicted(for: reference.id)
+            let held = try PendingUploadQueue.readJournal(for: reference.id)
+            XCTAssertEqual(held.count, saves)
+            for stored in held {
+                let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+                let result = try await CloudDatabaseSaver.deliver(stored, reference: current, environment: environment)
+                switch result {
+                case .saved?: XCTAssertEqual(saves, 1)
+                case .retained?: XCTAssertEqual(saves, 2)
+                default: XCTFail("Unexpected result \(String(describing: result))")
+                }
+            }
+            let sentCount = await uploads.callCount()
+            XCTAssertEqual(sentCount, saves == 1 ? 1 : 0)
+            XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).count, saves == 1 ? 0 : 2)
+        }
+    }
+
+    /// Known difference (docs/save-state-machine.md, bug 7): opening compares the hash first, uploading the revision first.
+    func testOpeningAndUploadingDisagreeWhenRevisionAndHashDisagree() throws {
+        let reference = try makeCloudReference(remoteRev: "rev-A", remoteContentHash: "hash-A")
+        let bytes = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
+        var marker = try PendingUploadQueue.withCommitLock(for: reference.id) {
+            try PendingUploadQueue.prepare(reference: reference, currentData: bytes, intendedData: bytes,
+                cacheURL: DatabaseListStore.cacheLocation(for: reference))
+        }.marker
+        marker.isPayloadFinalized = true
+        let recorded = try XCTUnwrap(reference.cloudSyncMetadata)
+        for (rev, hash) in [("rev-A", "hash-B"), ("rev-B", "hash-A")] {
+            let remote = CloudFileMetadata(modifiedDate: .now, contentHash: hash, size: 0, rev: rev)
+            let openSeesChange = remote.requiresDownload(comparedTo: recorded, cacheExists: true, revisionIdentifiesContent: true)
+            let uploadSeesChange = !CloudJournalDecision.trustedBaseUnchanged(marker: marker, recorded: recorded, remote: remote,
+                revisionIsContentIdentity: true)
+            XCTAssertNotEqual(openSeesChange, uploadSeesChange, "\(rev) \(hash)")
+        }
+    }
+
     func testJournalDecisionRejectsUncertaintyAndUnknownVersions() async throws {
         let reference = try makeCloudReference(remoteRev: "rev-A")
         let bytes = try Data(contentsOf: DatabaseListStore.cacheLocation(for: reference))
