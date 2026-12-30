@@ -121,6 +121,7 @@ struct PasswordImportView: View {
                 viewModel.discardPreview()
             }
         }
+        .defersCloudUpdate(sessionViewModel)
         .macSheetCancellation { viewModel.discardPreview() }
         .onDisappear {
             viewModel.discardPreview()

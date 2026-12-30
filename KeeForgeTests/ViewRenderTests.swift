@@ -211,7 +211,7 @@ final class ViewRenderTests: XCTestCase {
     }
 
     func testCloudUpdateNotices() throws {
-        let holds: [(String, CloudUpdateHold)] = [("YubiKey", .hardwareKey), ("Different master key", .differentKey), ("Editing", .editing)]
+        let holds: [(String, CloudUpdateHold)] = [("YubiKey", .hardwareKey), ("Different master key", .differentKey), ("Unreadable copy", .unreadable), ("Editing", .editing)]
         var states = holds.map { caption, hold in
             RenderedState(caption: caption, card: false) { CloudUpdateNotice(hold: hold, providerName: "Dropbox", onLock: {}) }
         }

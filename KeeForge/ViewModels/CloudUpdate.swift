@@ -16,11 +16,15 @@ enum CloudUpdateHold: Equatable, Sendable {
     case hardwareKey
     /// The newer copy does not open with this session's master key.
     case differentKey
+    /// The newer copy does not open here at all, such as a damaged file.
+    case unreadable
 
     static let symbolName = "icloud.and.arrow.down"
 
-    /// Editing ends by itself; the other two need a fresh unlock.
-    var needsUnlock: Bool { self != .editing }
+    var needsUnlock: Bool { self == .hardwareKey || self == .differentKey }
+
+    /// This session cannot open the copy, so trying the same bytes again is pointless.
+    var isFinalForCopy: Bool { self == .differentKey || self == .unreadable }
 
     func title(provider: String) -> String {
         self == .differentKey
@@ -33,6 +37,7 @@ enum CloudUpdateHold: Equatable, Sendable {
         case .editing: String(localized: "When you save, KeeForge asks how to combine it with your changes.")
         case .hardwareKey: String(localized: "Lock and unlock with your YubiKey to open it.")
         case .differentKey: String(localized: "Lock and unlock with the new key to open it.")
+        case .unreadable: String(localized: "KeeForge can't open it, so you still see the older version.")
         }
     }
 }

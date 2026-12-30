@@ -52,6 +52,7 @@ struct EntryIconChangeSheet: View {
                     await Task { await viewModel.saveHandlingError() }.value
                 }
             )
+            .defersCloudUpdate(viewModel)
         }
     }
 

@@ -245,6 +245,7 @@ struct EntryDetailView: View {
                 }
                 .sheet(isPresented: $isShowingHistory) {
                     EntryHistoryView(entryID: entryID, viewModel: viewModel)
+                        .defersCloudUpdate(viewModel)
                 }
                 .sheet(isPresented: $isShowingIconPicker) {
                     EntryIconChangeSheet(entryID: entryID, viewModel: viewModel)

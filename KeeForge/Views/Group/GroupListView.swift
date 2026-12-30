@@ -208,6 +208,7 @@ struct GroupListView: View {
                                 }
                             }
                         )
+                        .defersCloudUpdate(viewModel)
                     }
                     .sheet(item: $pendingIconChange) { pending in
                         // Resolved here rather than captured when the menu was tapped, so
@@ -219,6 +220,7 @@ struct GroupListView: View {
                             ) { iconID in
                                 changeGroupIcon(iconID, groupID: pending.groupID)
                             }
+                            .defersCloudUpdate(viewModel)
                         }
                     }
                 } else {
@@ -254,6 +256,7 @@ struct GroupListView: View {
             ) { destinationGroupID in
                 pending.apply(destinationGroupID: destinationGroupID, viewModel: viewModel)
             }
+            .defersCloudUpdate(viewModel)
         }
         .sheet(item: $pendingEntryIconChange) { pending in
             EntryIconChangeSheet(entryID: pending.entryID, viewModel: viewModel)

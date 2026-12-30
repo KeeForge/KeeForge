@@ -770,7 +770,7 @@ final class DatabaseViewModel {
     /// Open editors holding fields the draft has not seen. Without this a lock
     /// trigger tears the editor down and drops the typing with no prompt.
     private var unsavedEditorIDs: Set<UUID> = []
-    /// Every open editor, unchanged ones too: its form was filled from the tree as it was.
+    /// Every open editor or picker, unchanged ones too: it was filled from the tree as it was.
     @ObservationIgnored private var openEditorIDs: Set<UUID> = []
     private(set) var cloudSyncProgress: Double?
     /// The open sync whose progress may reach `cloudSyncProgress`. A callback
@@ -5194,8 +5194,7 @@ final class DatabaseViewModel {
             wait(.editing)
             return false
         }
-        // The same copy already refused this key; deriving it again cannot change that.
-        if let waitingCloudUpdate, waitingCloudUpdate.hold == .differentKey, waitingCloudUpdate.cacheSHA512 == cached.sha512 {
+        if let waitingCloudUpdate, waitingCloudUpdate.hold.isFinalForCopy, waitingCloudUpdate.cacheSHA512 == cached.sha512 {
             return false
         }
 
@@ -5214,7 +5213,9 @@ final class DatabaseViewModel {
                 Self.buildDerivedIndexes(root: root, includesProtectedFields: includesProtectedFields)
             }.value
         } catch {
-            if isUnchanged(), DatabaseOpenFailure.classify(error, isCloudBacked: true).isAuthenticationFailure { wait(.differentKey) }
+            if isUnchanged() {
+                wait(DatabaseOpenFailure.classify(error, isCloudBacked: true).isAuthenticationFailure ? .differentKey : .unreadable)
+            }
             return false
         }
         guard isUnchanged() else { return false }

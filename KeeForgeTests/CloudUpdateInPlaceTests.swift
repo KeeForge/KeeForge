@@ -1,5 +1,6 @@
 import CryptoKit
 import KDBXKit
+import SwiftUI
 import XCTest
 @testable import KeeForge
 
@@ -145,6 +146,26 @@ final class CloudUpdateInPlaceTests: XCTestCase {
         XCTAssertNil(vm.cloudUpdateHold)
     }
 
+    func testACopyThatCannotBeOpenedSaysSoAndKeepsTheOpenDatabase() async throws {
+        let remote = Remote(try fixtureData())
+        let vm = try await openSession(remote)
+        defer { vm.lock() }
+        let before = try XCTUnwrap(vm.rootGroup)
+        remote.replace(with: Data("not a database".utf8))
+
+        await vm.refreshSharedDatabaseCacheIfPossible()?.value
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertTrue(vm.rootGroup === before)
+        XCTAssertEqual(vm.cloudUpdateHold, .unreadable)
+        XCTAssertFalse(CloudUpdateHold.unreadable.needsUnlock, "Unlocking opens the same bytes")
+
+        remote.replace(with: try variant { $0.entries.append(KPEntry(title: "Repaired")) })
+        await vm.refreshSharedDatabaseCacheIfPossible()?.value
+        XCTAssertNil(vm.cloudUpdateHold)
+        XCTAssertTrue(vm.currentRootGroup?.allEntries.contains { $0.title == "Repaired" } == true)
+    }
+
     func testAYubiKeySessionWaitsForAnUnlock() async throws {
         let bundle = Bundle(for: Self.self)
         let remote = Remote(try KDBXTestFixture.challengeResponse.data(in: bundle))
@@ -254,7 +275,58 @@ final class CloudUpdateInPlaceTests: XCTestCase {
     }
     #endif
 
+    /// The Move to Group sheet lists the groups of the old tree; one the newer copy lacks would move nothing.
+    #if os(macOS)
+    func testAnOpenMoveSheetHoldsTheNewerCopyUntilItCloses() async throws {
+        let remote = Remote(try fixtureData())
+        let vm = try await openSession(remote)
+        defer { vm.lock() }
+        let presentation = MacWorkspacePresentation()
+        let window = NSWindow()
+        let sheets = MacWorkspaceSheets(session: vm, presentation: presentation) { window }
+        sheets.present = { shell, parent, completion in
+            shell.presentWindow = { _, _, _ in }
+            shell.begin(on: parent, completion: completion)
+        }
+        sheets.start()
+        defer { sheets.invalidate() }
+        presentation.pendingMove = .entry(try XCTUnwrap(vm.currentRootGroup?.allEntries.first).id)
+        try await waitUntil { sheets.sheet != nil }
+
+        try await assertHeldUntilClosed(vm, remote) { sheets.sheet?.end() }
+    }
+    #else
+    func testAnOpenPickerSheetHoldsTheNewerCopyUntilItCloses() async throws {
+        let remote = Remote(try fixtureData())
+        let vm = try await openSession(remote)
+        defer { vm.lock() }
+        let options = PendingMove.entry(try XCTUnwrap(vm.currentRootGroup?.allEntries.first).id).destinationOptions(viewModel: vm)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(
+            rootView: MoveToGroupPickerView(options: options) { _ in }.defersCloudUpdate(vm))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+
+        try await assertHeldUntilClosed(vm, remote) { window.rootViewController = UIViewController() }
+    }
+    #endif
+
     // MARK: - Helpers
+
+    private func assertHeldUntilClosed(_ vm: DatabaseViewModel, _ remote: Remote, close: () -> Void) async throws {
+        let before = try XCTUnwrap(vm.rootGroup)
+        remote.replace(with: try variant { $0.entries.append(KPEntry(title: "Added elsewhere")) })
+        await vm.refreshSharedDatabaseCacheIfPossible()?.value
+        XCTAssertTrue(vm.rootGroup === before)
+        XCTAssertEqual(vm.cloudUpdateHold, .editing)
+
+        close()
+
+        try await waitUntil { vm.appliedCloudUpdate != nil }
+        XCTAssertTrue(vm.currentRootGroup?.allEntries.contains { $0.title == "Added elsewhere" } == true)
+    }
 
     private func fixtureData() throws -> Data {
         try KDBXTestFixture.test.data(in: Bundle(for: Self.self))

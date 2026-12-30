@@ -44214,6 +44214,58 @@
         }
       }
     },
+    "KeeForge can't open it, so you still see the older version." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge kann sie nicht öffnen, daher siehst du weiterhin die ältere Version."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge no puede abrirla, así que sigues viendo la versión anterior."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge ne peut pas l'ouvrir : vous voyez donc toujours l'ancienne version."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge non riesce ad aprirla, quindi vedi ancora la versione precedente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開けないため、以前のバージョンを表示しています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge не может её открыть, поэтому вы по-прежнему видите старую версию."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 无法打开它，因此你看到的仍是较旧的版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 無法打開它，因此你看到的仍是較舊的版本。"
+          }
+        }
+      }
+    },
     "KeeForge can't open the stored certificate. Choose it again." : {
       "localizations" : {
         "de" : {

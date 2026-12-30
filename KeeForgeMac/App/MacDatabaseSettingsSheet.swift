@@ -399,9 +399,12 @@ private struct MacDatabaseAutoFillTab: View {
         outline.onSelectionChange = { [weak shell] in shell?.canConfirm = selection.canConfirm }
         outline.onDoubleClick = { [weak shell] in shell?.performDefault() }
         picker = shell
+        let pickerID = UUID()
+        session.setEditorIsOpen(true, editorID: pickerID)
         cancellationScope?.register { [weak shell] in shell?.end() }
         shell.begin(on: parent) { confirmed in
             picker = nil
+            session.setEditorIsOpen(false, editorID: pickerID)
             guard confirmed, session.state == .unlocked, session.lockCycleID == cycle, !session.isReadOnly,
                   !session.isSaving, selection.canConfirm, let id = selection.selection else { return }
             session.setAutoFillDestinationGroupID(id)

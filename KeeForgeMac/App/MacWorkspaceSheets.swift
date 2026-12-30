@@ -19,6 +19,7 @@ final class MacWorkspaceSheets {
     private var passwordImport: MacPasswordImportSheet?
     private var editorCoordinator: DatabaseEditorCoordinator?
     private(set) var sheet: MacFormSheetController?
+    private let openSheetID = UUID()
     var present: @MainActor (MacFormSheetController, NSWindow, @escaping @MainActor (Bool) -> Void) -> Void = {
         $0.begin(on: $1, completion: $2)
     }
@@ -39,6 +40,7 @@ final class MacWorkspaceSheets {
         iconPicker?.end()
         passwordImport?.discard()
         sheet?.end()
+        session.setEditorIsOpen(false, editorID: openSheetID)
         editorCoordinator?.deactivate()
     }
 
@@ -194,6 +196,8 @@ final class MacWorkspaceSheets {
             shell = settings.shell
         }
         sheet = shell
+        // Every sheet but the settings shows choices or a form taken from the open tree.
+        if id != "details" { session.setEditorIsOpen(true, editorID: openSheetID) }
         if id != "import" { shell.setBusy(session.isSaving, label: String(localized: "Saving changes...")) }
         activeID = id
         present(shell, parent) { [weak self, weak shell] confirmed in
@@ -218,6 +222,7 @@ final class MacWorkspaceSheets {
             clearRequest(id)
             self.sheet = nil
             activeID = nil
+            session.setEditorIsOpen(false, editorID: openSheetID)
             editorCoordinator?.deactivate()
             editorCoordinator = nil
             Task { @MainActor [weak self] in self?.reconcile() }
@@ -255,6 +260,7 @@ final class MacWorkspaceSheets {
         iconPicker?.end()
         iconPicker = nil
         activeID = nil
+        session.setEditorIsOpen(false, editorID: openSheetID)
         editorCoordinator?.deactivate()
         editorCoordinator = nil
         databaseSettings?.model.commitNickname()

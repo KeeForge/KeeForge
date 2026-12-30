@@ -217,6 +217,7 @@ struct DatabaseDetailsView: View {
                     sessionViewModel.setAutoFillDestinationGroupID(groupID)
                     listViewModel.reload()
                 }
+                .defersCloudUpdate(sessionViewModel)
             }
         }
         .databaseExporter(request: $exportRequest)

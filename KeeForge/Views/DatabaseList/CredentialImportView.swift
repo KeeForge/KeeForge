@@ -146,6 +146,7 @@ struct CredentialImportView: View {
                 model.discardPreview()
             }
         }
+        .defersCloudUpdate(session)
         .macSheetCancellation { model.discardPreview() }
         .onDisappear {
             model.discardPreview()

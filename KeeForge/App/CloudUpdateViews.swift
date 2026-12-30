@@ -1,6 +1,24 @@
-#if os(iOS)
 import SwiftUI
 
+extension View {
+    /// On a screen showing choices or a form taken from the open tree: a newer cloud copy waits until it closes.
+    func defersCloudUpdate(_ viewModel: DatabaseViewModel) -> some View {
+        modifier(CloudUpdateDeferral(viewModel: viewModel))
+    }
+}
+
+private struct CloudUpdateDeferral: ViewModifier {
+    let viewModel: DatabaseViewModel
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { viewModel.setEditorIsOpen(true, editorID: id) }
+            .onDisappear { viewModel.setEditorIsOpen(false, editorID: id) }
+    }
+}
+
+#if os(iOS)
 /// Why a newer cloud copy waits: one compact card with Lock at its end when a fresh unlock opens it.
 struct CloudUpdateNotice: View {
     let hold: CloudUpdateHold
