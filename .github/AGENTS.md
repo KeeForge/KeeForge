@@ -6,7 +6,8 @@
 
 | When | Where | What runs |
 | --- | --- | --- |
-| Every pull request, any base branch | `workflows/tests.yml` | Jobs `unit-tests` (`KeeForgeTests`, iOS simulator) and `macos-unit-tests` (each `Packages/*/scripts/coverage.sh` with its coverage floors, then `KeeForgeMacTests`). Both are required status checks. No UI tests. |
+| Every pull request, any base branch | `workflows/tests.yml` | Jobs `unit-tests` (`KeeForgeTests`, iOS simulator) and `macos-unit-tests` (each `Packages/*/scripts/coverage.sh` with its coverage floors, then `KeeForgeMacTests`). Both are required status checks. Into `main` they run only the tests the PR affects ("Affected tests" below); into any other branch, every test. No UI tests. |
+| Daily at 10:17 UTC, on `main` | `workflows/tests.yml` | Not a gate. `unit-tests` and `macos-unit-tests` with every test, plus `repo-checks`. The test jobs stop early when a daily run already passed on the same commit. |
 | Pull requests that change the extension, every `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `browser-extension`: `BrowserExtension/tools/ci.sh` on `macos-26` (Node tests with zero skips, deterministic build, the shipped archives, icons, real headless Chrome and Firefox against the built extension, with `mock-host.mjs` standing in for the app). Not a required check. Not a candidate-manifest release gate. |
 | Every pull request, `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `repo-checks`: `ci_scripts/check.sh`, the checks that need no Xcode build, on Linux. Not yet a required check: add `repo-checks` to the rulesets. |
 | Pull requests that change `ci_scripts/` or `scripts/`, every `rc/*` tag push, manual dispatch | `workflows/tests.yml` | Job `repo-checks-mac`: the same script on `macos-26`, for the two checks of Mac-only scripts that Linux skips (`restore-tests`, `artifact-tests`). Not a required check. |
@@ -33,9 +34,18 @@
 
 Every `tests.yml` Xcode run judges on `ci_scripts/validate_xcresult_summary.py`, not the `xcodebuild` exit code (the package steps, plain `swift test` runs, judge on their exit status): the fresh `.xcresult` summary must report `result=Passed`, zero failures, and at least one executed test. Exit 65 is tolerated only after that check, because runners return it intermittently during teardown; any other nonzero exit fails.
 
+## Affected tests
+
+`../ci_scripts/affected_tests.py` picks what `unit-tests` and `macos-unit-tests` run on a pull request into `main`; its header has the rules. A real failure can slip past it, so the daily run has to stay green:
+
+- A red daily run means `main` is broken, by a pull request whose choice missed a test or by a direct push, which runs no tests. Fix it before merging more.
+- A pull request into any other branch runs every test, because the daily run covers only `main`. So does every `rc/*` tag.
+- The choice is a step inside each required job, not a job of its own: a skipped required job counts as passing. A PR that changes nothing the jobs build (docs, the extension) ends after that step.
+- To see what a branch selects: `ci_scripts/affected_tests.py --platform mac --base "$(git merge-base origin/main HEAD)"`.
+
 ## Branch rulesets
 
-Three repository rulesets, all with admin bypass. They live in GitHub settings, not in this repo. Collaborators with the Write role merge PRs on green checks but cannot push `main`, touch `release/**`, or create tags. A push to `main` runs no tests, so whoever pushes past the required checks tests first.
+Three repository rulesets, all with admin bypass. They live in GitHub settings, not in this repo. Collaborators with the Write role merge PRs on green checks but cannot push `main`, touch `release/**`, or create tags. A push to `main` runs no tests until the daily run, so whoever pushes past the required checks tests first.
 
 - `main` (`~DEFAULT_BRANCH`): no deletion, no force-push, required `unit-tests` + `macos-unit-tests` + `DCO`, and a PR rule with zero required approvals but required code-owner review. Linear history is deliberately **not** required: release-branch backports land as real merge commits, so "does `main` have every release fix?" is answerable with `git merge-base --is-ancestor`.
 - `release branches` (`refs/heads/release/**`): the same status checks, no deletion or force-push, required linear history (nothing is merged *into* a release branch), and restricted creation and updates.

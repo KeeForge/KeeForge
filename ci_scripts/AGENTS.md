@@ -107,6 +107,7 @@ ci_scripts/run_perf_gate.sh --self-test
 Only the scripts whose names do not explain them. Usage is in each script's header.
 
 - `ci_post_clone.sh`, `ci_pre_xcodebuild.sh`: Xcode Cloud hooks. Post-clone installs XcodeGen, prepares the build config, and generates the project.
+- `affected_tests.py`: picks the unit tests a pull request runs (`../.github/AGENTS.md`, "Affected tests"). A path it does not know selects every test, so a new top-level folder needs a rule only to save time. `--self-test` covers it.
 - `validate_xcresult_summary.py`: the CI verdict. It requires `result=Passed`, zero failures, and at least one executed test in a fresh `.xcresult` summary. `xcodebuild` exit 65 is tolerated only after that check. Fixtures: `test_validate_xcresult_summary.sh`.
 - `restore_pre_ui_state.sh`: backs up (`--backup`) and restores the Mac App Group and defaults around the local Mac UI smoke. With neither flag it only inspects; restoring needs `--execute --confirm RESTORE_PRE_UI_STATE`. Fixtures: `test_restore_pre_ui_state.sh`.
 - `release_dir.sh`: prints the main checkout's `build/releases` directory, or one version's or candidate's directory under it, from any worktree. Release scripts and skills take their artifact locations from it. `--self-test` covers it.

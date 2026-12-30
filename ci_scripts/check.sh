@@ -47,6 +47,7 @@ check string-catalogs swift scripts/normalize-xcstrings.swift --check
 check plists          plists
 check sign-off        signed_off
 check xcresult-tests  ci_scripts/test_validate_xcresult_summary.sh
+check affected-tests  python3 ci_scripts/affected_tests.py --self-test
 mac_check restore-tests ci_scripts/test_restore_pre_ui_state.sh
 mac_check artifact-tests ci_scripts/test_verify_mac_artifact.sh
 check xcode-cloud-tests python3 ci_scripts/test_xcode_cloud_check.py
