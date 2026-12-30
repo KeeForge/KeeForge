@@ -111,7 +111,7 @@ final class PendingUploadQueueTests: XCTestCase {
         var marker = makeMarker()
         marker.journalVersion = 1
         marker.binding = nil
-        let stored = try PendingUploadQueue.enqueue(marker, environment: environment)
+        let stored = try PendingUploadQueue.plant(marker, environment: environment)
         XCTAssertFalse(try PendingUploadQueue.dropIfUnchanged(stored, environment: environment))
         XCTAssertEqual(PendingUploadQueue.listMarkers(for: marker.databaseId, environment: environment).first?.id, stored.id)
     }
@@ -165,21 +165,6 @@ final class PendingUploadQueueTests: XCTestCase {
         XCTAssertFalse(reloaded.matchesAuthority(reference: original, operationID: UUID()))
     }
 
-    func test_enqueue_failedMarkerWriteDoesNotNotify() throws {
-        let notificationCounter = Counter()
-        let environment = makeEnvironment(
-            writeMarkerAtomically: { _, _ in throw CocoaError(.fileWriteUnknown) },
-            onDarwinNotification: { notificationCounter.increment() }
-        )
-        let marker = makeMarker()
-
-        XCTAssertThrowsError(try PendingUploadQueue.enqueue(marker, environment: environment)) { error in
-            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
-        }
-        XCTAssertTrue(PendingUploadQueue.listMarkers(for: marker.databaseId, environment: environment).isEmpty)
-        XCTAssertEqual(notificationCounter.value, 0)
-    }
-
     func test_liveMarkerWriter_failedRenamePreservesDestinationAndCleansStagingFile() throws {
         let destination = containerURL.appendingPathComponent("occupied.json", isDirectory: true)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
@@ -202,10 +187,10 @@ final class PendingUploadQueueTests: XCTestCase {
         let databaseA = UUID()
         let databaseB = UUID()
 
-        _ = try PendingUploadQueue.enqueue(makeMarker(databaseId: databaseA, createdAt: Date(timeIntervalSince1970: 10)), environment: environment)
-        _ = try PendingUploadQueue.enqueue(makeMarker(databaseId: databaseA, createdAt: Date(timeIntervalSince1970: 20)), environment: environment)
-        _ = try PendingUploadQueue.enqueue(makeMarker(databaseId: databaseA, createdAt: Date(timeIntervalSince1970: 30)), environment: environment)
-        _ = try PendingUploadQueue.enqueue(makeMarker(databaseId: databaseB, createdAt: Date(timeIntervalSince1970: 40)), environment: environment)
+        _ = try PendingUploadQueue.plant(makeMarker(databaseId: databaseA, createdAt: Date(timeIntervalSince1970: 10)), environment: environment)
+        _ = try PendingUploadQueue.plant(makeMarker(databaseId: databaseA, createdAt: Date(timeIntervalSince1970: 20)), environment: environment)
+        _ = try PendingUploadQueue.plant(makeMarker(databaseId: databaseA, createdAt: Date(timeIntervalSince1970: 30)), environment: environment)
+        _ = try PendingUploadQueue.plant(makeMarker(databaseId: databaseB, createdAt: Date(timeIntervalSince1970: 40)), environment: environment)
 
         XCTAssertEqual(PendingUploadQueue.listMarkers(for: databaseA, environment: environment).count, 3)
         XCTAssertEqual(PendingUploadQueue.listMarkers(for: databaseB, environment: environment).count, 1)
@@ -215,7 +200,7 @@ final class PendingUploadQueueTests: XCTestCase {
     /// Known difference (docs/save-state-machine.md, bug 6): the lenient list skips a record that stops the strict read.
     func test_undecodableMarker_isSkippedByTheListButStopsTheJournalRead() throws {
         let environment = makeEnvironment()
-        let stored = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)
+        let stored = try PendingUploadQueue.plant(makeMarker(), environment: environment)
         let unreadable = stored.fileURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".json")
         try Data("{".utf8).write(to: unreadable)
 
@@ -225,9 +210,9 @@ final class PendingUploadQueueTests: XCTestCase {
 
     func test_drop_removesMarker_fromDisk() throws {
         let environment = makeEnvironment()
-        let storedMarker = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)
+        let storedMarker = try PendingUploadQueue.plant(makeMarker(), environment: environment)
 
-        try PendingUploadQueue.drop(storedMarker, environment: environment)
+        XCTAssertTrue(try PendingUploadQueue.dropIfUnchanged(storedMarker, environment: environment))
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: storedMarker.fileURL.path))
         XCTAssertTrue(PendingUploadQueue.listMarkers(for: storedMarker.marker.databaseId, environment: environment).isEmpty)
@@ -237,7 +222,7 @@ final class PendingUploadQueueTests: XCTestCase {
         let environment = makeEnvironment()
         var provisional = makeMarker()
         provisional.isPayloadFinalized = false
-        let snapshot = try PendingUploadQueue.enqueue(provisional, environment: environment)
+        let snapshot = try PendingUploadQueue.plant(provisional, environment: environment)
 
         var finalized = snapshot
         finalized.marker.openTimeSHA512 = Data("saved-payload-sha".utf8)
@@ -255,7 +240,7 @@ final class PendingUploadQueueTests: XCTestCase {
 
     func test_update_rejectsAStaleGenerationInsteadOfOverwritingNewerMarkerData() throws {
         let environment = makeEnvironment()
-        let original = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)
+        let original = try PendingUploadQueue.plant(makeMarker(), environment: environment)
         var firstUpdate = original
         firstUpdate.marker.isConflicted = true
         let current = try PendingUploadQueue.update(firstUpdate, environment: environment)
@@ -275,7 +260,7 @@ final class PendingUploadQueueTests: XCTestCase {
         let environment = makeEnvironment()
         var provisional = makeMarker()
         provisional.isPayloadFinalized = false
-        let storedMarker = try PendingUploadQueue.enqueue(provisional, environment: environment)
+        let storedMarker = try PendingUploadQueue.plant(provisional, environment: environment)
         XCTAssertTrue(try PendingUploadQueue.dropIfUnchanged(storedMarker, environment: environment))
 
         XCTAssertThrowsError(try PendingUploadQueue.finalize(storedMarker, environment: environment)) { error in
@@ -288,7 +273,7 @@ final class PendingUploadQueueTests: XCTestCase {
         let environment = makeEnvironment()
         let databaseId = UUID()
         var storedMarkers = try (0..<3).map { _ in
-            try PendingUploadQueue.enqueue(makeMarker(databaseId: databaseId), environment: environment)
+            try PendingUploadQueue.plant(makeMarker(databaseId: databaseId), environment: environment)
         }
         storedMarkers[0] = try PendingUploadQueue.markConflicted(storedMarkers[0], environment: environment)
 
@@ -308,9 +293,9 @@ final class PendingUploadQueueTests: XCTestCase {
         // `update`/`markConflicted` must fail rather than recreate the file and
         // leave a phantom pending upload behind.
         let environment = makeEnvironment()
-        let storedMarker = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)
+        let storedMarker = try PendingUploadQueue.plant(makeMarker(), environment: environment)
 
-        try PendingUploadQueue.drop(storedMarker, environment: environment)
+        XCTAssertTrue(try PendingUploadQueue.dropIfUnchanged(storedMarker, environment: environment))
         XCTAssertFalse(FileManager.default.fileExists(atPath: storedMarker.fileURL.path))
 
         var stale = storedMarker
@@ -331,7 +316,7 @@ final class PendingUploadQueueTests: XCTestCase {
 
     func test_markConflicted_persistsAcrossRestart() throws {
         let environment = makeEnvironment()
-        let storedMarker = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)
+        let storedMarker = try PendingUploadQueue.plant(makeMarker(), environment: environment)
 
         _ = try PendingUploadQueue.markConflicted(storedMarker, environment: environment)
 
@@ -384,87 +369,6 @@ final class PendingUploadQueueTests: XCTestCase {
         XCTAssertEqual(decoded.generation, 0)
         let reencoded = try JSONSerialization.jsonObject(with: makeEnvironment().encodeMarker(decoded)) as? [String: Any]
         XCTAssertNil(reencoded?["isPayloadFinalized"], "Re-persisting must not turn an unproven marker into a finalized one")
-    }
-
-    func test_enqueue_withoutNotifying_postsNoDarwinNotification_untilExplicitPost() throws {
-        let notificationCounter = Counter()
-        let environment = makeEnvironment(onDarwinNotification: { notificationCounter.increment() })
-
-        _ = try PendingUploadQueue.enqueue(makeMarker(), notifying: false, environment: environment)
-        XCTAssertEqual(notificationCounter.value, 0)
-
-        PendingUploadQueue.postEnqueuedNotification(environment: environment)
-        XCTAssertEqual(notificationCounter.value, 1)
-
-        _ = try PendingUploadQueue.enqueue(makeMarker(), environment: environment)
-        XCTAssertEqual(notificationCounter.value, 2)
-    }
-
-    func test_dropMarkersWithPayloadSHA_dropsFinalizedMatchesIncludingConflicted_keepsOthersExcludedAndUnproven() throws {
-        let environment = makeEnvironment()
-        let databaseId = UUID()
-        let supersededSHA = Data("base-sha".utf8)
-
-        var superseded = try PendingUploadQueue.enqueue(
-            makeMarker(databaseId: databaseId, createdAt: Date(timeIntervalSince1970: 10), openTimeSHA512: supersededSHA),
-            environment: environment
-        )
-        // A conflicted marker with the same recorded payload is equally
-        // superseded — the SHA equality is the proof the conflict was spurious.
-        var conflicted = try PendingUploadQueue.enqueue(
-            makeMarker(
-                databaseId: databaseId,
-                createdAt: Date(timeIntervalSince1970: 20),
-                isConflicted: true,
-                openTimeSHA512: supersededSHA
-            ),
-            environment: environment
-        )
-        let metadata = CloudSyncMetadata(provider: "webdav", accountId: "account", fileId: "vault", displayPath: "vault",
-            remoteContentHash: nil, remoteModifiedAt: nil, lastSyncedAt: nil, lastSyncIssue: nil)
-        let reference = DatabaseReference(id: databaseId, nickname: nil, filename: "vault.kdbx", bookmarkData: nil,
-            keyFileBookmarkData: nil, keyFileFilename: nil, isQuickLaunch: false, lastOpenedAt: nil, addedAt: .now,
-            colorTag: nil, legacyKeychainFilename: nil, source: .cloud(metadata))
-        superseded.marker.binding = try PendingUploadQueue.JournalBinding.capture(reference: reference, operationID: superseded.id)
-        conflicted.marker.binding = try PendingUploadQueue.JournalBinding.capture(reference: reference, operationID: conflicted.id)
-        superseded = try PendingUploadQueue.update(superseded, environment: environment)
-        conflicted = try PendingUploadQueue.update(conflicted, environment: environment)
-        let differentPayload = try PendingUploadQueue.enqueue(
-            makeMarker(databaseId: databaseId, createdAt: Date(timeIntervalSince1970: 30), openTimeSHA512: Data("other-sha".utf8)),
-            environment: environment
-        )
-        let newMarker = try PendingUploadQueue.enqueue(
-            makeMarker(databaseId: databaseId, createdAt: Date(timeIntervalSince1970: 40), openTimeSHA512: supersededSHA),
-            environment: environment
-        )
-        let otherDatabase = try PendingUploadQueue.enqueue(
-            makeMarker(createdAt: Date(timeIntervalSince1970: 50), openTimeSHA512: supersededSHA),
-            environment: environment
-        )
-        // An unproven marker's hash may be the base its AutoFill save started
-        // from; a save on that base does not contain the change.
-        var provisionalMarker = makeMarker(databaseId: databaseId, createdAt: Date(timeIntervalSince1970: 60), isConflicted: true, openTimeSHA512: supersededSHA)
-        provisionalMarker.isPayloadFinalized = false
-        let provisional = try PendingUploadQueue.enqueue(provisionalMarker, environment: environment)
-        var legacyMarker = makeMarker(databaseId: databaseId, createdAt: Date(timeIntervalSince1970: 70), isConflicted: true, openTimeSHA512: supersededSHA)
-        legacyMarker.isPayloadFinalized = nil
-        let legacy = try PendingUploadQueue.enqueue(legacyMarker, environment: environment)
-
-        PendingUploadQueue.dropMarkers(
-            withPayloadSHA512: supersededSHA,
-            for: databaseId,
-            excluding: newMarker.id,
-            environment: environment
-        )
-
-        let remainingIDs = Set(PendingUploadQueue.listMarkers(environment: environment).map(\.id))
-        XCTAssertFalse(remainingIDs.contains(superseded.id))
-        XCTAssertFalse(remainingIDs.contains(conflicted.id))
-        XCTAssertTrue(remainingIDs.contains(differentPayload.id))
-        XCTAssertTrue(remainingIDs.contains(newMarker.id))
-        XCTAssertTrue(remainingIDs.contains(otherDatabase.id))
-        XCTAssertTrue(remainingIDs.contains(provisional.id))
-        XCTAssertTrue(remainingIDs.contains(legacy.id))
     }
 
     func test_attemptLease_readsLiveOnlyWhileItsSenderHoldsIt() throws {

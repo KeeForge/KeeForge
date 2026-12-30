@@ -285,7 +285,7 @@ final class PendingUploadDrainerTests: XCTestCase {
         let outcome = await PendingUploadDrainer(environment: environment).drainAll()
         XCTAssertEqual(outcome.skippedDatabaseIDs, [reference.id])
         XCTAssertEqual(try PendingUploadQueue.readJournal(for: reference.id).first?.marker, marker.marker)
-        try PendingUploadQueue.removeAllMarkers(for: reference.id)
+        XCTAssertTrue(try PendingUploadQueue.dropIfUnchanged(marker))
     }
 
     func test_drain_rebasesOnlyWhenPayloadDerivesFromRemoteHead() async throws {
@@ -529,17 +529,17 @@ final class PendingUploadDrainerTests: XCTestCase {
     }
 
     private func enqueueLegacy(for reference: DatabaseReference, bytes: Data, finalized: Bool?, baseRev: String? = "rev-1") throws -> PendingUploadQueue.StoredMarker {
-        try PendingUploadQueue.enqueue(.init(databaseId: reference.id,
+        try PendingUploadQueue.plant(.init(databaseId: reference.id,
             encryptedBytesCacheURL: PendingUploadQueue.makeRelativeAppGroupPath(for: DatabaseListStore.cacheLocation(for: reference)),
             openTimeSHA512: FileDigest.sha512(bytes), expectedRev: reference.expectedCloudRevision,
-            createdAt: .now, baseRev: baseRev, isPayloadFinalized: finalized), notifying: false)
+            createdAt: .now, baseRev: baseRev, isPayloadFinalized: finalized))
     }
 
     /// The exact shape 1.23.0 wrote: its encoder had no journal fields.
     private func writeV1_23Marker(for reference: DatabaseReference, openTimeSHA512: Data, isPayloadFinalized: Bool?) throws -> PendingUploadQueue.StoredMarker {
         let cachePath = try PendingUploadQueue.makeRelativeAppGroupPath(for: DatabaseListStore.cacheLocation(for: reference))
-        let placeholder = try PendingUploadQueue.enqueue(.init(databaseId: reference.id, encryptedBytesCacheURL: cachePath,
-            openTimeSHA512: Data(), expectedRev: nil, createdAt: .now), notifying: false)
+        let placeholder = try PendingUploadQueue.plant(.init(databaseId: reference.id, encryptedBytesCacheURL: cachePath,
+            openTimeSHA512: Data(), expectedRev: nil, createdAt: .now))
         let phase = isPayloadFinalized.map { "\n  \"isPayloadFinalized\" : \($0)," } ?? ""
         let json = """
         {

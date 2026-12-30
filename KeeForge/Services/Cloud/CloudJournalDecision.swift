@@ -73,7 +73,8 @@ enum CloudJournalDecision {
         return chain.reversed()
     }
 
-    enum Completion: Equatable { case publishKeyEpoch, reconfirmKeyEpoch, restoreHead, restoreDescendant, reject }
+    /// Which record the cache is restored from once an ordinary upload is confirmed. A key change has its own publication.
+    enum Completion: Equatable { case restoreHead, restoreDescendant, reject }
     struct CompletionSnapshot {
         let marker: PendingUploadQueue.Marker
         let operationID: UUID
@@ -85,14 +86,7 @@ enum CloudJournalDecision {
 
     static func completion(_ snapshot: CompletionSnapshot) -> Completion {
         let marker = snapshot.marker
-        guard marker.state == .confirmed else { return .reject }
-        if let change = marker.keyChange {
-            if snapshot.epoch == change.epoch {
-                return snapshot.head == snapshot.operationID ? .reconfirmKeyEpoch : .reject
-            }
-            return snapshot.lastMasterKeyChangeAt.map { $0 > marker.createdAt } == true ? .reject : .publishKeyEpoch
-        }
-        guard marker.keyEpoch == snapshot.epoch,
+        guard marker.state == .confirmed, marker.keyChange == nil, marker.keyEpoch == snapshot.epoch,
               !(marker.keyEpoch == nil && snapshot.lastMasterKeyChangeAt.map { marker.createdAt < $0 } == true) else { return .reject }
         if snapshot.head == snapshot.operationID { return .restoreHead }
         return snapshot.hasVerifiedDescendant ? .restoreDescendant : .reject

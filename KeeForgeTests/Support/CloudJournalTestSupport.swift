@@ -2,6 +2,20 @@ import Foundation
 import KDBXKit
 @testable import KeeForge
 
+extension PendingUploadQueue {
+    /// Writes a record as some version left it, without the steps that led there and without waking a drainer.
+    @discardableResult
+    static func plant(_ marker: Marker, environment: Environment = .live) throws -> StoredMarker {
+        let id = UUID()
+        let directory = environment.appGroupContainerURL()
+            .appendingPathComponent("pending-uploads/\(marker.databaseId.uuidString)", isDirectory: true)
+        let stored = StoredMarker(id: id, fileURL: directory.appendingPathComponent("\(id.uuidString).json"), marker: marker)
+        try environment.createDirectory(directory)
+        try environment.writeMarkerAtomically(environment.encodeMarker(marker), stored.fileURL)
+        return stored
+    }
+}
+
 /// Uses production storage and publication; only provider responses are scripted.
 struct CloudJournalTestContext: Sendable {
     let reference: DatabaseReference
@@ -30,7 +44,7 @@ struct CloudJournalTestContext: Sendable {
                     isConflicted: true, baseRev: "rev-A", isPayloadFinalized: true)
                 // The marker was left by an earlier version, so nothing announces it now. Announcing it would wake the
                 // host app's own drainer, whose conflict update can land inside a merge and make the merge refuse.
-                return try PendingUploadQueue.enqueue(marker, notifying: false)
+                return try PendingUploadQueue.plant(marker)
             }
             let prepared = try PendingUploadQueue.prepare(reference: reference, currentData: base,
                 intendedData: payload, cacheURL: DatabaseListStore.cacheLocation(for: reference), keyChange: keyChange)
@@ -66,7 +80,6 @@ struct CloudJournalTestContext: Sendable {
         environment.downloadRemoteData = { _ in transport.download(fallback: base) }
         environment.upload = { _, bytes, rev, _ in try await transport.upload(bytes, revision: rev) }
         environment.revisionIdentifiesContent = { _, _ in false }
-        environment.writeGuarantee = { _, _, _ in .preflightOnly }
         return environment
     }
 

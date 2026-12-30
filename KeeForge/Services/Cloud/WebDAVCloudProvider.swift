@@ -231,10 +231,6 @@ final class WebDAVCloudProvider: CloudProvider, WebDAVConnecting, WebDAVClientCe
         Self.strongIfMatchValue(from: revision) != nil
     }
 
-    func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        revisionIdentifiesContent(expectedRev) ? .serverConditional : .preflightOnly
-    }
-
     func upload(
         accountId: String,
         fileId: String,

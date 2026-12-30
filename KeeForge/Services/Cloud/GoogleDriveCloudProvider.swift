@@ -99,10 +99,6 @@ final class GoogleDriveCloudProvider: CloudObservedUploadProvider {
         throw CloudProviderError.serviceUnavailable
     }
 
-    func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        .preflightOnly
-    }
-
     func upload(accountId: String, fileId: String, data: Data, expectedRev: String?,
                 progress: @escaping @Sendable (Double) -> Void) async throws -> CloudFileMetadata {
         throw CloudProviderError.writeScopeRequired

@@ -701,7 +701,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         )
         let pendingBytes = Data("unuploaded-autofill-bytes".utf8)
         try DatabaseListStore.cacheDatabaseCopy(pendingBytes, for: reference)
-        _ = try PendingUploadQueue.enqueue(
+        _ = try PendingUploadQueue.plant(
             makeMarker(databaseId: reference.id, openTimeSHA512: FileDigest.sha512(pendingBytes))
         )
 
@@ -929,15 +929,15 @@ final class CloudSyncCoordinatorTests: XCTestCase {
         let reference = makeCloudReference(remoteContentHash: nil, remoteModifiedAt: nil)
         let strandedBytes = Data("stranded-conflict-bytes".utf8)
         try DatabaseListStore.cacheDatabaseCopy(strandedBytes, for: reference)
-        let conflicted = try PendingUploadQueue.enqueue(
+        let conflicted = try PendingUploadQueue.plant(
             makeMarker(
                 databaseId: reference.id,
                 openTimeSHA512: FileDigest.sha512(strandedBytes),
                 isConflicted: true
-            ), notifying: false
+            )
         )
-        let healthyMarker = try PendingUploadQueue.enqueue(
-            makeMarker(databaseId: reference.id, openTimeSHA512: Data("other-sha".utf8)), notifying: false
+        let healthyMarker = try PendingUploadQueue.plant(
+            makeMarker(databaseId: reference.id, openTimeSHA512: Data("other-sha".utf8))
         )
         let registryBefore = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
         let before = try PendingUploadQueue.readJournal(for: reference.id)
@@ -959,7 +959,7 @@ final class CloudSyncCoordinatorTests: XCTestCase {
     func testDiscardConflictedPendingUploadsWithoutLivePayloadRetainsUnresolvedOwnership() async throws {
         let reference = makeCloudReference(remoteContentHash: nil, remoteModifiedAt: nil)
         try DatabaseListStore.cacheDatabaseCopy(Data("current-cache-bytes".utf8), for: reference)
-        let retained = try PendingUploadQueue.enqueue(
+        let retained = try PendingUploadQueue.plant(
             makeMarker(
                 databaseId: reference.id,
                 openTimeSHA512: Data("vanished-payload-sha".utf8),

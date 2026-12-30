@@ -494,10 +494,10 @@ final class CredentialProviderSaveTests: XCTestCase {
         let loaded = try KDBXCompatibilitySupport.load(.aesBaseline, bundle: Bundle(for: Self.self))
         let reference = try registerCloud(loaded)
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
-        let legacy = try PendingUploadQueue.enqueue(.init(databaseId: reference.id,
+        let legacy = try PendingUploadQueue.plant(.init(databaseId: reference.id,
             encryptedBytesCacheURL: PendingUploadQueue.makeRelativeAppGroupPath(for: cacheURL),
             openTimeSHA512: FileDigest.sha512(loaded.sourceData), expectedRev: "rev-9", createdAt: .now,
-            isConflicted: false, baseRev: "rev-9", isPayloadFinalized: true), notifying: false)
+            isConflicted: false, baseRev: "rev-9", isPayloadFinalized: true))
 
         do {
             let result = try await saveCloudEntry(to: reference, loaded: loaded, source: loaded.sourceData, title: "Refused",

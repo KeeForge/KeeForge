@@ -421,11 +421,6 @@ enum CloudDatabaseSaver {
                   let provider = CloudProviderRegistry.provider(for: metadata.provider) else { return false }
             return provider.revisionIdentifiesContent(revision)
         }
-        var writeGuarantee: @Sendable (DatabaseReference, String?, Int) -> CloudWriteGuarantee = { reference, rev, count in
-            guard let metadata = reference.cloudSyncMetadata,
-                  let provider = CloudProviderRegistry.provider(for: metadata.provider) else { return .preflightOnly }
-            return provider.writeGuarantee(expectedRev: rev, byteCount: count)
-        }
         var replaceFile: @Sendable (Data, URL, Data?, DatabaseReference) throws -> LocalDatabaseSaver.ReplaceOutcome = { data, url, sha, reference in
             var authorization = LocalDatabaseSaver.ReplacementAuthorization(databaseID: reference.id,
                 enforcesEpoch: false, targetIsSharedCopy: true)
@@ -640,13 +635,9 @@ enum CloudDatabaseSaver {
         // A rekey is online-only; no journal or local mutation precedes this probe.
         if newCompositeKey != nil {
             guard keyChange != nil else { throw SaveError.saveContextUnavailable }
-            let remoteMetadata = try await environment.getMetadata(reference)
             let remoteBytes = try await environment.downloadRemoteData(reference)
             guard baseline.covers(FileDigest.sha512(remoteBytes)) else {
                 return .conflict(remoteSHA512: FileDigest.sha512(remoteBytes), remoteData: remoteBytes)
-            }
-            guard environment.writeGuarantee(reference, remoteMetadata.rev, currentData.count) != .disabled else {
-                throw CloudProviderError.invalidConfiguration
             }
         }
 
@@ -869,9 +860,6 @@ enum CloudDatabaseSaver {
             }
         }
         let expectedRev = remoteMetadata.rev
-        guard environment.writeGuarantee(reference, expectedRev, bytes.count) != .disabled else {
-            throw CloudProviderError.invalidConfiguration
-        }
         try Task.checkCancellation()
         guard stored.marker.state == .ready else { return .retained(updatedReference: reference) }
         let attempt = UUID()
@@ -1038,34 +1026,22 @@ enum CloudDatabaseSaver {
                 guard var current = try DatabaseListStore.readDatabasesStrict().first(where: { $0.id == reference.id }) else {
                     throw SaveError.saveContextUnavailable
                 }
-                let descendant = stored.marker.keyChange == nil
-                    ? try PendingUploadQueue.localDescendantOwner(of: stored, reference: current, environment: environment.queue) : nil
+                let descendant = try PendingUploadQueue.localDescendantOwner(of: stored, reference: current, environment: environment.queue)
                 let completion = CloudJournalDecision.completion(.init(marker: stored.marker, operationID: stored.id,
                     head: current.cloudSyncMetadata?.localHeadOperationID, epoch: current.cloudSyncMetadata?.keyEpoch,
                     lastMasterKeyChangeAt: current.lastMasterKeyChangeAt, hasVerifiedDescendant: descendant != nil))
                 guard completion != .reject else { throw SaveError.saveContextUnavailable }
-                if let rekey = stored.marker.keyChange {
-                    guard let binding = stored.marker.binding, let committedAt = stored.marker.confirmedAt,
-                          binding.matchesInstalled(reference: current, operationID: stored.id, keyChange: rekey, committedAt: committedAt),
-                          (try? environment.readData(environment.cacheURL(current))).map(FileDigest.sha512) == stored.marker.intendedPayloadSHA512 else {
-                        throw SaveError.rekeyAppliedRemotely
-                    }
-                }
                 guard PendingUploadQueue.listMarkers(for: current.id, environment: environment.queue).contains(where: {
                     $0.id == stored.id && $0.marker == stored.marker
                 }) else { throw SaveError.saveContextUnavailable }
                 let owner: PendingUploadQueue.StoredMarker
-                if stored.marker.keyChange != nil {
-                    owner = stored
-                } else {
-                    if completion == .restoreHead { owner = stored }
-                    else {
-                        guard completion == .restoreDescendant, let descendant else { throw SaveError.saveContextUnavailable }
-                        owner = descendant
-                    }
-                    let ownerBytes = try journalPayload(owner, environment: environment)
-                    try restoreConfirmedCache(owner, reference: current, bytes: ownerBytes, environment: environment)
+                if completion == .restoreHead { owner = stored }
+                else {
+                    guard let descendant else { throw SaveError.saveContextUnavailable }
+                    owner = descendant
                 }
+                let ownerBytes = try journalPayload(owner, environment: environment)
+                try restoreConfirmedCache(owner, reference: current, bytes: ownerBytes, environment: environment)
                 do {
                     try environment.synchronizeCacheFile(environment.cacheURL(current))
                     try environment.synchronizeCacheDirectory(environment.cacheURL(current).deletingLastPathComponent())

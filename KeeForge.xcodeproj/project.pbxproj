@@ -787,7 +787,6 @@
 		8726395BE521D8EFA485C0DC /* MacPasswordImportSheetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EADF0BDE42EC1BEF02B54B3 /* MacPasswordImportSheetTests.swift */; };
 		8760E46C60E30BA00E6928B3 /* WebDAVModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A588089AE7F905EFA86465F5 /* WebDAVModels.swift */; };
 		87ED2910779A455EAF662945 /* KDBXFileSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD7891343E62D744890CF243 /* KDBXFileSummaryTests.swift */; };
-		88044CD083FD78464E031BFC /* CloudWriteGuarantee.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B0E75CA0738908CD315CE9 /* CloudWriteGuarantee.swift */; };
 		88511AE7115CDEAFB5D7613E /* EntryHistoryTrimmer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B23EE0FFF365E0E5F1E571E /* EntryHistoryTrimmer.swift */; };
 		88CE830C3086D53BEAB84277 /* KDBXKit+Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB1BFFB08291B7AA0415E5F /* KDBXKit+Localization.swift */; };
 		890A5802125CED14FD425701 /* NestingLimitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B02B2AD2734A642B3BFB86D2 /* NestingLimitTests.swift */; };
@@ -1093,7 +1092,6 @@
 		BAD538FD3B169A39330E023F /* GroupIconViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEFC4B470F2EA79C7D8950A7 /* GroupIconViewTests.swift */; };
 		BAFA1FC716503B16F6C8BBA7 /* ReviewPromptService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87F440A311BC64D32980E78A /* ReviewPromptService.swift */; };
 		BB58C02E20D4E74B56A233FC /* PreviousParentGroupXML.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08499FD7D360D2D492C2F787 /* PreviousParentGroupXML.swift */; };
-		BB8228421D82330BF8F282BB /* CloudWriteGuarantee.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B0E75CA0738908CD315CE9 /* CloudWriteGuarantee.swift */; };
 		BB9189F90707A1743163BC42 /* MacEntryHistorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CA0AA651B9AA59DFFEC68BA /* MacEntryHistorySheet.swift */; };
 		BBA577E725A77EDDB633FE08 /* UnlockKeyFileSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D176053C867E87033E066D5 /* UnlockKeyFileSelection.swift */; };
 		BBD02F6D3B2E3611B621C635 /* DatabaseListStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E56924FBDB62B185403ECA2 /* DatabaseListStore.swift */; };
@@ -1655,7 +1653,6 @@
 		10A47D12FBB464C7B0F41E94 /* CloudDatabaseSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDatabaseSaver.swift; sourceTree = "<group>"; };
 		10A7B3E8811DBC4422158969 /* PasskeyImportCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasskeyImportCoordinator.swift; sourceTree = "<group>"; };
 		1111F048E119FE4C01710497 /* DatabaseEditorCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseEditorCoordinator.swift; sourceTree = "<group>"; };
-		11B0E75CA0738908CD315CE9 /* CloudWriteGuarantee.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudWriteGuarantee.swift; sourceTree = "<group>"; };
 		11B4FC14EC79188464C78BE7 /* MacLockedDatabaseSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLockedDatabaseSummaryTests.swift; sourceTree = "<group>"; };
 		1209029C4B875501D2326C3D /* DocumentsVaultUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentsVaultUITests.swift; sourceTree = "<group>"; };
 		122DDA370B5966688ABE338D /* CSVReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVReader.swift; sourceTree = "<group>"; };
@@ -3460,7 +3457,6 @@
 				2CC241709FEF1D5139F38372 /* CloudSyncCoordinator.swift */,
 				08702F9E96C5B224C101B058 /* CloudSyncModels.swift */,
 				859C701D22CBF7ABEF51E825 /* CloudTokenStore.swift */,
-				11B0E75CA0738908CD315CE9 /* CloudWriteGuarantee.swift */,
 				6AFBBC10051B412E85947EB5 /* DropboxCloudProvider.swift */,
 				B3C7CE4528F3ACC4647DE8A6 /* FTPCloudProvider.swift */,
 				F0C84F58EE09F0725331BDBA /* FTPModels.swift */,
@@ -4428,7 +4424,6 @@
 				002B28C7C1707AF54DAB3D16 /* CloudSyncCoordinator.swift in Sources */,
 				AEC81D019DB2D3A4C93F1404 /* CloudSyncModels.swift in Sources */,
 				A2CDD7392EFE6D1A2B4D0F27 /* CloudTokenStore.swift in Sources */,
-				88044CD083FD78464E031BFC /* CloudWriteGuarantee.swift in Sources */,
 				44A49975F91A2656847DD7BC /* CompactDatabaseHost.swift in Sources */,
 				4E4FE2E39C56991A0024DF37 /* CoordinatedFileReader.swift in Sources */,
 				E9DB15E80482212C9FFBBFF8 /* CredentialExchange.swift in Sources */,
@@ -4784,7 +4779,6 @@
 				8BB568B0FC7686569B85396B /* CloudSyncCoordinator.swift in Sources */,
 				A5AFC786A01BD83B1C89EEA1 /* CloudSyncModels.swift in Sources */,
 				0718F58CE195F5E5FECEB5D3 /* CloudTokenStore.swift in Sources */,
-				BB8228421D82330BF8F282BB /* CloudWriteGuarantee.swift in Sources */,
 				9C979F47AD2C98F98BBE16DD /* CompactDatabaseHost.swift in Sources */,
 				B5DA8B6E4A9149E1B59C5D25 /* CoordinatedFileReader.swift in Sources */,
 				3E0B04F9D0794F23E7EA8E84 /* CredentialExchange.swift in Sources */,

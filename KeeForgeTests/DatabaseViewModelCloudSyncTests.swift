@@ -1599,7 +1599,6 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         environment.downloadRemoteData = { _ in remote.currentBytes }
         environment.upload = { _, bytes, rev, _ in try remote.store(bytes, expectedRev: rev) }
         environment.revisionIdentifiesContent = { _, _ in false }
-        environment.writeGuarantee = { _, _, _ in .preflightOnly }
         let saver = environment
         let change = PendingUploadQueue.KeyChange(keyFileBookmarkData: nil, keyFileFilename: nil)
         let result = try await CloudDatabaseSaver.$keyChange.withValue(change) {
@@ -1650,7 +1649,6 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         environment.downloadRemoteData = { _ in remote.currentBytes }
         environment.upload = { _, bytes, rev, _ in try remote.store(bytes, expectedRev: rev) }
         environment.revisionIdentifiesContent = { _, _ in false }
-        environment.writeGuarantee = { _, _, _ in .preflightOnly }
         let failedRetirement = CloudJournalEffectCounter()
         environment.queue.synchronizeRetirementDirectory = { _ in
             failedRetirement.record()
@@ -1710,7 +1708,6 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         environment.getMetadata = { _ in remote.currentMetadata }
         environment.downloadRemoteData = { _ in remote.currentBytes }
         environment.upload = { _, bytes, rev, _ in try remote.store(bytes, expectedRev: rev) }
-        environment.writeGuarantee = { _, _, _ in .preflightOnly }
         environment.revisionIdentifiesContent = { _, _ in false }
         let saver = environment
         func open(_ reference: DatabaseReference) async -> DatabaseViewModel {

@@ -181,10 +181,6 @@ final class HeldTransferProvider: CloudProvider, @unchecked Sendable {
         return try await base.getMetadata(accountId: accountId, fileId: fileId)
     }
 
-    func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        base.writeGuarantee(expectedRev: expectedRev, byteCount: byteCount)
-    }
-
     func revisionIdentifiesContent(_ revision: String?) -> Bool { base.revisionIdentifiesContent(revision) }
 
     func upload(accountId: String, fileId: String, data: Data, expectedRev: String?,

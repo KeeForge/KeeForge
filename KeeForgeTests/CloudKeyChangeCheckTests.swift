@@ -55,7 +55,6 @@ final class CloudKeyChangeCheckTests: XCTestCase {
             environment.upload = { [self] _, data, rev, _ in try upload(data, expecting: rev) }
             environment.uploadObserved = nil
             environment.revisionIdentifiesContent = { _, rev in rev != nil }
-            environment.writeGuarantee = { _, _, _ in .preflightOnly }
             return environment
         }
     }

@@ -88,7 +88,6 @@ protocol CloudProvider: AnyObject, Sendable {
     /// size cannot be held to a fixed deadline; see
     /// `CloudSyncCoordinator.openProbeDeadline`.
     var metadataProbeTransfersContent: Bool { get }
-    func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee
     func revisionIdentifiesContent(_ revision: String?) -> Bool
     /// Returns validators tied to the uploaded bytes. Leave unverified validators absent.
     func upload(
@@ -108,8 +107,6 @@ protocol CloudProvider: AnyObject, Sendable {
 
 extension CloudProvider {
     func revisionIdentifiesContent(_ revision: String?) -> Bool { false }
-
-    func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee { .preflightOnly }
 
     @MainActor
     func cancelPendingAuthentication() {}

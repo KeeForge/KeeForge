@@ -152,17 +152,14 @@ final class WebDAVCloudProviderTests: XCTestCase {
         let provider = WebDAVCloudProvider()
         for tag in ["\"\"", "\"a,b\"", "\"strong\""] {
             XCTAssertTrue(provider.revisionIdentifiesContent(tag))
-            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .serverConditional)
         }
         for tag in ["", "*", "bare", "\"a\", \"b\"", "\"a b\"", "\"a\u{7f}\"", "W/bad", "w/\"tag\""] {
             XCTAssertFalse(provider.revisionIdentifiesContent(tag))
             XCTAssertNil(WebDAVCloudProvider.strongIfMatchValue(from: tag))
             XCTAssertNil(WebDAVCloudProvider.rev(eTag: tag, lastModified: nil))
-            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .preflightOnly)
         }
         for tag in [nil, "W/\"weak\"", "lastmod:Tue, 01 Jul 2025 10:20:30 GMT"] {
             XCTAssertFalse(provider.revisionIdentifiesContent(tag))
-            XCTAssertEqual(provider.writeGuarantee(expectedRev: tag, byteCount: 1), .preflightOnly)
         }
         XCTAssertNil(WebDAVCloudProvider.rev(eTag: "lastmod:fake", lastModified: nil))
     }
@@ -884,7 +881,6 @@ private final class MalformedETagServer: @unchecked Sendable {
             try await provider.upload(accountId: "alice", fileId: "/vault.kdbx", data: bytes, expectedRev: revision, progress: progress)
         }
         environment.revisionIdentifiesContent = { _, revision in provider.revisionIdentifiesContent(revision) }
-        environment.writeGuarantee = { _, revision, count in provider.writeGuarantee(expectedRev: revision, byteCount: count) }
         return environment
     }
 

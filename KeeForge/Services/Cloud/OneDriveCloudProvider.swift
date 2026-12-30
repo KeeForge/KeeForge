@@ -212,10 +212,6 @@ final class OneDriveCloudProvider: CloudProvider, @unchecked Sendable {
 
     func revisionIdentifiesContent(_ revision: String?) -> Bool { revision?.isEmpty == false }
 
-    func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        expectedRev?.isEmpty == false && byteCount <= Self.simpleUploadByteLimit ? .serverConditional : .preflightOnly
-    }
-
     func upload(
         accountId: String,
         fileId: String,

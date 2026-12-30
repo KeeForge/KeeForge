@@ -1590,7 +1590,6 @@ final class CloudDatabaseSaverTests: XCTestCase {
                     return CloudFileMetadata(modifiedDate: .now, contentHash: nil, size: Int64(data.count), rev: "\"after-put\"")
                 }, downloadRemoteData: { _ in remoteEdited ? Data("other client".utf8) : context.currentData })
             environment.revisionIdentifiesContent = { _, revision in provider.revisionIdentifiesContent(revision) }
-            environment.writeGuarantee = { _, revision, count in provider.writeGuarantee(expectedRev: revision, byteCount: count) }
 
             let result = try await CloudDatabaseSaver.$keyChange.withValue(.init(keyFileBookmarkData: nil, keyFileFilename: nil)) {
                 try await CloudDatabaseSaver.save(draft: context.draft, reference: reference, compositeKey: context.compositeKey,

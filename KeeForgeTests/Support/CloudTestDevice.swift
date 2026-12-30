@@ -52,7 +52,6 @@ final class CloudTestDevice {
                                               expectedRev: revision, progress: progress)
         }
         saver.revisionIdentifiesContent = { _, revision in transfers.revisionIdentifiesContent(revision) }
-        saver.writeGuarantee = { _, revision, count in transfers.writeGuarantee(expectedRev: revision, byteCount: count) }
         let environment = saver
 
         var drain = PendingUploadDrainer.Environment.live

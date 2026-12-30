@@ -473,25 +473,6 @@ enum PendingUploadQueue {
     static let notificationName = "com.keevault.app.pending-upload-enqueued"
     static let markerLockFileName = ".markers.lock"
 
-    static func enqueue(_ marker: Marker, notifying: Bool = true) throws -> StoredMarker {
-        try enqueue(marker, notifying: notifying, environment: .live)
-    }
-
-    /// `notifying: false` writes the marker durably without posting the Darwin
-    /// drain notification — for provisional markers that precede their
-    /// payload's cache write (see `postEnqueuedNotification`).
-    static func enqueue(_ marker: Marker, notifying: Bool = true, environment: Environment) throws -> StoredMarker {
-        let markerID = UUID()
-        let directoryURL = queueDirectoryURL(for: marker.databaseId, environment: environment)
-        let fileURL = directoryURL.appendingPathComponent("\(markerID.uuidString).json", isDirectory: false)
-        let storedMarker = StoredMarker(id: markerID, fileURL: fileURL, marker: marker)
-        try persist(storedMarker, environment: environment)
-        if notifying {
-            environment.postDarwinNotification()
-        }
-        return storedMarker
-    }
-
     static func postEnqueuedNotification() {
         postEnqueuedNotification(environment: .live)
     }
@@ -583,14 +564,6 @@ enum PendingUploadQueue {
         }) else { return (first, live) }
         let second = try read()
         return (second, liveAttempts(attempting(second)))
-    }
-
-    static func drop(_ storedMarker: StoredMarker) throws {
-        try drop(storedMarker, environment: .live)
-    }
-
-    static func drop(_ storedMarker: StoredMarker, environment: Environment) throws {
-        _ = try dropIfUnchanged(storedMarker, environment: environment)
     }
 
     /// Removes a marker only while its persisted value still matches the
@@ -703,58 +676,6 @@ enum PendingUploadQueue {
 
     static func markConflicted(_ storedMarker: StoredMarker, environment: Environment = .live) throws -> StoredMarker {
         try record(.putOnHold(.conflict), on: storedMarker, environment: environment)
-    }
-
-    /// Drops every marker for `databaseId` whose recorded payload SHA-512
-    /// equals `payloadSHA512`, except `excludedMarkerID`.
-    ///
-    /// Confirmed journals stay with delivery until local durability is established.
-    /// SHA equality proves supersession: that exact content is the base of
-    /// what the caller is about to upload or just uploaded, so the marker can
-    /// no longer represent unsaved content — including conflicted markers,
-    /// whose conflict the equality shows to be spurious. Only a finalized
-    /// marker counts: an unproven one may record the base its AutoFill save
-    /// started from, so a save on that base does not contain the change.
-    /// Best-effort per marker: a failed drop leaves a phantom conflict badge,
-    /// never data loss.
-    static func dropMarkers(
-        withPayloadSHA512 payloadSHA512: Data,
-        for databaseId: UUID,
-        excluding excludedMarkerID: UUID? = nil
-    ) {
-        dropMarkers(
-            withPayloadSHA512: payloadSHA512,
-            for: databaseId,
-            excluding: excludedMarkerID,
-            environment: .live
-        )
-    }
-
-    static func dropMarkers(
-        withPayloadSHA512 payloadSHA512: Data,
-        for databaseId: UUID,
-        excluding excludedMarkerID: UUID?,
-        environment: Environment
-    ) {
-        for storedMarker in listMarkers(for: databaseId, environment: environment)
-        where storedMarker.id != excludedMarkerID
-            && (storedMarker.marker.uploadAttemptID == nil || storedMarker.marker.attemptIsFenced == true)
-            && storedMarker.marker.isPayloadFinalized == true
-            && storedMarker.marker.binding?.isRecognized == true
-            && storedMarker.marker.confirmedAt == nil
-            && storedMarker.marker.openTimeSHA512 == payloadSHA512 {
-            _ = try? dropIfUnchanged(storedMarker, environment: environment)
-        }
-    }
-
-    static func removeAllMarkers(for databaseId: UUID) throws {
-        try removeAllMarkers(for: databaseId, environment: .live)
-    }
-
-    static func removeAllMarkers(for databaseId: UUID, environment: Environment) throws {
-        for marker in listMarkers(for: databaseId, environment: environment) {
-            _ = try dropIfUnchanged(marker, environment: environment)
-        }
     }
 
     static func clearAll() throws {

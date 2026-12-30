@@ -122,7 +122,7 @@ final class MacPendingUploadDiscardTests: XCTestCase {
         self.reference = reference
         DatabaseListStore.testUpsert(reference)
         try DatabaseListStore.cacheDatabaseCopy(cache, for: reference)
-        _ = try PendingUploadQueue.enqueue(PendingUploadQueue.Marker(
+        _ = try PendingUploadQueue.plant(PendingUploadQueue.Marker(
             databaseId: reference.id, encryptedBytesCacheURL: "cloud-cache/\(reference.id.uuidString).kdbx",
             openTimeSHA512: FileDigest.sha512(cache), expectedRev: "rev-1", createdAt: Date(timeIntervalSince1970: 1_000),
             isConflicted: true, baseRev: "rev-1"))

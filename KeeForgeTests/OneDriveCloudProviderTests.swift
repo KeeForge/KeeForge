@@ -41,7 +41,6 @@ final class OneDriveCloudProviderTests: XCTestCase {
                 file: .init(id: "/probe.kdbx", name: "probe.kdbx", path: "/probe.kdbx", isFolder: false, modifiedDate: nil, size: nil))
             let context = try CloudJournalTestContext(reference: reference, payload: Data(repeating: 7, count: scenario.0))
             var environment = context.environment(transport: CloudJournalTransport(revision: scenario.1 ? "base-rev" : nil))
-            environment.writeGuarantee = { _, rev, count in provider.writeGuarantee(expectedRev: rev, byteCount: count) }
             environment.revisionIdentifiesContent = { _, rev in provider.revisionIdentifiesContent(rev) }
             environment.upload = { _, bytes, rev, progress in
                 try await provider.upload(accountId: "probe", fileId: "/probe.kdbx", data: bytes, expectedRev: rev, progress: progress)

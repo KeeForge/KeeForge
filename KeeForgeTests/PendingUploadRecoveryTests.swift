@@ -160,7 +160,7 @@ final class PendingUploadRecoveryTests: XCTestCase {
         try FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
         try payload.write(to: backupDirectory.appendingPathComponent("20260924-100000-000000.kdbx"))
 
-        let storedMarker = try PendingUploadQueue.enqueue(
+        let storedMarker = try PendingUploadQueue.plant(
             PendingUploadQueue.Marker(
                 databaseId: reference.id,
                 encryptedBytesCacheURL: PendingUploadQueue.makeRelativeAppGroupPath(for: liveCacheURL),
@@ -169,8 +169,7 @@ final class PendingUploadRecoveryTests: XCTestCase {
                 createdAt: Date(timeIntervalSince1970: 1_000),
                 isConflicted: true,
                 baseRev: "rev-A"
-            ),
-            notifying: false
+            )
         )
 
         XCTAssertFalse(PendingUploadRecovery.conflictedPayloadSHA512s(for: reference).isEmpty)
@@ -216,15 +215,14 @@ final class PendingUploadRecoveryTests: XCTestCase {
         try base.write(to: backupDirectory.appendingPathComponent("20260924-100000-000000.kdbx"))
 
         let relativeCachePath = try PendingUploadQueue.makeRelativeAppGroupPath(for: liveCacheURL)
-        let placeholder = try PendingUploadQueue.enqueue(
+        let placeholder = try PendingUploadQueue.plant(
             PendingUploadQueue.Marker(
                 databaseId: reference.id,
                 encryptedBytesCacheURL: relativeCachePath,
                 openTimeSHA512: Data(),
                 expectedRev: nil,
                 createdAt: Date(timeIntervalSince1970: 0)
-            ),
-            notifying: false
+            )
         )
         let v1_16JSON = """
         {

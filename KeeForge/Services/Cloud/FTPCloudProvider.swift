@@ -184,10 +184,6 @@ final class FTPCloudProvider: CloudProvider, FTPConnecting, Sendable {
     /// the write as the protocol allows.
     func revisionIdentifiesContent(_ revision: String?) -> Bool { revision?.hasPrefix("sha256:") == true }
 
-    func writeGuarantee(expectedRev: String?, byteCount: Int) -> CloudWriteGuarantee {
-        .preflightOnly
-    }
-
     func upload(
         accountId: String,
         fileId: String,
