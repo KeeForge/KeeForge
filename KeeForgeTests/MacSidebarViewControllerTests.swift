@@ -623,6 +623,36 @@ final class MacSidebarViewControllerTests: MacSidebarSessionTestCase {
         XCTAssertTrue(try XCTUnwrap(plain.actionButton.superview).isHidden, "No action, no button row")
     }
 
+    /// The text's width has to follow from the notice's, or its layout never settles and AppKit throws.
+    func testACompactNoticeFillsItsWidthWithAndWithoutAButton() {
+        for action in [MacDatabaseStatus.Notice.Action.lockDatabase, nil] {
+            let view = MacWorkspaceNoticeView(notice: .init(
+                kind: .cloudUpdate, text: "Newer version in WebDAV",
+                detail: "When you save, KeeForge asks how to combine it with your changes.", action: action, isWarning: true))
+            view.translatesAutoresizingMaskIntoConstraints = false
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 297, height: 300), styleMask: .titled, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let host = NSView()
+            window.contentView = host
+            host.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: host.topAnchor),
+                view.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                view.widthAnchor.constraint(equalToConstant: 297),
+            ])
+            window.layoutIfNeeded()
+            window.layoutIfNeeded()
+
+            let last: NSView = action == nil ? view.detailField : view.actionButton
+            let end = last.convert(last.alignmentRect(forFrame: last.bounds), to: view).maxX
+            XCTAssertEqual(end, 297 - 12, accuracy: 3)
+            XCTAssertGreaterThan(view.detailField.frame.height, 20, "The detail wraps instead of being cut off")
+            XCTAssertEqual(view.detailField.preferredMaxLayoutWidth, view.detailField.frame.width)
+            XCTAssertEqual(view.actionButton.superview == nil, action == nil)
+            window.close()
+        }
+    }
+
     func testAReadOnlySessionShowsTheBadgeAndOffersNoGroupMenu() async throws {
         let tree = Tree()
         let (controller, _, _) = try await makeController(tree, readOnly: true)

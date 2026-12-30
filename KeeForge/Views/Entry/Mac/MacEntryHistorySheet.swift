@@ -34,6 +34,7 @@ struct MacEntryHistorySheet: View {
         }
         .frame(minWidth: 760, idealWidth: 900, minHeight: 520, idealHeight: 640, maxHeight: MacSheetMetrics.maxHeight)
         .environment(\.macDetailMetrics, .regular)
+        .defersCloudUpdate(history.session)
         .onAppear { history.appeared() }
         .onDisappear {
             history.disappeared()

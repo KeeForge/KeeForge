@@ -210,6 +210,18 @@ final class ViewRenderTests: XCTestCase {
         ], named: "save-notices")
     }
 
+    func testCloudUpdateNotices() throws {
+        let holds: [(String, CloudUpdateHold)] = [("YubiKey", .hardwareKey), ("Different master key", .differentKey), ("Unreadable copy", .unreadable), ("Editing", .editing)]
+        var states = holds.map { caption, hold in
+            RenderedState(caption: caption, card: false) { CloudUpdateNotice(hold: hold, providerName: "Dropbox", onLock: {}) }
+        }
+        for changed in [false, true] {
+            let update = AppliedCloudUpdate(date: .now, changedShownEntry: changed)
+            states.append(RenderedState(caption: "Updated", card: false) { CloudUpdateMessage(text: update.message(provider: "Dropbox")) })
+        }
+        try render(states, named: "cloud-update-notices")
+    }
+
     // MARK: Unlock failures
 
     func testUnlockFailureCards() throws {

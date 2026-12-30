@@ -15,6 +15,8 @@ struct EntryMergeView: View {
     var body: some View {
         content
             .task { await model.loadTargets() }
+            // The choices belong to the two entries as shown, so a newer cloud copy waits.
+            .defersCloudUpdate(model.session)
             .onDisappear { model.concealValues() }
     }
 

@@ -770,6 +770,8 @@ final class DatabaseViewModel {
     /// Open editors holding fields the draft has not seen. Without this a lock
     /// trigger tears the editor down and drops the typing with no prompt.
     private var unsavedEditorIDs: Set<UUID> = []
+    /// Every open editor or picker, unchanged ones too: it was filled from the tree as it was.
+    @ObservationIgnored private var openEditorIDs: Set<UUID> = []
     private(set) var cloudSyncProgress: Double?
     /// The open sync whose progress may reach `cloudSyncProgress`. A callback
     /// from a sync running behind an unfinished prompt, or queued after its
@@ -810,6 +812,12 @@ final class DatabaseViewModel {
     /// list's drainer, the only uploader. Installed by `DatabaseSessionStore`.
     @ObservationIgnored var pendingUploadDrain: (@MainActor (DatabaseReference) async -> Void)?
     @ObservationIgnored private var isAdoptingChangedCloudCache = false
+    /// A changed cache reported while one was being adopted is looked at again.
+    @ObservationIgnored private var adoptsCloudCacheAgain: CloudCacheChange?
+    /// The newer cloud copy this session could not open by itself.
+    private var waitingCloudUpdate: WaitingCloudUpdate?
+    /// The last time a newer cloud copy replaced the open tree in place.
+    private(set) var appliedCloudUpdate: AppliedCloudUpdate?
     private(set) var unlockStatusMessage: String
     private var entryIndex: [UUID: KPEntry] = [:]
     /// Built on first use over `currentRootGroup` + `sessionKey`; dropped with
@@ -2930,6 +2938,7 @@ final class DatabaseViewModel {
         pendingUploadMergeFailure = nil
         pendingLockRequest = nil
         unsavedEditorIDs.removeAll()
+        openEditorIDs.removeAll()
         visibleCloudSyncProgressID = nil
         cloudSyncProgress = nil
         cloudSyncBannerText = nil
@@ -3015,6 +3024,15 @@ final class DatabaseViewModel {
             unsavedEditorIDs.insert(editorID)
         } else {
             unsavedEditorIDs.remove(editorID)
+        }
+    }
+
+    /// Called as an editor opens and closes. A newer cloud copy waits for the last one to close.
+    func setEditorIsOpen(_ isOpen: Bool, editorID: UUID) {
+        if isOpen {
+            openEditorIDs.insert(editorID)
+        } else if openEditorIDs.remove(editorID) != nil, openEditorIDs.isEmpty {
+            adoptWaitingCloudUpdate()
         }
     }
 
@@ -3204,6 +3222,7 @@ final class DatabaseViewModel {
         saveConflict = nil
         mergeFailure = nil
         refreshCredentialStoreForCurrentTreeIfNeeded()
+        adoptWaitingCloudUpdate()
     }
 
     func save() async throws {
@@ -4904,6 +4923,10 @@ final class DatabaseViewModel {
     /// they pointed at.
     private func applyReloadedDatabase(_ reloaded: ReloadedDatabase) {
         workspace.resetNavigation()
+        installReloadedDatabase(reloaded)
+    }
+
+    private func installReloadedDatabase(_ reloaded: ReloadedDatabase) {
         rootGroup = reloaded.rootGroup
         databaseReference = reloaded.reference
         openedFormatVersion = reloaded.formatVersion
@@ -4917,7 +4940,7 @@ final class DatabaseViewModel {
         draft = nil
     }
 
-    private static func reachedCloud(_ status: CloudSyncResolution.Status) -> Bool {
+    private nonisolated static func reachedCloud(_ status: CloudSyncResolution.Status) -> Bool {
         switch status {
         case .current, .downloaded:
             true
@@ -4932,6 +4955,9 @@ final class DatabaseViewModel {
         isSyncingCloud = false
         cloudSyncOutcome = nil
         hasPendingCloudUploads = false
+        waitingCloudUpdate = nil
+        appliedCloudUpdate = nil
+        adoptsCloudCacheAgain = nil
     }
 
     var canSyncCloudNow: Bool {
@@ -5083,20 +5109,58 @@ final class DatabaseViewModel {
         cloudSyncOutcome = .updated
     }
 
+    /// Why a newer cloud copy is waiting, while the session still shows the older one.
+    /// Every save, reload and merge moves `openTimeSHA512` and so ends it.
+    var cloudUpdateHold: CloudUpdateHold? {
+        guard case .unlocked = sessionState, isSaving == false, saveConflict == nil, let waitingCloudUpdate,
+              waitingCloudUpdate.openTimeSHA512 == openTimeSHA512 else { return nil }
+        return waitingCloudUpdate.hold
+    }
+
+    var cloudProviderName: String {
+        databaseReference.cloudProviderKind?.displayName ?? String(localized: "cloud")
+    }
+
+    func dismissAppliedCloudUpdate(_ update: AppliedCloudUpdate) {
+        if appliedCloudUpdate == update { appliedCloudUpdate = nil }
+    }
+
+    private func adoptWaitingCloudUpdate() {
+        guard waitingCloudUpdate?.hold == .editing else { return }
+        Task { await adoptChangedCloudCacheIfPossible(.cloudDownload) }
+    }
+
+    private var blocksCloudCacheAdoption: Bool {
+        isDirty || hasUnsavedEditor || openEditorIDs.isEmpty == false
+    }
+
     /// Opens the shared cached copy in place of the open tree when something
-    /// outside this session replaced it, such as an AutoFill save. Only
-    /// a session with nothing unsaved is replaced; the cache is exactly what a
-    /// fresh unlock would open, queued AutoFill changes included.
+    /// outside this session replaced it: an AutoFill save, or the foreground
+    /// refresh downloading a newer cloud copy. Only a session with nothing
+    /// unsaved and no open editor is replaced; the cache is exactly what a
+    /// fresh unlock would open, queued AutoFill changes included. The copy is
+    /// parsed while the old tree stays usable, and the screen stays where it is.
     @discardableResult
-    func adoptChangedCloudCacheIfPossible() async -> Bool {
-        guard case .unlocked = sessionState, databaseReference.isCloudBacked, isAdoptingChangedCloudCache == false,
-              isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
-              saveConflict == nil, sessionUsesHardwareKey == false, let compositeKey else { return false }
+    func adoptChangedCloudCacheIfPossible(_ change: CloudCacheChange = .thisDevice) async -> Bool {
+        guard isAdoptingChangedCloudCache == false else {
+            if adoptsCloudCacheAgain != .cloudDownload { adoptsCloudCacheAgain = change }
+            return false
+        }
+        isAdoptingChangedCloudCache = true
+        let adopted = await adoptChangedCloudCache(change)
+        isAdoptingChangedCloudCache = false
+        guard let next = adoptsCloudCacheAgain else { return adopted }
+        adoptsCloudCacheAgain = nil
+        let adoptedAgain = await adoptChangedCloudCacheIfPossible(next)
+        return adopted || adoptedAgain
+    }
+
+    private func adoptChangedCloudCache(_ change: CloudCacheChange) async -> Bool {
+        guard case .unlocked = sessionState, databaseReference.isCloudBacked,
+              isSyncingCloud == false, isSaving == false, saveConflict == nil, let compositeKey else { return false }
         let expectedLockCycleID = lockCycleID
         let observedReference = databaseReference
         let observedOpenTimeSHA512 = openTimeSHA512
-        isAdoptingChangedCloudCache = true
-        defer { isAdoptingChangedCloudCache = false }
 
         let cacheURL = DatabaseListStore.cacheLocation(for: observedReference)
         // The commit lock is held by every save that replaces the cache and
@@ -5108,18 +5172,35 @@ final class DatabaseViewModel {
                 return (data, FileDigest.sha512(data), stored)
             }
         }.value
+        // A save, sync, lock or reference change during an await below leaves nothing to replace.
+        func isUnchanged() -> Bool {
+            guard case .unlocked = sessionState else { return false }
+            return lockCycleID == expectedLockCycleID && databaseReference == observedReference
+                && openTimeSHA512 == observedOpenTimeSHA512
+                && isSyncingCloud == false && isSaving == false && saveConflict == nil
+        }
         guard let cached, cached.sha512 != observedOpenTimeSHA512,
-              Self.cloudIdentityMatches(cached.stored, observedReference),
-              lockCycleID == expectedLockCycleID, case .unlocked = sessionState,
-              databaseReference == observedReference, openTimeSHA512 == observedOpenTimeSHA512,
-              isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
-              saveConflict == nil else { return false }
+              Self.cloudIdentityMatches(cached.stored, observedReference), isUnchanged() else { return false }
 
-        // Replaced the way Sync Now does it, so no editor outlives the tree.
-        sessionState = .unlocking
-        isReplacingOpenDatabase = true
-        unlockStatusMessage = Self.decryptingStatusMessage
+        func wait(_ hold: CloudUpdateHold) {
+            guard change == .cloudDownload else { return }
+            waitingCloudUpdate = WaitingCloudUpdate(hold: hold, cacheSHA512: cached.sha512, openTimeSHA512: observedOpenTimeSHA512)
+        }
+        guard sessionUsesHardwareKey == false else {
+            wait(.hardwareKey)
+            return false
+        }
+        guard blocksCloudCacheAdoption == false else {
+            wait(.editing)
+            return false
+        }
+        if let waitingCloudUpdate, waitingCloudUpdate.hold.isFinalForCopy, waitingCloudUpdate.cacheSHA512 == cached.sha512 {
+            return false
+        }
+
+        let includesProtectedFields = searchesProtectedFields
         let reloaded: ReloadedDatabase
+        let indexes: DerivedIndexes
         do {
             reloaded = try await Self.parseReloadedDatabase(
                 data: cached.data,
@@ -5127,21 +5208,42 @@ final class DatabaseViewModel {
                 compositeKey: compositeKey,
                 cloudSyncStatus: nil
             )
+            let root = reloaded.rootGroup
+            indexes = await Task.detached(priority: .utility) {
+                Self.buildDerivedIndexes(root: root, includesProtectedFields: includesProtectedFields)
+            }.value
         } catch {
-            guard lockCycleID == expectedLockCycleID else { return false }
-            isReplacingOpenDatabase = false
-            sessionState = .unlocked
+            if isUnchanged() {
+                wait(DatabaseOpenFailure.classify(error, isCloudBacked: true).isAuthenticationFailure ? .differentKey : .unreadable)
+            }
             return false
         }
-        guard lockCycleID == expectedLockCycleID else { return false }
+        guard isUnchanged() else { return false }
+        guard blocksCloudCacheAdoption == false else {
+            wait(.editing)
+            return false
+        }
 
         // The stored head and revision describe the adopted bytes, as on unlock.
         var adoptedReference = databaseReference
         adoptedReference.source = cached.stored.source
-        isReplacingOpenDatabase = false
-        applyReloadedDatabase(reloaded)
+        let shownEntryID = workspace.shownEntryID
+        let shownEntry = shownEntryID.flatMap { entry(withID: $0) }
+        let recycledBefore = (entries: recycleBinEntryIDs, groups: recycleBinGroupIDs)
+        prebuiltDerivedIndexes = (reloaded.rootGroup, indexes)
+        installReloadedDatabase(reloaded)
         databaseReference = adoptedReference
-        sessionState = .unlocked
+        workspace.leaveScreens(
+            groupIsGone: { groupIndex[$0] == nil || (recycleBinGroupIDs.contains($0) && recycledBefore.groups.contains($0) == false) },
+            tagIsGone: { tagEntryIDs[$0] == nil },
+            entryIsRecycled: { recycleBinEntryIDs.contains($0) && recycledBefore.entries.contains($0) == false }
+        )
+        waitingCloudUpdate = nil
+        if change == .cloudDownload {
+            let entryChanged = shownEntryID != nil && workspace.shownEntryID == shownEntryID
+                && shownEntryID.flatMap { entry(withID: $0) }.map { $0.lastModificationTime != shownEntry?.lastModificationTime } == true
+            appliedCloudUpdate = AppliedCloudUpdate(date: nowProvider(), changedShownEntry: entryChanged)
+        }
         synchronizeSelections()
         refreshCredentialStoreForCurrentTreeIfNeeded()
         refreshPendingUploadState()
@@ -5427,11 +5529,22 @@ final class DatabaseViewModel {
                     let accepted = await MainActor.run { () -> Bool in
                         guard self.lockCycleID == expectedLockCycleID,
                               self.databaseReference == databaseReference else { return false }
-                        self.cloudSyncBannerText = resolution.bannerMessage
+                        if Self.reachedCloud(resolution.status) {
+                            self.cloudSyncBannerText = nil
+                            self.isCloudRefreshPending = false
+                        } else if Self.isCloudReconnectMessage(resolution.bannerMessage) {
+                            // Nobody asked for this check, so only a failure the user must fix shows.
+                            self.cloudSyncBannerText = resolution.bannerMessage
+                        }
                         if let mergedReference { self.databaseReference = mergedReference }
                         return true
                     }
                     guard accepted else { return }
+                    if Self.reachedCloud(resolution.status), await self.adoptChangedCloudCacheIfPossible(.cloudDownload) {
+                        // The adopted tree already refreshed the credential store.
+                        await MainActor.run { self.lastSharedCacheRefreshAt = refreshStart }
+                        return
+                    }
                 } else {
                     let lease = try PendingLocalSaveStore.captureCacheReadLease(for: databaseReference)
                     guard let url = DatabaseListStore.resolveDatabaseURL(for: databaseReference, renewBookmark: false) else { return }

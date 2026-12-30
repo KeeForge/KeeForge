@@ -102,6 +102,7 @@ struct RegularDatabaseWorkspaceView: View {
             }
             .saveConflictAlert(viewModel: viewModel)
             .modifier(MasterKeyChangeAgain(viewModel: viewModel))
+            .cloudUpdateLifetime(viewModel)
     }
 
     @ViewBuilder
@@ -118,11 +119,16 @@ struct RegularDatabaseWorkspaceView: View {
         NavigationStack {
             // The workspace's editor opens here, not in the 320–440pt sidebar,
             // which would leave the wide column idle behind a placeholder.
-            if let editor = viewModel.workspace.openEditor {
-                hostedEditor(editor)
-            } else {
-                selectionDetail
+            Group {
+                if let editor = viewModel.workspace.openEditor {
+                    hostedEditor(editor)
+                } else {
+                    selectionDetail
+                        .cloudUpdateMessage(viewModel)
+                }
             }
+            // In the column, not above the split view, where it would cover both toolbars.
+            .cloudUpdateNotice(viewModel)
         }
     }
 

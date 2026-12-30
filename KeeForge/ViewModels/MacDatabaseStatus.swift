@@ -101,6 +101,7 @@ struct MacDatabaseStatus: Equatable {
             case keyChange
             case uploadConflict
             case cloud
+            case cloudUpdate
             case syncResult
         }
 
@@ -108,6 +109,7 @@ struct MacDatabaseStatus: Equatable {
             case reconnect(provider: String)
             case checkCloudCopy
             case mergePendingUploads
+            case lockDatabase
             case dismissSyncResult
 
             var title: String {
@@ -115,6 +117,7 @@ struct MacDatabaseStatus: Equatable {
                 case .reconnect(let provider): String(localized: "Reconnect \(provider)")
                 case .checkCloudCopy: String(localized: "Check Cloud Copy")
                 case .mergePendingUploads: String(localized: "Merge Changes")
+                case .lockDatabase: String(localized: "Lock")
                 case .dismissSyncResult: String(localized: "Dismiss")
                 }
             }
@@ -122,11 +125,18 @@ struct MacDatabaseStatus: Equatable {
 
         let kind: Kind
         let text: String
+        /// A quieter second line. A notice that has one is compact: its button is plain and sits at the end.
+        var detail: String?
         var action: Action?
         var isWarning = false
         var isActionEnabled = true
 
         var id: Kind { kind }
+
+        var symbolName: String {
+            if kind == .cloudUpdate { return CloudUpdateHold.symbolName }
+            return isWarning ? "exclamationmark.triangle.fill" : "icloud.slash"
+        }
 
         var accessibilityIdentifier: String {
             switch kind {
@@ -134,6 +144,7 @@ struct MacDatabaseStatus: Equatable {
             case .keyChange: "cloud-key-check-banner"
             case .uploadConflict: "pending-upload-banner"
             case .cloud: "cloud-sync-notice"
+            case .cloudUpdate: "cloud-update-notice"
             case .syncResult: "cloud-sync-result-notice"
             }
         }
@@ -144,6 +155,7 @@ struct MacDatabaseStatus: Equatable {
             case .keyChange: "cloud-key-check-banner.check"
             case .uploadConflict: "pending-upload-banner.merge"
             case .cloud: "cloud-sync-notice.action"
+            case .cloudUpdate: "cloud-update-notice.lock"
             case .syncResult: "cloud-sync-result-notice.dismiss"
             }
         }
@@ -188,6 +200,10 @@ struct MacDatabaseStatus: Equatable {
         var isRefreshPending = false
         var syncResult: SyncResult?
         var lastSyncedAt: Date?
+        /// Why a newer cloud copy waits.
+        var cloudUpdateHold: CloudUpdateHold?
+        /// When a newer cloud copy last replaced the open database by itself.
+        var updatedAt: Date?
         var canSyncNow = false
         var canLock = false
         var canShowSettings = false
@@ -224,6 +240,8 @@ struct MacDatabaseStatus: Equatable {
                 default: nil
                 }
                 lastSyncedAt = reference.cloudSyncMetadata?.lastSyncedAt
+                cloudUpdateHold = session.cloudUpdateHold
+                updatedAt = session.appliedCloudUpdate?.date
             } else {
                 storage = .local(filename: session.databaseFilename)
             }
@@ -326,6 +344,12 @@ struct MacDatabaseStatus: Equatable {
         if state.isSyncing {
             return (Line(storage: storage, state: String(localized: "Syncing…"), dot: .neutral), nil)
         }
+        if state.cloudUpdateHold != nil {
+            return (warning(String(localized: "Newer version available")), nil)
+        }
+        if let updatedAt = state.updatedAt, now.timeIntervalSince(updatedAt) < 60 {
+            return (Line(storage: storage, state: String(localized: "Updated just now"), dot: .synced), nil)
+        }
         let synced = state.lastSyncedAt.map { syncedText(at: $0, now: now) }
         switch state.cachedCopy {
         case .offline:
@@ -385,7 +409,11 @@ struct MacDatabaseStatus: Equatable {
                 notices.append(Notice(kind: .cloud, text: String(localized: "Opened without checking \(provider) for changes.")))
             }
         }
-        if case .waits(let text) = state.syncResult {
+        if let hold = state.cloudUpdateHold {
+            notices.append(Notice(kind: .cloudUpdate, text: hold.title(provider: provider), detail: hold.detail,
+                                  action: hold.needsUnlock ? .lockDatabase : nil, isWarning: true,
+                                  isActionEnabled: state.canLock))
+        } else if case .waits(let text) = state.syncResult {
             notices.append(Notice(kind: .syncResult, text: text, action: .dismissSyncResult))
         }
         return notices

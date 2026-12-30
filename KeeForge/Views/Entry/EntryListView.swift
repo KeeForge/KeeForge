@@ -66,6 +66,7 @@ struct EntryListView: View {
             ) { destinationGroupID in
                 pending.apply(destinationGroupID: destinationGroupID, viewModel: viewModel)
             }
+            .defersCloudUpdate(viewModel)
         }
         .sheet(item: $pendingEntryIconChange) { pending in
             EntryIconChangeSheet(entryID: pending.entryID, viewModel: viewModel)

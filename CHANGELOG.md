@@ -16,6 +16,7 @@
 
 ### Changes
 
+- When you come back to KeeForge and another device has changed an open cloud database, the database now updates by itself and you stay on the same screen (#262). A short message on iPhone and iPad, or the status line on Mac, says so. Changes you haven't saved are never replaced: the newer version waits until you're done. Databases with Sync When Opening turned off aren't checked.
 - On Mac, the search field has keyboard focus as soon as you unlock a database, so you can type to search right away (#390). Click anywhere else to move focus as before.
 - A password or passkey you save with AutoFill while KeeForge is still uploading the database's previous change is now saved right away and uploaded after that change, as a change made in the app already is (#397). On iPhone and iPad this works while KeeForge is open or for a short time after you leave it; otherwise AutoFill still asks you to try again in a moment.
 - The browser extension's menu in a page is smaller and opens beside the field when there is room, so it no longer covers the password field or the sign-in button there. It also appears in shorter sign-in frames.

@@ -266,6 +266,28 @@ final class DatabaseWorkspaceState {
         closeEditor()
     }
 
+    /// The entry on screen: the detail column's, or the compact stack's top.
+    var shownEntryID: UUID? {
+        if case .entry(let entryID) = navigationPath.last { return entryID }
+        return selectedEntryID
+    }
+
+    /// After the tree was replaced in place, goes back from the first screen
+    /// whose subject is gone or was recycled. An entry that no longer exists
+    /// is left to its detail view, which closes itself.
+    func leaveScreens(groupIsGone: (UUID) -> Bool, tagIsGone: (String) -> Bool, entryIsRecycled: (UUID) -> Bool) {
+        let kept = navigationPath.prefix { route in
+            switch route {
+            case .group(let groupID): groupIsGone(groupID) == false
+            case .tag(let tag): tagIsGone(tag) == false
+            case .entry(let entryID): entryIsRecycled(entryID) == false
+            case .collection, .editor: true
+            }
+        }
+        if kept.count < navigationPath.count { navigationPath = Array(kept) }
+        if let selectedEntryID, entryIsRecycled(selectedEntryID) { self.selectedEntryID = nil }
+    }
+
     func resetForLock() {
         resetNavigation()
     }

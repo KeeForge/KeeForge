@@ -39,6 +39,8 @@ struct MacDatabaseStatusActions {
                     session.presentSaveError(error)
                 }
             }
+        case .lockDatabase:
+            lock()
         case .dismissSyncResult:
             session.dismissCloudSyncOutcome()
         }

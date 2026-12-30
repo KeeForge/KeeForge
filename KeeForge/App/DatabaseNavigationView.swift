@@ -24,23 +24,29 @@ struct DatabaseNavigationView: View {
                 }
             }
             .navigationDestination(for: DatabaseRoute.self) { route in
-                switch route {
-                case .group(let groupID):
-                    GroupListView(groupID: groupID, viewModel: viewModel)
-                case .entry(let entryID):
-                    EntryDetailView(entryID: entryID, viewModel: viewModel)
-                case .tag(let tag):
-                    TagEntriesView(tag: tag, viewModel: viewModel)
-                case .collection(let collection):
-                    if let rootID = viewModel.visibleRootGroupID {
-                        GroupListView(groupID: rootID, collection: collection, viewModel: viewModel)
-                    }
-                case .editor:
-                    if let editor = viewModel.workspace.openEditor {
-                        compactEditor(editor)
+                Group {
+                    switch route {
+                    case .group(let groupID):
+                        GroupListView(groupID: groupID, viewModel: viewModel)
+                    case .entry(let entryID):
+                        EntryDetailView(entryID: entryID, viewModel: viewModel)
+                    case .tag(let tag):
+                        TagEntriesView(tag: tag, viewModel: viewModel)
+                    case .collection(let collection):
+                        if let rootID = viewModel.visibleRootGroupID {
+                            GroupListView(groupID: rootID, collection: collection, viewModel: viewModel)
+                        }
+                    case .editor:
+                        if let editor = viewModel.workspace.openEditor {
+                            compactEditor(editor)
+                        }
                     }
                 }
+                .cloudUpdateNotice(viewModel)
+                .cloudUpdateMessage(viewModel)
             }
+            .cloudUpdateNotice(viewModel)
+            .cloudUpdateMessage(viewModel)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 8) {
                     if viewModel.saveError?.isWriteScopeRequired == true || viewModel.needsGoogleDriveReconnect {
@@ -89,6 +95,7 @@ struct DatabaseNavigationView: View {
         }
         .saveConflictAlert(viewModel: viewModel)
         .modifier(MasterKeyChangeAgain(viewModel: viewModel))
+        .cloudUpdateLifetime(viewModel)
         .onChange(of: viewModel.saveError) { _, newValue in
             if let newValue {
                 presentedSaveError = newValue

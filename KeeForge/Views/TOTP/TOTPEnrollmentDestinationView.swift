@@ -112,6 +112,7 @@ struct TOTPEnrollmentDestinationView: View {
                 Text("This entry already has a verification code. Saving will replace it.")
             }
         }
+        .defersCloudUpdate(databaseViewModel)
     }
 
     /// The Mac window has one inline editor; another one already open there keeps its unsaved work.
