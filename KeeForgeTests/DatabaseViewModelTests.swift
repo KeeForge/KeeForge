@@ -1,5 +1,6 @@
 import AuthenticationServices
 import CryptoKit
+import FileProvider
 import LocalAuthentication
 import os
 import Security
@@ -4206,6 +4207,41 @@ final class DatabaseViewModelTests: XCTestCase {
         XCTAssertTrue(details.contains("Key File Supplied: no"))
         XCTAssertFalse(details.contains(fixturePassword))
         XCTAssertFalse(details.localizedCaseInsensitiveContains("key file data"))
+    }
+
+    func testFileErrorsReportTheirDomainAndCode() throws {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("Example Vault.kdbx")
+        XCTAssertThrowsError(try Data(contentsOf: missing)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Example Vault"), "The system text names the file")
+            assertReport(of: error, isCloudBacked: false, omits: "Example Vault", keeps: "NSCocoaErrorDomain (260)")
+        }
+        assertReport(
+            of: NSError(domain: NSFileProviderErrorDomain, code: -1005,
+                        userInfo: [NSLocalizedDescriptionKey: "“Example Vault.kdbx” is gone."]),
+            isCloudBacked: false, omits: "Example Vault", keeps: "NSFileProviderErrorDomain (-1005)"
+        )
+    }
+
+    func testUnclassifiedProviderErrorsReportTheirDomainAndCode() {
+        assertReport(of: CloudProviderError.unknown("451 Example Vault.kdbx: Not allowed"),
+                     isCloudBacked: true, omits: "Example Vault", keeps: "CloudProviderError")
+    }
+
+    func testRedactedPathsMayContainSpaces() {
+        for path in ["/Users/me/My Vaults/Example Vault.kdbx", "file:///private/var/My Vaults/Example Vault.kdbx"] {
+            let error = NSError(domain: "Example", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed at \(path)"])
+            assertReport(of: error, isCloudBacked: false, omits: "Vault", keeps: "Failed at [redacted-path] [Example 1]")
+        }
+    }
+
+    private func assertReport(
+        of error: Error, isCloudBacked: Bool, omits omitted: String, keeps kept: String, line: UInt = #line
+    ) {
+        let failure = DatabaseOpenFailure.classify(error, isCloudBacked: isCloudBacked)
+        for text in [failure.reportDetails, failure.copyableDetails] {
+            XCTAssertFalse(text.contains(omitted), text, line: line)
+            XCTAssertTrue(text.contains(kept), text, line: line)
+        }
     }
 
     func testMalformedXMLKeyFileFailureKeepsItsActionableMessage() {

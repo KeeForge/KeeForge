@@ -223,8 +223,8 @@ public struct WebDAVClient: Sendable {
     // MARK: - Live transport
 
     /// Builds the production transport backed by an ephemeral `URLSession` that
-    /// stores nothing and follows same-origin redirects only. It presents no
-    /// client certificate.
+    /// stores nothing and follows only same-origin redirects that keep the
+    /// method. It presents no client certificate.
     public static func liveTransport() -> Transport {
         liveTransport(
             clientCertificate: nil,
@@ -341,7 +341,7 @@ struct WebDAVClientCertificateScope: Sendable {
     }
 }
 
-/// Task delegate that enforces a same-origin-only redirect policy, strips the
+/// Task delegate that follows only same-origin redirects that keep the method, strips the
 /// `Authorization` header from any cross-host redirect so credentials are never
 /// leaked to an unexpected server, and presents the client certificate to its
 /// own origin only.
@@ -412,7 +412,10 @@ final class WebDAVSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
         guard
             let originalURL = task.originalRequest?.url,
             let newURL = request.url,
-            Self.sameOrigin(originalURL, newURL)
+            Self.sameOrigin(originalURL, newURL),
+            // The answer must come from the file itself: another page can answer 200 without storing the upload.
+            request.httpMethod == task.originalRequest?.httpMethod,
+            request.httpMethod != "PUT" || response.statusCode != 302
         else {
             // Refuse cross-host redirects entirely — never forward credentials.
             completionHandler(nil)

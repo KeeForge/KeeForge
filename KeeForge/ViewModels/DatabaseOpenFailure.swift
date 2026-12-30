@@ -1,3 +1,4 @@
+import FileProvider
 import Foundation
 import LocalAuthentication
 import KDBXKit
@@ -787,6 +788,7 @@ struct DatabaseOpenFailure: Equatable, Sendable {
 
     private static func technicalDetails(for error: Error) -> String {
         let nsError = error as NSError
+        guard hasExternalDescription(error) == false else { return "\(nsError.domain) (\(nsError.code))" }
         let sanitizedDescription = sanitized(error.localizedDescription)
         if sanitizedDescription.isEmpty {
             return "\(nsError.domain) (\(nsError.code))"
@@ -794,13 +796,19 @@ struct DatabaseOpenFailure: Equatable, Sendable {
         return "\(sanitizedDescription) [\(nsError.domain) \(nsError.code)]"
     }
 
+    /// The system or a server words these errors, so their text varies by language and provider; the code identifies them.
+    private static func hasExternalDescription(_ error: Error) -> Bool {
+        if case CloudProviderError.unknown = error { return true }
+        return [NSCocoaErrorDomain, NSFileProviderErrorDomain].contains((error as NSError).domain)
+    }
+
     fileprivate static func sanitized(_ string: String) -> String {
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.isEmpty == false else { return "" }
 
         let patterns = [
-            #"file:\/\/[^\s]+"#,
-            #"/(?:private|var|Users|Volumes|tmp)[^\s]*"#,
+            #"file:\/\/[^\r\n]+"#,
+            #"/(?:private|var|Users|Volumes|tmp)[^\r\n]*"#,
         ]
 
         let redacted = patterns.reduce(trimmed) { partialResult, pattern in

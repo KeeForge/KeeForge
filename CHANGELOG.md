@@ -29,9 +29,11 @@
 ### Fixes
 
 - On iPhone and iPad, the database list shows the new "Last opened" time as soon as you lock a database (#419). It could keep showing the old time, or none.
+- A field whose references (`{REF:…}`) lead back to itself many times over is now shown as written.
 - AutoFill no longer says it can’t tell whether a new entry was saved when KeeForge refused the save before writing anything.
 - If KeeForge loses the connection while uploading a master key change, the database is no longer stuck. Unlock it with the old key, and KeeForge asks you to check the cloud copy before anything else. It finds out which key the cloud file uses, then finishes the change, tries it again or keeps the old key.
 - On iPhone and iPad, you can remove a cloud database whose last upload was never confirmed. KeeForge checks its encrypted copies and keeps them in Settings → Cloud → Cloud Recovery, where you can export or discard them. Discard them to add the same cloud file again.
+- The details you can send when a database doesn't open now identify file and cloud errors by their code instead of the system's or server's message.
 - On Mac, KeeForge can be set up for Firefox when your Mac doesn't have Firefox's Mozilla folder yet. KeeForge shows you how to create it.
 - In the browser extension, the menu stays open on sites whose field moves or resizes when you click the key button, such as Reddit, Google, Bing and Home Depot. It used to close at once.
 - In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to move into the menu, then again to pick a login.
@@ -42,6 +44,7 @@
 - The browser extension no longer shows its key button on a newsletter email field in a page's footer, one whose label says it is for a newsletter, or one whose only button is for signing up, as on Target.
 - The browser extension ignores password fields too thin to see. On a sign-in step with one, it could draw an extra key button and say "No visible, editable fields on this page." after filling the email address.
 - OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
+- When a WebDAV or Nextcloud server redirects a save to another page, KeeForge keeps the change and asks you what to do with it instead of counting it as uploaded.
 - When a WebDAV server returns an invalid file version tag, KeeForge checks that the file on the server is unchanged before saving over it.
 - Opening or syncing a database over FTP stops with a clear message when the server sends more than 512 MB, as it already does for WebDAV.
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
