@@ -64,7 +64,7 @@
 - On Mac, AutoFill can unlock a database that uses a key file with its master password, for example to use or save a passkey (#451, #457). After you choose a key file or restart your Mac, open KeeForge once (quit it first if it is running) so AutoFill can read the file.
 - Choosing Use Password in the Touch ID or Face ID prompt of AutoFill asks for the master password right away instead of showing an error first (#457).
 
-## v1.24.1 (2026-12-28)
+## v1.24.1 (2026-12-29)
 
 ### Fixes
 
