@@ -1467,6 +1467,7 @@ enum DatabaseListStore {
                         }
                         rows[index].keyFileBookmarkData = rekey.keyFileBookmarkData
                         rows[index].keyFileFilename = rekey.keyFileFilename
+                        rows[index].hardwareKey = rekey.hardwareKey(replacing: rows[index].hardwareKey)
                         rows[index].lastMasterKeyChangeAt = committedAt
                         let encoder = JSONEncoder()
                         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

@@ -24,9 +24,32 @@ final class HardwareKeyUnlockTests: XCTestCase {
         try await super.tearDown()
     }
 
-    func testHardwareKeyTransportsAreNFCOnly() {
-        XCTAssertEqual(HardwareKeyConfiguration.Transport.allCases, [.nfc])
+    func testHardwareKeyTransportsMatchThePlatform() {
+        XCTAssertEqual(HardwareKeyConfiguration.Transport.allCases, [.nfc, .usb])
+        #if os(macOS)
+        XCTAssertEqual(HardwareKeyService.availableTransports, [.usb])
+        #else
         XCTAssertTrue(HardwareKeyService.availableTransports.allSatisfy { $0 == .nfc })
+        #endif
+    }
+
+    func testPromptFollowsTheTransport() {
+        XCTAssertEqual(HardwareKeyService.prompt(for: .nfc), String(localized: "Hold your YubiKey near the top of your device."))
+        XCTAssertEqual(HardwareKeyService.prompt(for: .usb), String(localized: "Touch your YubiKey if it flashes."))
+    }
+
+    func testTransportThisDeviceLacksIsRefusedBeforeAnyRequest() async {
+        #if os(macOS)
+        let unreachable = HardwareKeyConfiguration(transport: .nfc, slot: .one)
+        #else
+        let unreachable = HardwareKeyConfiguration(transport: .usb, slot: .one)
+        #endif
+        do {
+            _ = try await HardwareKeyService.response(to: Data(count: 64), using: unreachable)
+            XCTFail("Expected unavailable")
+        } catch {
+            XCTAssertEqual(error as? HardwareKeyError, .unavailable)
+        }
     }
 
     #if os(iOS)
@@ -55,7 +78,7 @@ final class HardwareKeyUnlockTests: XCTestCase {
     }
     #endif
 
-    func testUnlockWithYubiKeyOpensDatabaseReadOnly() async throws {
+    func testUnlockWithYubiKeyOpensDatabaseForEditing() async throws {
         var requests: [(challenge: Data, configuration: HardwareKeyConfiguration)] = []
         let vm = try makeViewModel(hardwareKey: slotTwoOverNFC) { challenge, configuration in
             requests.append((challenge, configuration))
@@ -75,24 +98,312 @@ final class HardwareKeyUnlockTests: XCTestCase {
         )
         XCTAssertTrue(vm.sessionUsesHardwareKey)
         XCTAssertNil(vm.masterKeyComposition)
-        XCTAssertTrue(vm.isReadOnly)
-        XCTAssertFalse(vm.isFormatReadOnly)
+        XCTAssertFalse(vm.isReadOnly)
         XCTAssertFalse(vm.isAwaitingHardwareKey)
         XCTAssertTrue(vm.rootGroup?.allEntries.contains { $0.title == "YubiKey Entry" } == true)
     }
 
-    func testSaveIsRefusedAfterYubiKeyUnlock() async throws {
+    func testYubiKeyUnlockLeavesTheMasterKeySummaryUnknown() async throws {
         let vm = try makeViewModel(hardwareKey: slotTwoOverNFC) { challenge, _ in
             YubiKeyEmulator.response(to: challenge)
         }
         await vm.unlock(password: fixture.password)
+        XCTAssertTrue(vm.sessionUsesHardwareKey)
+        XCTAssertNil(vm.masterKeyComposition)
+    }
 
-        do {
-            try await vm.save()
-            XCTFail("A YubiKey session must not save")
-        } catch SaveError.databaseIsReadOnly {
-        } catch {
-            XCTFail("Expected databaseIsReadOnly, got \(error)")
+    /// A save keeps the KDF salt the YubiKey answered, so the saved file
+    /// asks the same challenge and the same key opens it without a new touch.
+    func testSaveKeepsTheChallengeSoTheYubiKeyStillOpensTheFile() async throws {
+        let reference = try makeWritableCopy()
+        let original = try Data(contentsOf: try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: reference)))
+        var requests = 0
+        let vm = makeViewModel(reference: reference) { challenge, _ in
+            requests += 1
+            return YubiKeyEmulator.response(to: challenge)
+        }
+        await vm.unlock(password: fixture.password)
+        guard case .unlocked = vm.state else {
+            return XCTFail("Expected unlocked, got \(vm.state) \(String(describing: vm.openFailure))")
+        }
+        let groupID = try XCTUnwrap(vm.visibleRootGroup?.id)
+
+        _ = try vm.createEntry(parentGroupID: groupID, draft: EntryDraftPayload(title: "Saved With YubiKey"))
+        try await vm.save()
+
+        XCTAssertEqual(requests, 1, "Saving asks the YubiKey nothing")
+        let saved = try Data(contentsOf: try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: reference)))
+        XCTAssertNotEqual(saved, original)
+        XCTAssertEqual(try ChallengeResponseKey.challenge(forDatabase: saved),
+                       try ChallengeResponseKey.challenge(forDatabase: original))
+        XCTAssertNotEqual(try KDBXContainer.readHeader(from: saved).masterSeed,
+                          try KDBXContainer.readHeader(from: original).masterSeed)
+
+        let reopened = makeViewModel(reference: reference) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await reopened.unlock(password: fixture.password)
+        XCTAssertTrue(reopened.rootGroup?.allEntries.contains { $0.title == "Saved With YubiKey" } == true)
+    }
+
+    func testWriteWithAYubiKeyKeyRefusesASaltItDidNotAnswer() throws {
+        let data = try fixture.data(in: bundle)
+        let challenge = try ChallengeResponseKey.challenge(forDatabase: data)
+        let preKey = try KDBXCrypto.preKey(password: fixture.password, keyFileData: nil)
+        let key = ChallengeResponseKey.compositeKey(
+            preKey: preKey, response: YubiKeyEmulator.response(to: challenge), challenge: challenge
+        )
+        let sessionKey = SymmetricKey(size: .bits256)
+        let opened = try KDBXParser.parse(data: data, compositeKey: key, sessionKey: sessionKey, kdfPolicy: .mainApp)
+        var otherSalt = opened.header
+        otherSalt.kdfParameters["S"] = .bytes(Data(repeating: 9, count: 32))
+
+        XCTAssertEqual(ChallengeResponseKey.kdfSaltRotation(compositeKey: key), .keep)
+        XCTAssertEqual(ChallengeResponseKey.kdfSaltRotation(compositeKey: preKey), .rotate)
+        XCTAssertThrowsError(try KDBXWriter.write(
+            rootGroup: opened.rootGroup, meta: opened.meta, compositeKey: key, header: otherSalt,
+            sessionKey: sessionKey, kdfPolicy: .mainApp
+        )) { XCTAssertEqual($0 as? HardwareKeyError, .challengeChanged) }
+        XCTAssertNoThrow(try KDBXWriter.write(
+            rootGroup: opened.rootGroup, meta: opened.meta, compositeKey: key, header: opened.header,
+            sessionKey: sessionKey, kdfPolicy: .mainApp
+        ), "The salt the key answered is written")
+    }
+
+    // MARK: - A copy saved elsewhere with a new challenge
+
+    /// The file as KeePassXC leaves it after its own save: a new KDF salt, which only a new YubiKey answer opens.
+    private func savedElsewhere(_ data: Data, title: String) throws -> Data {
+        let preKey = try KDBXCrypto.preKey(password: fixture.password, keyFileData: nil)
+        func key(for challenge: Data) -> SymmetricKey {
+            ChallengeResponseKey.compositeKey(preKey: preKey, response: YubiKeyEmulator.response(to: challenge), challenge: challenge)
+        }
+        let sessionKey = SymmetricKey(size: .bits256)
+        let opened = try KDBXParser.parse(data: data, compositeKey: key(for: ChallengeResponseKey.challenge(forDatabase: data)),
+                                          sessionKey: sessionKey, kdfPolicy: .mainApp)
+        let draft = try DatabaseDraft(rootGroup: opened.rootGroup, meta: opened.meta, sessionKey: sessionKey).apply(.createEntry(
+            parentGroupID: TestDatabaseSupport.visibleRootGroupID(in: opened.rootGroup), draft: EntryDraftPayload(title: title)))
+        let salt = Data(repeating: 9, count: 32)
+        var header = opened.header
+        header.kdfParameters["S"] = .bytes(salt)
+        return try draft.write(compositeKey: key(for: ChallengeResponseKey.challenge(forSalt: salt)), header: header, kdfPolicy: .mainApp)
+    }
+
+    /// An open session with an unsaved entry over a file another app saved since.
+    private func conflictedSession(
+        respond: @escaping DatabaseViewModel.HardwareKeyResponseOperation
+    ) async throws -> (vm: DatabaseViewModel, url: URL, reference: DatabaseReference) {
+        let reference = try makeWritableCopy()
+        let url = try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: reference))
+        let vm = makeViewModel(reference: reference, respond: respond)
+        await vm.unlock(password: fixture.password)
+        _ = try vm.createEntry(parentGroupID: XCTUnwrap(vm.visibleRootGroup?.id), draft: EntryDraftPayload(title: "Unsaved here"))
+        try savedElsewhere(Data(contentsOf: url), title: "Saved elsewhere").write(to: url)
+        try await vm.save()
+        XCTAssertNotNil(vm.saveConflict)
+        return (vm, url, reference)
+    }
+
+    private func titles(_ vm: DatabaseViewModel) -> Set<String> { Set(vm.rootGroup?.allEntries.map(\.title) ?? []) }
+
+    func testMergeAsksTheYubiKeyAgainForACopySavedWithANewChallenge() async throws {
+        var requests: [Data] = []
+        let (vm, url, reference) = try await conflictedSession { challenge, _ in
+            requests.append(challenge)
+            return YubiKeyEmulator.response(to: challenge)
+        }
+        XCTAssertNotNil(vm.saveConflictHardwareKeyPrompt)
+
+        try await vm.mergeAndSave()
+
+        XCTAssertNil(vm.mergeFailure)
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(try ChallengeResponseKey.challenge(forDatabase: Data(contentsOf: url)), requests.last)
+        XCTAssertTrue(titles(vm).isSuperset(of: ["Unsaved here", "Saved elsewhere"]))
+
+        // The session goes on with the new answer, so another save asks nothing.
+        _ = try vm.createEntry(parentGroupID: XCTUnwrap(vm.visibleRootGroup?.id), draft: EntryDraftPayload(title: "After the merge"))
+        try await vm.save()
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertEqual(requests.count, 2)
+        let reopened = makeViewModel(reference: reference) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await reopened.unlock(password: fixture.password)
+        XCTAssertTrue(titles(reopened).isSuperset(of: ["Unsaved here", "Saved elsewhere", "After the merge"]))
+    }
+
+    func testReloadAsksTheYubiKeyAgainForACopySavedWithANewChallenge() async throws {
+        let (vm, _, _) = try await conflictedSession { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+
+        try await vm.reloadDiscardingDraft()
+
+        XCTAssertEqual(vm.state, .unlocked)
+        XCTAssertNil(vm.saveConflict)
+        XCTAssertTrue(titles(vm).contains("Saved elsewhere"))
+        XCTAssertFalse(titles(vm).contains("Unsaved here"))
+        _ = try vm.createEntry(parentGroupID: XCTUnwrap(vm.visibleRootGroup?.id), draft: EntryDraftPayload(title: "After the reload"))
+        try await vm.save()
+        XCTAssertNil(vm.saveConflict)
+    }
+
+    func testConflictCopyAsksTheYubiKeyAgainForACopySavedWithANewChallenge() async throws {
+        let (vm, url, _) = try await conflictedSession { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        let before = try Data(contentsOf: url)
+
+        try await vm.saveAsConflictCopy()
+
+        XCTAssertFalse(vm.isDirty)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+    }
+
+    func testACancelledYubiKeyRequestKeepsTheUnsavedChangesAndTheConflict() async throws {
+        var requests = 0
+        let (vm, url, _) = try await conflictedSession { challenge, _ in
+            requests += 1
+            guard requests == 1 else { throw HardwareKeyError.cancelled }
+            return YubiKeyEmulator.response(to: challenge)
+        }
+        let before = try Data(contentsOf: url)
+
+        do { try await vm.mergeAndSave(); XCTFail("The YubiKey was not read") }
+        catch { XCTAssertEqual(error as? HardwareKeyError, .cancelled) }
+
+        XCTAssertTrue(vm.isDirty)
+        XCTAssertNotNil(vm.saveConflict)
+        XCTAssertFalse(vm.isSaving)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+    }
+
+    /// Changing the password keeps the YubiKey: the key answers the pinned
+    /// challenge once more and the new file opens with the new password and it.
+    func testChangingThePasswordKeepsTheYubiKey() async throws {
+        let reference = try makeWritableCopy()
+        var requests: [Data] = []
+        let vm = makeViewModel(reference: reference) { challenge, _ in
+            requests.append(challenge)
+            return YubiKeyEmulator.response(to: challenge)
+        }
+        await vm.unlock(password: fixture.password)
+
+        try await vm.changeMasterKey(newPassword: "new-password", newKeyFileData: nil,
+                                     newKeyFileBookmarkData: nil, newKeyFileFilename: nil)
+
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertNotEqual(requests.first, requests.last, "The change draws a new salt for the key to answer")
+        let saved = try Data(contentsOf: try XCTUnwrap(DatabaseListStore.resolveDatabaseURL(for: reference)))
+        XCTAssertEqual(try ChallengeResponseKey.challenge(forDatabase: saved), requests.last)
+        XCTAssertNil(vm.masterKeyComposition)
+        XCTAssertTrue(vm.sessionUsesHardwareKey)
+        let reopened = makeViewModel(reference: reference) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await reopened.unlock(password: "new-password")
+        guard case .unlocked = reopened.state else {
+            return XCTFail("Expected unlocked, got \(reopened.state) \(String(describing: reopened.openFailure))")
+        }
+    }
+
+    func testAddingAYubiKeyToAPasswordDatabase() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let copy = directory.appendingPathComponent("test.kdbx")
+        try FileManager.default.copyItem(at: KDBXTestFixture.test.url(in: bundle), to: copy)
+        let reference = try TestDatabaseSupport.makeReference(for: copy)
+        DatabaseListStore.testUpsert(reference)
+        let vm = makeViewModel(reference: reference) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await vm.unlock(password: KDBXTestFixture.test.password)
+        XCTAssertFalse(vm.sessionUsesHardwareKey)
+
+        try await vm.changeMasterKey(newPassword: "with-yubikey", newKeyFileData: nil, newKeyFileBookmarkData: nil,
+                                     newKeyFileFilename: nil, newHardwareKey: .set(slotTwoOverNFC))
+
+        XCTAssertTrue(vm.sessionUsesHardwareKey)
+        XCTAssertEqual(DatabaseListStore.databases.first { $0.id == reference.id }?.hardwareKey, slotTwoOverNFC)
+        let updated = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        let saved = try Data(contentsOf: copy)
+        XCTAssertThrowsError(try KDBXParser.parseWithMetaAndHeader(
+            data: saved,
+            compositeKey: try KDBXCrypto.compositeKey(password: "with-yubikey", keyFileData: nil),
+            sessionKey: SymmetricKey(size: .bits256)
+        ), "The password alone must not open it any more")
+        let reopened = makeViewModel(reference: updated) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await reopened.unlock(password: "with-yubikey")
+        guard case .unlocked = reopened.state else {
+            return XCTFail("Expected unlocked, got \(reopened.state) \(String(describing: reopened.openFailure))")
+        }
+    }
+
+    func testRemovingTheYubiKeyLeavesAPasswordDatabase() async throws {
+        let reference = try makeWritableCopy()
+        let vm = makeViewModel(reference: reference) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await vm.unlock(password: fixture.password)
+
+        try await vm.changeMasterKey(newPassword: "no-yubikey", newKeyFileData: nil, newKeyFileBookmarkData: nil,
+                                     newKeyFileFilename: nil, newHardwareKey: .set(nil))
+
+        XCTAssertFalse(vm.sessionUsesHardwareKey)
+        let updated = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        XCTAssertNil(updated.hardwareKey)
+        let reopened = makeViewModel(reference: updated) { _, _ in XCTFail("No YubiKey any more"); return Data() }
+        await reopened.unlock(password: "no-yubikey")
+        guard case .unlocked = reopened.state else {
+            return XCTFail("Expected unlocked, got \(reopened.state) \(String(describing: reopened.openFailure))")
+        }
+    }
+
+    /// A database created with a YubiKey carries the salt the key answered
+    /// and opens with the password and that key only.
+    func testNewDatabaseWithAYubiKeyOpensWithIt() async throws {
+        var asked: [Data] = []
+        let creation = DatabaseCreationViewModel(
+            hardwareKeyTransports: [.nfc],
+            hardwareKeyResponse: { challenge, configuration in
+                XCTAssertEqual(configuration, self.slotTwoOverNFC)
+                asked.append(challenge)
+                return YubiKeyEmulator.response(to: challenge)
+            }
+        )
+        creation.databaseName = "With YubiKey"
+        creation.password = "created"
+        creation.confirmPassword = "created"
+        creation.hardwareKeyChoice = slotTwoOverNFC
+
+        let didPrepare = await creation.prepareForExport()
+
+        XCTAssertTrue(didPrepare, creation.creationError ?? creation.validationError ?? "")
+        let bytes = creation.preparedEncryptedBytes
+        XCTAssertEqual(asked, [try ChallengeResponseKey.challenge(forDatabase: bytes)])
+        let preKey = try KDBXCrypto.preKey(password: "created", keyFileData: nil)
+        XCTAssertThrowsError(try KDBXParser.parse(data: bytes, compositeKey: KDBXCrypto.compositeKey(password: "created"),
+                                                  sessionKey: SymmetricKey(size: .bits256), kdfPolicy: .mainApp))
+        let challenge = try ChallengeResponseKey.challenge(forDatabase: bytes)
+        let key = ChallengeResponseKey.compositeKey(preKey: preKey, response: YubiKeyEmulator.response(to: challenge),
+                                                    challenge: challenge)
+        XCTAssertNoThrow(try KDBXParser.parse(data: bytes, compositeKey: key, sessionKey: SymmetricKey(size: .bits256),
+                                              kdfPolicy: .mainApp))
+    }
+
+    func testNewDatabaseMayUseAYubiKeyAlone() async {
+        let creation = DatabaseCreationViewModel(hardwareKeyTransports: [.nfc]) { challenge, _ in
+            YubiKeyEmulator.response(to: challenge)
+        }
+        creation.databaseName = "YubiKey Only"
+        creation.hardwareKeyChoice = slotTwoOverNFC
+
+        let didPrepare = await creation.prepareForExport()
+
+        XCTAssertTrue(didPrepare, creation.creationError ?? creation.validationError ?? "")
+    }
+
+    func testYubiKeyAloneIsAValidNewMasterKey() async throws {
+        let reference = try makeWritableCopy()
+        let vm = makeViewModel(reference: reference) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await vm.unlock(password: fixture.password)
+
+        try await vm.changeMasterKey(newPassword: nil, newKeyFileData: nil,
+                                     newKeyFileBookmarkData: nil, newKeyFileFilename: nil)
+
+        let reopened = makeViewModel(reference: reference) { challenge, _ in YubiKeyEmulator.response(to: challenge) }
+        await reopened.unlock(password: "")
+        guard case .unlocked = reopened.state else {
+            return XCTFail("Expected unlocked, got \(reopened.state) \(String(describing: reopened.openFailure))")
         }
     }
 
@@ -106,12 +417,10 @@ final class HardwareKeyUnlockTests: XCTestCase {
             return XCTFail("Expected unlocked, got \(vm.state): \(String(describing: vm.openFailure))")
         }
         XCTAssertTrue(vm.sessionUsesHardwareKey)
-        XCTAssertTrue(vm.isReadOnly)
 
         vm.lock()
 
         XCTAssertFalse(vm.sessionUsesHardwareKey)
-        XCTAssertFalse(vm.isReadOnly)
     }
 
     func testWrongYubiKeyIsReportedAsCredentialsIncludingTheYubiKey() async throws {
@@ -412,20 +721,29 @@ final class HardwareKeyUnlockTests: XCTestCase {
         XCTAssertEqual(vm.failedAttempts, 0)
     }
 
-    func testKDBX31IsRefusedBeforeTheYubiKeyIsAsked() async throws {
-        var calledResponder = false
-        let vm = try makeViewModel(
-            fixture: .legacyKDBX31,
-            hardwareKey: slotTwoOverNFC
-        ) { _, _ in
-            calledResponder = true
-            return Data()
+    func testKDBX31OpensReadOnlyWithTheYubiKey() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("legacy-yubikey.kdbx")
+        let data = try KDBX31ChallengeResponseFixture.data(in: bundle)
+        try data.write(to: url)
+        var reference = try TestDatabaseSupport.makeReference(for: url)
+        reference.hardwareKey = slotTwoOverNFC
+        var challenges: [Data] = []
+        let vm = makeViewModel(reference: reference) { challenge, _ in
+            challenges.append(challenge)
+            return YubiKeyEmulator.response(to: challenge)
         }
 
         await vm.unlock(password: KDBXTestFixture.legacyKDBX31.password)
 
-        XCTAssertEqual(vm.openFailure?.errorCode, "hardware_key.unsupported_database")
-        XCTAssertFalse(calledResponder)
+        guard case .unlocked = vm.state else {
+            return XCTFail("Expected unlocked, got \(vm.state) \(String(describing: vm.openFailure))")
+        }
+        XCTAssertEqual(challenges, [try ChallengeResponseKey.challenge(forSalt: KDBXContainer.readHeader(from: data).masterSeed)])
+        XCTAssertTrue(vm.sessionUsesHardwareKey)
+        XCTAssertTrue(vm.isReadOnly)
     }
 
     /// Quick Launch stores the pre-key for a hardware-key database, so the
@@ -445,7 +763,6 @@ final class HardwareKeyUnlockTests: XCTestCase {
 
         XCTAssertEqual(outcome, .unlocked)
         XCTAssertEqual(responderCalls, 1)
-        XCTAssertTrue(vm.isReadOnly)
     }
 
     func testChangingOnlyTheSlotKeepsTheStoredQuickLaunchKey() throws {
@@ -491,6 +808,32 @@ final class HardwareKeyUnlockTests: XCTestCase {
             },
             hardwareKeyResponseOperation: respond,
             hardwareKeyTransportsProvider: { transports }
+        )
+    }
+
+    /// The fixture copied to its own folder with `slotTwoOverNFC`, so a save
+    /// never touches the bundle.
+    private func makeWritableCopy() throws -> DatabaseReference {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let copy = directory.appendingPathComponent("challenge-response.kdbx")
+        try FileManager.default.copyItem(at: fixture.url(in: bundle), to: copy)
+        var reference = try TestDatabaseSupport.makeReference(for: copy)
+        reference.hardwareKey = slotTwoOverNFC
+        DatabaseListStore.testUpsert(reference)
+        return reference
+    }
+
+    private func makeViewModel(
+        reference: DatabaseReference,
+        respond: @escaping DatabaseViewModel.HardwareKeyResponseOperation
+    ) -> DatabaseViewModel {
+        DatabaseViewModel(
+            databaseReference: reference,
+            biometricCompositeKeyOperation: { _, _ in throw KeychainService.KeychainError.retrieveFailed(errSecItemNotFound) },
+            hardwareKeyResponseOperation: respond,
+            hardwareKeyTransportsProvider: { [.nfc] }
         )
     }
 

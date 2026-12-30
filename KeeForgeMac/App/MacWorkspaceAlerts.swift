@@ -243,6 +243,7 @@ final class MacWorkspaceAlerts {
                 addButton(String(localized: "Cancel"), identifier: "save-conflict.cancel", to: alert).keyEquivalent = "\u{1b}"
             } else {
                 alert.informativeText = String(localized: "The database changed outside KeeForge. Merge both sets of changes, reload it, or save your draft as a sibling conflict copy.")
+                    + (session.saveConflictHardwareKeyPrompt.map { "\n\n" + $0 } ?? "")
                 addButton(String(localized: "Merge Changes"), identifier: "save-conflict.merge", to: alert)
                 addButton(String(localized: "Reload and Re-edit"), identifier: "save-conflict.reload", to: alert)
                 addButton(String(localized: "Save as Conflict Copy"), identifier: "save-conflict.save-as-copy", to: alert)

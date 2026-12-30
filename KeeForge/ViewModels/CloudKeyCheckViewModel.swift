@@ -29,6 +29,9 @@ final class CloudKeyCheckViewModel {
             _ = try await CloudSyncCoordinator.syncIfNeededForOpen(reference: reference, honorsManualSyncPolicy: false,
                                                                    allowCachedFallback: false)
         }
+        var hardwareKeyResponse: @MainActor (Data, HardwareKeyConfiguration) async throws -> Data = { challenge, configuration in
+            try await HardwareKeyService.response(to: challenge, using: configuration)
+        }
         /// An alert cannot appear while another alert or a sheet is still closing.
         var betweenPrompts: Duration = .milliseconds(500)
     }
@@ -38,6 +41,8 @@ final class CloudKeyCheckViewModel {
     var newPassword = "" { didSet { if newPassword != oldValue { keyError = nil } } }
     private(set) var keyFileName: String?
     private(set) var keyError: String?
+    /// The YubiKey the new key needs, asked together with the password and key file.
+    private(set) var newHardwareKey: HardwareKeyConfiguration?
     private(set) var isPending = false
     private(set) var isWorking = false
     private(set) var checkFailure: CheckFailure?
@@ -69,7 +74,7 @@ final class CloudKeyCheckViewModel {
     var isBlocking: Bool { (isPending || isWorking || endsSession) && !continuesReadOnly && !hasUnsavedChanges }
     var hasUnsavedChanges: Bool { session.map { $0.isDirty || $0.hasUnsavedEditor } ?? false }
     var canCheck: Bool { !isWorking && !hasUnsavedChanges && session?.isSaving != true }
-    var canCheckNewKey: Bool { !isWorking && (!newPassword.isEmpty || keyFileData != nil) }
+    var canCheckNewKey: Bool { !isWorking && (!newPassword.isEmpty || keyFileData != nil || newHardwareKey != nil) }
 
     var noticeText: String {
         String(localized: "Your master key change isn’t confirmed, so this database is read-only.")
@@ -124,15 +129,17 @@ final class CloudKeyCheckViewModel {
         case .notArrived: prompt = .notChanged
         case .savedSince:
             offersReadOnly = true
-            guard session?.holdsOpenDatabase == true, let oldKey = session?.compositeKey else { return }
+            guard let session, session.holdsOpenDatabase else { return }
             do {
+                // Another app may have saved it with the old key and a new YubiKey challenge.
+                guard let oldKey = try await session.compositeKey(opening: downloaded.data) else { return }
                 let opensWithOldKey = try await opens(downloaded.data, with: oldKey)
                 guard cycle == lockCycle else { return }
                 if opensWithOldKey { prompt = .notChanged }
                 else { await askForNewKey(change, cycle: cycle) }
             } catch {
                 guard cycle == lockCycle else { return }
-                prompt = .failed(error.localizedDescription)
+                prompt = .failed(DatabaseOpenFailure.message(for: error))
             }
         }
     }
@@ -179,8 +186,12 @@ final class CloudKeyCheckViewModel {
         isWorking = true
         defer { isWorking = false }
         do {
-            let key = try KDBXCrypto.compositeKey(password: newPassword.isEmpty ? nil : newPassword, keyFileData: keyFileData)
-            if try await opens(copy.data, with: key) {
+            let cycle = lockCycle
+            let key = try await newKey(opening: copy.data)
+            guard cycle == lockCycle else { return }
+            let opensCopy = try await opens(copy.data, with: key)
+            guard cycle == lockCycle else { return }
+            if opensCopy {
                 closeKeyPrompt()
                 await pause()
                 await finish()
@@ -194,7 +205,17 @@ final class CloudKeyCheckViewModel {
             }
             closeKeyPrompt()
             await show(.otherKey)
-        } catch { keyError = error.localizedDescription }
+        } catch { keyError = DatabaseOpenFailure.message(for: error) }
+    }
+
+    private func newKey(opening data: Data) async throws -> SymmetricKey {
+        let password = newPassword.isEmpty ? nil : newPassword
+        guard let newHardwareKey else { return try KDBXCrypto.compositeKey(password: password, keyFileData: keyFileData) }
+        let preKey = try KDBXCrypto.preKey(password: password, keyFileData: keyFileData)
+        let challenge = try ChallengeResponseKey.challenge(forDatabase: data)
+        var response = try await environment.hardwareKeyResponse(challenge, newHardwareKey)
+        defer { SecureWipe.wipe(&response) }
+        return ChallengeResponseKey.compositeKey(preKey: preKey, response: response, challenge: challenge)
     }
 
     func closeKeyPrompt() {
@@ -202,6 +223,7 @@ final class CloudKeyCheckViewModel {
         newPassword = ""
         keyFileData = nil
         keyFileName = nil
+        newHardwareKey = nil
         keyError = nil
         rejectedKeys = 0
     }
@@ -304,6 +326,7 @@ final class CloudKeyCheckViewModel {
             if keyFileData != nil { keyFileName = change.marker.keyChange?.keyFileFilename }
         }
         guard cycle == lockCycle else { return closeKeyPrompt() }
+        newHardwareKey = change.marker.keyChange?.hardwareKey(replacing: environment.reference(databaseID)?.hardwareKey)
         asksForNewKey = true
     }
 

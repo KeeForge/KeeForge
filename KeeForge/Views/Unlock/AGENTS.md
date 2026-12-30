@@ -23,7 +23,7 @@
 
 ### Pages
 
-- The Mac page puts Touch ID first only while `biometricUnlockAvailability == .available`; when a saved key exists but Touch ID cannot be used it shows the field with a note. A wrong attempt empties the field. There is no Hardware Key row on Mac (no transport).
+- The Mac page puts Touch ID first only while `biometricUnlockAvailability == .available`; when a saved key exists but Touch ID cannot be used it shows the field with a note. A wrong attempt empties the field.
 - Opening pages only report progress; the Mac's Cancel (`cancelUnlockAttempt`, while `canCancelUnlockAttempt`) ends the attempt like a manual lock.
 - Locked pages scroll only when the window is too short for them.
 
@@ -38,7 +38,7 @@
 ### Biometrics, hardware key
 
 - The password form and explicit biometric unlock stay available while locked. The app shell owns opt-in automatic prompting; these views never start a lifecycle prompt, and the Mac Touch ID button is the form model's only way to prompt. Button text comes from `DatabaseViewModel.biometricLabel`.
-- The iOS Hardware Key row appears only when the device offers a transport or the database already has one stored. A YubiKey alone is a valid key, so Unlock is enabled with no password or key file. Cancel during a challenge cancels only the YubiKey request.
+- The iOS Hardware Key row and the Mac Hardware Key line appear only when the device offers a transport (always USB on the Mac) or the database already has one stored. Both pickers list `HardwareKeyConfiguration.pickerOptions` under the shared `unlock.hardware-key.picker` identifier, and the choice is remembered on the database. A YubiKey alone is a valid key, so Unlock is enabled with no password or key file. While a USB key is chosen, the Mac picker reads the plugged-in key's slot status (never before a key is chosen, since the read asks for Input Monitoring) and marks slots that are not set up or need a touch. On iOS, Cancel during a challenge cancels only the YubiKey request; on the Mac, the opening page's Cancel ends the attempt, which abandons the request on the key.
 
 ## Tests
 
