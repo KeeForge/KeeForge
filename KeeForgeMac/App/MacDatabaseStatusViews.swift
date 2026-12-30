@@ -387,22 +387,16 @@ final class MacWorkspaceNoticeView: NSView {
         actionButton.target = self
         actionButton.action = #selector(actionClicked(_:))
 
-        let stack: NSStackView
-        if let detail = notice.detail {
-            stack = compactRow(icon: icon, detail: detail)
-        } else {
-            stack = stackedRows(icon: icon)
-        }
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        let rows = notice.detail.map { compactRow(icon: icon, detail: $0) } ?? stackedRows(icon: icon)
+        rows.translatesAutoresizingMaskIntoConstraints = false
 
         let content = NSView()
-        content.addSubview(stack)
+        content.addSubview(rows)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: content.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            rows.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            rows.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            rows.topAnchor.constraint(equalTo: content.topAnchor),
+            rows.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         box.contentView = content
         addSubview(box)
@@ -414,7 +408,7 @@ final class MacWorkspaceNoticeView: NSView {
         ])
     }
 
-    private func stackedRows(icon: NSImageView) -> NSStackView {
+    private func stackedRows(icon: NSImageView) -> NSView {
         let titleRow = NSStackView(views: [icon, textField])
         titleRow.orientation = .horizontal
         titleRow.alignment = .firstBaseline
@@ -427,36 +421,52 @@ final class MacWorkspaceNoticeView: NSView {
         stack.alignment = .leading
         stack.spacing = 8
         stack.detachesHiddenViews = true
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
         titleRow.translatesAutoresizingMaskIntoConstraints = false
         titleRow.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
         return stack
     }
 
-    private func compactRow(icon: NSImageView, detail: String) -> NSStackView {
+    /// Pinned by hand: a stack view leaves the text's width open, and `layout()` then never settles.
+    private func compactRow(icon: NSImageView, detail: String) -> NSView {
         detailField.stringValue = detail
         detailField.font = .systemFont(ofSize: 11)
         detailField.textColor = .secondaryLabelColor
         detailField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let texts = NSStackView(views: [textField, detailField])
-        texts.orientation = .vertical
-        texts.alignment = .leading
-        texts.spacing = 2
-        texts.setHuggingPriority(.defaultLow, for: .horizontal)
-        for field in [textField, detailField] {
-            field.widthAnchor.constraint(equalTo: texts.widthAnchor).isActive = true
+        let row = NSView()
+        for view in [icon, textField, detailField] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(view)
+        }
+        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12),
+            icon.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            textField.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            textField.topAnchor.constraint(equalTo: row.topAnchor, constant: 10),
+            detailField.leadingAnchor.constraint(equalTo: textField.leadingAnchor),
+            detailField.trailingAnchor.constraint(equalTo: textField.trailingAnchor),
+            detailField.topAnchor.constraint(equalTo: textField.bottomAnchor, constant: 2),
+            detailField.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -10),
+        ])
+        guard let action = notice.action else {
+            textField.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -12).isActive = true
+            return row
         }
         actionButton.bezelColor = nil
-        actionButton.attributedTitle = NSAttributedString(string: notice.action?.title ?? "", attributes: [
+        actionButton.attributedTitle = NSAttributedString(string: action.title, attributes: [
             .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.controlTextColor,
         ])
-        if notice.action == .lockDatabase { actionButton.setAccessibilityLabel(String(localized: "Lock Database")) }
+        if action == .lockDatabase { actionButton.setAccessibilityLabel(String(localized: "Lock Database")) }
         actionButton.setContentHuggingPriority(.required, for: .horizontal)
         actionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = NSStackView(views: [icon, texts, actionButton])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
-        row.detachesHiddenViews = true
+        actionButton.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(actionButton)
+        NSLayoutConstraint.activate([
+            textField.trailingAnchor.constraint(equalTo: actionButton.leadingAnchor, constant: -8),
+            actionButton.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -12),
+            actionButton.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
         return row
     }
 
