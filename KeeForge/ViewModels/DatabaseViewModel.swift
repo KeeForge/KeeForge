@@ -68,6 +68,8 @@ enum DatabaseSaveError: Error, LocalizedError, Identifiable, Equatable, Sendable
             return
         }
         switch error {
+        case is HardwareKeyError:
+            self = .unknown(DatabaseOpenFailure.message(for: error))
         case let saveError as SaveError:
             switch saveError {
             case .databaseIsReadOnly:
@@ -412,6 +414,22 @@ final class DatabaseViewModel {
 
     /// Typed rejection reasons for `changeMasterKey`. Presentation strings are
     /// the caller's responsibility.
+    /// What a master-key change does with the database's YubiKey.
+    enum HardwareKeyChange: Equatable, Sendable {
+        /// Whatever the session unlocked with: its YubiKey, or none.
+        case keep
+        /// This YubiKey from now on, or none.
+        case set(HardwareKeyConfiguration?)
+    }
+
+    /// The master key changed but the database list kept its old YubiKey
+    /// setting; the unlock page's Hardware Key fixes it.
+    struct HardwareKeyPreferenceWarning: LocalizedError {
+        var errorDescription: String? {
+            String(localized: "The master key changed, but KeeForge couldn't remember the database's YubiKey setting. Choose it under Hardware Key the next time you unlock.")
+        }
+    }
+
     enum RekeyError: Error, Equatable, Sendable {
         case sessionUnavailable
         case databaseIsReadOnly
@@ -667,10 +685,13 @@ final class DatabaseViewModel {
         let hasKeyFile: Bool
     }
     private(set) var masterKeyComposition: MasterKeyComposition?
-    /// The session's composite key includes a YubiKey response. Saving would
-    /// rotate the KDF salt and need a fresh response, which is not supported
-    /// yet, so such a session is read-only.
-    private(set) var sessionUsesHardwareKey = false
+    /// The session's composite key includes a YubiKey response. Saves keep the
+    /// KDF salt that response answered.
+    var sessionUsesHardwareKey: Bool { sessionPreKey != nil }
+    /// The master key without the YubiKey's response, kept for a copy another
+    /// app saved with a new KDF salt (`compositeKey(opening:)`). It opens
+    /// nothing by itself.
+    private var sessionPreKey: SymmetricKey?
     /// The quick-unlock item was written with this session's composite key,
     /// so a save may store its express key: it opens nothing that item
     /// could not already open.
@@ -868,6 +889,9 @@ final class DatabaseViewModel {
         let baselineSHA: Data
         let change: PendingUploadQueue.KeyChange
         let key: SymmetricKey
+        /// What Keychain keeps: `key`, or the pre-key of a YubiKey database.
+        let storedKey: SymmetricKey
+        let usesHardwareKey: Bool
         let keyFileData: Data?
         let hadStoredKey: Bool
         var publicationStarted = false
@@ -1091,8 +1115,8 @@ final class DatabaseViewModel {
                 encryptedSnapshot: createdDatabase.encryptedSnapshot
             ),
             compositeKey: createdDatabase.compositeKey,
-            quickLaunchKey: createdDatabase.compositeKey,
-            usesHardwareKey: false,
+            quickLaunchKey: createdDatabase.storedKey,
+            usesHardwareKey: createdDatabase.reference.hardwareKey != nil,
             sessionKey: createdDatabase.sessionKey,
             masterKeyEntered: true
         )
@@ -1100,7 +1124,7 @@ final class DatabaseViewModel {
             let actionID = UUID()
             let cycle = lockCycleID
             keyCommitPublicationActionID = actionID
-            let keys = QuickUnlockKeys(storedKey: createdDatabase.compositeKey)
+            let keys = QuickUnlockKeys(storedKey: createdDatabase.storedKey)
             Task { _ = await publishReadKeys(nil, keys: keys, masterKeyEntered: true, actionID: actionID, expectedCycle: cycle) }
         }
     }
@@ -1130,8 +1154,7 @@ final class DatabaseViewModel {
     }
 
     var isReadOnly: Bool {
-        databaseReference.isReadOnly || openedFormatVersion?.requiresReadOnlyMode == true || sessionUsesHardwareKey
-            || cloudKeyCheck.isPending
+        databaseReference.isReadOnly || openedFormatVersion?.requiresReadOnlyMode == true || cloudKeyCheck.isPending
     }
 
     var isFormatReadOnly: Bool {
@@ -1143,9 +1166,6 @@ final class DatabaseViewModel {
         if cloudKeyCheck.isPending { return cloudKeyCheck.noticeText }
         if isFormatReadOnly {
             return String(localized: "Legacy KDBX 3.1 databases can be opened, but KeeForge intentionally keeps them read-only.")
-        }
-        if sessionUsesHardwareKey {
-            return String(localized: "Databases unlocked with a YubiKey open read-only for now. Saving them is not supported yet.")
         }
         return String(localized: "You can still open this database, but create, edit, and delete actions stay blocked until you turn editing back on.")
     }
@@ -1449,18 +1469,22 @@ final class DatabaseViewModel {
             cachePublication = startLocalCachePublication(data, sha512: readResult.sha512, lease: readResult.cacheLease)
 
             let hardwareKey = databaseReference.hardwareKey
+            let hardwareKeyUnlock: HardwareKeyUnlock?
             let compositeKey: SymmetricKey
             let quickLaunchKey: SymmetricKey
             if let hardwareKey {
                 let preKey = try KDBXCrypto.preKey(password: password, keyFileData: keyFileData)
-                compositeKey = try await hardwareKeyCompositeKey(
+                let unlock = try await hardwareKeyCompositeKey(
                     preKey: preKey,
                     databaseData: data,
                     configuration: hardwareKey,
                     attempt: attempt
                 )
+                hardwareKeyUnlock = unlock
+                compositeKey = unlock.compositeKey
                 quickLaunchKey = preKey
             } else {
+                hardwareKeyUnlock = nil
                 compositeKey = try KDBXCrypto.compositeKey(password: password, keyFileData: keyFileData)
                 quickLaunchKey = compositeKey
             }
@@ -1472,7 +1496,7 @@ final class DatabaseViewModel {
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: nil,
-                usesHardwareKey: hardwareKey != nil,
+                hardwareKey: hardwareKeyUnlock,
                 includesProtectedFields: includesProtectedFields
             )
             await cachePublication?.value
@@ -1569,7 +1593,7 @@ final class DatabaseViewModel {
             cloudSyncStatus = readResult.cloudSyncStatus
             cloudReadReference = readResult.cloudReference
             cachePublication = startLocalCachePublication(data, sha512: readResult.sha512, lease: readResult.cacheLease)
-            let compositeKey = if let hardwareKey {
+            let hardwareKeyUnlock: HardwareKeyUnlock? = if let hardwareKey {
                 try await hardwareKeyCompositeKey(
                     preKey: storedKey,
                     databaseData: data,
@@ -1577,8 +1601,9 @@ final class DatabaseViewModel {
                     attempt: attempt
                 )
             } else {
-                storedKey
+                nil
             }
+            let compositeKey = hardwareKeyUnlock?.compositeKey ?? storedKey
             let sessionKey = SymmetricKey(size: .bits256)
 
             let unlockPayload = try await Self.openForUnlock(
@@ -1587,7 +1612,7 @@ final class DatabaseViewModel {
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,
                 expressKey: quickUnlockKeys.expressKey,
-                usesHardwareKey: hardwareKey != nil,
+                hardwareKey: hardwareKeyUnlock,
                 includesProtectedFields: includesProtectedFields
             )
             await cachePublication?.value
@@ -2797,6 +2822,8 @@ final class DatabaseViewModel {
 #endif
 
     func presentSaveError(_ error: Error) {
+        // Locking ends a YubiKey request; the locked screen needs no word of it.
+        if error is HardwareKeyError, isSessionOpen == false { return }
         saveError = DatabaseSaveError(error)
     }
 
@@ -2905,7 +2932,7 @@ final class DatabaseViewModel {
         compositeKey = nil
         sessionKey = nil
         sessionKeyFileData = nil
-        sessionUsesHardwareKey = false
+        sessionPreKey = nil
         masterKeyComposition = nil
         quickUnlockItemHoldsSessionKey = false
         unlockedMeta = nil
@@ -3387,7 +3414,8 @@ final class DatabaseViewModel {
         newPassword: String?,
         newKeyFileData: Data?,
         newKeyFileBookmarkData: Data?,
-        newKeyFileFilename: String?
+        newKeyFileFilename: String?,
+        newHardwareKey: HardwareKeyChange = .keep
     ) async throws {
         revokePendingCloudRekey()
         try await reconcileOwnBookmarkBeforeMutation()
@@ -3409,7 +3437,13 @@ final class DatabaseViewModel {
         guard draft == nil || draft?.isDirty == false else {
             throw RekeyError.unsavedChanges
         }
-        guard newPassword?.isEmpty == false || newKeyFileData != nil else {
+        let originalHardwareKey = sessionUsesHardwareKey ? databaseReference.hardwareKey : nil
+        let targetHardwareKey: HardwareKeyConfiguration? = switch newHardwareKey {
+        case .keep: originalHardwareKey
+        case .set(let configuration): configuration
+        }
+        // A YubiKey alone is a valid master key; KeePassXC allows it.
+        guard newPassword?.isEmpty == false || newKeyFileData != nil || targetHardwareKey != nil else {
             throw RekeyError.missingKeyComponent
         }
         // Pending upload markers hold ciphertext under the old key; draining
@@ -3424,10 +3458,28 @@ final class DatabaseViewModel {
             throw PendingLocalSaveStore.OwnershipError.recoveryRequired
         }
 
-        let newCompositeKey = try KDBXCrypto.compositeKey(
-            password: newPassword,
-            keyFileData: newKeyFileData
-        )
+        // With a YubiKey, the file gets a fresh KDF salt and the key answers
+        // its challenge; Keychain holds the new pre-key, never the response.
+        let newCompositeKey: SymmetricKey
+        let newStoredKey: SymmetricKey
+        var keyChangeSettings: EncryptionSettingsChange?
+        if let targetHardwareKey {
+            let salt = try SecureRandom.data(count: 32)
+            let challenge = try ChallengeResponseKey.challenge(forSalt: salt)
+            let newPreKey = try KDBXCrypto.preKey(password: newPassword, keyFileData: newKeyFileData)
+            let expectedCycle = lockCycleID
+            var response = try await hardwareKeyResponseOperation(challenge, targetHardwareKey)
+            defer { SecureWipe.wipe(&response) }
+            guard expectedCycle == lockCycleID, case .unlocked = state, isSaving == false else {
+                throw RekeyError.sessionUnavailable
+            }
+            newCompositeKey = ChallengeResponseKey.compositeKey(preKey: newPreKey, response: response, challenge: challenge)
+            newStoredKey = newPreKey
+            keyChangeSettings = EncryptionSettingsChange(kdfSalt: salt)
+        } else {
+            newCompositeKey = try KDBXCrypto.compositeKey(password: newPassword, keyFileData: newKeyFileData)
+            newStoredKey = newCompositeKey
+        }
         let workingDraft = try makeWorkingDraft()
 
         let expectedLockCycleID = lockCycleID
@@ -3454,7 +3506,8 @@ final class DatabaseViewModel {
         try await refreshSameEpochKeyFilePreference()
         guard expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID,
               case .unlocked = sessionState else { throw RekeyError.sessionUnavailable }
-        let cloudKeyChange = PendingUploadQueue.KeyChange(keyFileBookmarkData: newKeyFileBookmarkData, keyFileFilename: newKeyFileFilename)
+        let cloudKeyChange = PendingUploadQueue.KeyChange(keyFileBookmarkData: newKeyFileBookmarkData, keyFileFilename: newKeyFileFilename,
+            hardwareKey: .init(configuration: targetHardwareKey))
         let legacyCleanupReference = databaseReference
         if databaseReference.isCloudBacked {
             let ticket = CloudDatabaseSaver.RekeyTicket { [weak self] in
@@ -3462,7 +3515,7 @@ final class DatabaseViewModel {
             }
             pendingCloudRekey = PendingCloudRekey(ticket: ticket, actionID: actionID, cycle: expectedLockCycleID,
                 original: databaseReference, baselineSHA: openTimeSHA512, change: cloudKeyChange, key: newCompositeKey,
-                keyFileData: newKeyFileData, hadStoredKey: storedKeyPresenceCheck(databaseReference))
+                storedKey: newStoredKey, usesHardwareKey: targetHardwareKey != nil, keyFileData: newKeyFileData, hadStoredKey: storedKeyPresenceCheck(databaseReference))
         }
         let saveResult: SaveResult
         do {
@@ -3476,7 +3529,7 @@ final class DatabaseViewModel {
                     openTimeSHA512,
                     nil,
                     newCompositeKey,
-                    nil
+                    keyChangeSettings
                     )
                 }
             case .cloud:
@@ -3490,7 +3543,7 @@ final class DatabaseViewModel {
                     nil,
                     databaseReference.expectedCloudRevision,
                     newCompositeKey,
-                    nil
+                    keyChangeSettings
                 )
                     }
                 }
@@ -3525,7 +3578,10 @@ final class DatabaseViewModel {
                keyCommitPublicationActionID == actionID, case .unlocked = sessionState {
                 rememberCommittedCiphertext(localCommit)
                 self.compositeKey = newCompositeKey
-                masterKeyComposition = MasterKeyComposition(hasPassword: newPassword?.isEmpty == false, hasKeyFile: newKeyFileData != nil)
+                sessionPreKey = targetHardwareKey == nil ? nil : newStoredKey
+                // A YubiKey response is part of the key but not of this summary.
+                masterKeyComposition = targetHardwareKey != nil ? nil
+                    : MasterKeyComposition(hasPassword: newPassword?.isEmpty == false, hasKeyFile: newKeyFileData != nil)
                 sessionKeyFileData = newKeyFileData
                 self.openTimeSHA512 = newSHA512
                 databaseReference.keyFileBookmarkData = installedAssociation.bookmarkData
@@ -3541,10 +3597,12 @@ final class DatabaseViewModel {
             if databaseReference.isCloudBacked {
                 if expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = sessionState {
                     self.compositeKey = newCompositeKey
+                    sessionPreKey = targetHardwareKey == nil ? nil : newStoredKey
                     self.openTimeSHA512 = newSHA512
                     sessionKeyFileData = newKeyFileData
                     databaseReference.keyFileBookmarkData = newKeyFileBookmarkData
                     databaseReference.keyFileFilename = newKeyFileFilename
+                    databaseReference.hardwareKey = targetHardwareKey
                     quickUnlockItemHoldsSessionKey = false
                 }
                 let expectedCloud = databaseReference.cloudSyncMetadata
@@ -3556,7 +3614,8 @@ final class DatabaseViewModel {
                       current.cloudSyncMetadata?.provider == expectedCloud?.provider,
                       current.cloudSyncMetadata?.accountId == expectedCloud?.accountId,
                       current.cloudSyncMetadata?.fileId == expectedCloud?.fileId,
-                      current.keyFileBookmarkData == newKeyFileBookmarkData, current.keyFileFilename == newKeyFileFilename else {
+                      current.keyFileBookmarkData == newKeyFileBookmarkData, current.keyFileFilename == newKeyFileFilename,
+                      current.hardwareKey == targetHardwareKey else {
                     throw SaveAssociationWarning(reason: .authorityChanged)
                 }
                 if expectedLockCycleID == lockCycleID, keyCommitPublicationActionID == actionID, case .unlocked = sessionState {
@@ -3573,7 +3632,7 @@ final class DatabaseViewModel {
                             if result.hadStoredKey { _ = DatabaseListStore.clearLegacyKeychainFilename(for: current) }
                         }) {
                             saveExpress(nil, current)
-                            return Self.refreshStoredCompositeKeyItemsAfterRekey(newCompositeKey, reference: current,
+                            return Self.refreshStoredCompositeKeyItemsAfterRekey(newStoredKey, reference: current,
                                 hasStoredKey: hasStoredKey, storeKey: storeKey, deleteKey: deleteKey)
                         }
                     storedNewKey = publication.stored
@@ -3592,7 +3651,7 @@ final class DatabaseViewModel {
                             if result.hadStoredKey { _ = DatabaseListStore.clearLegacyKeychainFilename(for: legacyCleanupReference) }
                         }) {
                             saveExpressKey(nil, expected)
-                            return Self.refreshStoredCompositeKeyItemsAfterRekey(newCompositeKey, reference: expected,
+                            return Self.refreshStoredCompositeKeyItemsAfterRekey(newStoredKey, reference: expected,
                                 hasStoredKey: hasStoredKey, storeKey: storeKey, deleteKey: deleteKey)
                         }
                 } catch {
@@ -3643,15 +3702,22 @@ final class DatabaseViewModel {
             }
             if expectedLockCycleID == lockCycleID {
                 rememberCommittedCiphertext(localCommit)
-                self.masterKeyComposition = MasterKeyComposition(hasPassword: newPassword?.isEmpty == false, hasKeyFile: newKeyFileData != nil)
+                self.masterKeyComposition = targetHardwareKey != nil ? nil
+                    : MasterKeyComposition(hasPassword: newPassword?.isEmpty == false, hasKeyFile: newKeyFileData != nil)
                 self.compositeKey = newCompositeKey
+                sessionPreKey = targetHardwareKey == nil ? nil : newStoredKey
                 sessionKeyFileData = newKeyFileData
-                quickUnlockItemHoldsSessionKey = storedNewKey
+                quickUnlockItemHoldsSessionKey = storedNewKey && targetHardwareKey == nil
                 self.openTimeSHA512 = newSHA512
                 // Edits can land while the rekey save is in flight (the sheet
                 // is dismissible); their own save() no-ops on `isSaving`, so
                 // flush them here under the new key. The task starts after
                 // this function's defer resets `isSaving`.
+            }
+            // The file needs the new YubiKey setting from now on, whatever warning follows.
+            if targetHardwareKey != originalHardwareKey {
+                let outcome = await setHardwareKey(targetHardwareKey)
+                guard outcome == .saved || outcome == .unchanged else { throw HardwareKeyPreferenceWarning() }
             }
             if associationSaved == false { throw SaveAssociationWarning(durabilityUnconfirmed: saveResult.hasUnconfirmedDurability || associationUnconfirmed) }
             if saveResult.hasUnconfirmedDurability { if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
@@ -3712,12 +3778,13 @@ final class DatabaseViewModel {
                 && current?.lastMasterKeyChangeAt == pending.original.lastMasterKeyChangeAt
                 && current?.keyFileBookmarkData == pending.original.keyFileBookmarkData
                 && current?.keyFileFilename == pending.original.keyFileFilename
+                && current?.hardwareKey == pending.original.hardwareKey
             let installedEpoch = observed?.keyEpoch == pending.change.epoch
                 && observed?.localHeadOperationID == pending.ticket.operationID
                 && current?.keyFileBookmarkData == pending.change.keyFileBookmarkData
                 && current?.keyFileFilename == pending.change.keyFileFilename
+                && current?.hardwareKey == pending.change.hardwareKey(replacing: pending.original.hardwareKey)
             let sameReference = current?.bookmarkData == pending.original.bookmarkData
-                && current?.hardwareKey == pending.original.hardwareKey
                 && current?.legacyKeychainFilename == pending.original.legacyKeychainFilename
                 && current?.isReadOnly == pending.original.isReadOnly
             if current == nil || !sameTarget || !sameReference || !(unchangedEpoch || installedEpoch) {
@@ -3742,7 +3809,8 @@ final class DatabaseViewModel {
         guard let current, let cloud = current.cloudSyncMetadata, let old = original.cloudSyncMetadata,
               cloud.provider == old.provider, cloud.accountId == old.accountId, cloud.fileId == old.fileId,
               cloud.keyEpoch == pending.change.epoch, cloud.localHeadOperationID == pending.ticket.operationID,
-              current.bookmarkData == original.bookmarkData, current.hardwareKey == original.hardwareKey,
+              current.bookmarkData == original.bookmarkData, 
+              current.hardwareKey == pending.change.hardwareKey(replacing: original.hardwareKey),
               current.legacyKeychainFilename == original.legacyKeychainFilename, current.isReadOnly == original.isReadOnly,
               current.keyFileBookmarkData == pending.change.keyFileBookmarkData,
               current.keyFileFilename == pending.change.keyFileFilename else { return }
@@ -3752,13 +3820,14 @@ final class DatabaseViewModel {
         do {
             _ = try await publishCloudKeyEffect(reference: current, sha512: sha, actionID: pending.actionID) {
                 saveExpress(nil, current)
-                return Self.refreshStoredCompositeKeyItemsAfterRekey(pending.key, reference: current,
+                return Self.refreshStoredCompositeKeyItemsAfterRekey(pending.storedKey, reference: current,
                     hasStoredKey: { _ in pending.hadStoredKey }, storeKey: storeKey, deleteKey: deleteKey)
             }
             guard pending.cycle == lockCycleID, keyCommitPublicationActionID == pending.actionID,
                   pendingCloudRekey?.ticket === pending.ticket, pendingCloudRekey?.publicationStarted == true,
                   case .unlocked = sessionState else { return }
             compositeKey = pending.key
+            sessionPreKey = pending.usesHardwareKey ? pending.storedKey : nil
             sessionKeyFileData = pending.keyFileData
             openTimeSHA512 = sha
             databaseReference = current
@@ -4082,9 +4151,11 @@ final class DatabaseViewModel {
         let copyCycle = lockCycleID
         let copyRevision = contentRevision
         let copyReference = databaseReference
+        let copyKey = try await self.compositeKey(opening: saveConflict.remoteData) ?? compositeKey
+        guard !Task.isCancelled, copyCycle == lockCycleID, copyRevision == contentRevision else { throw SaveError.saveContextUnavailable }
         let bytes = try await conflictCopyEncryptionOperation(
             draft,
-            compositeKey,
+            copyKey,
             saveConflict.remoteData
         )
         guard !Task.isCancelled, copyCycle == lockCycleID, copyRevision == contentRevision,
@@ -4192,16 +4263,21 @@ final class DatabaseViewModel {
 
         let merged: KDBXMerger.Merged
         var mergeContext: CloudDatabaseSaver.MergeContext?
+        // Queued uploads leave this session's own copy in the cache, so the merge writes over that one.
+        // Otherwise it writes over the conflicting copy, with the key that opens it.
+        var fileKey = compositeKey
         do {
             if !mergedCloudSources.isEmpty {
                 let reference = databaseReference
                 let remote = try await cloudRefreshOperation(reference) { _ in }
                 let authenticated = try await CloudMergeAuthentication.merging(reference: reference, sources: mergedCloudSources,
-                    remote: remote, draft: localDraft, compositeKey: compositeKey, sessionKey: sessionKey)
+                    remote: remote, draft: localDraft, compositeKey: compositeKey,
+                    remoteCompositeKey: self.compositeKey(opening: remote.data), sessionKey: sessionKey)
                 merged = authenticated.0
                 mergeContext = try await Task.detached { try CloudDatabaseSaver.MergeContext.capture(authenticated.1) }.value
             } else {
-                merged = try await Self.mergeRemoteOffMain(remoteData: conflict.remoteData, compositeKey: compositeKey,
+                fileKey = try await self.compositeKey(opening: conflict.remoteData) ?? compositeKey
+                merged = try await Self.mergeRemoteOffMain(remoteData: conflict.remoteData, compositeKey: fileKey,
                     sessionKey: sessionKey, localRootGroup: localDraft.rootGroup, localMeta: localDraft.meta,
                     localBinaryPoolFields: localBinaryPoolFields ?? [])
             }
@@ -4242,7 +4318,7 @@ final class DatabaseViewModel {
             saveResult = try await localSaveOperation(
                 mergedDraft,
                 databaseReference,
-                compositeKey,
+                fileKey,
                 openTimeSHA512,
                 conflict.remoteSHA512,
                 nil,
@@ -4254,7 +4330,7 @@ final class DatabaseViewModel {
                 try await CloudDatabaseSaver.$mergeContext.withValue(context) { try await CloudDatabaseSaver.$saveTicket.withValue(authority?.ticket) { try await cloudSaveOperation(
                 mergedDraft,
                 databaseReference,
-                compositeKey,
+                fileKey,
                 openTimeSHA512,
                 context?.remoteSHA512 ?? conflict.remoteSHA512,
                 databaseReference.expectedCloudRevision,
@@ -4272,6 +4348,7 @@ final class DatabaseViewModel {
                  .committedWithoutConfirmedDurability(let newSHA512, let expressKey, let localCommit, _):
             if !databaseReference.isCloudBacked { replaceExpressUnlockKeyAfterSave(with: expressKey, sha512: newSHA512) }
             rememberCommittedCiphertext(localCommit)
+            self.compositeKey = fileKey
             rootGroup = mergedDraft.rootGroup
             unlockedMeta = mergedDraft.meta
             binaryPool = localBinaryPoolFields.map(BinaryPool.init(rawFields:)) ?? binaryPool
@@ -4381,7 +4458,8 @@ final class DatabaseViewModel {
         let authentication: CloudMergeAuthentication
         do {
             (merged, authentication) = try await CloudMergeAuthentication.merging(reference: reference, sources: sources,
-                remote: remoteResolution, draft: localDraft, compositeKey: compositeKey, sessionKey: sessionKey,
+                remote: remoteResolution, draft: localDraft, compositeKey: compositeKey,
+                remoteCompositeKey: self.compositeKey(opening: remoteResolution.data), sessionKey: sessionKey,
                 locations: Dictionary(uniqueKeysWithValues: payloads.map { ($0.storedMarker.id, $0.location) }))
         } catch let source as CloudMergeAuthentication.SourceFailure {
             switch source.failure {
@@ -4700,7 +4778,8 @@ final class DatabaseViewModel {
             let location: PendingUploadRecovery.Location
         }
         nonisolated static func merging(reference: DatabaseReference, sources: [PendingUploadQueue.StoredMarker],
-            remote: CloudSyncResolution, draft: DatabaseDraft, compositeKey: SymmetricKey, sessionKey: SymmetricKey,
+            remote: CloudSyncResolution, draft: DatabaseDraft, compositeKey: SymmetricKey,
+            remoteCompositeKey: SymmetricKey? = nil, sessionKey: SymmetricKey,
             locations: [UUID: PendingUploadRecovery.Location] = [:]) async throws -> (KDBXMerger.Merged, Self) {
             guard !sources.isEmpty, remote.status == .current || remote.status == .downloaded,
                   reference.id == remote.reference.id,
@@ -4723,7 +4802,7 @@ final class DatabaseViewModel {
                 }
             }
             let merged = try await DatabaseViewModel.mergeRemoteOffMain(remoteData: remote.data,
-                compositeKey: compositeKey, sessionKey: sessionKey, localRootGroup: root, localMeta: meta,
+                compositeKey: remoteCompositeKey ?? compositeKey, sessionKey: sessionKey, localRootGroup: root, localMeta: meta,
                 localBinaryPoolFields: draft.binaryPoolFields ?? [])
             let digest = await Task.detached { FileDigest.sha512(remote.data) }.value
             return (merged, Self(reference: reference, sources: sources, remoteSHA512: digest))
@@ -4856,8 +4935,19 @@ final class DatabaseViewModel {
             : Self.decryptingStatusMessage
 
         let reloaded: ReloadedDatabase
+        var reloadedKey = compositeKey
         do {
-            reloaded = try await reloadOperation(databaseReference, compositeKey)
+            do {
+                reloaded = try await reloadOperation(databaseReference, compositeKey)
+            } catch let copy as CopyNeedsHardwareKey {
+                guard lockCycleID == expectedLockCycleID else { return }
+                if let hardwareKey = databaseReference.hardwareKey { unlockStatusMessage = HardwareKeyService.prompt(for: hardwareKey.transport) }
+                let newKey = try await self.compositeKey(opening: copy.data) ?? compositeKey
+                unlockStatusMessage = Self.decryptingStatusMessage
+                reloaded = try await Self.parseReloadedDatabase(data: copy.data, reference: copy.reference, compositeKey: newKey,
+                                                                cloudSyncStatus: copy.cloudSyncStatus)
+                reloadedKey = newKey
+            }
         } catch let pending as CloudPendingMergeRequired {
             guard lockCycleID == expectedLockCycleID else { return }
             isReplacingOpenDatabase = false
@@ -4887,6 +4977,7 @@ final class DatabaseViewModel {
         }
         isReplacingOpenDatabase = false
         applyReloadedDatabase(reloaded)
+        self.compositeKey = reloadedKey
         saveConflict = nil
         cloudSyncBannerText = nil
         if reloaded.cloudSyncStatus.map(Self.reachedCloud) == true {
@@ -5043,13 +5134,14 @@ final class DatabaseViewModel {
             return
         }
 
-        guard sessionUsesHardwareKey == false else {
-            cloudSyncOutcome = .updateWaitsForUnlock
-            return
-        }
         // Read now, not before the round trip: a master-key change can have
         // finished during it.
         guard let compositeKey else { return }
+        // A copy saved with another KDF salt needs a fresh YubiKey response.
+        guard sessionUsesHardwareKey == false || Self.answersPinnedChallenge(resolution.data, compositeKey) else {
+            cloudSyncOutcome = .updateWaitsForUnlock
+            return
+        }
 
         // Replaced the way the conflict reload does it: `.unlocking` tears
         // the workspace down, so no open editor outlives the tree and session
@@ -5091,7 +5183,7 @@ final class DatabaseViewModel {
     func adoptChangedCloudCacheIfPossible() async -> Bool {
         guard case .unlocked = sessionState, databaseReference.isCloudBacked, isAdoptingChangedCloudCache == false,
               isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
-              saveConflict == nil, sessionUsesHardwareKey == false, let compositeKey else { return false }
+              saveConflict == nil, let compositeKey else { return false }
         let expectedLockCycleID = lockCycleID
         let observedReference = databaseReference
         let observedOpenTimeSHA512 = openTimeSHA512
@@ -5113,7 +5205,8 @@ final class DatabaseViewModel {
               lockCycleID == expectedLockCycleID, case .unlocked = sessionState,
               databaseReference == observedReference, openTimeSHA512 == observedOpenTimeSHA512,
               isSyncingCloud == false, isSaving == false, isDirty == false, hasUnsavedEditor == false,
-              saveConflict == nil else { return false }
+              saveConflict == nil,
+              sessionUsesHardwareKey == false || Self.answersPinnedChallenge(cached.data, compositeKey) else { return false }
 
         // Replaced the way Sync Now does it, so no editor outlives the tree.
         sessionState = .unlocking
@@ -5612,7 +5705,7 @@ final class DatabaseViewModel {
         compositeKey: SymmetricKey,
         sessionKey: SymmetricKey,
         expressKey: ExpressUnlockKey?,
-        usesHardwareKey: Bool,
+        hardwareKey: HardwareKeyUnlock?,
         includesProtectedFields: Bool
     ) async throws -> UnlockPayload {
         try await Task.detached(priority: .userInitiated) {
@@ -5622,12 +5715,13 @@ final class DatabaseViewModel {
             // A hardware-key composite key carries the YubiKey response. Its
             // KDF output is never reused or stored, or quick unlock would
             // open the database without the YubiKey.
-            if usesHardwareKey {
+            if let hardwareKey {
                 let parsed = try KDBXParser.parse(
                     data: data,
                     compositeKey: compositeKey,
                     sessionKey: sessionKey,
-                    kdfPolicy: .mainApp
+                    kdfPolicy: .mainApp,
+                    kdbx3ChallengeResponseKey: hardwareKey.kdbx3Factor
                 )
                 return UnlockPayload(
                     rootGroup: parsed.rootGroup,
@@ -5943,7 +6037,7 @@ final class DatabaseViewModel {
         self.rootGroup = payload.rootGroup
         self.compositeKey = compositeKey
         self.masterKeyComposition = nil
-        self.sessionUsesHardwareKey = usesHardwareKey
+        self.sessionPreKey = usesHardwareKey ? quickLaunchKey : nil
         self.sessionKey = sessionKey
         self.unlockedMeta = payload.meta
         self.openedFormatVersion = payload.formatVersion
@@ -6106,13 +6200,13 @@ final class DatabaseViewModel {
         databaseData: Data,
         configuration: HardwareKeyConfiguration,
         attempt: UUID
-    ) async throws -> SymmetricKey {
+    ) async throws -> HardwareKeyUnlock {
         let challenge = try await Task.detached(priority: .userInitiated) {
             try ChallengeResponseKey.challenge(forDatabase: databaseData)
         }.value
         guard activeUnlockAttempt == attempt else { throw HardwareKeyError.cancelled }
 
-        unlockStatusMessage = String(localized: "Hold your YubiKey near the top of your device.")
+        unlockStatusMessage = HardwareKeyService.prompt(for: configuration.transport)
         isAwaitingHardwareKey = true
         let operation = hardwareKeyResponseOperation
         let task = Task { @MainActor in try await operation(challenge, configuration) }
@@ -6133,7 +6227,44 @@ final class DatabaseViewModel {
         defer { SecureWipe.wipe(&response) }
         // A success already queued when Cancel was tapped must not unlock.
         guard task.isCancelled == false else { throw HardwareKeyError.cancelled }
-        return ChallengeResponseKey.compositeKey(preKey: preKey, response: response)
+        return try ChallengeResponseKey.unlockKeys(
+            preKey: preKey, response: response, challenge: challenge, databaseData: databaseData
+        )
+    }
+
+    /// The key that opens `data`: the session's own, or one from a fresh
+    /// YubiKey answer when another app saved `data` with a new KDF salt, as
+    /// KeePassXC does on every save. It can ask for a touch, so call it only
+    /// for something the user chose to do.
+    func compositeKey(opening data: Data) async throws -> SymmetricKey? {
+        guard let compositeKey, let sessionPreKey, let configuration = databaseReference.hardwareKey,
+              Self.answersPinnedChallenge(data, compositeKey) == false,
+              // Neither can be merged or written; reading them reports why.
+              case .kdbx4? = try? KDBXContainer.parseFileVersion(from: data),
+              let challenge = try? ChallengeResponseKey.challenge(forDatabase: data) else { return compositeKey }
+        let expectedLockCycleID = lockCycleID
+        let operation = hardwareKeyResponseOperation
+        let task = Task { @MainActor in try await operation(challenge, configuration) }
+        hardwareKeyTask = task
+        defer { if hardwareKeyTask == task { hardwareKeyTask = nil } }
+        var response = try await task.value
+        defer { SecureWipe.wipe(&response) }
+        guard expectedLockCycleID == lockCycleID, task.isCancelled == false else { throw HardwareKeyError.cancelled }
+        return ChallengeResponseKey.compositeKey(preKey: sessionPreKey, response: response, challenge: challenge)
+    }
+
+    /// What to do with the YubiKey if the user resolves the save conflict, when the other copy needs a new answer.
+    var saveConflictHardwareKeyPrompt: String? {
+        guard let saveConflict, let compositeKey, sessionUsesHardwareKey, let configuration = databaseReference.hardwareKey,
+              Self.answersPinnedChallenge(saveConflict.remoteData, compositeKey) == false else { return nil }
+        return HardwareKeyService.prompt(for: configuration.transport)
+    }
+
+    /// Whether `data` asks the same challenge `compositeKey` answered, so the
+    /// key opens it without asking the YubiKey again.
+    nonisolated static func answersPinnedChallenge(_ data: Data, _ compositeKey: SymmetricKey) -> Bool {
+        guard let pinned = ChallengeResponseKey.pinnedChallenge(for: compositeKey) else { return false }
+        return (try? ChallengeResponseKey.challenge(forDatabase: data)) == pinned
     }
 
     private var hardwareKeyFailureContext: DatabaseOpenFailure.HardwareKeyContext {
@@ -6851,6 +6982,13 @@ final class DatabaseViewModel {
         )
     }
 
+    /// The file was saved with another KDF salt, which the session's YubiKey response does not answer.
+    private struct CopyNeedsHardwareKey: Error {
+        let data: Data
+        let reference: DatabaseReference
+        let cloudSyncStatus: CloudSyncResolution.Status?
+    }
+
     nonisolated private static func parseReloadedDatabase(
         data: Data,
         reference: DatabaseReference,
@@ -6859,7 +6997,10 @@ final class DatabaseViewModel {
     ) async throws -> ReloadedDatabase {
         let sessionKey = SymmetricKey(size: .bits256)
         let parsed = try await Task.detached(priority: .utility) {
-            try KDBXParser.parse(
+            if ChallengeResponseKey.pinnedChallenge(for: compositeKey) != nil, !answersPinnedChallenge(data, compositeKey) {
+                throw CopyNeedsHardwareKey(data: data, reference: reference, cloudSyncStatus: cloudSyncStatus)
+            }
+            return            try KDBXParser.parse(
                 data: data,
                 compositeKey: compositeKey,
                 sessionKey: sessionKey,

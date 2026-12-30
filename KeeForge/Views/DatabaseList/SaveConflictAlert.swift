@@ -67,6 +67,7 @@ struct SaveConflictAlertModifier: ViewModifier {
                     Text("Local recovery is still pending. Keep your draft and open Database Details to export unsaved changes and review recovery actions.")
                 } else {
                     Text("The database changed outside KeeForge. Merge both sets of changes, reload it, or save your draft as a sibling conflict copy.")
+                        + Text(verbatim: viewModel.saveConflictHardwareKeyPrompt.map { "\n\n" + $0 } ?? "")
                 }
             }
             .alert(

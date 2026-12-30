@@ -17,11 +17,24 @@ enum PendingUploadQueue {
         let epoch: UUID
         let keyFileBookmarkData: Data?
         let keyFileFilename: String?
+        /// Nil in records from before a change could set a YubiKey; the database keeps its own then.
+        let hardwareKey: HardwareKeyTarget?
 
-        init(epoch: UUID = UUID(), keyFileBookmarkData: Data?, keyFileFilename: String?) {
+        struct HardwareKeyTarget: Codable, Equatable, Sendable {
+            /// Nil for a new key that needs no YubiKey.
+            let configuration: HardwareKeyConfiguration?
+        }
+
+        init(epoch: UUID = UUID(), keyFileBookmarkData: Data?, keyFileFilename: String?, hardwareKey: HardwareKeyTarget? = nil) {
             self.epoch = epoch
             self.keyFileBookmarkData = keyFileBookmarkData
             self.keyFileFilename = keyFileFilename
+            self.hardwareKey = hardwareKey
+        }
+
+        /// The YubiKey the database needs once the change is installed.
+        func hardwareKey(replacing current: HardwareKeyConfiguration?) -> HardwareKeyConfiguration? {
+            if let hardwareKey { hardwareKey.configuration } else { current }
         }
     }
 
@@ -107,6 +120,7 @@ enum PendingUploadQueue {
             if let keyChange {
                 intended.keyFileBookmarkData = keyChange.keyFileBookmarkData
                 intended.keyFileFilename = keyChange.keyFileFilename
+                intended.hardwareKey = keyChange.hardwareKey(replacing: reference.hardwareKey)
             }
             let intendedPreferences = Preferences(targetBookmark: intended.bookmarkData, keyFileBookmark: intended.keyFileBookmarkData,
                 keyFileFilename: intended.keyFileFilename, hardwareKey: intended.hardwareKey,
@@ -133,6 +147,7 @@ enum PendingUploadQueue {
                   reference.cloudSyncMetadata?.keyEpoch == keyChange.epoch,
                   reference.keyFileBookmarkData == keyChange.keyFileBookmarkData,
                   reference.keyFileFilename == keyChange.keyFileFilename,
+                  reference.hardwareKey == keyChange.hardwareKey(replacing: reference.hardwareKey),
                   reference.lastMasterKeyChangeAt == committedAt else { return false }
             return true
         }

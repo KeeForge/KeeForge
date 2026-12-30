@@ -251,10 +251,16 @@ struct CloudKeyCheckKeySheet: View {
                     LabeledContent("Key File", value: model.keyFileName ?? String(localized: "None"))
                     Button("Select Key File") { picksKeyFile = true }
                         .accessibilityIdentifier("cloud-key-check.key-file")
+                    if let hardwareKey = model.newHardwareKey {
+                        LabeledContent("Hardware Key", value: hardwareKey.title)
+                            .accessibilityIdentifier("cloud-key-check.hardware-key")
+                    }
                 } footer: {
                     if let error = model.keyError {
                         Text(verbatim: error).foregroundStyle(Theme.State.warning)
                             .accessibilityIdentifier("cloud-key-check.error")
+                    } else if let hardwareKey = model.newHardwareKey {
+                        Text(verbatim: HardwareKeyService.prompt(for: hardwareKey.transport))
                     }
                 }
             }

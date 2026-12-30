@@ -174,6 +174,8 @@ private final class PanelSession: MacUnlockSession {
     var canRelinkDatabaseFile = false
     var keyFileAssociation: MacKeyFileAssociation?
     var databaseReference = MacLockedPageFixtures.reference(filename: "vault.kdbx")
+    var hardwareKey: HardwareKeyConfiguration?
+    var availableHardwareKeyTransports: [HardwareKeyConfiguration.Transport] = []
     private(set) var relinked: [URL] = []
     private(set) var unlockedWith: [(password: String, keyFileData: Data?)] = []
 
@@ -183,6 +185,11 @@ private final class PanelSession: MacUnlockSession {
             errorCode: "auth.invalid_credentials", category: .authentication, countsTowardFailedAttempts: true,
             canChooseDifferentFile: false))
         return false
+    }
+
+    func setHardwareKey(_ hardwareKey: HardwareKeyConfiguration?) async -> DatabaseListStore.HardwarePreferenceOutcome {
+        self.hardwareKey = hardwareKey
+        return .saved
     }
 
     func unlockWithBiometrics() async -> DatabaseViewModel.BiometricUnlockOutcome { .cancelled }

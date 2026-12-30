@@ -94,7 +94,15 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         return try CloudDatabaseSaver.Environment.live.encryptDraft(draft, key(newPassword ?? password), parsed.header, .mainApp).data
     }
 
-    private func loseKeyChange(_ fault: Cloud.Fault) async throws -> Lost {
+    private let yubiKey = HardwareKeyConfiguration(transport: .nfc, slot: .two)
+
+    private func yubiKeyKey(_ password: String, opening data: Data) throws -> SymmetricKey {
+        let challenge = try ChallengeResponseKey.challenge(forDatabase: data)
+        return try ChallengeResponseKey.compositeKey(preKey: KDBXCrypto.preKey(password: password, keyFileData: nil),
+                                                     response: YubiKeyEmulator.response(to: challenge), challenge: challenge)
+    }
+
+    private func loseKeyChange(_ fault: Cloud.Fault, adding hardwareKey: HardwareKeyConfiguration? = nil) async throws -> Lost {
         let original = try KDBXTestFixture.test.data(in: Bundle(for: Self.self))
         let file = CloudFile(id: "/rekey.kdbx", name: "rekey.kdbx", path: "/rekey.kdbx", isFolder: false, modifiedDate: nil, size: nil)
         var reference = try DatabaseListStore.addCloud(provider: CloudProviderKind.webDAV.rawValue, accountId: "account", file: file)
@@ -110,17 +118,19 @@ final class CloudKeyChangeCheckTests: XCTestCase {
             try await CloudDatabaseSaver.save(draft: draft, reference: reference, compositeKey: key, openTimeSHA512: sha,
                 reconciledRemoteSHA512: remoteSHA, expectedRev: rev, kdfPolicy: .mainApp, newCompositeKey: newKey,
                 encryptionSettings: settings, environment: saver)
-        })
+        }, hardwareKeyResponseOperation: { challenge, _ in YubiKeyEmulator.response(to: challenge) })
         let opened = await session.unlock(password: password)
         XCTAssertTrue(opened)
         do {
-            try await session.changeMasterKey(newPassword: newPassword, newKeyFileData: nil, newKeyFileBookmarkData: nil, newKeyFileFilename: nil)
+            try await session.changeMasterKey(newPassword: newPassword, newKeyFileData: nil, newKeyFileBookmarkData: nil, newKeyFileFilename: nil,
+                                              newHardwareKey: hardwareKey.map { .set($0) } ?? .keep)
             XCTFail("The answer was lost")
         } catch {}
         cloud.set(fault: .none)
         var environment = CloudKeyCheckViewModel.Environment()
         environment.saver = saver
         environment.betweenPrompts = .zero
+        environment.hardwareKeyResponse = { challenge, _ in YubiKeyEmulator.response(to: challenge) }
         environment.sync = { reference in
             guard try PendingUploadQueue.readJournal(for: reference.id).isEmpty else { throw SaveError.saveContextUnavailable }
             try DatabaseListStore.cacheDatabaseCopy(cloud.download(), for: reference)
@@ -131,6 +141,48 @@ final class CloudKeyChangeCheckTests: XCTestCase {
         XCTAssertTrue(model.isPending)
         XCTAssertEqual(cloud.uploads, 1)
         return Lost(reference: reference, cloud: cloud, original: original, session: session, model: model)
+    }
+
+    /// Settling a change that added a YubiKey also tells the unlock page to ask for it.
+    func testAChangeThatAddedAYubiKeyArrivedAndInstallsIt() async throws {
+        let lost = try await loseKeyChange(.storedWithoutAnswer, adding: yubiKey)
+        XCTAssertNil(lost.current?.hardwareKey)
+
+        await lost.model.check()
+
+        XCTAssertEqual(lost.model.prompt, .changed)
+        XCTAssertFalse(lost.model.isPending)
+        XCTAssertEqual(lost.current?.hardwareKey, yubiKey)
+        let cache = try XCTUnwrap(lost.cache)
+        XCTAssertTrue(try CloudKeyChangeCheck.opens(cache, with: yubiKeyKey(newPassword, opening: cache)))
+    }
+
+    func testANewKeyWithAYubiKeyOpensACloudCopySavedSince() async throws {
+        let lost = try await loseKeyChange(.storedWithoutAnswer, adding: yubiKey)
+        let sent = lost.cloud.data
+        let sessionKey = SymmetricKey(size: .bits256)
+        let opened = try KDBXParser.parseWithMetaAndHeader(data: sent, compositeKey: yubiKeyKey(newPassword, opening: sent), sessionKey: sessionKey)
+        var header = opened.header
+        let salt = Data(repeating: 9, count: 32)
+        header.kdfParameters["S"] = .bytes(salt)
+        let challenge = try ChallengeResponseKey.challenge(forSalt: salt)
+        let key = try ChallengeResponseKey.compositeKey(preKey: KDBXCrypto.preKey(password: newPassword, keyFileData: nil),
+                                                        response: YubiKeyEmulator.response(to: challenge), challenge: challenge)
+        lost.cloud.replace(with: try DatabaseDraft(rootGroup: opened.rootGroup, meta: opened.meta, sessionKey: sessionKey)
+            .write(compositeKey: key, header: header, kdfPolicy: .mainApp))
+
+        await lost.model.check()
+        XCTAssertTrue(lost.model.asksForNewKey)
+        XCTAssertEqual(lost.model.newHardwareKey, yubiKey)
+        lost.model.newPassword = "wrong"
+        await lost.model.checkNewKey()
+        XCTAssertNotNil(lost.model.keyError)
+        lost.model.newPassword = newPassword
+        await lost.model.checkNewKey()
+
+        XCTAssertEqual(lost.model.prompt, .changed)
+        XCTAssertFalse(lost.model.isPending)
+        XCTAssertEqual(lost.current?.hardwareKey, yubiKey)
     }
 
     private func assertUsable(_ lost: Lost, with password: String, file: StaticString = #filePath, line: UInt = #line) throws {
