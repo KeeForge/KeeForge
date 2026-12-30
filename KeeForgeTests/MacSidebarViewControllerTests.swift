@@ -265,6 +265,71 @@ final class MacSidebarViewControllerTests: MacSidebarSessionTestCase {
         XCTAssertTrue(rebuilt.outlineView.isItemExpanded(rebuilt.item(for: .group(tree.personal.id))))
     }
 
+    // AppKit reports the open groups inside as collapsed while the outer group is still folding.
+    func testFoldingAGroupAroundOpenGroupsMovesTheSelectionAndKeepsTheirOwnFolds() async throws {
+        let tree = Tree()
+        let (controller, session, presentation) = try await makeController(tree)
+        let outline = controller.outlineView
+        let root = try XCTUnwrap(controller.item(for: .group(tree.root.id)))
+        let work = try XCTUnwrap(controller.item(for: .group(tree.work.id)))
+        for selected in [tree.servers, tree.work, tree.family] {
+            session.workspace.selectedGroupID = selected.id
+            await settle()
+
+            outline.collapseItem(root)
+            await settle()
+            XCTAssertFalse(outline.isItemExpanded(root), selected.name)
+            XCTAssertEqual(presentation.collapsedGroupIDs, [tree.root.id], selected.name)
+            XCTAssertEqual(session.workspace.selectedGroupID, tree.root.id, selected.name)
+            XCTAssertEqual(selectedID(outline), .group(tree.root.id), selected.name)
+
+            outline.expandItem(root)
+            await settle()
+            XCTAssertEqual(visibleRowIDs(outline), expectedVisibleIDs(session, collapsed: []), selected.name)
+        }
+
+        outline.collapseItem(work)
+        session.workspace.selectedGroupID = tree.family.id
+        await settle()
+        outline.collapseItem(root)
+        await settle()
+        XCTAssertEqual(session.workspace.selectedGroupID, tree.root.id)
+        outline.expandItem(root)
+        await settle()
+        XCTAssertEqual(presentation.collapsedGroupIDs, [tree.work.id], "A group folded on its own stays folded")
+        XCTAssertEqual(visibleRowIDs(outline), expectedVisibleIDs(session, collapsed: [tree.work.id]))
+    }
+
+    func testOptionFoldingAGroupAlsoFoldsTheGroupsInside() async throws {
+        let tree = Tree()
+        let (controller, session, presentation) = try await makeController(tree)
+        let outline = controller.outlineView
+        let root = try XCTUnwrap(controller.item(for: .group(tree.root.id)))
+        session.workspace.selectedGroupID = tree.servers.id
+        await settle()
+
+        try makeCurrentEvent(modifiers: .option)
+        outline.collapseItem(root, collapseChildren: true)
+        try makeCurrentEvent(modifiers: [])
+        await settle()
+        XCTAssertEqual(presentation.collapsedGroupIDs, [tree.root.id, tree.work.id, tree.personal.id])
+        XCTAssertEqual(session.workspace.selectedGroupID, tree.root.id)
+
+        outline.expandItem(root)
+        await settle()
+        XCTAssertEqual(presentation.collapsedGroupIDs, [tree.work.id, tree.personal.id])
+        XCTAssertEqual(visibleRowIDs(outline), expectedVisibleIDs(session, collapsed: [tree.work.id, tree.personal.id]))
+    }
+
+    /// Dequeuing an event is what makes it `NSApp.currentEvent`.
+    private func makeCurrentEvent(modifiers: NSEvent.ModifierFlags) throws {
+        let event = try XCTUnwrap(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: modifiers,
+                                                     timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 474, data2: 0))
+        NSApp.postEvent(event, atStart: true)
+        XCTAssertNotNil(NSApp.nextEvent(matching: .applicationDefined, until: .distantPast, inMode: .default, dequeue: true))
+        XCTAssertEqual(NSApp.currentEvent?.modifierFlags.contains(.option), modifiers.contains(.option))
+    }
+
     func testSectionsFoldPerWindowAndASelectionInsideStaysWithNoRowSelected() async throws {
         let tree = Tree()
         let (controller, session, presentation) = try await makeController(tree)

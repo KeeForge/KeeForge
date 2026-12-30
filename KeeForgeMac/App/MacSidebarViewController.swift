@@ -58,7 +58,9 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
     private var rootItems: [MacSidebarOutlineItem] = []
     private var items: [MacSidebarItemID: MacSidebarOutlineItem] = [:]
     private var isApplyingModel = false
-    private var isUserCollapsing = false
+    /// The item being folded. Its open descendants report their collapses first,
+    /// while AppKit still throws if it is expanded.
+    private var collapsingItem: MacSidebarOutlineItem?
     /// The workspace selection the outline last showed; a new one unfolds its section.
     private var appliedSelection: MacSidebarSelection?
     private var hasAppliedSelection = false
@@ -544,7 +546,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        guard isApplyingModel == false, isUserCollapsing == false, isTogglingSection == false else { return }
+        guard isApplyingModel == false, collapsingItem == nil, isTogglingSection == false else { return }
         let row = outlineView.selectedRow
         guard row >= 0, let selection = (outlineView.item(atRow: row) as? MacSidebarOutlineItem)?.id.selection else {
             restoreModelSelection()
@@ -572,16 +574,24 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
     }
 
     func outlineViewItemWillCollapse(_ notification: Notification) {
-        guard isApplyingModel == false else { return }
-        isUserCollapsing = true
+        guard isApplyingModel == false, collapsingItem == nil else { return }
+        collapsingItem = notification.userInfo?["NSObject"] as? MacSidebarOutlineItem
     }
 
     /// A selection folded away moves to the folded group, as Finder and Mail
     /// do; a folded section keeps the selection with no row selected.
     func outlineViewItemDidCollapse(_ notification: Notification) {
-        guard isApplyingModel == false else { return }
-        isUserCollapsing = false
-        guard let item = notification.userInfo?["NSObject"] as? MacSidebarOutlineItem else { return }
+        guard isApplyingModel == false,
+              let item = notification.userInfo?["NSObject"] as? MacSidebarOutlineItem else { return }
+        guard item === collapsingItem else {
+            // Only Option folds the groups inside for good; AppKit reports both kinds alike.
+            if case .group(let groupID) = item.id, isTogglingSection == false,
+               NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+                presentation.collapsedGroupIDs.insert(groupID)
+            }
+            return
+        }
+        collapsingItem = nil
         switch item.id {
         case .group(let groupID):
             guard isTogglingSection == false else { return }

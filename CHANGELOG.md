@@ -28,6 +28,7 @@
 
 ### Fixes
 
+- On Mac, KeeForge no longer crashes when you fold a group in the sidebar while a group inside it is selected (#474). Groups that were open inside a folded group are open again when you unfold it.
 - On iPhone and iPad, the database list shows the new "Last opened" time as soon as you lock a database (#419). It could keep showing the old time, or none.
 - A field whose references (`{REF:…}`) lead back to itself many times over is now shown as written.
 - AutoFill no longer says it can’t tell whether a new entry was saved when KeeForge refused the save before writing anything.
