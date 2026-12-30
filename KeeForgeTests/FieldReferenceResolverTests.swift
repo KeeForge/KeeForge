@@ -132,6 +132,53 @@ final class FieldReferenceResolverTests: XCTestCase {
         XCTAssertEqual(FieldReferenceResolver.resolve("plain", in: nil, sessionKey: nil), .resolved("plain"))
     }
 
+    // MARK: - Limits
+
+    func testRepeatedSelfReferencesStayLiteral() {
+        let id = UUID()
+        for count in [2, 3, 10] {
+            let username = String(repeating: "{REF:U@I:\(id.kdbxHexString)}", count: count)
+            let entry = KPEntry(id: id, title: "x", username: username)
+            XCTAssertEqual(FieldReferenceResolver(entries: [entry], sessionKey: nil).resolve(username),
+                           .resolved(username), "\(count) references")
+        }
+    }
+
+    func testRepeatedReferencesBetweenTwoEntriesStayLiteral() {
+        let first = UUID(), second = UUID()
+        let toSecond = String(repeating: "{REF:U@I:\(second.kdbxHexString)}", count: 10)
+        let toFirst = String(repeating: "{REF:U@I:\(first.kdbxHexString)}", count: 10)
+        let resolver = FieldReferenceResolver(
+            entries: [KPEntry(id: first, title: "a", username: toSecond), KPEntry(id: second, title: "b", username: toFirst)],
+            sessionKey: nil
+        )
+        XCTAssertEqual(resolver.resolve(toSecond), .resolved(toSecond))
+        XCTAssertEqual(resolver.resolve(toFirst), .resolved(toFirst))
+    }
+
+    func testSubstitutedTextIsCappedButTheValueItselfIsNot() {
+        let half = String(repeating: "n", count: FieldReferenceResolver.maxSubstitutedBytes / 2)
+        let target = KPEntry(id: targetID, title: "Big", notes: half)
+        let resolver = FieldReferenceResolver(entries: [target], sessionKey: nil)
+        let reference = "{REF:N@I:\(targetID.kdbxHexString)}"
+        XCTAssertEqual(resolver.resolve(reference + reference), .resolved(half + half))
+        XCTAssertEqual(resolver.resolve(reference + reference + reference), .resolved(reference + reference + reference))
+
+        let long = String(repeating: "v", count: FieldReferenceResolver.maxSubstitutedBytes * 2)
+        XCTAssertEqual(resolver.resolve(long + reference), .resolved(long + half))
+    }
+
+    func testReferencesThatDoNotResolveCountTowardTheLimit() {
+        let limit = FieldReferenceResolver.maxLookups
+        let target = KPEntry(id: targetID, title: "Mail", username: "user")
+        let resolver = FieldReferenceResolver(entries: [target], sessionKey: nil)
+        let reference = "{REF:U@T:Mail}"
+        let atLimit = String(repeating: reference, count: limit)
+        XCTAssertEqual(resolver.resolve(atLimit), .resolved(String(repeating: "user", count: limit)))
+        let over = String(repeating: "{REF:U@T:missing}", count: limit) + reference
+        XCTAssertEqual(resolver.resolve(over), .resolved(over))
+    }
+
     // MARK: - Clearance
 
     func testWithoutClearanceProtectedTargetsAreFlaggedAndNothingProtectedIsRead() throws {

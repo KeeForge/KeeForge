@@ -17,6 +17,9 @@ import Foundation
 /// `.protectedValues` clearance, which callers claim after the device-owner
 /// gate or inside AutoFill's own authentication. Without it nothing protected
 /// is decrypted or read and the whole value comes back `.needsProtectedValue`.
+///
+/// A value that needs more than `maxLookups` or `maxSubstitutedBytes`, for
+/// example because its references lead back to itself, stays literal as a whole.
 struct FieldReferenceResolver: Sendable {
     enum Clearance: Sendable {
         case unprotectedValues
@@ -34,6 +37,8 @@ struct FieldReferenceResolver: Sendable {
     }
 
     static let maxDepth = 10
+    static let maxLookups = 256
+    static let maxSubstitutedBytes = 1024 * 1024
 
     private static let marker = "{REF:"
 
@@ -64,10 +69,11 @@ struct FieldReferenceResolver: Sendable {
 
     func resolve(_ value: String, clearance: Clearance = .unprotectedValues) -> Resolution {
         var current = value
+        var budget = Budget()
         for _ in 0..<Self.maxDepth {
             guard Self.containsReference(current) else { return .resolved(current) }
-            guard let (next, substituted) = substituteReferences(in: current, clearance: clearance) else {
-                return .needsProtectedValue
+            guard let (next, substituted) = substituteReferences(in: current, clearance: clearance, budget: &budget) else {
+                return budget.isExceeded ? .resolved(value) : .needsProtectedValue
             }
             guard substituted else { return .resolved(current) }
             current = next
@@ -94,11 +100,31 @@ struct FieldReferenceResolver: Sendable {
         case value(String)
         case unresolved
         case protected
+        case overBudget
     }
 
-    /// Nil when a reference needs a protected value `clearance` does not cover.
-    private func substituteReferences(in value: String, clearance: Clearance) -> (String, Bool)? {
-        replacingReferences(in: value) { resolveReference($0, clearance: clearance) }
+    /// What one `resolve` call may still spend, across all its passes.
+    private struct Budget {
+        private var lookups = FieldReferenceResolver.maxLookups
+        private var substitutedBytes = FieldReferenceResolver.maxSubstitutedBytes
+
+        var isExceeded: Bool { lookups < 0 || substitutedBytes < 0 }
+
+        mutating func spendLookup() { lookups -= 1 }
+        mutating func spend(_ text: String) { substitutedBytes -= text.utf8.count }
+    }
+
+    /// Nil when a reference needs a protected value `clearance` does not cover, or `budget` runs out.
+    private func substituteReferences(
+        in value: String, clearance: Clearance, budget: inout Budget
+    ) -> (String, Bool)? {
+        replacingReferences(in: value) { spec in
+            budget.spendLookup()
+            guard budget.isExceeded == false else { return .overBudget }
+            let lookup = resolveReference(spec, clearance: clearance)
+            if case .value(let text) = lookup { budget.spend(text) }
+            return budget.isExceeded ? .overBudget : lookup
+        }
     }
 
     private func replacingReferences(in value: String, with lookUp: (Substring) -> Lookup) -> (String, Bool)? {
@@ -119,7 +145,7 @@ struct FieldReferenceResolver: Sendable {
                 substituted = true
             case .unresolved:
                 output += value[markerRange.lowerBound...closing]
-            case .protected:
+            case .protected, .overBudget:
                 return nil
             }
             cursor = value.index(after: closing)
