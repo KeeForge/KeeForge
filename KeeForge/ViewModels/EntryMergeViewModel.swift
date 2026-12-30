@@ -13,6 +13,7 @@ final class EntryMergeViewModel {
     /// The entry the merge was started from, whose targets the list shows.
     private let startID: UUID
     let session: DatabaseViewModel
+    let id = UUID()
 
     var searchText = ""
 

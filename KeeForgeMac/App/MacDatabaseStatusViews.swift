@@ -366,8 +366,7 @@ final class MacWorkspaceNoticeView: NSView {
         box.contentViewMargins = .zero
         box.translatesAutoresizingMaskIntoConstraints = false
 
-        let symbol = notice.isWarning ? "exclamationmark.triangle.fill" : "icloud.slash"
-        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        let icon = NSImageView(image: NSImage(systemSymbolName: notice.symbolName, accessibilityDescription: nil) ?? NSImage())
         icon.contentTintColor = notice.isWarning ? MacStatusPalette.warning : .secondaryLabelColor
         icon.setContentHuggingPriority(.required, for: .horizontal)
         textField.font = .systemFont(ofSize: 12, weight: .semibold)

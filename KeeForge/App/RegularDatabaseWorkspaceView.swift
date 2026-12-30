@@ -102,6 +102,7 @@ struct RegularDatabaseWorkspaceView: View {
             }
             .saveConflictAlert(viewModel: viewModel)
             .modifier(MasterKeyChangeAgain(viewModel: viewModel))
+            .cloudUpdateLifetime(viewModel)
     }
 
     @ViewBuilder
@@ -122,6 +123,7 @@ struct RegularDatabaseWorkspaceView: View {
                 hostedEditor(editor)
             } else {
                 selectionDetail
+                    .cloudUpdateMessage(viewModel)
             }
         }
     }

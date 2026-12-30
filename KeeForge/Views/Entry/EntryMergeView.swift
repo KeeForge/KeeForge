@@ -15,7 +15,12 @@ struct EntryMergeView: View {
     var body: some View {
         content
             .task { await model.loadTargets() }
-            .onDisappear { model.concealValues() }
+            // The choices belong to the two entries as shown, so a newer cloud copy waits.
+            .onAppear { model.session.setEditorIsOpen(true, editorID: model.id) }
+            .onDisappear {
+                model.concealValues()
+                model.session.setEditorIsOpen(false, editorID: model.id)
+            }
     }
 
     #if os(iOS)
