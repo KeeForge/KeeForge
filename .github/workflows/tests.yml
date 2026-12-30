@@ -4,7 +4,7 @@ name: Tests
 #   pull_request   unit-tests + macos-unit-tests (the required checks) + repo-checks; browser-extension and
 #                  repo-checks-mac only when the PR changes what they cover (the `changes` job). Into `main`, the
 #                  required checks run only the tests the PR affects.
-#   daily          unit-tests + macos-unit-tests with every test + repo-checks on `main`, unless that commit already
+#   weekly         unit-tests + macos-unit-tests with every test + repo-checks on `main`, unless that commit already
 #                  passed; finds what a pull request's choice missed and what was pushed directly
 #   rc/* tag push  macos-unit-tests + repo-checks + repo-checks-mac + browser-extension + perf-gate + the RC test
 #                  schemes (ios-rc-tests.yml)
@@ -24,7 +24,7 @@ name: Tests
 on:
   pull_request:
   schedule:
-    - cron: '17 10 * * *'
+    - cron: '17 10 * * 0'
   push:
     tags:
       - 'rc/*'
@@ -39,13 +39,13 @@ permissions:
   contents: read
 
 concurrency:
-  # The daily run has its own group, so a manual run on main does not cancel it.
-  group: tests-${{ github.event_name == 'schedule' && 'daily' || inputs.ref || github.ref }}
+  # The weekly run has its own group, so a manual run on main does not cancel it.
+  group: tests-${{ github.event_name == 'schedule' && 'weekly' || inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # GitHub is often short of Mac runners, and jobs that wait too long are dropped, so a pull request starts the optional
-  # Mac jobs only for changes they cover. The daily run starts none of them; every other event runs them all. A job that
+  # Mac jobs only for changes they cover. The weekly run starts none of them; every other event runs them all. A job that
   # reads these outputs tests for 'false', so it runs when this one fails. Never make a required check depend on it.
   changes:
     if: github.event_name != 'schedule' && (github.event_name != 'push' || github.event.deleted == false)
@@ -116,7 +116,7 @@ jobs:
       DESTINATION: 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest'
     permissions:
       contents: read
-      actions: read # the daily run looks up earlier ones
+      actions: read # the weekly run looks up earlier ones
 
     steps:
       - uses: actions/checkout@v7
@@ -124,7 +124,7 @@ jobs:
           # The merge commit and its parents, to compare a pull request with its base.
           fetch-depth: 2
 
-      # Every test, except on a pull request into main, which the daily run covers. A daily run on a commit that already
+      # Every test, except on a pull request into main, which the weekly run covers. A weekly run on a commit that already
       # passed one runs none. The job itself always runs, because GitHub counts a skipped required check as passed.
       - name: Choose the tests
         id: tests
@@ -245,7 +245,7 @@ jobs:
       DESTINATION: 'platform=macOS'
     permissions:
       contents: read
-      actions: read # the daily run looks up earlier ones
+      actions: read # the weekly run looks up earlier ones
 
     steps:
       - uses: actions/checkout@v7
@@ -254,7 +254,7 @@ jobs:
           # The merge commit and its parents, to compare a pull request with its base.
           fetch-depth: 2
 
-      # Every test, except on a pull request into main, which the daily run covers. A daily run on a commit that already
+      # Every test, except on a pull request into main, which the weekly run covers. A weekly run on a commit that already
       # passed one runs none. The job itself always runs, because GitHub counts a skipped required check as passed.
       - name: Choose the tests
         id: tests

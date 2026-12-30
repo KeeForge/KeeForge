@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Choose the unit tests a pull request runs. A daily run of every test on main finds what it misses.
+"""Choose the unit tests a pull request runs. A weekly run of every test on main finds what it misses.
 
 Compares HEAD with --base and prints the choice as `name=value` lines for GITHUB_OUTPUT:
   mode      all, some, or none (nothing the unit test jobs build has changed)
@@ -30,7 +30,7 @@ ALWAYS = "LocalizationTests"
 # package's own tests, and "unless named" is "none" for a path the DEFINITIONS do not name.
 RULES = [
     (r"KeeForge\.xcodeproj/", "none"),  # CI regenerates it
-    # The build and the suites the other files select exercise these two; the daily run covers the rest.
+    # The build and the suites the other files select exercise these two; the weekly run covers the rest.
     (r"project\.yml$|\.github/workflows/tests\.yml$", "build"),
     (r"Packages/[^/]+/(Tests|scripts)/", "package"),
     (r"Packages/[^/]+/Sources/.*\.swift$", "package swift"),
