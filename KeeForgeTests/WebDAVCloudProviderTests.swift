@@ -341,7 +341,7 @@ final class WebDAVCloudProviderTests: XCTestCase {
 
     @MainActor
     func testJournalRetainsWebDAVResponsesThatMayFollowAnUnobservedRetry() async throws {
-        for status in [401, 403, 412, 423, 507, 503] {
+        for status in [302, 303, 401, 403, 412, 423, 507, 503] {
             DatabaseListStore.clearAll()
             defer { DatabaseListStore.clearAll() }
             let accountId = "journal-\(status)"

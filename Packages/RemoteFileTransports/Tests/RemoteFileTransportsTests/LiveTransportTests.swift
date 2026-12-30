@@ -66,6 +66,43 @@ final class WebDAVLiveTransportTests: XCTestCase {
         XCTAssertEqual(server.requestHeads.count, 1)
     }
 
+    func testUploadRedirectedToAnotherPageIsNotFollowed() async throws {
+        for (code, status) in [(302, "302 Found"), (303, "303 See Other")] {
+            let server = try await LoopbackHTTPServer { head, _ in
+                head.requestLine.contains(" /vault.kdbx ")
+                    ? LoopbackHTTPServer.response(status: status, headers: [("Location", "/login")])
+                    : LoopbackHTTPServer.response(status: "200 OK", headers: [("ETag", "\"login\"")])
+            }
+            let client = WebDAVClient(transport: WebDAVClient.liveTransport())
+
+            let response = try await client.put(
+                url: url(server.port, "/vault.kdbx"), credential: credential, data: Data("new".utf8)
+            )
+
+            XCTAssertEqual(response.statusCode, code)
+            XCTAssertEqual(WebDAVError(statusCode: response.statusCode), .unexpectedStatus(statusCode: code))
+            XCTAssertEqual(server.requestHeads.map(\.requestLine), ["PUT /vault.kdbx HTTP/1.1"])
+        }
+    }
+
+    func testUploadIsResentToAMovedFile() async throws {
+        for status in ["301 Moved Permanently", "307 Temporary Redirect", "308 Permanent Redirect"] {
+            let server = try await LoopbackHTTPServer { head, _ in
+                head.requestLine.hasPrefix("PUT /old ")
+                    ? LoopbackHTTPServer.response(status: status, headers: [("Location", "/new")])
+                    : LoopbackHTTPServer.response(status: "204 No Content")
+            }
+            let client = WebDAVClient(transport: WebDAVClient.liveTransport())
+
+            let response = try await client.put(
+                url: url(server.port, "/old"), credential: credential, data: Data("new".utf8)
+            )
+
+            XCTAssertEqual(response.statusCode, 204, status)
+            XCTAssertEqual(server.requestHeads.map(\.requestLine), ["PUT /old HTTP/1.1", "PUT /new HTTP/1.1"], status)
+        }
+    }
+
     func testSameOriginComparesSchemeHostAndEffectivePort() throws {
         func origin(_ lhs: String, _ rhs: String) throws -> Bool {
             try WebDAVSessionDelegate.sameOrigin(XCTUnwrap(URL(string: lhs)), XCTUnwrap(URL(string: rhs)))

@@ -41,6 +41,7 @@
 - The browser extension no longer shows its key button on a newsletter email field in a page's footer, one whose label says it is for a newsletter, or one whose only button is for signing up, as on Target.
 - The browser extension ignores password fields too thin to see. On a sign-in step with one, it could draw an extra key button and say "No visible, editable fields on this page." after filling the email address.
 - OneDrive and WebDAV saves preserve concurrent edits when the upload response omits the file revision.
+- When a WebDAV or Nextcloud server redirects a save to another page, KeeForge keeps the change and asks you what to do with it instead of counting it as uploaded.
 - When a WebDAV server returns an invalid file version tag, KeeForge checks that the file on the server is unchanged before saving over it.
 - Opening or syncing a database over FTP stops with a clear message when the server sends more than 512 MB, as it already does for WebDAV.
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.

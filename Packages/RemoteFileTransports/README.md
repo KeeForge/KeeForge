@@ -22,7 +22,7 @@ let resources = try WebDAVPropfindParser.parse(data: listing.data, requestURL: b
 
 Operations return any status in a `Response` (with `eTag`, `ocETag`, `lastModified`, `contentLength`); map it with `WebDAVError(statusCode:isPropfind:)`, which is nil for 2xx. `put` takes `ifMatch` and `ifNoneMatch` for conditional writes.
 
-The live transport uses an ephemeral session that stores nothing, sends Basic authorization on every request, follows same-origin redirects only, and stops a PROPFIND body over 64 MiB or any other body over 512 MiB. Inject your own `Transport` closure to test without a network.
+The live transport uses an ephemeral session that stores nothing, sends Basic authorization on every request, follows only same-origin redirects that keep the method (and none that answer a PUT with 302), and stops a PROPFIND body over 64 MiB or any other body over 512 MiB. Inject your own `Transport` closure to test without a network.
 
 For a server that requires a client certificate, open a PKCS #12 file and name the origin it belongs to:
 
