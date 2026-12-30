@@ -4940,7 +4940,7 @@ final class DatabaseViewModel {
         draft = nil
     }
 
-    private static func reachedCloud(_ status: CloudSyncResolution.Status) -> Bool {
+    private nonisolated static func reachedCloud(_ status: CloudSyncResolution.Status) -> Bool {
         switch status {
         case .current, .downloaded:
             true
@@ -5214,7 +5214,7 @@ final class DatabaseViewModel {
                 Self.buildDerivedIndexes(root: root, includesProtectedFields: includesProtectedFields)
             }.value
         } catch {
-            if isUnchanged(), DatabaseOpenFailure.from(error).isAuthenticationFailure { wait(.differentKey) }
+            if isUnchanged(), DatabaseOpenFailure.classify(error, isCloudBacked: true).isAuthenticationFailure { wait(.differentKey) }
             return false
         }
         guard isUnchanged() else { return false }
