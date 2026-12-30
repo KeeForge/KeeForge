@@ -1,11 +1,11 @@
 import XCTest
 
-/// A cloud database across an update, with a change still waiting to upload. Its WebDAV server runs on this
+/// A cloud database across an update, with two changes still waiting to upload. Its WebDAV server runs on this
 /// machine, so it needs a simulator. `upgrade.sh` opens the server's session, which outlives both tests.
 final class UpgradeCloudCheckUITests: UpgradeCheckCase {
     override var database: String { "upgrade-cloud" }
     private var file: String { "\(database).kdbx" }
-    private let original = "GitHub", uploadedBefore = "GitHub Uploaded Before", waitingBefore = "GitHub Waiting Before", savedAfter = "GitHub After Update"
+    private let original = "GitHub", uploadedBefore = "GitHub Uploaded Before", waitingFirst = "GitHub Waiting First", waitingBefore = "GitHub Waiting Before", savedAfter = "GitHub After Update"
 
     private func session() throws -> TourServer.Session {
         let json = try XCTUnwrap(ProcessInfo.processInfo.environment["TOUR_SESSION"], "run this through scripts/release-tour/upgrade.sh")
@@ -24,19 +24,21 @@ final class UpgradeCloudCheckUITests: UpgradeCheckCase {
             try checkNoAlert("after saving")
             return "KeePassXC reads '\(uploadedBefore)' from the server"
         }
-        step("upgrade-cloud", "the shipped version keeps a save made offline") {
+        step("upgrade-cloud", "the shipped version keeps two saves made offline") {
             // The upload's receipt is recorded a moment after the file arrives.
             pause(3)
             try server.setOnline(false)
-            try rename(uploadedBefore, to: waitingBefore)
+            try rename(uploadedBefore, to: waitingFirst)
             try checkNoAlert("after an offline save")
-            return "'\(waitingBefore)' is waiting to upload"
+            try rename(waitingFirst, to: waitingBefore)
+            try checkNoAlert("after a second offline save")
+            return "'\(waitingFirst)' and then '\(waitingBefore)' are waiting to upload"
         }
     }
 
     func testAfterUpdate() throws {
         let server = try session()
-        step("upgrade-cloud", "the candidate opens it offline with the waiting change") {
+        step("upgrade-cloud", "the candidate opens it offline with the waiting changes") {
             try server.setOnline(false)
             launch()
             try openAndUnlock()
@@ -45,7 +47,7 @@ final class UpgradeCloudCheckUITests: UpgradeCheckCase {
             try need(row(waitingBefore), "the change that was waiting")
             return "'\(waitingBefore)' is there"
         }
-        step("upgrade-cloud", "the candidate uploads the waiting change without an alert") {
+        step("upgrade-cloud", "the candidate uploads the waiting changes without an alert") {
             try server.setOnline(true)
             launch()
             try openAndUnlock()
