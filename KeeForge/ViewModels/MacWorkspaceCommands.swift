@@ -112,6 +112,18 @@ struct MacWorkspaceCommands {
         presentation.pendingMove = pendingMove
     }
 
+    // MARK: - Merge
+
+    var canMergeEntry: Bool {
+        guard let session = unfrozen, let entryID = session.workspace.commandEntryID, session.entry(withID: entryID) != nil else { return false }
+        return EntryRowActions(entryID: entryID, session: session).canMerge
+    }
+
+    func mergeEntry() {
+        guard canMergeEntry else { return }
+        presentation.pendingMergeEntryID = session?.workspace.commandEntryID
+    }
+
     // MARK: - Sort
 
     var canSort: Bool {

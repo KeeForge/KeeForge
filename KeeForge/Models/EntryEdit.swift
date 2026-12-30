@@ -189,6 +189,9 @@ enum EntryEdit: Codable, Sendable, Equatable {
     /// leaves `<LastModificationTime>` alone, the same shape as recycling.
     case moveEntry(entryID: UUID, destinationGroupID: UUID)
     case moveGroup(groupID: UUID, destinationGroupID: UUID)
+    /// Combines the source into the target by `EntryMerge`'s rules and recycles
+    /// the source, in one edit so neither half can be saved alone.
+    case mergeEntry(sourceID: UUID, targetID: UUID, takingFromSource: Set<EntryMergeField>)
     case restoreEntry(entryID: UUID, destinationGroupID: UUID)
     case restoreGroup(groupID: UUID, destinationGroupID: UUID)
 }

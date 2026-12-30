@@ -586,6 +586,53 @@ final class ViewRenderTests: XCTestCase {
         ], named: "passkey-exchange")
     }
 
+    // MARK: Entry merge
+
+    func testEntryMerge() async throws {
+        let key = SymmetricKey(size: .bits256)
+        func entry(_ title: String, _ username: String, _ password: String, url: String = "", notes: String = "",
+                   fields: [String: String] = [:], isPasskey: Bool = false) throws -> KPEntry {
+            var customFields = fields
+            if isPasskey {
+                customFields[PasskeyCredential.credentialIDKey] = "credential"
+                customFields[PasskeyCredential.relyingPartyKey] = "example.com"
+                customFields[PasskeyCredential.usernameKey] = "ada"
+                customFields[PasskeyCredential.userHandleKey] = "handle"
+            }
+            return KPEntry(title: title, username: username, password: try EncryptedValue.encrypt(password, using: key), url: url,
+                           notes: notes, tags: isPasskey ? ["work"] : [], customFields: customFields,
+                           passkeyPrivateKey: isPasskey ? try EncryptedValue.encrypt("pem", using: key) : nil,
+                           totpConfig: TOTPConfig(secret: try EncryptedValue.encrypt(isPasskey ? "JBSWY3DPEHPK3PXP" : "GEZDGNBVGY3TQOJQ", using: key)),
+                           lastModificationTime: Date(timeIntervalSince1970: 1_700_000_000))
+        }
+        let source = try entry("Example Passkey", "ada", "correct-Horse-battery-staple-42", url: "https://login.example.com", notes: "Note",
+                               fields: ["PIN": "4821"], isPasskey: true)
+        let target = try entry("Example", "ada@example.com", "another-Horse-battery", url: "https://example.com")
+        let root = KPGroup(name: "Root", groups: [
+            KPGroup(name: "Work", entries: [source, target]),
+            KPGroup(name: "Personal", entries: [try entry("Example Bank", "ada", "1", url: "https://bank.test"), try entry("", "", "")]),
+        ])
+        let harness = SecretAccessGateHarness(gracePeriod: .fiveMinutes)
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: root, key: key, secretAccess: harness.gate, bundle: Bundle(for: Self.self)
+        )
+        defer { withExtendedLifetime(harness) { session.lockRequest(force: true) } }
+        let concealed = EntryMergeViewModel(sourceID: source.id, session: session)
+        concealed.pickedID = target.id
+        let revealed = EntryMergeViewModel(sourceID: source.id, session: session)
+        revealed.pickedID = target.id
+        revealed.choose(.source, for: .password)
+        await revealed.toggleProtectedValues()?.value
+        XCTAssertTrue(revealed.showsProtectedValues)
+        let choosing = EntryMergeViewModel(sourceID: source.id, session: session)
+        await choosing.loadTargets()
+        try renderScreens([
+            ("Choose entry", AnyView(EntryMergeView(model: choosing, onFinished: {}))),
+            ("Review", AnyView(NavigationStack { EntryMergeReview(model: concealed) })),
+            ("Review, revealed", AnyView(NavigationStack { EntryMergeReview(model: revealed) })),
+        ], named: "entry-merge")
+    }
+
     /// Whole screens need a real window: `ImageRenderer` draws Form, Toggle,
     /// Slider and Picker as placeholders.
     private func renderScreens(_ states: [(String, AnyView)], named name: String) throws {

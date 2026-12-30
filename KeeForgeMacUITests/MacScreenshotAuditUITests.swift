@@ -665,8 +665,8 @@ final class MacScreenshotAuditUITests: MacUITestCase {
         //     confirmation, and Encryption Settings.
         await captureDatabaseSettings()
 
-        // 8o-8s. Import Passwords before a file is chosen, the group editor, New Group,
-        //     Move to Group and the entry icon picker.
+        // 8o-8u. Import Passwords before a file is chosen, the group editor, New Group,
+        //     Move to Group, Merge into Entry and the entry icon picker.
         await captureWorkspaceSheets()
 
         // 8d-8f. A group's context menu, the Recycle Bin its delete creates,
@@ -1165,7 +1165,7 @@ final class MacScreenshotAuditUITests: MacUITestCase {
             noteSkip(newName, reason: "app never held the foreground")
         }
 
-        // 8r, 8s. Edit ▸ Move to Group… and the icon picker for Social/Twitter.
+        // 8r-8u. Edit ▸ Move to Group…, Merge into Entry… and the icon picker for Social/Twitter.
         openGroup(named: "Social")
         openEntry(named: "Twitter")
         let moveName = "08r-move-to-group"
@@ -1176,6 +1176,23 @@ final class MacScreenshotAuditUITests: MacUITestCase {
             settle(0.6)
         } else {
             noteSkip(moveName, reason: "app never held the foreground")
+        }
+        // 8t, 8u. Edit ▸ Merge into Entry… and its review.
+        let mergeName = "08t-merge-into-entry"
+        if waitForStableForeground() {
+            chooseMenuItem("Merge into Entry…", inMenu: "Edit")
+            await snapSheet(hosting: "entry-merge.search", mergeName)
+            let target = app.sheets.buttons["entry-merge.target"].firstMatch
+            if target.exists, target.isHittable {
+                target.click()
+                await snapSheet(hosting: "entry-merge.confirm", "08u-merge-review")
+            } else {
+                noteSkip("08u-merge-review", reason: "no entry to merge into was hittable")
+            }
+            app.buttons["entry-merge.cancel"].firstMatch.click()
+            settle(0.6)
+        } else {
+            noteSkip(mergeName, reason: "app never held the foreground")
         }
         let iconName = "08s-entry-icon-picker"
         let iconButton = personalWindow.buttons["entry-detail.icon-button"].firstMatch

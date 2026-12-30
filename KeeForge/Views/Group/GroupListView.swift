@@ -32,6 +32,7 @@ struct GroupListView: View {
     @State private var pendingIconChange: PendingIconChange?
     /// The entry or group whose Move-to-Group picker is presented, or `nil`.
     @State private var pendingMove: PendingMove?
+    @State private var pendingMerge: PendingEntryMerge?
     @State private var pendingEntryIconChange: PendingEntryIconChange?
     @State private var isShowingQRScanner = false
     @State private var isShowingAddDialog = false
@@ -257,6 +258,7 @@ struct GroupListView: View {
         .sheet(item: $pendingEntryIconChange) { pending in
             EntryIconChangeSheet(entryID: pending.entryID, viewModel: viewModel)
         }
+        .modifier(EntryMergeSheet(pending: $pendingMerge, viewModel: viewModel))
         // Covers the inline search results as well as this level's own rows.
         .modifier(
             EntrySelectionChrome(
@@ -822,6 +824,10 @@ struct GroupListView: View {
 
             EntryRowMoveAction(entryID: entry.id, viewModel: viewModel) { move in
                 pendingMove = move
+            }
+
+            EntryRowMergeAction(entryID: entry.id, viewModel: viewModel) { merge in
+                pendingMerge = merge
             }
 
             EntryRowChangeIconAction(entryID: entry.id, viewModel: viewModel) { change in

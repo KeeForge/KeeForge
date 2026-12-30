@@ -446,7 +446,7 @@ final class DatabaseWindowControllerTests: XCTestCase {
         presentation.beginEntryEdit(entryID: entry.id, in: session)
         let editor = try XCTUnwrap(presentation.entryEditor)
         for selector in ["newEntry:", "newGroup:", "editEntry:", "deleteSelection:", "findEntry:",
-                         "duplicateSelectedEntry:", "moveSelectedEntries:", "showAllEntries:"] {
+                         "duplicateSelectedEntry:", "moveSelectedEntries:", "mergeSelectedEntry:", "showAllEntries:"] {
             XCTAssertFalse(controller.validateMenuItem(item(selector)), selector)
         }
         XCTAssertTrue(controller.validateMenuItem(item("lockDatabase:")))
@@ -561,7 +561,7 @@ final class DatabaseWindowControllerTests: XCTestCase {
 
         let selectors = ["copyUsername:", "copyPassword:", "copyURL:", "copyVerificationCode:", "showInLargeType:", "newEntry:",
                          "newGroup:", "saveDatabase:", "closeDatabase:", "editEntry:", "deleteSelection:",
-                         "findEntry:", "lockDatabase:", "duplicateSelectedEntry:", "moveSelectedEntries:",
+                         "findEntry:", "lockDatabase:", "duplicateSelectedEntry:", "moveSelectedEntries:", "mergeSelectedEntry:",
                          "showAllEntries:", "showVerificationCodes:", "showPasskeys:", "chooseSortOrder:", "chooseSortDirection:",
                          "expandAllGroups:", "collapseAllGroups:", "syncNow:", "showDatabaseSettings:"]
         for name in selectors {
@@ -572,7 +572,7 @@ final class DatabaseWindowControllerTests: XCTestCase {
                            name)
         }
         for name in ["copyUsername:", "copyPassword:", "copyURL:", "showInLargeType:", "duplicateSelectedEntry:",
-                     "moveSelectedEntries:"] {
+                     "moveSelectedEntries:", "mergeSelectedEntry:"] {
             let item = NSMenuItem(title: "", action: NSSelectorFromString(name), keyEquivalent: "")
             XCTAssertEqual(Self.validate(item, in: window), true, "\(name) is enabled with the table focused")
         }

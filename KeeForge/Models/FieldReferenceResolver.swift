@@ -75,6 +75,19 @@ struct FieldReferenceResolver: Sendable {
         return .resolved(current)
     }
 
+    /// `value` without the references that read `field` of the entry with this
+    /// ID; every other reference stays literal, so this is safe on an edit path.
+    /// One that matches on a protected value stays too: finding its entry needs clearance.
+    func removingReferences(to field: FieldCode, of entryID: UUID, in value: String) -> String {
+        guard Self.containsReference(value) else { return value }
+        return replacingReferences(in: value) { spec in
+            guard let reference = Self.parse(spec), reference.wanted == field, reference.searchIn != .password,
+                  let (entry, matchedProtected) = findEntry(searchIn: reference.searchIn, text: reference.text),
+                  entry.id == entryID, matchedProtected == false else { return .unresolved }
+            return .value("")
+        }?.0 ?? value
+    }
+
     // MARK: - Substitution
 
     private enum Lookup {
@@ -85,6 +98,10 @@ struct FieldReferenceResolver: Sendable {
 
     /// Nil when a reference needs a protected value `clearance` does not cover.
     private func substituteReferences(in value: String, clearance: Clearance) -> (String, Bool)? {
+        replacingReferences(in: value) { resolveReference($0, clearance: clearance) }
+    }
+
+    private func replacingReferences(in value: String, with lookUp: (Substring) -> Lookup) -> (String, Bool)? {
         var output = ""
         var substituted = false
         var cursor = value.startIndex
@@ -96,7 +113,7 @@ struct FieldReferenceResolver: Sendable {
                 return (output, substituted)
             }
             let spec = value[markerRange.upperBound..<closing]
-            switch resolveReference(spec, clearance: clearance) {
+            switch lookUp(spec) {
             case .value(let resolved):
                 output += resolved
                 substituted = true
@@ -112,15 +129,19 @@ struct FieldReferenceResolver: Sendable {
     }
 
     /// `spec` is the text between `{REF:` and `}`: `W@S:Text`.
-    private func resolveReference(_ spec: Substring, clearance: Clearance) -> Lookup {
+    private static func parse(_ spec: Substring) -> (wanted: FieldCode, searchIn: FieldCode, text: String)? {
         var header = spec.makeIterator()
         guard let wantedCode = header.next(), let wanted = FieldCode(wantedCode), wanted != .customFields,
               header.next() == "@",
               let searchCode = header.next(), let searchIn = FieldCode(searchCode),
               header.next() == ":"
-        else { return .unresolved }
+        else { return nil }
         let text = String(spec.dropFirst(4))
-        guard text.isEmpty == false else { return .unresolved }
+        return text.isEmpty ? nil : (wanted, searchIn, text)
+    }
+
+    private func resolveReference(_ spec: Substring, clearance: Clearance) -> Lookup {
+        guard let (wanted, searchIn, text) = Self.parse(spec) else { return .unresolved }
         let cleared = clearance == .protectedValues
         // Matching passwords means decrypting them.
         if searchIn == .password, cleared == false { return .protected }
@@ -187,7 +208,7 @@ struct FieldReferenceResolver: Sendable {
         return try? entry.password.decrypt(using: sessionKey)
     }
 
-    private enum FieldCode {
+    enum FieldCode {
         case title, username, password, url, notes, uuid, customFields
 
         init?(_ character: Character) {
@@ -203,7 +224,7 @@ struct FieldReferenceResolver: Sendable {
             }
         }
 
-        var protectedField: ProtectedStandardField? {
+        fileprivate var protectedField: ProtectedStandardField? {
             switch self {
             case .username: .username
             case .url: .url

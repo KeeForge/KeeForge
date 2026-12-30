@@ -18,6 +18,7 @@ struct EntryListView: View {
     @State private var pendingDeletion: PendingDeletion?
     /// The entry whose Move-to-Group picker is presented, or `nil` when none is.
     @State private var pendingMove: PendingMove?
+    @State private var pendingMerge: PendingEntryMerge?
     @State private var pendingEntryIconChange: PendingEntryIconChange?
 
     var body: some View {
@@ -69,6 +70,7 @@ struct EntryListView: View {
         .sheet(item: $pendingEntryIconChange) { pending in
             EntryIconChangeSheet(entryID: pending.entryID, viewModel: viewModel)
         }
+        .modifier(EntryMergeSheet(pending: $pendingMerge, viewModel: viewModel))
         .modifier(ListScopedSelectionBar(viewModel: viewModel, isHosted: onRequestDeletion == nil) { pendingMove = $0 })
     }
 
@@ -143,6 +145,10 @@ struct EntryListView: View {
 
             EntryRowMoveAction(entryID: entry.id, viewModel: viewModel) { move in
                 pendingMove = move
+            }
+
+            EntryRowMergeAction(entryID: entry.id, viewModel: viewModel) { merge in
+                pendingMerge = merge
             }
 
             EntryRowChangeIconAction(entryID: entry.id, viewModel: viewModel) { change in

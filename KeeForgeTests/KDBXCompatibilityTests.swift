@@ -156,7 +156,7 @@ final class KDBXCompatibilityTests: XCTestCase {
         // Group tags, custom-icon names, and the Recycle Bin restore reference
         // require 4.1, as in KeePassXC. The external gate also opens these
         // upgraded files with KeePassXC.
-        let upgradingScenarioIDs: Set = ["update-group", "rename-custom-icon", "soft-delete-entry", "soft-delete-group"]
+        let upgradingScenarioIDs: Set = ["update-group", "rename-custom-icon", "soft-delete-entry", "soft-delete-group", "merge-entries"]
         for scenarioID in upgradingScenarioIDs {
             XCTAssertEqual(writtenVersions[scenarioID], .kdbx4(minor: 1), scenarioID)
         }
@@ -899,7 +899,7 @@ final class KDBXCompatibilityTests: XCTestCase {
 
         // The artifact set never shrinks silently: the gate's merged manifest
         // is compared against exactly this count.
-        XCTAssertEqual(descriptors.count, 52)
+        XCTAssertEqual(descriptors.count, 53)
     }
 
     func test_externalExpectationTables_areExhaustiveOverEveryArtifactScenario() throws {
