@@ -345,6 +345,7 @@ final class MacWorkspaceNoticeView: NSView {
     static let actionIndent: CGFloat = 21
     let notice: MacDatabaseStatus.Notice
     let textField: NSTextField
+    let detailField = NSTextField(wrappingLabelWithString: "")
     let actionButton = NSButton(title: "", target: nil, action: nil)
     var onAction: ((MacDatabaseStatus.Notice.Action) -> Void)?
 
@@ -354,7 +355,7 @@ final class MacWorkspaceNoticeView: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel(notice.text)
+        setAccessibilityLabel([notice.text, notice.detail].compactMap(\.self).joined(separator: "\n"))
         setAccessibilityIdentifier(notice.accessibilityIdentifier)
 
         let box = NSBox()
@@ -371,10 +372,6 @@ final class MacWorkspaceNoticeView: NSView {
         icon.setContentHuggingPriority(.required, for: .horizontal)
         textField.font = .systemFont(ofSize: 12, weight: .semibold)
         textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let titleRow = NSStackView(views: [icon, textField])
-        titleRow.orientation = .horizontal
-        titleRow.alignment = .firstBaseline
-        titleRow.spacing = 7
 
         // The board's accent-filled primary button, without taking Return from the window.
         actionButton.bezelStyle = .push
@@ -390,19 +387,14 @@ final class MacWorkspaceNoticeView: NSView {
         actionButton.target = self
         actionButton.action = #selector(actionClicked(_:))
 
-        let actionRow = NSStackView(views: [actionButton])
-        actionRow.edgeInsets = NSEdgeInsets(top: 0, left: Self.actionIndent, bottom: 0, right: 0)
-        actionRow.isHidden = notice.action == nil
-        let stack = NSStackView(views: [titleRow, actionRow])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.detachesHiddenViews = true
+        let stack: NSStackView
+        if let detail = notice.detail {
+            stack = compactRow(icon: icon, detail: detail)
+        } else {
+            stack = stackedRows(icon: icon)
+        }
         stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
-        stack.setCustomSpacing(8, after: titleRow)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        titleRow.translatesAutoresizingMaskIntoConstraints = false
-        titleRow.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
 
         let content = NSView()
         content.addSubview(stack)
@@ -422,13 +414,59 @@ final class MacWorkspaceNoticeView: NSView {
         ])
     }
 
+    private func stackedRows(icon: NSImageView) -> NSStackView {
+        let titleRow = NSStackView(views: [icon, textField])
+        titleRow.orientation = .horizontal
+        titleRow.alignment = .firstBaseline
+        titleRow.spacing = 7
+        let actionRow = NSStackView(views: [actionButton])
+        actionRow.edgeInsets = NSEdgeInsets(top: 0, left: Self.actionIndent, bottom: 0, right: 0)
+        actionRow.isHidden = notice.action == nil
+        let stack = NSStackView(views: [titleRow, actionRow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.detachesHiddenViews = true
+        titleRow.translatesAutoresizingMaskIntoConstraints = false
+        titleRow.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
+        return stack
+    }
+
+    private func compactRow(icon: NSImageView, detail: String) -> NSStackView {
+        detailField.stringValue = detail
+        detailField.font = .systemFont(ofSize: 11)
+        detailField.textColor = .secondaryLabelColor
+        detailField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let texts = NSStackView(views: [textField, detailField])
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 2
+        texts.setHuggingPriority(.defaultLow, for: .horizontal)
+        for field in [textField, detailField] {
+            field.widthAnchor.constraint(equalTo: texts.widthAnchor).isActive = true
+        }
+        actionButton.bezelColor = nil
+        actionButton.attributedTitle = NSAttributedString(string: notice.action?.title ?? "", attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.controlTextColor,
+        ])
+        if notice.action == .lockDatabase { actionButton.setAccessibilityLabel(String(localized: "Lock Database")) }
+        actionButton.setContentHuggingPriority(.required, for: .horizontal)
+        actionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let row = NSStackView(views: [icon, texts, actionButton])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        row.detachesHiddenViews = true
+        return row
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func layout() {
         super.layout()
-        if textField.preferredMaxLayoutWidth != textField.frame.width {
-            textField.preferredMaxLayoutWidth = textField.frame.width
+        for field in [textField, detailField] where field.preferredMaxLayoutWidth != field.frame.width {
+            field.preferredMaxLayoutWidth = field.frame.width
         }
     }
 

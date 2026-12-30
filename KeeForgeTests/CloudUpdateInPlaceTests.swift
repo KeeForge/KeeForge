@@ -248,6 +248,7 @@ final class CloudUpdateInPlaceTests: XCTestCase {
         XCTAssertEqual(editing.line.state, String(localized: "Newer version available"))
         XCTAssertEqual(editing.notices.map(\.kind), [.cloudUpdate])
         XCTAssertNil(editing.notices.first?.action)
+        XCTAssertEqual(editing.notices.first?.detail, CloudUpdateHold.editing.detail)
         state.cloudUpdateHold = .differentKey
         XCTAssertEqual(MacDatabaseStatus(state, now: now).notices.first?.action, .lockDatabase)
     }

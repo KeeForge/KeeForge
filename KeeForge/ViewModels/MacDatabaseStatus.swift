@@ -117,7 +117,7 @@ struct MacDatabaseStatus: Equatable {
                 case .reconnect(let provider): String(localized: "Reconnect \(provider)")
                 case .checkCloudCopy: String(localized: "Check Cloud Copy")
                 case .mergePendingUploads: String(localized: "Merge Changes")
-                case .lockDatabase: String(localized: "Lock Database")
+                case .lockDatabase: String(localized: "Lock")
                 case .dismissSyncResult: String(localized: "Dismiss")
                 }
             }
@@ -125,6 +125,8 @@ struct MacDatabaseStatus: Equatable {
 
         let kind: Kind
         let text: String
+        /// A quieter second line. A notice that has one is compact: its button is plain and sits at the end.
+        var detail: String?
         var action: Action?
         var isWarning = false
         var isActionEnabled = true
@@ -408,7 +410,7 @@ struct MacDatabaseStatus: Equatable {
             }
         }
         if let hold = state.cloudUpdateHold {
-            notices.append(Notice(kind: .cloudUpdate, text: "\(hold.title(provider: provider))\n\(hold.detail)",
+            notices.append(Notice(kind: .cloudUpdate, text: hold.title(provider: provider), detail: hold.detail,
                                   action: hold.needsUnlock ? .lockDatabase : nil, isWarning: true,
                                   isActionEnabled: state.canLock))
         } else if case .waits(let text) = state.syncResult {
