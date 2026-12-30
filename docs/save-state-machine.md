@@ -1,12 +1,12 @@
 # Save state machine
 
-**Status: step 7 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back. The local replacement works the same way with `LocalSaveState`, `LocalSaveEvent` and `OwnerState.apply`.
+The tables describe what the code does, and `SaveStateMachineTests` pins them. `UploadState` and `LocalSaveState` in `SaveStateMachine.swift` name the states. `Marker.state` and `OwnerState.saveState` are the only code that reads them from a record, and `Marker.apply` and `OwnerState.apply` the only code that writes them back. "Decisions" lists what the maintainer settled.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
-## Design decision: two machines and one admission rule
+## Two machines and one admission rule
 
-| Part | One instance per | Owned by today | Persisted in |
+| Part | One instance per | Owned by | Persisted in |
 | --- | --- | --- | --- |
 | **Upload delivery** | queued save of a cloud database | `PendingUploadQueue`, `CloudDatabaseSaver` | `pending-uploads/<database>/<operation>.json` |
 | **Local replacement** | database with a local original | `PendingLocalSaveStore`, `LocalDatabaseSaver` | `pending-local-save-owners/<database>/owner.json` |
@@ -184,14 +184,75 @@ No upload is live after a restart. The next start finds:
 | Publishing key, preference | Finished or released from the stored intent |
 | Retiring | The user repeats the discard |
 
-## Target shape
+## Shape of the code
 
-- **Pure core.** One new file holds `UploadState`, `LocalSaveState`, their events, both transition functions and `SaveAdmission`. Events carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
-- **Typed at the edge.** `Marker` and `OwnerState` remain the on-disk format, with the same names and fields. One function decodes a record into a state and one encodes it back. A combination the table does not name decodes to unreadable and blocks changes, as it does today.
-- **One hold with a reason.** Today `isConflicted` and `uploadRecoveryIssue` together say why an upload waits for the user. `Marker.hold` reads them as one optional hold: a provider issue, or a conflict. The stored Boolean cannot tell a changed base from trouble in a related upload, so both decode to a conflict. The rules above do not change.
-- **One writer.** Marker fields become private to the queue. Callers send an event, and the queue persists it before they act on it. `Marker` field assignments in `CloudDatabaseSaver` and `DatabaseListStore` go away.
-- **Facts, not decisions.** Hashes, leases, bindings and file identities are checked by the adapters, which pass the result as part of the event. The locks and their order do not change.
-- **Checked document.** A test parses the transition and admission tables in this file and compares each cell with the code.
+- **Pure core.** `SaveStateMachine.swift` holds both state types, their events, both transition functions and `SaveAdmission`. Events carry their data, so "confirmed without a receipt" cannot be written. The core has no I/O, clock, UUID creation or global state. It is compiled into both apps and both AutoFill extensions.
+- **Typed at the edge.** `Marker` and `OwnerState` are the on-disk format. A combination the tables do not name decodes to unreadable and blocks changes.
+- **One hold with a reason.** `Marker.hold` reads `isConflicted` and `uploadRecoveryIssue` as one optional hold: a provider issue, or a conflict. The stored Boolean cannot tell a changed base from trouble in a related upload, so both decode to a conflict.
+- **One writer.** Callers send an event, and the store persists it before they act on it.
+- **Facts, not decisions.** Hashes, leases, bindings and file identities are checked by the adapters, which pass the result as part of the event.
+- **One cloud commit.** The app and AutoFill replace the shared copy through `PendingUploadQueue.install`. AutoFill never contacts a provider.
+
+## Rules the adapters keep
+
+The tables rely on these. The adapters are the two stores, the two savers and `DatabaseListStore`.
+
+### What counts as proof
+
+- Only an observation made before the replacement proves that nothing was replaced. A permission error, a timeout, a cancellation, a missing file, or the old bytes still being there does not.
+- A failed directory sync or a coordination error after the replacement leaves a committed save. The caller takes over the new hash, key and association, shows a warning, and does not encrypt again.
+- A record that cannot be read is a recovery state, never an empty store.
+- A record whose write was visible but not confirmed counts as written. It is reported as a bookkeeping warning, not as a failed save.
+- An fsync result is what the system reports. Nothing here proves survival of a power loss, and the file, the database list and the Keychain are not one transaction.
+
+### Locks
+
+- **Order:** file coordination, then the database list lock, then the owner lock or the upload commit lock. Code that holds a list lock before it needs coordination, or coordination before it needs the list, only tries the second lock and gives up. It never waits.
+- Key derivation, parsing and awaits run outside the locks. The final check of the target and its replacement run under one owner lock, so a removal comes either before the replacement and prevents it, or after it.
+- Commit locks live outside the payload directory. A lock file is never removed while its directory exists, because two callers could then hold different files.
+- A merge announces its new upload only after all its locks are released, so its own drainer does not compete with it.
+
+### Local sources and merges
+
+- A source is an immutable encrypted file with its own hash and key epoch. A merge lists the exact sources it read. It removes only those, and only after the merged file was observed again in place.
+- Sources that arrive later stay. After a key change, older sources go back to provisional and are not merged by themselves.
+- An ordinary save beside an unconfirmed one keeps at most one earlier commit, to restore if it is refused. It is not a history.
+
+### Cloud merges
+
+- A merge authenticates the queued payloads and a freshly downloaded cloud file, then writes over exactly that file. It takes over only the records it read, after its own output is durable.
+- A merge from an open session also binds the exact shared copy, its reference and the key epoch, for one use. Any change to them refuses the merge and keeps the sources.
+- The revision and hash recorded for the earlier file do not carry over to the merged baseline, so the bytes are compared before sending, even if the baselines look equal.
+- Reload and Sync Now download a separate read-only copy while uploads are waiting. They never replace the shared copy.
+
+### Keys and the shared copy
+
+- A key change needs no sources and no other operation. It publishes its barrier before the replacement.
+- Keys go to the Keychain only while the commit or the read they come from still matches the current reference, key epoch, target and exact ciphertext. The check and the effect run under the same locks, on a background worker.
+- One permit per attempt goes from pending to claimed or closed. Locking, a timeout, a cancellation or a newer action closes a pending permit. A claimed one may still take effect, so its result is uncertain until the worker ends.
+- The shared copy is replaced only by a file that was read or written under the current epoch. While an upload or an owner is unsettled, only its proven output may be published.
+- The key witness is retired once the file, the key-file association and the merged sources are all durable. A certificate is written first, so an interrupted retirement finishes without reading the file again. After that, a restored older file opens as any other file: there is no permanent protection against going back.
+- A key-file preference change touches one field by compare-and-set. It never changes the key epoch, a source or the date of the key change.
+- Quick-unlock dates share one mutex per process. The app and the extensions can still overwrite each other's update.
+
+### Renewed bookmarks
+
+- Renewing a stale bookmark changes only that field, needs an idle owner without sources, and returns a receipt that is never stored. It gives no right to write, to publish keys or to take a source.
+- A save, a merge and their follow-up reads resolve without renewing, and keep the access they were granted until the shared copy is refreshed. A merge publishes a bookmark for the file it installed before it removes the sources.
+
+### Recovery and export
+
+- Reading and exporting stay possible while saving is blocked, and also while the database is locked. An export is the exact encrypted file, needs the key of its time, and never permits a deletion.
+- Discard is a separate confirmed step for exactly the snapshot shown. It never touches later sources or the unlocked draft. Giving up a key record revokes writes for good.
+- An unlocked session can always export its unsaved changes as an encrypted copy, which is opened again and compared before it is offered.
+- A legacy upload without a known cloud base may be exported or merged, never sent.
+
+### Limits of the providers
+
+- Dropbox and OneDrive replacements are not sent again after a lost response. OneDrive may send a new file again, because that request never replaces one.
+- An FTP mismatch found before the installation proves that nothing was committed. An HTTP 412 from WebDAV or OneDrive does not: the system may have sent the request twice, and the answer can belong to the second one.
+- FTP, weak WebDAV validators and OneDrive uploads over 4 MiB cannot make the server compare the file at the moment it is replaced.
+- Creating a file has its own journal and is not covered here.
 
 ## Decisions
 
@@ -200,7 +261,7 @@ Made by the maintainer on 2026-12-28:
 1. **A key change whose upload got no answer has a way out:** Check Cloud Copy. It landed separately, before the migration.
 2. **A conflict stops marking uploads that are being sent or already confirmed.** PR #353 already made this change: `markConflictedLineage` skips both, and works from the generations that were inspected.
 3. **Two held uploads keep blocking each other during the migration.** One rule for one and for several is chosen afterwards.
-4. **Unused code is deleted:** the Ready + acknowledged transition (gone), the rekey branches in `CloudJournalDecision.completion` and after the early return in `finishDelivery`, the two `writeGuarantee == .disabled` guards, and `enqueue`, `drop`, `dropMarkers` and `removeAllMarkers`, which only tests call.
+4. **Unused code is deleted.** Done.
 
 ## Known bugs
 
@@ -214,24 +275,9 @@ Each is pinned as it behaves today, so a fix shows up as a deliberate change.
 6. **Some reads skip records they cannot decode.** `listMarkers` ignores them while `readJournal` stops. The pending badge and Discard use the lenient one.
 7. **Revision and hash are compared in a different order** when opening and when uploading, so the two can disagree about whether the cloud file changed.
 
-## Steps
+## Tests
 
-Each step leaves the app working and removes what it replaces.
-
-1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
-2. **Upload state.** Done. Every caller reads one `UploadState`, which replaces `CloudJournalDecision.state`.
-3. **Local steps of an upload.** Done. Finalize, recovery, legacy records and key-file preference changes are events, and `Marker.apply` is the one function that writes a state back. It replaces the direct field writes in the queue and `DatabaseListStore`.
-4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Done. Killing the app during an upload was tested on the iPhone simulator, not on a device: an ordinary save the provider had stored, one it had not, and a key change it had stored. After a restart nothing was sent twice and every payload was still there.
-5. **Admission.** Done. Both savers, `prepare` and the merge ask `SaveAdmission`. Removal and key-file preference changes keep their own checks, which also read bindings and payloads.
-6. **Local replacement.** Done. Every step of `PendingLocalSaveStore`'s operation is a `LocalSaveEvent`. The key witness and the sources keep their own types, which already carry their data.
-7. **One cloud commit.** Done. The app and AutoFill share `PendingUploadQueue.install`, which replaced the second copy in `LocalDatabaseSaver`.
-8. **Documents.** Fold the remaining rules of the two contract documents into this one, delete them and the unused code, and update `docs/threat-model.md` and the `AGENTS.md` files.
-
-Uploading only the newest of several queued saves (#396) builds on step 4. Done: `CloudJournalDecision.supersededSaves` names the records a newer one replaces.
-
-### What the tests pin
-
-`SaveStateMachineTests` pins these parts against the current stores, so later steps can show that they did not change:
+`SaveStateMachineTests` pins these parts against the stores:
 
 - the admission of an ordinary save, a merge, a key change and a removal beside every kind of queued upload record,
 - the admission of an ordinary save, a merge without sources, a key change, a preference change and a removal after a restart in every persisted owner state, and that a refused request leaves `owner.json` untouched,
@@ -242,3 +288,5 @@ Uploading only the newest of several queued saves (#396) builds on step 4. Done:
 `CloudKeyChangeCheckTests` covers the ways out of a key change without an answer. The known bugs are pinned in the suite of the type that has them, each with a comment that names its number.
 
 `testAnUploadAcceptsOnlyTheListedTransitions` checks every event in every state. `testAnUploadIsDiscardedMergedAndRemovedOnlyAsListed` checks who may retire a record. `testALocalSaveAcceptsOnlyTheListedTransitions` does the same for the local replacement. `QueuedSaveChainTests` covers several queued saves, including an interruption between the confirmation and the cleanup.
+
+Killing the app during an upload was tested on the iPhone simulator, not on a device: an ordinary save the provider had stored, one it had not, and a key change it had stored. After a restart nothing was sent twice and every payload was still there. Signed file access, the Keychain on a device and power loss need their own checks.
