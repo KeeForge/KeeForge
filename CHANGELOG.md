@@ -32,6 +32,7 @@
 - AutoFill no longer says it can’t tell whether a new entry was saved when KeeForge refused the save before writing anything.
 - If KeeForge loses the connection while uploading a master key change, the database is no longer stuck. Unlock it with the old key, and KeeForge asks you to check the cloud copy before anything else. It finds out which key the cloud file uses, then finishes the change, tries it again or keeps the old key.
 - On iPhone and iPad, you can remove a cloud database whose last upload was never confirmed. KeeForge checks its encrypted copies and keeps them in Settings → Cloud → Cloud Recovery, where you can export or discard them. Discard them to add the same cloud file again.
+- The details you can send when a database doesn't open now identify file and cloud errors by their code instead of the system's or server's message.
 - On Mac, KeeForge can be set up for Firefox when your Mac doesn't have Firefox's Mozilla folder yet. KeeForge shows you how to create it.
 - In the browser extension, the menu stays open on sites whose field moves or resizes when you click the key button, such as Reddit, Google, Bing and Home Depot. It used to close at once.
 - In the browser extension, opening the menu with the mouse no longer makes sites such as ESPN, FedEx and Macy's mark the empty field as an error. The field keeps keyboard focus; press Up or Down to move into the menu, then again to pick a login.
