@@ -1153,6 +1153,7 @@ struct DatabaseDraft: Sendable {
             url: draft.url,
             notes: draft.notes,
             iconID: originalEntry.iconID,
+            customIconUUID: originalEntry.customIconUUID,
             tags: draft.tags,
             hasTagsElement: originalEntry.hasTagsElement || !draft.tags.isEmpty,
             customFields: customFields,

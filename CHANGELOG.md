@@ -42,6 +42,7 @@
 - Opening or syncing a database over FTP stops with a clear message when the server sends more than 512 MB, as it already does for WebDAV.
 - Cloud sync rechecks the file when the provider cannot verify that the cached copy matches, so an unchanged modification date alone cannot hide a newer version.
 - Editing an entry no longer removes a verification code value KeeForge can't read, such as a `steam://` one, from the entry.
+- Editing an entry no longer makes its custom icon show as the default icon until you reopen the database (#462). The icon stayed in the file.
 - On iPhone and iPad, tapping anywhere in a file's row opens it when you choose a database from a cloud or server account. Before, only taps on the file's name or path worked.
 - The direct-download Mac app checks for updates by itself again. Since KeeForge 1.23 the daily check started only after you opened the KeeForge menu or the Updates settings.
 - On iPhone and iPad, the CardNumber field of a credit card entry opens the keyboard on its numbers (#458). Tap ABC to type letters.
