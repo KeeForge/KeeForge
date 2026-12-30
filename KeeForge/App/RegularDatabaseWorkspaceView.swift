@@ -90,8 +90,6 @@ struct RegularDatabaseWorkspaceView: View {
                     } else if let issue = viewModel.driveUploadRecoveryIssue, !viewModel.isSaving {
                         DriveUploadRecoveryBanner(issue: issue)
                     }
-
-                    CloudUpdateNoticeSlot(viewModel: viewModel)
                 }
                 // The lists scroll under this inset, and the banners are only tinted.
                 .background(Color(.systemBackground), ignoresSafeAreaEdges: [])
@@ -121,12 +119,16 @@ struct RegularDatabaseWorkspaceView: View {
         NavigationStack {
             // The workspace's editor opens here, not in the 320–440pt sidebar,
             // which would leave the wide column idle behind a placeholder.
-            if let editor = viewModel.workspace.openEditor {
-                hostedEditor(editor)
-            } else {
-                selectionDetail
-                    .cloudUpdateMessage(viewModel)
+            Group {
+                if let editor = viewModel.workspace.openEditor {
+                    hostedEditor(editor)
+                } else {
+                    selectionDetail
+                        .cloudUpdateMessage(viewModel)
+                }
             }
+            // In the column, not above the split view, where it would cover both toolbars.
+            .cloudUpdateNotice(viewModel)
         }
     }
 

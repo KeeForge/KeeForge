@@ -7,6 +7,7 @@ struct CloudUpdateNotice: View {
     let providerName: String
     let onLock: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var circleSize = Theme.Size.tileCircle
 
     var body: some View {
         // Beside the button, accessibility sizes would leave the text a word per line.
@@ -18,7 +19,7 @@ struct CloudUpdateNotice: View {
                 Image(systemName: CloudUpdateHold.symbolName)
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(Theme.tileGlyph)
-                    .frame(width: Theme.Size.tileCircle, height: Theme.Size.tileCircle)
+                    .frame(width: circleSize, height: circleSize)
                     .background(Theme.warning, in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {

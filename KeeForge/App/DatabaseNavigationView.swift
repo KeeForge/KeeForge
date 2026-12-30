@@ -45,6 +45,7 @@ struct DatabaseNavigationView: View {
                 .cloudUpdateNotice(viewModel)
                 .cloudUpdateMessage(viewModel)
             }
+            .cloudUpdateNotice(viewModel)
             .cloudUpdateMessage(viewModel)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 8) {
@@ -69,8 +70,6 @@ struct DatabaseNavigationView: View {
                     } else if let issue = viewModel.driveUploadRecoveryIssue, !viewModel.isSaving {
                         DriveUploadRecoveryBanner(issue: issue)
                     }
-
-                    CloudUpdateNoticeSlot(viewModel: viewModel)
                 }
                 // The lists scroll under this inset, and the banners are only tinted.
                 .background(Color(.systemBackground), ignoresSafeAreaEdges: [])
