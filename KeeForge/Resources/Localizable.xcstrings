@@ -101974,162 +101974,6 @@
         }
       }
     },
-    "A newer version is in %@. When you save, KeeForge will ask how to combine it with your changes." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In %@ gibt es eine neuere Version. Beim Sichern fragt KeeForge, wie sie mit deinen Änderungen zusammengeführt werden soll."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hay una versión más reciente en %@. Al guardar, KeeForge te preguntará cómo combinarla con tus cambios."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une version plus récente se trouve dans %@. Lors de l'enregistrement, KeeForge vous demandera comment la combiner avec vos modifications."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In %@ c'è una versione più recente. Quando salvi, KeeForge ti chiederà come unirla alle tue modifiche."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ に新しいバージョンがあります。保存時に、変更内容とどのように統合するかを KeeForge が確認します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В %@ есть более новая версия. При сохранении KeeForge спросит, как объединить её с вашими изменениями."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 中有较新的版本。保存时，KeeForge 会询问如何将其与你的更改合并。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 中有較新的版本。儲存時，KeeForge 會詢問如何將其與你的變更合併。"
-          }
-        }
-      }
-    },
-    "A newer version is in %@. Lock and unlock with your YubiKey to open it." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In %@ gibt es eine neuere Version. Sperre die Datenbank und entsperre sie mit deinem YubiKey, um sie zu öffnen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hay una versión más reciente en %@. Bloquea la base de datos y desbloquéala con tu YubiKey para abrirla."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une version plus récente se trouve dans %@. Verrouillez la base de données, puis déverrouillez-la avec votre YubiKey pour l'ouvrir."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In %@ c'è una versione più recente. Blocca il database e sbloccalo con la tua YubiKey per aprirla."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ に新しいバージョンがあります。開くには、データベースをロックしてから YubiKey でロック解除してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В %@ есть более новая версия. Чтобы открыть её, заблокируйте базу данных и разблокируйте её с YubiKey."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 中有较新的版本。要打开它，请锁定数据库，然后使用 YubiKey 解锁。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 中有較新的版本。若要開啟，請鎖定資料庫，然後使用 YubiKey 解鎖。"
-          }
-        }
-      }
-    },
-    "The version in %@ uses a different master key. Lock this database, then unlock it with the new key." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Version in %@ verwendet einen anderen Master-Schlüssel. Sperre diese Datenbank und entsperre sie dann mit dem neuen Schlüssel."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La versión en %@ usa una clave maestra distinta. Bloquea esta base de datos y desbloquéala con la nueva clave."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La version dans %@ utilise une autre clé principale. Verrouillez cette base de données, puis déverrouillez-la avec la nouvelle clé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La versione in %@ usa una chiave principale diversa. Blocca questo database, poi sbloccalo con la nuova chiave."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ のバージョンは別のマスターキーを使用しています。このデータベースをロックしてから、新しいキーでロック解除してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Версия в %@ использует другой мастер-ключ. Заблокируйте эту базу данных, затем разблокируйте её новым ключом."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 中的版本使用了不同的主密钥。请锁定此数据库，然后使用新密钥解锁。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 中的版本使用了不同的主金鑰。請鎖定此資料庫，然後使用新金鑰解鎖。"
-          }
-        }
-      }
-    },
     "Updated from %@" : {
       "localizations" : {
         "de" : {
@@ -102334,6 +102178,266 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剛剛已更新"
+          }
+        }
+      }
+    },
+    "Newer version in %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuere Version in %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versión más reciente en %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version plus récente dans %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versione più recente in %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に新しいバージョン"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Более новая версия в %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 中有较新的版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 中有較新的版本"
+          }
+        }
+      }
+    },
+    "New master key in %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Master-Schlüssel in %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nueva clave maestra en %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle clé principale dans %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuova chiave principale in %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に新しいマスターキー"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новый мастер-ключ в %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 中有新的主密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 中有新的主金鑰"
+          }
+        }
+      }
+    },
+    "When you save, KeeForge asks how to combine it with your changes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Sichern fragt KeeForge, wie sie mit deinen Änderungen zusammengeführt werden soll."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al guardar, KeeForge te pregunta cómo combinarla con tus cambios."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lors de l'enregistrement, KeeForge vous demande comment la combiner avec vos modifications."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando salvi, KeeForge ti chiede come unirla alle tue modifiche."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存時に、変更内容とどのように統合するかを KeeForge が確認します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При сохранении KeeForge спросит, как объединить её с вашими изменениями."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存时，KeeForge 会询问如何将其与你的更改合并。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存時，KeeForge 會詢問如何將其與你的變更合併。"
+          }
+        }
+      }
+    },
+    "Lock and unlock with your YubiKey to open it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperre die Datenbank und entsperre sie mit deinem YubiKey, um sie zu öffnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquea y desbloquea con tu YubiKey para abrirla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verrouillez, puis déverrouillez avec votre YubiKey pour l'ouvrir."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocca e sblocca con la tua YubiKey per aprirla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロックしてから YubiKey でロック解除すると開きます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокируйте базу данных и разблокируйте её с YubiKey, чтобы открыть эту версию."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定后使用 YubiKey 解锁即可打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鎖定後使用 YubiKey 解鎖即可開啟。"
+          }
+        }
+      }
+    },
+    "Lock and unlock with the new key to open it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperre die Datenbank und entsperre sie mit dem neuen Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquea la base de datos y desbloquéala con la nueva clave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verrouillez la base de données, puis déverrouillez-la avec la nouvelle clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocca il database e sbloccalo con la nuova chiave."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロックしてから、新しいキーでロック解除してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокируйте базу данных и разблокируйте её новым ключом."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请锁定数据库，然后使用新密钥解锁。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請鎖定資料庫，然後使用新金鑰解鎖。"
           }
         }
       }

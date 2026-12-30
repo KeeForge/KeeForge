@@ -22,14 +22,17 @@ enum CloudUpdateHold: Equatable, Sendable {
     /// Editing ends by itself; the other two need a fresh unlock.
     var needsUnlock: Bool { self != .editing }
 
-    func message(provider: String) -> String {
+    func title(provider: String) -> String {
+        self == .differentKey
+            ? String(localized: "New master key in \(provider)")
+            : String(localized: "Newer version in \(provider)")
+    }
+
+    var detail: String {
         switch self {
-        case .editing:
-            String(localized: "A newer version is in \(provider). When you save, KeeForge will ask how to combine it with your changes.")
-        case .hardwareKey:
-            String(localized: "A newer version is in \(provider). Lock and unlock with your YubiKey to open it.")
-        case .differentKey:
-            String(localized: "The version in \(provider) uses a different master key. Lock this database, then unlock it with the new key.")
+        case .editing: String(localized: "When you save, KeeForge asks how to combine it with your changes.")
+        case .hardwareKey: String(localized: "Lock and unlock with your YubiKey to open it.")
+        case .differentKey: String(localized: "Lock and unlock with the new key to open it.")
         }
     }
 }

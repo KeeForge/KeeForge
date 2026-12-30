@@ -408,7 +408,7 @@ struct MacDatabaseStatus: Equatable {
             }
         }
         if let hold = state.cloudUpdateHold {
-            notices.append(Notice(kind: .cloudUpdate, text: hold.message(provider: provider),
+            notices.append(Notice(kind: .cloudUpdate, text: "\(hold.title(provider: provider))\n\(hold.detail)",
                                   action: hold.needsUnlock ? .lockDatabase : nil, isWarning: true,
                                   isActionEnabled: state.canLock))
         } else if case .waits(let text) = state.syncResult {

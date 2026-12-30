@@ -1,6 +1,68 @@
 #if os(iOS)
 import SwiftUI
 
+/// Why a newer cloud copy waits: one compact card with Lock at its end when a fresh unlock opens it.
+struct CloudUpdateNotice: View {
+    let hold: CloudUpdateHold
+    let providerName: String
+    let onLock: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        // Beside the button, accessibility sizes would leave the text a word per line.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.iconText))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.iconText))
+        layout {
+            HStack(spacing: Theme.Spacing.iconText) {
+                Image(systemName: CloudUpdateHold.symbolName)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Theme.tileGlyph)
+                    .frame(width: Theme.Size.tileCircle, height: Theme.Size.tileCircle)
+                    .background(Theme.warning, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.textLine) {
+                    Text(hold.title(provider: providerName))
+                        .font(Theme.Font.subhead.weight(.semibold))
+                    Text(hold.detail)
+                        .font(Theme.Font.footnote)
+                        .foregroundStyle(Theme.labelSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .combine)
+            if hold.needsUnlock {
+                Button("Lock", action: onLock)
+                    .font(Theme.Font.subhead.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .fixedSize()
+                    .accessibilityLabel("Lock Database")
+                    .accessibilityIdentifier("cloud-update-notice.lock")
+            }
+        }
+        .padding(Theme.Spacing.tile)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.side)
+        .padding(.vertical, Theme.Spacing.textLine)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cloud-update-notice")
+    }
+}
+
+struct CloudUpdateNoticeSlot: View {
+    let viewModel: DatabaseViewModel
+
+    var body: some View {
+        if let hold = viewModel.cloudUpdateHold {
+            CloudUpdateNotice(hold: hold, providerName: viewModel.cloudProviderName) {
+                viewModel.lockRequest(manuallyTriggered: true, cause: .manual)
+            }
+        }
+    }
+}
+
 /// The short message after a newer cloud copy replaced the open database.
 struct CloudUpdateMessage: View {
     let text: String
@@ -25,6 +87,14 @@ struct CloudUpdateMessage: View {
 }
 
 extension View {
+    /// The waiting notice above one screen of the open database. Every pushed
+    /// screen carries its own, because an inset on the stack's root stays there.
+    func cloudUpdateNotice(_ viewModel: DatabaseViewModel) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            CloudUpdateNoticeSlot(viewModel: viewModel)
+        }
+    }
+
     /// The "Updated from" message at the bottom of one screen, above its search bar.
     func cloudUpdateMessage(_ viewModel: DatabaseViewModel) -> some View {
         modifier(CloudUpdateMessageOverlay(viewModel: viewModel))

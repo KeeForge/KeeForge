@@ -90,6 +90,8 @@ struct RegularDatabaseWorkspaceView: View {
                     } else if let issue = viewModel.driveUploadRecoveryIssue, !viewModel.isSaving {
                         DriveUploadRecoveryBanner(issue: issue)
                     }
+
+                    CloudUpdateNoticeSlot(viewModel: viewModel)
                 }
                 // The lists scroll under this inset, and the banners are only tinted.
                 .background(Color(.systemBackground), ignoresSafeAreaEdges: [])

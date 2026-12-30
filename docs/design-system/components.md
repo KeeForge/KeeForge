@@ -131,6 +131,18 @@ The uppercase pill beside a name: a database's state or an expired entry.
 ### The consumer provides
 Short text (one or two words) and a tone.
 
+## CloudUpdateNotice
+
+The compact card saying that a newer cloud copy waits, above every screen of the open database.
+
+### Use
+- One row on `card`: a `size-tile-circle` circle in `warning` with a `tile-glyph` symbol, a title, one line of reason in `footnote` `label-secondary`, and a small bordered capsule button at the end.
+- The button appears only when tapping it is the way forward (Lock). At accessibility text sizes it moves below the text.
+- Never a wide or filled button: the notice must not outweigh the screen's own actions.
+
+### The consumer provides
+Why the copy waits, the provider's name and the lock action.
+
 ## PasswordText
 
 A revealed or generated password, colored character by character so it can be read aloud.
