@@ -704,7 +704,7 @@ enum CloudDatabaseSaver {
             }
             guard latestReference.cloudSyncMetadata?.keyEpoch == reference.cloudSyncMetadata?.keyEpoch,
                   latestReference.lastMasterKeyChangeAt == reference.lastMasterKeyChangeAt else { throw SaveError.saveContextUnavailable }
-            var prepared = try PendingUploadQueue.prepare(
+            let prepared = try PendingUploadQueue.prepare(
                 reference: mergeContext?.ownerReference ?? reference, currentData: currentData, intendedData: newData,
                 cacheURL: cacheURL, keyChange: keyChange,
                 remoteBaseSHA512: baseline.reconciledRemoteSHA512, authenticatedMergeSources: mergeContext?.sources, operationID: mergeContext?.operationID ?? ticket?.operationID ?? saveTicket?.operationID ?? UUID(),
@@ -712,33 +712,14 @@ enum CloudDatabaseSaver {
             )
             intent = prepared
             if keyChange != nil { return .replaced() }
-            let outcome: LocalDatabaseSaver.ReplaceOutcome
-            do { outcome = try environment.replaceFile(newData, cacheURL, currentSHA512, reference) }
-            catch let failure as LocalSaveBeforeReplacementFailure {
-                guard (try? PendingUploadQueue.dropIfUnchanged(prepared, environment: environment.queue)) == true else { throw CloudSaveRecoveryWarning() }
-                throw failure
-            }
-            let didReplace: Bool
-            switch outcome {
-            case .replaced, .replacedWithoutConfirmedDurability, .replacedWithUnconfirmedBookkeeping: didReplace = true
-            case .changed, .indeterminate: didReplace = false
-            }
-            guard didReplace else {
-                if case .changed = outcome {
-                    _ = try PendingUploadQueue.dropIfUnchanged(prepared, environment: environment.queue)
+            let installed: (outcome: LocalDatabaseSaver.ReplaceOutcome, stored: PendingUploadQueue.StoredMarker?)
+            do {
+                installed = try PendingUploadQueue.install(prepared, sha512: FileDigest.sha512(newData), environment: environment.queue) {
+                    try environment.replaceFile(newData, cacheURL, currentSHA512, reference)
                 }
-                return outcome
-            }
-            prepared.marker.openTimeSHA512 = FileDigest.sha512(newData)
-            guard let finalized = try? PendingUploadQueue.finalize(prepared, environment: environment.queue) else {
-                intent = prepared
-                return .replacedWithUnconfirmedBookkeeping()
-            }
-            intent = finalized
-            guard case .published? = try? PendingUploadQueue.recoverLocalCommit(finalized, environment: environment.queue) else {
-                return .replacedWithUnconfirmedBookkeeping()
-            }
-            return outcome
+            } catch is PendingUploadQueue.RetirementFailure { throw CloudSaveRecoveryWarning() }
+            intent = installed.stored ?? prepared
+            return installed.outcome
         }
         if case .changed(let bytes) = replacement { return .conflict(remoteSHA512: FileDigest.sha512(bytes), remoteData: bytes) }
         guard let intent else { throw SaveError.saveContextUnavailable }

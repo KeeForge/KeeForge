@@ -280,6 +280,46 @@ enum PendingLocalSaveStore {
         var associationVersion: UUID?
         var retirementID: UUID?
         var retiringEntries: [SourceSnapshot]?
+
+        /// The one reading of these fields as a state.
+        var saveState: LocalSaveState {
+            if retirementID != nil { return .retiring }
+            if removed { return .removed }
+            switch operation {
+            case .idle: return .idle
+            case .preference: return .changingPreference
+            case .admitted: return .admitted
+            case .recoveryRequired(let admission):
+                if admission.purpose.isMasterKeyChange { return .publishingKey }
+                return admission.knownTarget == nil ? .outcomeUnknown : .installedUnconfirmed
+            }
+        }
+
+        /// Writes the state `event` leads to. The fields must read back as that state, so reading and writing cannot drift apart.
+        mutating func apply(_ event: LocalSaveEvent) throws {
+            guard let next = saveState.after(event) else { throw OwnershipError.recoveryRequired }
+            var updated = self
+            switch event {
+            case .admitted(let admission): updated.operation = .admitted(admission)
+            case .replacing(let admission), .observedInPlace(let admission): updated.operation = .recoveryRequired(admission)
+            case .provenNotReplaced(let earlier): updated.operation = earlier.map(Operation.recoveryRequired) ?? .idle
+            case .confirmedDurable, .keyPublished, .preferenceChangeSettled: updated.operation = .idle
+            case .preferenceChangeStarted(let intent): updated.operation = .preference(intent)
+            case .discardConfirmed(let entries, let revokesWrites):
+                if let admission = operation.admission { updated.operation = .recoveryRequired(admission) }
+                if revokesWrites { updated.removed = true }
+                updated.retirementID = UUID()
+                updated.retiringEntries = entries
+            case .snapshotRemoved:
+                updated.operation = .idle
+                updated.retirementID = nil
+                updated.retiringEntries = nil
+            case .databaseRemoved: updated.removed = true
+            case .removalWithdrawn: updated.removed = false
+            }
+            guard updated.saveState == next else { throw OwnershipError.recoveryRequired }
+            self = updated
+        }
     }
 
     struct PreparedSource: Sendable {
@@ -544,7 +584,7 @@ enum PendingLocalSaveStore {
             guard purpose == .merge || (purpose == .ordinarySave && receipts.isEmpty) else { throw OwnershipError.recoveryRequired }
             let admission = Admission(operationID: UUID(), purpose: purpose, sources: receipts,
                 target: target, baseline: baseline, observedMasterKeyChangeAt: masterKeyChangedAt, previousKnown: previousKnown)
-            state.operation = .admitted(admission)
+            try state.apply(.admitted(admission))
             let token = Token(databaseID: databaseID, admission: admission)
             switch try publish(state, databaseID: databaseID, io: io) {
             case .durable: return token
@@ -588,7 +628,7 @@ enum PendingLocalSaveStore {
                 }
                 for receipt in admission.sources { try validateEligible(receipt, state: state, databaseID: databaseID) }
                 admission.intendedSHA512 = intendedSHA512
-                state.operation = .recoveryRequired(admission)
+                try state.apply(.replacing(admission))
                 try persist(state, databaseID: databaseID, io: io)
                 committed = CommitReceipt(databaseID: databaseID, admission: admission, sha512: intendedSHA512)
             } else if isMasterKeyChange {
@@ -598,7 +638,7 @@ enum PendingLocalSaveStore {
                 let admission = Admission(operationID: UUID(), purpose: .masterKeyChange(association), sources: [],
                     target: target, baseline: baseline, observedMasterKeyChangeAt: expectedMasterKeyChangeAt,
                     intendedSHA512: intendedSHA512)
-                state.operation = .recoveryRequired(admission)
+                try state.apply(.replacing(admission))
                 switch try publish(state, databaseID: databaseID, io: io) {
                 case .durable: break
                 case .notPublished(let error): throw error
@@ -657,12 +697,12 @@ enum PendingLocalSaveStore {
                       admission.purpose == token.admission.purpose,
                       admission.observedMasterKeyChangeAt == token.admission.observedMasterKeyChangeAt,
                       admission.knownTarget == nil, admission.previousKnown == token.admission.previousKnown else { throw OwnershipError.sourceChanged }
-                if let previous = admission.previousKnown {
-                    state.operation = .recoveryRequired(Admission(operationID: previous.operationID, purpose: .ordinarySave,
+                try state.apply(.provenNotReplaced(restoring: admission.previousKnown.map { previous in
+                    Admission(operationID: previous.operationID, purpose: .ordinarySave,
                         sources: [], target: previous.target, baseline: previous.baseline,
                         observedMasterKeyChangeAt: previous.observedMasterKeyChangeAt,
-                        intendedSHA512: previous.commit.snapshot.sha512, knownTarget: previous.commit))
-                } else { state.operation = .idle }
+                        intendedSHA512: previous.commit.snapshot.sha512, knownTarget: previous.commit)
+                }))
                 return try resolution(publish(state, databaseID: token.databaseID, io: io))
             }
         } catch { return .retainedForRecovery }
@@ -682,7 +722,7 @@ enum PendingLocalSaveStore {
                 guard target == known.snapshot.target, sha == known.snapshot.sha512 else { throw OwnershipError.targetChanged }
                 admission.knownTarget = known
                 admission.previousKnown = nil
-                state.operation = .recoveryRequired(admission)
+                try state.apply(.observedInPlace(admission))
                 return try resolution(publish(state, databaseID: commit.databaseID, io: io))
             }
         } catch { return .retainedForRecovery }
@@ -714,7 +754,7 @@ enum PendingLocalSaveStore {
                 let consumed = Set(admission.sources.map(\.relativePath))
                 state.sources.removeAll { consumed.contains($0.relativePath) }
                 // All admitted namespaces are confirmed removed before idle can become visible.
-                state.operation = .idle
+                try state.apply(.confirmedDurable)
                 phase = "complete-owner-publication"
                 return try resolution(publish(state, databaseID: commit.databaseID, io: io))
             }
@@ -1027,8 +1067,7 @@ enum PendingLocalSaveStore {
             if let existing = state.operation.preferenceIntent {
                 guard existing == intent else { throw OwnershipError.sourceChanged }
             } else {
-                guard state.operation == .idle else { throw OwnershipError.recoveryRequired }
-                state.operation = .preference(intent)
+                try state.apply(.preferenceChangeStarted(intent))
                 switch try publish(state, databaseID: id, io: io) {
                 case .notPublished: return .notStarted
                 case .publishedWithoutConfirmedDurability: return .intentUnconfirmed
@@ -1045,7 +1084,7 @@ enum PendingLocalSaveStore {
                 try requireNotRemoved(intent.observation.databaseID)
                 var state = try loadState(intent.observation.databaseID) ?? OwnerState(version: 1, removed: false)
                 guard state.operation.preferenceIntent == intent else { throw OwnershipError.sourceChanged }
-                state.operation = .idle
+                try state.apply(.preferenceChangeSettled)
                 return try resolution(publish(state, databaseID: intent.observation.databaseID, io: io))
             }
         } catch { return .retainedForRecovery }
@@ -1069,7 +1108,7 @@ enum PendingLocalSaveStore {
                     state.keyEvidence?.associationRegistrySHA512 = proof.registrySHA512
                 }
                 state.associationVersion = intent.operationID
-                state.operation = .idle
+                try state.apply(.preferenceChangeSettled)
                 return try resolution(publish(state, databaseID: id, io: io))
             }
         } catch { return .retainedForRecovery }
@@ -1142,7 +1181,7 @@ enum PendingLocalSaveStore {
                 for index in state.sources.indices where state.sources[index].epochID != commit.operationID {
                     state.sources[index].phase = .provisional
                 }
-                state.operation = .idle
+                try state.apply(.keyPublished)
                 return try publishSettledState(state, databaseID: commit.databaseID, io: io)
             }
         } catch { return .retainedForRecovery }
@@ -1365,19 +1404,12 @@ enum PendingLocalSaveStore {
             if abandonKeyRecord {
                 guard snapshot.keyEvidence != nil, state.keyEvidence == snapshot.keyEvidence else { throw OwnershipError.sourceChanged }
             }
-            if abandonKeyRecord || snapshot.keyEvidence?.pending != nil || snapshot.preferenceIntent != nil {
+            let revokesWrites = abandonKeyRecord || snapshot.keyEvidence?.pending != nil || snapshot.preferenceIntent != nil
+                || state.operation.admission?.purpose.isMasterKeyChange == true
+            if revokesWrites {
                 try writeAtomicallyAndDurably(Data("removed".utf8), to: controlDirectory(snapshot.databaseID).appendingPathComponent(".tombstone"))
-                state.removed = true
             }
-            if let admission = state.operation.admission {
-                if admission.purpose.isMasterKeyChange {
-                    try writeAtomicallyAndDurably(Data("removed".utf8), to: controlDirectory(snapshot.databaseID).appendingPathComponent(".tombstone"))
-                    state.removed = true
-                }
-                state.operation = .recoveryRequired(admission)
-            }
-            state.retirementID = UUID()
-            state.retiringEntries = snapshot.entries
+            try state.apply(.discardConfirmed(snapshot.entries, revokesWrites: revokesWrites))
             try persist(state, databaseID: snapshot.databaseID, io: io)
             let removals = snapshot.entries.contains(where: { $0.relativePath == "." })
                 ? snapshot.entries.filter { $0.relativePath == "." } : snapshot.entries
@@ -1390,9 +1422,7 @@ enum PendingLocalSaveStore {
             }
             let paths = Set(snapshot.entries.map(\.relativePath))
             state.sources.removeAll { paths.contains($0.relativePath) || paths.contains(".") }
-            state.operation = .idle
-            state.retirementID = nil
-            state.retiringEntries = nil
+            try state.apply(.snapshotRemoved(revokesWrites: state.removed))
             if state.removed { state.keyEvidence = nil }
             return try resolution(publish(state, databaseID: snapshot.databaseID, io: io))
         }
@@ -1406,7 +1436,7 @@ enum PendingLocalSaveStore {
                 && state.keyEvidence?.pending == nil && sourceURLs(databaseID).isEmpty else { return false }
             let tombstone = controlDirectory(databaseID).appendingPathComponent(".tombstone")
             try writeAtomicallyAndDurably(Data("removed".utf8), to: tombstone)
-            state.removed = true
+            try state.apply(.databaseRemoved)
             do { try persist(state, databaseID: databaseID) }
             catch { try? withdrawTombstone(tombstone); throw error }
             return true
@@ -1417,7 +1447,7 @@ enum PendingLocalSaveStore {
     static func withdrawRemoval(_ databaseID: UUID) throws {
         try withLock(for: databaseID) {
             if var state = try loadState(databaseID), state.removed {
-                state.removed = false
+                try state.apply(.removalWithdrawn)
                 try persist(state, databaseID: databaseID)
             }
             try withdrawTombstone(controlDirectory(databaseID).appendingPathComponent(".tombstone"))

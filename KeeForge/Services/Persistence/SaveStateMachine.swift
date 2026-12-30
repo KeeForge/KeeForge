@@ -152,3 +152,63 @@ enum SaveAdmission: Equatable, Sendable {
         }
     }
 }
+
+/// Where the replacement of a database's original file stands. One per database with a local original.
+enum LocalSaveState: CaseIterable, Sendable {
+    case idle
+    /// A save may replace the file once.
+    case admitted
+    /// Replacement was entered; whether it happened is not known.
+    case outcomeUnknown
+    /// The new file is known to be in place; its durability is not.
+    case installedUnconfirmed
+    /// A key change replaced the file; its key-file association is not settled.
+    case publishingKey
+    case changingPreference
+    /// A confirmed discard is removing its snapshot.
+    case retiring
+    /// Writes are revoked for good.
+    case removed
+}
+
+enum LocalSaveEvent: Sendable {
+    case admitted(PendingLocalSaveStore.Admission)
+    /// Recorded before the file is replaced, so a crash in between keeps recovery.
+    case replacing(PendingLocalSaveStore.Admission)
+    /// Carries the earlier commit that the refused save had built on, if there was one.
+    case provenNotReplaced(restoring: PendingLocalSaveStore.Admission?)
+    case observedInPlace(PendingLocalSaveStore.Admission)
+    case confirmedDurable
+    case keyPublished
+    case preferenceChangeStarted(PendingLocalSaveStore.PreferenceIntent)
+    case preferenceChangeSettled
+    case discardConfirmed([PendingLocalSaveStore.SourceSnapshot], revokesWrites: Bool)
+    case snapshotRemoved(revokesWrites: Bool)
+    case databaseRemoved
+    case removalWithdrawn
+}
+
+extension LocalSaveState {
+    /// The state `event` leads to, or nil when it is refused.
+    func after(_ event: LocalSaveEvent) -> LocalSaveState? {
+        switch (self, event) {
+        case (.idle, .admitted), (.installedUnconfirmed, .admitted): .admitted
+        case (.admitted, .replacing(let admission)): admission.purpose.isMasterKeyChange ? nil : .outcomeUnknown
+        case (.idle, .replacing(let admission)): admission.purpose.isMasterKeyChange ? .publishingKey : nil
+        case (.admitted, .provenNotReplaced(let earlier)), (.outcomeUnknown, .provenNotReplaced(let earlier)):
+            earlier == nil ? .idle : .installedUnconfirmed
+        case (.publishingKey, .provenNotReplaced(nil)): .idle
+        case (.outcomeUnknown, .observedInPlace), (.installedUnconfirmed, .observedInPlace): .installedUnconfirmed
+        case (.outcomeUnknown, .confirmedDurable), (.installedUnconfirmed, .confirmedDurable): .idle
+        case (.publishingKey, .keyPublished): .idle
+        case (.idle, .preferenceChangeStarted): .changingPreference
+        case (.changingPreference, .preferenceChangeSettled): .idle
+        case (_, .discardConfirmed): .retiring
+        case (.retiring, .snapshotRemoved(let revokesWrites)): revokesWrites ? .removed : .idle
+        // Repeated when an earlier removal stopped before the list was written.
+        case (.idle, .databaseRemoved), (.removed, .databaseRemoved): .removed
+        case (.removed, .removalWithdrawn): .idle
+        default: nil
+        }
+    }
+}

@@ -303,6 +303,60 @@ final class SaveStateMachineTests: XCTestCase {
 
     // MARK: - Local replacement
 
+    private enum LocalStep: CaseIterable {
+        case admitted, replacing, replacingWithNewKey, provenNotReplaced, provenNotReplacedOverEarlier, observedInPlace, confirmedDurable
+        case keyPublished, preferenceChangeStarted, preferenceChangeSettled, discardConfirmed, snapshotRemoved, snapshotAndKeyRemoved
+        case databaseRemoved, removalWithdrawn
+
+        var event: LocalSaveEvent {
+            func admission(_ purpose: PendingLocalSaveStore.Purpose = .ordinarySave) -> PendingLocalSaveStore.Admission {
+                .init(operationID: UUID(), purpose: purpose, sources: [], target: target, baseline: bytes(1), observedMasterKeyChangeAt: nil)
+            }
+            let reference = DatabaseReference(id: UUID(), nickname: nil, filename: "example.kdbx", bookmarkData: nil,
+                keyFileBookmarkData: nil, keyFileFilename: nil, isQuickLaunch: false, lastOpenedAt: nil,
+                addedAt: .now, colorTag: nil, legacyKeychainFilename: nil)
+            return switch self {
+            case .admitted: .admitted(admission())
+            case .replacing: .replacing(admission())
+            case .replacingWithNewKey: .replacing(admission(.masterKeyChange(nil)))
+            case .provenNotReplaced: .provenNotReplaced(restoring: nil)
+            case .provenNotReplacedOverEarlier: .provenNotReplaced(restoring: admission())
+            case .observedInPlace: .observedInPlace(admission())
+            case .confirmedDurable: .confirmedDurable
+            case .keyPublished: .keyPublished
+            case .preferenceChangeStarted: .preferenceChangeStarted(.init(operationID: UUID(), observation: .init(reference),
+                expectedEpochID: nil, expectedAssociationVersion: nil, desired: .init(reference)))
+            case .preferenceChangeSettled: .preferenceChangeSettled
+            case .discardConfirmed: .discardConfirmed([], revokesWrites: false)
+            case .snapshotRemoved: .snapshotRemoved(revokesWrites: false)
+            case .snapshotAndKeyRemoved: .snapshotRemoved(revokesWrites: true)
+            case .databaseRemoved: .databaseRemoved
+            case .removalWithdrawn: .removalWithdrawn
+            }
+        }
+    }
+
+    func testALocalSaveAcceptsOnlyTheListedTransitions() {
+        let listed: [LocalSaveState: [LocalStep: LocalSaveState]] = [
+            .idle: [.admitted: .admitted, .replacingWithNewKey: .publishingKey, .preferenceChangeStarted: .changingPreference,
+                    .databaseRemoved: .removed],
+            .admitted: [.replacing: .outcomeUnknown, .provenNotReplaced: .idle, .provenNotReplacedOverEarlier: .installedUnconfirmed],
+            .outcomeUnknown: [.provenNotReplaced: .idle, .provenNotReplacedOverEarlier: .installedUnconfirmed,
+                              .observedInPlace: .installedUnconfirmed, .confirmedDurable: .idle],
+            .installedUnconfirmed: [.admitted: .admitted, .observedInPlace: .installedUnconfirmed, .confirmedDurable: .idle],
+            .publishingKey: [.provenNotReplaced: .idle, .keyPublished: .idle],
+            .changingPreference: [.preferenceChangeSettled: .idle],
+            .retiring: [.snapshotRemoved: .idle, .snapshotAndKeyRemoved: .removed],
+            .removed: [.databaseRemoved: .removed, .removalWithdrawn: .idle],
+        ]
+        for state in LocalSaveState.allCases {
+            for step in LocalStep.allCases {
+                let expected = step == .discardConfirmed ? .retiring : listed[state]?[step]
+                XCTAssertEqual(state.after(step.event), expected, "\(step) in \(state)")
+            }
+        }
+    }
+
     private enum LocalRequest: CaseIterable { case ordinarySave, merge, keyChange, preference, removal }
 
     /// Literal `owner.json` records in the shape 1.24.0 writes, as a restart would find them.

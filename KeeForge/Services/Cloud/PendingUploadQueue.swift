@@ -1078,6 +1078,39 @@ enum PendingUploadQueue {
         _ = try update(promoted, environment: environment)
     }
 
+    /// Replaces the cached copy of a cloud database with a prepared save and makes it ready to send. Caller holds the commit lock.
+    /// `stored` is nil when nothing is left to send, because the cache provably kept its bytes.
+    static func install(
+        _ prepared: StoredMarker, sha512: Data, environment: Environment = .live,
+        replace: () throws -> LocalDatabaseSaver.ReplaceOutcome
+    ) throws -> (outcome: LocalDatabaseSaver.ReplaceOutcome, stored: StoredMarker?) {
+        let outcome: LocalDatabaseSaver.ReplaceOutcome
+        do { outcome = try replace() }
+        catch let failure as LocalSaveBeforeReplacementFailure {
+            guard (try? dropIfUnchanged(prepared, environment: environment)) == true else { throw RetirementFailure() }
+            throw failure
+        }
+        switch outcome {
+        case .changed:
+            _ = try dropIfUnchanged(prepared, environment: environment)
+            return (outcome, nil)
+        case .indeterminate: return (outcome, prepared)
+        case .replaced, .replacedWithoutConfirmedDurability, .replacedWithUnconfirmedBookkeeping: break
+        }
+        var installed = prepared
+        installed.marker.openTimeSHA512 = sha512
+        guard let ready = try? finalize(installed, environment: environment) else {
+            return (.replacedWithUnconfirmedBookkeeping(), installed)
+        }
+        guard case .published? = try? recoverLocalCommit(ready, environment: environment) else {
+            return (.replacedWithUnconfirmedBookkeeping(), ready)
+        }
+        return (outcome, ready)
+    }
+
+    /// The cache kept its bytes, but the record of the refused save could not be removed.
+    struct RetirementFailure: Error {}
+
     /// Only new journals contain enough evidence to recover an interrupted finalization.
     static func recoverPrepared(_ stored: StoredMarker, environment: Environment = .live) throws -> StoredMarker {
         guard stored.marker.isPayloadFinalized == false,

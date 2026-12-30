@@ -553,7 +553,7 @@ enum LocalDatabaseSaver {
                               PendingUploadQueue.LocalCommitBaseline(reference: reference).hasCompatibleEpoch(latest) else {
                             throw LocalSaveBeforeReplacementFailure(underlying: SaveError.saveContextUnavailable)
                         }
-                        var intent: PendingUploadQueue.StoredMarker
+                        let intent: PendingUploadQueue.StoredMarker
                         do {
                             intent = try PendingUploadQueue.prepare(reference: reference, currentData: currentData,
                                 intendedData: newData, cacheURL: location.url, liveAttempts: leasedAttempts)
@@ -564,25 +564,14 @@ enum LocalDatabaseSaver {
                         } catch let refusal as SaveError {
                             throw LocalSaveBeforeReplacementFailure(underlying: refusal)
                         }
-                        let outcome: ReplaceOutcome
-                        do { outcome = try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization) }
-                        catch let failure as LocalSaveBeforeReplacementFailure {
-                            guard (try? PendingUploadQueue.dropIfUnchanged(intent)) == true else { return .indeterminate }
-                            throw failure
-                        }
-                        switch outcome {
-                        case .changed:
-                            _ = try PendingUploadQueue.dropIfUnchanged(intent)
-                        case .indeterminate: break
-                        case .replaced, .replacedWithoutConfirmedDurability, .replacedWithUnconfirmedBookkeeping:
-                            intent.marker.openTimeSHA512 = newSHA512
-                            guard let finalized = try? PendingUploadQueue.finalize(intent),
-                                  case .published? = try? PendingUploadQueue.recoverLocalCommit(finalized) else {
-                                return .replacedWithUnconfirmedBookkeeping()
+                        let installed: (outcome: ReplaceOutcome, stored: PendingUploadQueue.StoredMarker?)
+                        do {
+                            installed = try PendingUploadQueue.install(intent, sha512: newSHA512) {
+                                try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization)
                             }
-                            PendingUploadQueue.postEnqueuedNotification()
-                        }
-                        return outcome
+                        } catch is PendingUploadQueue.RetirementFailure { return .indeterminate }
+                        if installed.stored?.marker.state == .ready { PendingUploadQueue.postEnqueuedNotification() }
+                        return installed.outcome
                     }
                 } else {
                     replaceOutcome = try environment.replaceFileAtomically(newData, location.url, currentSHA512, writeAuthorization)

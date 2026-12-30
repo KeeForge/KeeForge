@@ -1,6 +1,6 @@
 # Save state machine
 
-**Status: step 5 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back.
+**Status: step 7 of #443.** The tables describe what the code does today, and the tests pin it. The section "Target shape" describes where it should go, and "Decisions" lists what the maintainer settled. `UploadState` in `SaveStateMachine.swift` names the upload states, and `Marker.state` is the only code that reads them from a record. What happens to an upload is an `UploadEvent`, which only `Marker.apply` writes back. The local replacement works the same way with `LocalSaveState`, `LocalSaveEvent` and `OwnerState.apply`.
 
 A save replaces an encrypted file on this device, delivers an encrypted file to a cloud provider, or both. This document lists every state a save can be in, what may happen next, and which other saves are allowed meanwhile.
 
@@ -127,7 +127,7 @@ Sources are provisional until the shared copy is known to be replaced, then elig
 | Preference | published or proven unpublished | Idle | persist |
 | Any except removed | confirmed discard of an unchanged snapshot | Retiring | persist, then remove the snapshot |
 | Retiring | snapshot removed | Idle; Removed if a key record was abandoned | persist |
-| Idle, no sources | database removed | Removed | write tombstone, persist |
+| Idle, no sources; removed | database removed | Removed | write tombstone, persist |
 | Removed | registry removal proven not to have landed | Idle | persist, withdraw tombstone |
 
 ### Invariants
@@ -221,8 +221,8 @@ Each step leaves the app working and removes what it replaces.
 3. **Local steps of an upload.** Done. Finalize, recovery, legacy records and key-file preference changes are events, and `Marker.apply` is the one function that writes a state back. It replaces the direct field writes in the queue and `DatabaseListStore`.
 4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Written; the device test is still to do. Test it on a device by killing the app during an upload.
 5. **Admission.** Done. Both savers, `prepare` and the merge ask `SaveAdmission`. Removal and key-file preference changes keep their own checks, which also read bindings and payloads.
-6. **Local replacement.** `PendingLocalSaveStore` and `LocalDatabaseSaver` move onto `LocalSaveState`, including the key witness.
-7. **One cloud commit.** The app and AutoFill share one function. Removes the second copy in `LocalDatabaseSaver`.
+6. **Local replacement.** Done. Every step of `PendingLocalSaveStore`'s operation is a `LocalSaveEvent`. The key witness and the sources keep their own types, which already carry their data.
+7. **One cloud commit.** Done. The app and AutoFill share `PendingUploadQueue.install`, which replaced the second copy in `LocalDatabaseSaver`.
 8. **Documents.** Fold the remaining rules of the two contract documents into this one, delete them and the unused code, and update `docs/threat-model.md` and the `AGENTS.md` files.
 
 Uploading only the newest of several queued saves (#396) builds on step 4. It adds one event that removes a record that was never sent, once a newer one that contains it is confirmed.
