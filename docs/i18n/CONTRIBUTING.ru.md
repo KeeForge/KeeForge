@@ -17,7 +17,7 @@
 - Xcode 26+
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - Swift 6 со строгой проверкой параллелизма
-- Зависимости Swift Package: [argon2](https://github.com/P-H-C/phc-winner-argon2), [SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox), [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc), [swift-psl](https://github.com/ameshkov/swift-psl), [YubiKit](https://github.com/Yubico/yubikit-ios) и встроенный пакет [KeeForgeTwofish](../../Vendor/KeeForgeTwofish)
+- Зависимости Swift Package: [argon2](https://github.com/P-H-C/phc-winner-argon2), [SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox), [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc), [swift-psl](https://github.com/ameshkov/swift-psl), [YubiKit](https://github.com/Yubico/yubikit-swift) и встроенный пакет [KeeForgeTwofish](../../Vendor/KeeForgeTwofish)
 - Только для расширения браузера в `BrowserExtension/`: Node.js с X25519 в WebCrypto, Python 3 для упаковки, а также Chrome и Firefox для проверок в настоящих браузерах; без пакетов npm
 
 ## Сборка из исходного кода

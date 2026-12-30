@@ -35,12 +35,12 @@
 
 ### Hardware key and passkeys
 
-- `HardwareKeyService` answers over NFC in the iOS app (YubiKit is linked into `KeeForge` alone) and over USB in the Mac app and Mac AutoFill. The iOS AutoFill extension does not compile it. A configuration whose transport the process lacks throws `unavailable` before any I/O.
-- iOS has NFC only. YubiKit requires the accessory delegate callbacks, which do nothing here; do not wire them to challenge-response or restore the accessory protocol declaration.
-- The Mac transport is `YubiKeyOTPHID` (Yubico's `ykcore` frame protocol over 8-byte feature reports) on `MacYubiKeyHIDDevice` (IOKit HID, the first Yubico device whose primary usage is a keyboard). It needs `com.apple.security.device.usb` in the app, direct-build and Mac AutoFill entitlements. A denied open (Input Monitoring) maps to `permissionDenied` after asking once; no key is `notConnected`.
-- `MacYubiKeyConnection` runs one blocking exchange at a time on its own queue, never on a Swift concurrency thread, since a touch can take as long as the key waits. A second request while one runs fails instead of queueing. `slotStatuses()` reads the key's status report on the same queue: it sends no command, so the key does not flash, and it cannot tell challenge-response from another slot configuration.
-- A cancelled request never returns a response: cancellation stops NFC or abandons the HID command on the key (the `0x8F` reset), and the request re-checks cancellation after resuming.
-- NFC needs the `com.apple.developer.nfc.readersession.formats` entitlement (`KeeForge.entitlements`) plus the YubiKey OTP AIDs and `NFCReaderUsageDescription` in `../../Info.plist`.
+- `HardwareKeyService` answers through Yubico's `yubikit-swift`: over NFC in the iOS app and over USB in the Mac app and Mac AutoFill. The iOS AutoFill extension neither compiles it nor links YubiKit. A configuration whose transport the process lacks throws `unavailable` before any I/O.
+- The Mac asks over the key's OTP (keyboard) HID interface, because YubiKeys don't answer HMAC-SHA1 over the USB smart card interface. macOS therefore wants Input Monitoring, and the app, direct-build and Mac AutoFill entitlements need `com.apple.security.device.usb`. YubiKit reports a denied open as a plain `setupFailed`, so `MacYubiKeyConnection` checks the permission itself, asks once, and throws `permissionDenied`; no key is `notConnected`. Never use `HIDOTPConnection()`: it waits for a key without end.
+- A second request while one runs fails instead of queueing, on both platforms. `slotStatuses()` only reads the key's status report, so the key does not flash, and it cannot tell challenge-response from another slot configuration.
+- A cancelled request never returns a response. On Mac the exchange runs in its own task and is cancelled through the status stream's `cancel`: cancelling the reading task would close the connection before the key is told to stop waiting for a touch. On iOS cancellation closes the NFC sheet. Both re-check cancellation after resuming.
+- Over NFC a slot that needs a touch refuses the challenge; there is no touch wait. That comes from the key, not from YubiKit.
+- NFC needs the `com.apple.developer.nfc.readersession.formats` entitlement (`KeeForge.entitlements`) plus `NFCReaderUsageDescription` and the YubiKey OTP and management AIDs in `../../Info.plist`. YubiKit selects the management application first, to read the firmware version.
 - `PasskeyCrypto.aaguid` (`FF55D8C0-F4FB-4016-9FDD-56DBBD251802`) identifies KeeForge to relying parties and never changes. Registration is ES256 only, with "none" attestation.
 
 ### Screen privacy
@@ -60,7 +60,7 @@
   - Key math: `ChallengeResponseKeyTests` pins KeePassXC's KDBX 4 and 3.1 derivations against pykeepass-built fixtures and an independent re-keying of `legacy-kdbx31` (`KDBX31ChallengeResponseFixture`).
   - Writes KeePassXC must open: the KDBX compatibility gate (`KDBXCompatibilityTests` `rekey-add-yubikey`, `rekey-yubikey-alone`, checked by `keepassxc-cli` on the Studio). KeePassXC treats `SHA256(response)` like a raw 32-byte key file, so the gate opens YubiKey files with that hash as the key file and needs no hardware.
   - Salt pinning and the session flows (unlock, save, Sync Now, rekey, creation, lock and cancellation): `HardwareKeyUnlockTests` through `DatabaseViewModel` with `YubiKeyEmulator`; AutoFill in `CredentialProviderCoordinatorTests`.
-  - The HID protocol and `MacYubiKeyConnection`'s queue, one-at-a-time rule and cancellation: `YubiKeyOTPHIDTests` against `EmulatedOTPKey`, which checks every report as the firmware does.
+  - `MacYubiKeyConnection`'s answers, errors, one-at-a-time rule and cancellation: `MacYubiKeyConnectionTests`, through YubiKit's own protocol code, against `EmulatedOTPKey`, which checks every report as the firmware does.
   - The screens: `HardwareKeyUITests` (iOS, run on every `rc/*` tag) drives the real unlock page with the app's DEBUG-only emulated key (`-ui-testing` plus `UI_TEST_YUBIKEY_SECRET`, compiled out of release builds).
   - By hand, once per release that touches this area: `docs/checklists/2026-11-22-yubikey-hardware-checklist.md`, limited to what no seam reaches (Core NFC, IOKit and Input Monitoring, a real touch).
 - `SSHKeyImportTests` covers `SSHKeyImport` and the shared armor; on the Mac it also parses and signs with every converted key through `SSHAgentKey`.

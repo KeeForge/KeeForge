@@ -1,6 +1,6 @@
 # YubiKey hardware checklist
 
-Run this once per release that changes YubiKey code (`HardwareKey*`, `YubiKeyOTPHID`, `MacYubiKeyHID`, `ChallengeResponseKey`, the unlock and master-key screens). Automated tests cover everything else (`KeeForge/Services/Security/AGENTS.md`, Tests). This list covers only what needs a real key: Core NFC, IOKit and Input Monitoring, and a real touch.
+Run this once per release that changes YubiKey code (`HardwareKey*`, `MacYubiKeyConnection`, the YubiKit version, `ChallengeResponseKey`, the unlock and master-key screens). Automated tests cover everything else (`KeeForge/Services/Security/AGENTS.md`, Tests). This list covers only what needs a real key: Core NFC, IOKit and Input Monitoring, and a real touch.
 
 Use a YubiKey 5 with HMAC-SHA1 challenge-response on slot 2, set to require touch (`ykman otp chalresp --touch --generate 2`), and slot 1 empty. You also need a KeePassXC database protected by that key (KDBX 4), and one created by KeePassXC 2.7 as KDBX 3.1.
 

@@ -17,7 +17,7 @@ Merci de contribuer à l’amélioration de KeeForge.
 - Xcode 26+
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - Swift 6 avec la concurrence stricte
-- Dépendances Swift Package : [argon2](https://github.com/P-H-C/phc-winner-argon2), [SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox), [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc), [swift-psl](https://github.com/ameshkov/swift-psl), [YubiKit](https://github.com/Yubico/yubikit-ios), et le package [KeeForgeTwofish](../../Vendor/KeeForgeTwofish) fourni en interne
+- Dépendances Swift Package : [argon2](https://github.com/P-H-C/phc-winner-argon2), [SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox), [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc), [swift-psl](https://github.com/ameshkov/swift-psl), [YubiKit](https://github.com/Yubico/yubikit-swift), et le package [KeeForgeTwofish](../../Vendor/KeeForgeTwofish) fourni en interne
 - Pour l’extension de navigateur dans `BrowserExtension/` uniquement : Node.js avec X25519 dans WebCrypto, Python 3 pour l’empaquetage, et Chrome et Firefox pour les vérifications dans de vrais navigateurs ; aucun package npm
 
 ## Compiler depuis les sources

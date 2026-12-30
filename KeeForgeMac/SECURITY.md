@@ -1056,7 +1056,7 @@ The source entitlements in [KeeForgeMac.entitlements](KeeForgeMac.entitlements) 
 | `com.apple.security.network.client` | Outbound provider sync, opt-in favicon fetching, feedback submission, and channel-specific store/update operations. |
 | `com.apple.security.application-groups` | Shared encrypted vault caches and extension metadata in `group.com.keevault.shared`; the browser bridge socket in the separate team-prefixed `com.keevault.app` group, which the AutoFill extension does not have. |
 | `keychain-access-groups` | Team-prefixed `com.keevault.sharedkeychain`, shared with AutoFill. |
-| `com.apple.security.device.usb` | YubiKey challenge-response: HID feature reports to a plugged-in key's OTP interface ([MacYubiKeyHID](../KeeForge/Services/Security/MacYubiKeyHID.swift)). |
+| `com.apple.security.device.usb` | YubiKey challenge-response: HID feature reports to a plugged-in key's OTP interface ([MacYubiKeyConnection](../KeeForge/Services/Security/MacYubiKeyConnection.swift)). |
 
 The [direct-build entitlements](KeeForgeMacDirect.entitlements) add only
 `com.apple.security.temporary-exception.mach-lookup.global-name`, for

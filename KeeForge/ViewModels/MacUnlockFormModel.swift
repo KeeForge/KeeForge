@@ -89,7 +89,7 @@ final class MacUnlockFormModel {
     private(set) var isReconnecting = false
     private(set) var isChangingHardwareKey = false
     /// The plugged-in YubiKey's slots, while a USB key is chosen; nil when unknown.
-    private(set) var hardwareKeySlotStatuses: [HardwareKeyConfiguration.Slot: YubiKeyOTPHID.SlotStatus]?
+    private(set) var hardwareKeySlotStatuses: [HardwareKeyConfiguration.Slot: MacYubiKeyConnection.SlotStatus]?
     /// Bumped when the password field should take focus.
     private(set) var focusRequest = 0
     private var keyFile: KeyFile?
@@ -105,7 +105,7 @@ final class MacUnlockFormModel {
     private let filePicker: any MacUnlockFilePicking
     private let keyFileSelection: UnlockKeyFileSelection
     private let rememberKeyFile: @MainActor (URL, DatabaseReference) async -> Void
-    private let probeHardwareKeySlots: @MainActor () async -> [HardwareKeyConfiguration.Slot: YubiKeyOTPHID.SlotStatus]?
+    private let probeHardwareKeySlots: @MainActor () async -> [HardwareKeyConfiguration.Slot: MacYubiKeyConnection.SlotStatus]?
 
     /// `rememberKeyFile` saves a key file picked here as the database's own once it has unlocked the database,
     /// only while the reference the attempt started from is still current.
@@ -114,7 +114,7 @@ final class MacUnlockFormModel {
         filePicker: any MacUnlockFilePicking,
         keyFileSelection: UnlockKeyFileSelection = UnlockKeyFileSelection(),
         rememberKeyFile: @escaping @MainActor (URL, DatabaseReference) async -> Void = { _, _ in },
-        probeHardwareKeySlots: @escaping @MainActor () async -> [HardwareKeyConfiguration.Slot: YubiKeyOTPHID.SlotStatus]? = {
+        probeHardwareKeySlots: @escaping @MainActor () async -> [HardwareKeyConfiguration.Slot: MacYubiKeyConnection.SlotStatus]? = {
             await MacYubiKeyConnection.shared.slotStatuses()
         }
     ) {

@@ -1,5 +1,5 @@
 {
-  "originHash" : "e005df8aa42aba2d29b9ab8394658a263b1350cee2a84f34bbd8f8da413463b8",
+  "originHash" : "9b425f319771c9d53877c3d70c1c8d59a42721454a9b6dd9c9a103c80b13735c",
   "pins" : [
     {
       "identity" : "appauth-ios",
@@ -37,6 +37,15 @@
       }
     },
     {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log",
+      "state" : {
+        "revision" : "a8e21d20ba39cdcbd148faf0ea78c7c28206449c",
+        "version" : "1.18.0"
+      }
+    },
+    {
       "identity" : "swift-psl",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ameshkov/swift-psl.git",
@@ -55,12 +64,12 @@
       }
     },
     {
-      "identity" : "yubikit-ios",
+      "identity" : "yubikit-swift",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Yubico/yubikit-ios.git",
+      "location" : "https://github.com/Yubico/yubikit-swift.git",
       "state" : {
-        "revision" : "2c4206263763743a2f1ca3309b87432588be637f",
-        "version" : "4.7.0"
+        "revision" : "03fe66d15b6e863e87a44c7a263b7bffedda9d79",
+        "version" : "1.5.0"
       }
     }
   ],

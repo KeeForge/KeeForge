@@ -44,8 +44,8 @@ packages:
   SiteMatching:
     path: Packages/SiteMatching
   YubiKit:
-    url: https://github.com/Yubico/yubikit-ios.git
-    from: 4.7.0
+    url: https://github.com/Yubico/yubikit-swift.git
+    from: 1.5.0
 targetTemplates:
   # Fixture bundles shared by more than one test target. Templates merge their
   # `sources` into the target's own, so a target adds only its extras.
@@ -127,8 +127,6 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: "YES"
         LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
-        # YubiKit's SPM header links include private headers outside its umbrella header.
-        OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -Wno-incomplete-umbrella"
     dependencies:
       - target: KeeForgeAutoFill
         embed: true
@@ -252,6 +250,7 @@ targets:
       - package: SiteMatching
       - package: OneTimeCodes
       - package: RemoteFileTransports
+      - package: YubiKit
     sources:
       - path: BrowserHost/BrowserBridgeIdentifiers.swift
       # AppKit owns Mac startup; the direct overlay inherits these sources.
@@ -397,6 +396,7 @@ targets:
       - package: KDBXXML
       - package: SiteMatching
       - package: OneTimeCodes
+      - package: YubiKit
     sources:
       # Exclude the iOS-only Info.plist / entitlements so they are not bundled
       # as stray resources in the macOS extension. The macOS presentation shell
@@ -452,11 +452,9 @@ targets:
       - path: KeeForge/Services/Persistence/AutoFillKeyFileAccess.swift
       - path: KeeForge/Extensions/PlatformCompat.swift
       # <<< SHARED AUTOFILL ALLOW-LIST (maintenance invariant) <<<
-      # YubiKey challenge-response over USB; HardwareKeyService compiles its
-      # macOS path here (outside the shared list: Mac only) and its YubiKit (NFC) path only in the iOS app.
+      # YubiKey challenge-response over USB (outside the shared list: Mac only).
       - path: KeeForge/Services/Security/HardwareKeyService.swift
-      - path: KeeForge/Services/Security/YubiKeyOTPHID.swift
-      - path: KeeForge/Services/Security/MacYubiKeyHID.swift
+      - path: KeeForge/Services/Security/MacYubiKeyConnection.swift
 
   KeeForgeUITests:
     type: bundle.ui-testing

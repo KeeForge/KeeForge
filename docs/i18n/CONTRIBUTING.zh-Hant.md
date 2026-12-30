@@ -17,7 +17,7 @@
 - Xcode 26+
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - Swift 6 與嚴格並行檢查（strict concurrency）
-- Swift 套件相依：[argon2](https://github.com/P-H-C/phc-winner-argon2)、[SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox)、[Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc)、[swift-psl](https://github.com/ameshkov/swift-psl)、[YubiKit](https://github.com/Yubico/yubikit-ios)，以及內建的 [KeeForgeTwofish](../../Vendor/KeeForgeTwofish) 套件
+- Swift 套件相依：[argon2](https://github.com/P-H-C/phc-winner-argon2)、[SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox)、[Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc)、[swift-psl](https://github.com/ameshkov/swift-psl)、[YubiKit](https://github.com/Yubico/yubikit-swift)，以及內建的 [KeeForgeTwofish](../../Vendor/KeeForgeTwofish) 套件
 - 僅用於 `BrowserExtension/` 中的瀏覽器延伸功能：支援 WebCrypto X25519 的 Node.js、用於封裝的 Python 3，以及用於真實瀏覽器檢查的 Chrome 與 Firefox；不使用任何 npm 套件
 
 ## 從原始碼建置

@@ -17,7 +17,7 @@ Thanks for helping improve KeeForge.
 - Xcode 26+
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - Swift 6 with strict concurrency
-- Swift Package dependencies: the local [KDBXKit](Packages/KDBXKit) package (which uses [argon2](https://github.com/P-H-C/phc-winner-argon2) and KeeForgeTwofish) and [KDBXXML](Packages/KDBXXML) package, [SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox), [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc), [swift-psl](https://github.com/ameshkov/swift-psl), [YubiKit](https://github.com/Yubico/yubikit-ios), and the vendored [KeeForgeTwofish](Vendor/KeeForgeTwofish) package
+- Swift Package dependencies: the local [KDBXKit](Packages/KDBXKit) package (which uses [argon2](https://github.com/P-H-C/phc-winner-argon2) and KeeForgeTwofish) and [KDBXXML](Packages/KDBXXML) package, [SwiftyDropbox](https://github.com/dropbox/SwiftyDropbox), [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-objc), [swift-psl](https://github.com/ameshkov/swift-psl), [YubiKit](https://github.com/Yubico/yubikit-swift), and the vendored [KeeForgeTwofish](Vendor/KeeForgeTwofish) package
 - For the browser extension in `BrowserExtension/` only: Node.js with WebCrypto X25519, Python 3 for packaging, and Chrome and Firefox for the real-browser checks; no npm packages
 
 ## Build From Source

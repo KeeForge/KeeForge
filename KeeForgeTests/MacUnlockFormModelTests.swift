@@ -883,7 +883,7 @@ final class MacUnlockFormModelTests: XCTestCase {
     private func makeModel(
         readData: @escaping @Sendable (URL) async throws -> Data = { _ in Data() },
         rememberKeyFile: @escaping @MainActor (URL, DatabaseReference) async -> Void = { _, _ in },
-        probe: @escaping @MainActor () async -> [HardwareKeyConfiguration.Slot: YubiKeyOTPHID.SlotStatus]? = { nil }
+        probe: @escaping @MainActor () async -> [HardwareKeyConfiguration.Slot: MacYubiKeyConnection.SlotStatus]? = { nil }
     ) -> (FakeUnlockSession, FakeFilePicker, MacUnlockFormModel) {
         let session = FakeUnlockSession()
         let picker = FakeFilePicker()

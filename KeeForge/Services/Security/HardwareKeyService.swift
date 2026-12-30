@@ -3,9 +3,8 @@ import Foundation
 import KDBXKit
 
 /// Answers a YubiKey HMAC-SHA1 challenge over the transport a database is
-/// configured for: NFC through YubiKit, which the iOS app target alone links,
-/// and USB through IOKit HID in the Mac app and Mac AutoFill. The iOS AutoFill
-/// extension does not compile this file.
+/// configured for, through YubiKit: NFC in the iOS app, and USB in the Mac app
+/// and Mac AutoFill. The iOS AutoFill extension does not compile this file.
 @MainActor
 enum HardwareKeyService {
     static var availableTransports: [HardwareKeyConfiguration.Transport] {
@@ -13,7 +12,7 @@ enum HardwareKeyService {
         if UITestYubiKey.secret != nil { return UITestYubiKey.transports }
         #endif
         #if os(iOS) && canImport(YubiKit)
-        return YubiKeyConnection.shared.availableTransports
+        return NFCYubiKeyConnection.shared.availableTransports
         #elseif os(macOS)
         return [.usb]
         #else
@@ -40,7 +39,7 @@ enum HardwareKeyService {
         if let secret = UITestYubiKey.secret { return UITestYubiKey.response(to: challenge, secret: secret) }
         #endif
         #if os(iOS) && canImport(YubiKit)
-        return try await YubiKeyConnection.shared.response(to: challenge, using: configuration)
+        return try await NFCYubiKeyConnection.shared.response(to: challenge, slot: configuration.slot)
         #elseif os(macOS)
         return try await MacYubiKeyConnection.shared.response(to: challenge, slot: configuration.slot)
         #else
@@ -79,175 +78,127 @@ private enum UITestYubiKey {
 }
 #endif
 
-#if os(iOS) && canImport(YubiKit)
-import CoreNFC
-@preconcurrency import YubiKit
+#if canImport(YubiKit)
+import YubiKit
+
+extension HardwareKeyConfiguration.Slot {
+    var yubiOTP: YubiOTP.Slot { self == .one ? .one : .two }
+}
 
 enum HardwareKeyErrorMapper {
-    nonisolated static func disconnectError(_ error: Error?) -> HardwareKeyError {
-        guard let error else { return .disconnected }
-        return Self.error(from: error)
+    static func error(from error: YubiOTP.SessionError) -> HardwareKeyError {
+        switch error {
+        case .cancelled: .cancelled
+        case .timeout: .timedOut
+        // The slot is empty, or set up for something else.
+        case .commandRejected: .slotNotConfigured
+        case .otpConnectionError(let error, _): Self.error(from: error)
+        case .connectionError(let error, _): Self.error(from: error)
+        // Over NFC a slot that needs a touch refuses instead of waiting for one.
+        case .failedResponse(let response, _) where response.status == .conditionsNotSatisfied: .timedOut
+        default: .communicationFailed
+        }
     }
 
-    nonisolated static func error(from error: Error?) -> HardwareKeyError {
-        guard let error else { return .communicationFailed }
-        let nsError = error as NSError
-
-        if nsError.domain == NFCReaderError.errorDomain {
-            switch NFCReaderError.Code(rawValue: nsError.code) {
-            case .readerSessionInvalidationErrorUserCanceled:
-                return .cancelled
-            case .readerSessionInvalidationErrorSessionTimeout:
-                return .timedOut
-            default:
-                return .communicationFailed
-            }
+    static func error(from error: OTPConnectionError) -> HardwareKeyError {
+        switch error {
+        case .noDevicesFound: .notConnected
+        case .connectionLost: .disconnected
+        case .cancelled: .cancelled
+        default: .communicationFailed
         }
+    }
 
-        guard nsError.domain == YKFSessionErrorDomain else { return .communicationFailed }
-        switch nsError.code {
-        case Int(YKFChallengeResponseErrorCode.emptyResponse.rawValue):
-            return .slotNotConfigured
-        case Int(YKFSessionErrorCode.readTimeoutCode.rawValue),
-             Int(YKFSessionErrorCode.touchTimeoutCode.rawValue),
-             Int(YKFAPDUErrorCode.conditionNotSatisfied.rawValue):
-            return .timedOut
-        default:
-            return .communicationFailed
+    static func error(from error: SmartCardConnectionError) -> HardwareKeyError {
+        switch error {
+        case .unsupported: .unavailable
+        case .connectionLost: .disconnected
+        case .cancelled, .cancelledByUser: .cancelled
+        case .setupFailed(_, let underlying), .transmitFailed(_, let underlying): nfcError(underlying)
+        default: .communicationFailed
         }
+    }
+
+    private static func nfcError(_ error: Error?) -> HardwareKeyError {
+        #if os(iOS)
+        switch (error as? NFCReaderError)?.code {
+        case .readerSessionInvalidationErrorUserCanceled: return .cancelled
+        case .readerSessionInvalidationErrorSessionTimeout: return .timedOut
+        default: return .communicationFailed
+        }
+        #else
+        return .communicationFailed
+        #endif
     }
 }
+#endif
 
-/// One challenge at a time: YubiKit reports connections through a single
-/// shared delegate, so a second request would steal the first one's key.
+#if os(iOS) && canImport(YubiKit)
+import CoreNFC
+
+/// One challenge at a time, each in its own NFC scan.
 @MainActor
-private final class YubiKeyConnection: NSObject {
-    static let shared = YubiKeyConnection()
+private final class NFCYubiKeyConnection {
+    static let shared = NFCYubiKeyConnection()
 
-    private nonisolated static let responseLength = 20
-
-    private struct Request {
-        let id: UUID
-        let challenge: Data
-        let configuration: HardwareKeyConfiguration
-        let continuation: CheckedContinuation<Data, Error>
-        var hasSentChallenge = false
+    /// The text the NFC sheet shows when a read fails.
+    private struct ReadFailure: LocalizedError {
+        var errorDescription: String? { String(localized: "The YubiKey couldn't be read.") }
     }
 
-    private var request: Request?
+    private var isBusy = false
 
     var availableTransports: [HardwareKeyConfiguration.Transport] {
-        YubiKitDeviceCapabilities.supportsISO7816NFCTags ? [.nfc] : []
+        NFCTagReaderSession.readingAvailable ? [.nfc] : []
     }
 
-    func response(to challenge: Data, using configuration: HardwareKeyConfiguration) async throws -> Data {
-        guard availableTransports.contains(configuration.transport) else {
-            throw HardwareKeyError.unavailable
-        }
-        guard request == nil else { throw HardwareKeyError.communicationFailed }
-        guard Task.isCancelled == false else { throw HardwareKeyError.cancelled }
+    func response(to challenge: Data, slot: HardwareKeyConfiguration.Slot) async throws -> Data {
+        guard isBusy == false else { throw HardwareKeyError.communicationFailed }
+        isBusy = true
+        defer { isBusy = false }
 
-        let id = UUID()
-        var response = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                request = Request(
-                    id: id,
-                    challenge: challenge,
-                    configuration: configuration,
-                    continuation: continuation
-                )
-                YubiKitManager.shared.delegate = self
-                YubiKitExternalLocalization.nfcScanAlertMessage = HardwareKeyService.prompt(for: .nfc)
-                YubiKitManager.shared.startNFCConnection()
-            }
-        } onCancel: {
-            Task { @MainActor in
-                self.finish(id, with: .failure(HardwareKeyError.cancelled))
-            }
+        let connection: NFCSmartCardConnection
+        do throws(SmartCardConnectionError) {
+            connection = try await NFCSmartCardConnection(alertMessage: HardwareKeyService.prompt(for: .nfc))
+        } catch {
+            throw HardwareKeyErrorMapper.error(from: error)
         }
-        // The key's answer and the cancellation reach `finish` as separate
-        // main-actor tasks, so the answer can win the race; cancelling still
-        // has to.
+
+        let result = await withTaskCancellationHandler {
+            await answer(over: connection, to: challenge, slot: slot)
+        } onCancel: {
+            Task { await connection.close(message: nil) }
+        }
+        // The answer can arrive just as the request is cancelled; cancelling still wins.
         guard Task.isCancelled == false else {
-            SecureWipe.wipe(&response)
+            await connection.close(message: nil)
+            if case .success(var response) = result { SecureWipe.wipe(&response) }
             throw HardwareKeyError.cancelled
         }
-        return response
-    }
-
-    private func sendChallenge(over connection: YKFConnectionProtocol, transport: HardwareKeyConfiguration.Transport) {
-        guard var request, request.configuration.transport == transport, request.hasSentChallenge == false else {
-            return
-        }
-        request.hasSentChallenge = true
-        self.request = request
-
-        let id = request.id
-        let challenge = request.challenge
-        let slot: YKFSlot = request.configuration.slot == .one ? .one : .two
-        connection.challengeResponseSession { session, error in
-            guard let session else {
-                let failure = HardwareKeyErrorMapper.error(from: error)
-                Task { @MainActor in self.finish(id, with: .failure(failure)) }
-                return
-            }
-            session.sendChallenge(challenge, slot: slot) { response, error in
-                let result: Result<Data, Error>
-                if let response, response.count == Self.responseLength {
-                    result = .success(response)
-                } else {
-                    result = .failure(
-                        response == nil
-                            ? HardwareKeyErrorMapper.error(from: error)
-                            : HardwareKeyError.communicationFailed
-                    )
-                }
-                Task { @MainActor in self.finish(id, with: result) }
-            }
-        }
-    }
-
-    private func finish(_ id: UUID, with result: Result<Data, Error>) {
-        guard let request, request.id == id else { return }
-        self.request = nil
-
         switch result {
-        case .success:
-            YubiKitManager.shared.stopNFCConnection(withMessage: String(localized: "YubiKey read."))
-        case .failure(HardwareKeyError.cancelled):
-            YubiKitManager.shared.stopNFCConnection()
-        case .failure:
-            YubiKitManager.shared.stopNFCConnection(withErrorMessage: String(localized: "The YubiKey couldn't be read."))
+        case .success: await connection.close(message: String(localized: "YubiKey read."))
+        case .failure(.cancelled): await connection.close(message: nil)
+        case .failure: await connection.close(error: ReadFailure())
         }
-        request.continuation.resume(with: result)
+        return try result.get()
     }
 
-    private func finishActiveRequest(transport: HardwareKeyConfiguration.Transport, with error: HardwareKeyError) {
-        guard let request, request.configuration.transport == transport else { return }
-        finish(request.id, with: .failure(error))
+    private func answer(
+        over connection: NFCSmartCardConnection,
+        to challenge: Data,
+        slot: HardwareKeyConfiguration.Slot
+    ) async -> Result<Data, HardwareKeyError> {
+        do throws(YubiOTP.SessionError) {
+            let session = try await YubiOTP.Session.makeSession(connection: connection)
+            do throws(YubiOTP.SessionError) {
+                return .success(try await session.calculateHMACSHA1(challenge: challenge, in: slot.yubiOTP).value)
+            } catch .responseParseError {
+                // An empty slot answers with no data.
+                return .failure(.slotNotConfigured)
+            }
+        } catch {
+            return .failure(HardwareKeyErrorMapper.error(from: error))
+        }
     }
-
-}
-
-extension YubiKeyConnection: YKFManagerDelegate {
-    nonisolated func didConnectNFC(_ connection: YKFNFCConnection) {
-        nonisolated(unsafe) let connection = connection
-        Task { @MainActor in self.sendChallenge(over: connection, transport: .nfc) }
-    }
-
-    nonisolated func didDisconnectNFC(_ connection: YKFNFCConnection, error: Error?) {
-        let failure = HardwareKeyErrorMapper.disconnectError(error)
-        Task { @MainActor in self.finishActiveRequest(transport: .nfc, with: failure) }
-    }
-
-    nonisolated func didFailConnectingNFC(_ error: Error) {
-        let failure = HardwareKeyErrorMapper.error(from: error)
-        Task { @MainActor in self.finishActiveRequest(transport: .nfc, with: failure) }
-    }
-
-    // YubiKit requires these callbacks even when only NFC is started.
-    nonisolated func didConnectAccessory(_ connection: YKFAccessoryConnection) {}
-
-    nonisolated func didDisconnectAccessory(_ connection: YKFAccessoryConnection, error: Error?) {}
 }
 #endif

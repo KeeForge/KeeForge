@@ -5,6 +5,7 @@ import KDBXKit
 
 #if os(iOS)
 import CoreNFC
+import YubiKit
 #endif
 
 /// Unlocking a database whose composite key includes a YubiKey
@@ -58,23 +59,19 @@ final class HardwareKeyUnlockTests: XCTestCase {
         let identifiers = try XCTUnwrap(Bundle.main.object(
             forInfoDictionaryKey: "com.apple.developer.nfc.readersession.iso7816.select-identifiers"
         ) as? [String])
-        XCTAssertEqual(identifiers, ["A000000527200101", "A0000005272001"])
+        XCTAssertEqual(identifiers, ["A000000527200101", "A0000005272001", "A000000527471117"])
         XCTAssertNotNil(Bundle.main.object(forInfoDictionaryKey: "NFCReaderUsageDescription"))
     }
 
-    func testDisconnectMapsNFCUserCancellationAndTimeoutForTheUnlockUI() {
-        let cancellation = NSError(
-            domain: NFCReaderError.errorDomain,
-            code: NFCReaderError.Code.readerSessionInvalidationErrorUserCanceled.rawValue
-        )
-        let timeout = NSError(
-            domain: NFCReaderError.errorDomain,
-            code: NFCReaderError.Code.readerSessionInvalidationErrorSessionTimeout.rawValue
-        )
-
-        XCTAssertEqual(HardwareKeyErrorMapper.disconnectError(cancellation), .cancelled)
-        XCTAssertEqual(HardwareKeyErrorMapper.disconnectError(timeout), .timedOut)
-        XCTAssertEqual(HardwareKeyErrorMapper.disconnectError(nil), .disconnected)
+    func testNFCFailuresMapToWhatTheUnlockUIExplains() {
+        func mapped(_ code: NFCReaderError.Code) -> HardwareKeyError {
+            HardwareKeyErrorMapper.error(from: SmartCardConnectionError.setupFailed(nil, NFCReaderError(code)))
+        }
+        XCTAssertEqual(mapped(.readerSessionInvalidationErrorUserCanceled), .cancelled)
+        XCTAssertEqual(mapped(.readerSessionInvalidationErrorSessionTimeout), .timedOut)
+        XCTAssertEqual(mapped(.readerTransceiveErrorTagConnectionLost), .communicationFailed)
+        XCTAssertEqual(HardwareKeyErrorMapper.error(from: SmartCardConnectionError.cancelledByUser), .cancelled)
+        XCTAssertEqual(HardwareKeyErrorMapper.error(from: SmartCardConnectionError.connectionLost), .disconnected)
     }
     #endif
 
