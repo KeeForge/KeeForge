@@ -100,7 +100,7 @@ final class PendingUploadQueueTests: XCTestCase {
             XCTAssertEqual(marker.isPayloadFinalized, phase)
             XCTAssertNil(marker.binding)
             XCTAssertNil(marker.localCommitBaseline)
-            let decision = CloudJournalDecision.delivery(.init(marker: marker, siblings: [], siblingIDs: [],
+            let decision = CloudJournalDecision.delivery(.init(stored: .init(id: UUID(), fileURL: URL(fileURLWithPath: "/unused"), marker: marker), siblings: [],
                 epoch: nil, lastMasterKeyChangeAt: nil, payloadMatches: true))
             XCTAssertEqual(decision, phase == true ? .conflict : .retain)
         }

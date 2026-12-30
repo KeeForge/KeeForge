@@ -56,8 +56,9 @@ Any pair not listed is refused and changes nothing.
 | Legacy, unidentified | cache still holds the recorded base (phase false only) | removed | retire |
 | Legacy, unidentified | cache holds anything else | Legacy, finalized | retain payload, mark conflicted |
 | Ready | dispatch | Sending | persist, then upload |
-| Ready | remote base moved | Ready; Held on Google Drive | mark conflicted (with its lineage, except on Google Drive) |
+| Ready | remote base moved | Ready; Held on Google Drive | mark conflicted (with its lineage; on Google Drive, with the saves it replaces) |
 | Ready | parent confirmed | Ready | take over the parent's revision and hash |
+| Ready | a newer save that replaces it was confirmed | removed | retire |
 | Ready | preference change started | Rebinding | persist |
 | Rebinding | preference change confirmed | Ready | persist |
 | Sending | acknowledged | Confirmed | persist, publish reference |
@@ -86,9 +87,10 @@ Any pair not listed is refused and changes nothing.
 
 One record's state does not decide these. They read every record of the database.
 
+- **Only the newest is sent.** Every payload is the whole database, so a save replaces the queued saves it was built on. This holds only if each of them is ready, was never held, has the same key and builds on the same cloud file; otherwise the chain is sent in order. The replaced records wait beside the upload, share its hold, and are removed, oldest first, only after it is confirmed. One Merge or Discard then settles all of them.
 - **Next to send.** One upload at a time. A record waits while another record is a key change, has an uncertain attempt, or is its parent. A record that was never sent also waits while any other record is conflicted. The key epoch and the payload hash must still match.
 - **Base check.** The download is skipped only when the revision identifies the content or a recorded hash matches. Otherwise the remote bytes are compared.
-- **Conflict.** It marks every record of the database except those being sent or already confirmed. On Google Drive, a moved base holds only the record itself.
+- **Conflict.** It marks every record of the database except those being sent or already confirmed. On Google Drive, a moved base holds the record itself and the saves it replaces.
 - **Discard.** It takes the record's descendants with it.
 - **Reconcile.** A confirmed upload restores the head or a verified descendant, or it is refused.
 
@@ -219,13 +221,13 @@ Each step leaves the app working and removes what it replaces.
 1. **Describe and pin.** This document, plus tests for what is not covered yet. No production change.
 2. **Upload state.** Done. Every caller reads one `UploadState`, which replaces `CloudJournalDecision.state`.
 3. **Local steps of an upload.** Done. Finalize, recovery, legacy records and key-file preference changes are events, and `Marker.apply` is the one function that writes a state back. It replaces the direct field writes in the queue and `DatabaseListStore`.
-4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Written; the device test is still to do. Test it on a device by killing the app during an upload.
+4. **Sending. The riskiest step:** a wrong transition could send an upload twice over somebody else's change, or drop the only copy of a save. It lands as three separate changes: dispatch and outcome, hold and discard, merge handoff. Done. Killing the app during an upload was tested on the iPhone simulator, not on a device: an ordinary save the provider had stored, one it had not, and a key change it had stored. After a restart nothing was sent twice and every payload was still there.
 5. **Admission.** Done. Both savers, `prepare` and the merge ask `SaveAdmission`. Removal and key-file preference changes keep their own checks, which also read bindings and payloads.
 6. **Local replacement.** Done. Every step of `PendingLocalSaveStore`'s operation is a `LocalSaveEvent`. The key witness and the sources keep their own types, which already carry their data.
 7. **One cloud commit.** Done. The app and AutoFill share `PendingUploadQueue.install`, which replaced the second copy in `LocalDatabaseSaver`.
 8. **Documents.** Fold the remaining rules of the two contract documents into this one, delete them and the unused code, and update `docs/threat-model.md` and the `AGENTS.md` files.
 
-Uploading only the newest of several queued saves (#396) builds on step 4. It adds one event that removes a record that was never sent, once a newer one that contains it is confirmed.
+Uploading only the newest of several queued saves (#396) builds on step 4. Done: `CloudJournalDecision.supersededSaves` names the records a newer one replaces.
 
 ### What the tests pin
 
@@ -239,4 +241,4 @@ Uploading only the newest of several queued saves (#396) builds on step 4. It ad
 
 `CloudKeyChangeCheckTests` covers the ways out of a key change without an answer. The known bugs are pinned in the suite of the type that has them, each with a comment that names its number.
 
-`testAnUploadAcceptsOnlyTheListedTransitions` checks every event in every state. `testAnUploadIsDiscardedMergedAndRemovedOnlyAsListed` checks who may retire a record. The comparison of this file with the code, get their table tests in the step that moves them.
+`testAnUploadAcceptsOnlyTheListedTransitions` checks every event in every state. `testAnUploadIsDiscardedMergedAndRemovedOnlyAsListed` checks who may retire a record. `testALocalSaveAcceptsOnlyTheListedTransitions` does the same for the local replacement. `QueuedSaveChainTests` covers several queued saves, including an interruption between the confirmation and the cleanup.

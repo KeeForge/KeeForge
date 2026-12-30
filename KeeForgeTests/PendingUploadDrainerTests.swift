@@ -310,10 +310,15 @@ final class PendingUploadDrainerTests: XCTestCase {
             let transport = CloudJournalTransport(remote: owner.base, revision: "remote-\(index)",
                 response: .init(modifiedDate: .now, contentHash: nil, size: Int64(owner.payload.count), rev: "remote-\(index + 1)"))
             let environment = owner.environment(transport: transport)
-            guard case .saved? = try await CloudDatabaseSaver.deliver(owner.stored, reference: owner.reference, environment: environment) else {
+            // Each was already being sent when the next one was queued, so it could not be skipped.
+            let waiting = try XCTUnwrap(PendingUploadQueue.readJournal(for: owner.reference.id).first { $0.id == owner.stored.id })
+            let sending = try PendingUploadQueue.record(.dispatched(attempt: UUID(), expectedRevision: "remote-\(index)"), on: waiting)
+            let confirmed = try PendingUploadQueue.record(
+                .acknowledged(.init(revision: "remote-\(index + 1)", contentHash: nil, date: .now)), on: sending)
+            guard case .saved? = try await CloudDatabaseSaver.deliver(confirmed, reference: owner.reference, environment: environment) else {
                 return XCTFail("Verified ancestry must reconcile without rolling back its descendant")
             }
-            XCTAssertEqual(transport.effects.uploads, [.init(bytes: owner.payload, revision: "remote-\(index)")])
+            XCTAssertEqual(transport.effects.uploads, [])
             XCTAssertEqual(try Data(contentsOf: third.cacheURL), third.payload)
             let remaining = try PendingUploadQueue.readJournal(for: first.reference.id)
             XCTAssertEqual(Set(remaining.map(\.id)), Set(owners.dropFirst(index + 1).map { $0.stored.id }))
@@ -323,7 +328,7 @@ final class PendingUploadDrainerTests: XCTestCase {
             }
             let lateCompletion = try await CloudDatabaseSaver.deliver(owner.stored, reference: owner.reference, environment: environment)
             XCTAssertNil(lateCompletion)
-            XCTAssertEqual(transport.effects.uploads.count, 1)
+            XCTAssertEqual(transport.effects.uploads.count, 0)
         }
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: first.reference.id).isEmpty)
         XCTAssertEqual(DatabaseListStore.databases.first { $0.id == first.reference.id }?.cloudSyncMetadata?.localHeadOperationID, third.stored.id)

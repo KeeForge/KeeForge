@@ -838,8 +838,7 @@ enum CloudDatabaseSaver {
             : PendingUploadQueue.readImmutablePayload(stored, environment: environment.queue)
         let payloadSHA = marker.intendedPayloadSHA512 ?? marker.openTimeSHA512
         let siblings = all.filter { $0.id != stored.id }
-        let decision = CloudJournalDecision.delivery(.init(marker: marker, siblings: siblings.map(\.marker),
-            siblingIDs: Set(siblings.map(\.id)), epoch: reference.cloudSyncMetadata?.keyEpoch, lastMasterKeyChangeAt: reference.lastMasterKeyChangeAt,
+        let decision = CloudJournalDecision.delivery(.init(stored: stored, siblings: siblings, epoch: reference.cloudSyncMetadata?.keyEpoch, lastMasterKeyChangeAt: reference.lastMasterKeyChangeAt,
             payloadMatches: FileDigest.sha512(bytes) == payloadSHA))
         switch decision {
         case .reconcile: return try recoverConfirmed(stored, reference: reference, environment: environment)
@@ -849,6 +848,8 @@ enum CloudDatabaseSaver {
             return .conflict(remoteRev: nil)
         case .dispatch: break
         }
+        // They wait beside this upload and share its hold, so one Merge or Discard settles the chain.
+        let superseded = CloudJournalDecision.supersededSaves(by: stored, in: all)
         let remoteMetadata = try await environment.getMetadata(reference)
         let baseUnchanged = reference.cloudSyncMetadata.map {
             CloudJournalDecision.trustedBaseUnchanged(marker: stored.marker, recorded: $0, remote: remoteMetadata,
@@ -860,6 +861,7 @@ enum CloudDatabaseSaver {
             guard remoteSHA == marker.remoteBaseSHA512 else {
                 if reference.cloudProviderKind == .googleDrive {
                     _ = try PendingUploadQueue.record(.putOnHold(.provider(.conflict)), on: stored, environment: environment.queue)
+                    try PendingUploadQueue.markConflictedLineage(superseded, environment: environment.queue)
                 } else {
                     try PendingUploadQueue.markConflictedLineage(all, environment: environment.queue)
                 }
@@ -889,6 +891,7 @@ enum CloudDatabaseSaver {
             let problem = UploadProblem(issue: recovery.syncIssue, observedRevision: recovery.observedRevision)
             if case .preflightConflict(let remoteRevision) = recovery {
                 _ = try PendingUploadQueue.record(.refusedByPreflight(problem), on: stored, environment: environment.queue)
+                try PendingUploadQueue.markConflictedLineage(superseded, environment: environment.queue)
                 return .conflict(remoteRev: remoteRevision)
             }
             try recordUnknownOutcome(stored, problem: problem, environment: environment)
@@ -1072,6 +1075,13 @@ enum CloudDatabaseSaver {
                     throw SaveError.saveContextUnavailable
                 }
                 current = latest
+                // Oldest first: a save left behind by an interruption must still be linked to this confirmed one, or it would be sent.
+                let journal = try PendingUploadQueue.readJournal(for: current.id, environment: environment.queue)
+                for older in CloudJournalDecision.supersededSaves(by: stored, in: journal) {
+                    guard try PendingUploadQueue.dropIfUnchanged(older, environment: environment.queue) else {
+                        return .retained(updatedReference: current)
+                    }
+                }
                 var ancestors = Set(stored.marker.absorbedOperationIDs ?? [])
                 if let predecessor = stored.marker.predecessorOperationID { ancestors.insert(predecessor) }
                 ancestors.remove(stored.id)
@@ -1094,8 +1104,8 @@ enum CloudDatabaseSaver {
                     current = updated
                 }
                 // A confirmed parent transfers its exact remote ancestry before its journal can disappear.
-                for child in PendingUploadQueue.listMarkers(for: current.id, environment: environment.queue)
-                where child.marker.predecessorOperationID == stored.id || child.marker.absorbedOperationIDs?.contains(stored.id) == true {
+                for child in PendingUploadQueue.descendants(of: stored.id,
+                    in: PendingUploadQueue.listMarkers(for: current.id, environment: environment.queue)) {
                     _ = try PendingUploadQueue.record(.parentConfirmed(revision: stored.marker.confirmedRemoteRev, sha512: payloadSHA),
                                                       on: child, environment: environment.queue)
                 }

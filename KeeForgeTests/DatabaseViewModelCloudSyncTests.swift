@@ -1699,7 +1699,7 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         XCTAssertTrue(try Self.entryTitles(in: Data(contentsOf: cache), password: newPassword).contains("After rekey restart"))
     }
 
-    func testOfflineBoundDescendantsSurviveReopenAndDeliverInOrder() async throws {
+    func testOfflineSavesSurviveReopenAndTheNewestCarriesThemAll() async throws {
         let base = try fixtureData()
         let reference = try makeStoredManualReference(fileID: "/offline-chain-\(UUID().uuidString).kdbx", autoFillEnabled: false)
         try DatabaseListStore.cacheDatabaseCopy(base, for: reference)
@@ -1748,8 +1748,12 @@ final class DatabaseViewModelCloudSyncTests: XCTestCase {
         for marker in chain {
             let current = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
             let latest = try XCTUnwrap(PendingUploadQueue.readJournal(for: reference.id).first { $0.id == marker.id })
-            guard case .saved? = try await CloudDatabaseSaver.deliver(latest, reference: current, environment: saver) else {
-                return XCTFail("Bound descendant delivery failed")
+            let result = try await CloudDatabaseSaver.deliver(latest, reference: current, environment: saver)
+            if marker.id == chain[2].id {
+                guard case .saved? = result else { return XCTFail("The newest save is sent") }
+            } else {
+                guard case .retained? = result else { return XCTFail("An older save waits for the newest") }
+                XCTAssertEqual(remote.currentBytes, base)
             }
         }
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)

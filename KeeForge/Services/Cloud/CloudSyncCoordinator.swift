@@ -586,16 +586,8 @@ enum CloudSyncCoordinator {
             let journal = PendingUploadQueue.listMarkers(for: reference.id)
             var discarding = Set(journal.filter { $0.marker.isConflicted && $0.marker.confirmedAt == nil }.map(\.id))
             guard discarding.isEmpty == false else { return 0 }
-            var grew = true
-            while grew {
-                let children = journal.filter {
-                    !discarding.contains($0.id) && $0.marker.confirmedAt == nil
-                        && ($0.marker.predecessorOperationID.map(discarding.contains) == true
-                            || $0.marker.absorbedOperationIDs?.contains(where: discarding.contains) == true)
-                }
-                grew = !children.isEmpty
-                discarding.formUnion(children.map(\.id))
-            }
+            let unconfirmed = journal.filter { $0.marker.confirmedAt == nil }
+            for id in discarding { discarding.formUnion(PendingUploadQueue.descendants(of: id, in: unconfirmed).map(\.id)) }
 
             var discardedCount = 0
             for stored in journal where discarding.contains(stored.id) {

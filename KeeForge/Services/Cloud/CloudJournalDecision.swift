@@ -11,16 +11,16 @@ enum CloudJournalDecision {
 
     enum Delivery: Equatable { case reconcile, retain, conflict, dispatch }
     struct DeliverySnapshot {
-        let marker: PendingUploadQueue.Marker
-        let siblings: [PendingUploadQueue.Marker]
-        let siblingIDs: Set<UUID>
+        let stored: PendingUploadQueue.StoredMarker
+        let siblings: [PendingUploadQueue.StoredMarker]
         let epoch: UUID?
         let lastMasterKeyChangeAt: Date?
         let payloadMatches: Bool
     }
 
     static func delivery(_ snapshot: DeliverySnapshot) -> Delivery {
-        let marker = snapshot.marker
+        let marker = snapshot.stored.marker
+        let siblings = snapshot.siblings.map(\.marker)
         if marker.binding == nil || marker.binding?.isRecognized != true {
             if marker.uploadAttemptID != nil && marker.confirmedAt == nil && marker.attemptIsFenced != true { return .retain }
             return marker.journalVersion == nil && marker.isPayloadFinalized == true ? .conflict : .retain
@@ -28,13 +28,18 @@ enum CloudJournalDecision {
         if marker.state == .confirmed { return .reconcile }
         if marker.state == .unresolved { return .conflict }
         if case .provider? = marker.hold { return .retain }
-        if snapshot.siblings.contains(where: {
+        if siblings.contains(where: {
             $0.keyChange != nil || ($0.uploadAttemptID != nil && $0.confirmedAt == nil && $0.attemptIsFenced != true)
         }) { return .retain }
         if marker.uploadAttemptID == nil, marker.keyChange == nil,
-           snapshot.siblings.contains(where: { $0.isConflicted }) { return .retain }
+           siblings.contains(where: { $0.isConflicted }) { return .retain }
         if marker.requiresLocalRecovery == true { return .conflict }
-        if let predecessor = marker.predecessorOperationID, snapshot.siblingIDs.contains(predecessor) { return .retain }
+        let journal = snapshot.siblings + [snapshot.stored]
+        if snapshot.siblings.contains(where: { newer in
+            supersededSaves(by: newer, in: journal).contains { $0.id == snapshot.stored.id }
+        }) { return .retain }
+        if let predecessor = marker.predecessorOperationID, snapshot.siblings.contains(where: { $0.id == predecessor }),
+           supersededSaves(by: snapshot.stored, in: journal).isEmpty { return .retain }
         guard marker.isPayloadFinalized == true || marker.keyChange != nil else {
             return marker.isPayloadFinalized == nil ? .conflict : .retain
         }
@@ -44,6 +49,28 @@ enum CloudJournalDecision {
             return .conflict
         }
         return marker.state == .ready ? .dispatch : .retain
+    }
+
+    /// The queued saves that `newest` replaces, oldest first. Each save is a whole database that holds every change of the one
+    /// before it, so only the newest needs to be sent. Empty unless every earlier save of the chain is ready, was never put on
+    /// hold and builds on the same cloud file; the chain is then sent in order.
+    static func supersededSaves(by newest: PendingUploadQueue.StoredMarker,
+                                in journal: [PendingUploadQueue.StoredMarker]) -> [PendingUploadQueue.StoredMarker] {
+        guard [.ready, .confirmed].contains(newest.marker.state), newest.marker.hold == nil, newest.marker.keyChange == nil,
+              newest.marker.remoteBaseSHA512 != nil else { return [] }
+        var chain: [PendingUploadQueue.StoredMarker] = []
+        var child = newest
+        while let parentID = child.marker.predecessorOperationID, let parent = journal.first(where: { $0.id == parentID }) {
+            guard parent.id != newest.id, !chain.contains(where: { $0.id == parent.id }),
+                  parent.marker.state == .ready, parent.marker.hold == nil, parent.marker.keyChange == nil,
+                  parent.marker.isPayloadFinalized == true, parent.marker.keyEpoch == newest.marker.keyEpoch,
+                  parent.marker.remoteBaseSHA512 == newest.marker.remoteBaseSHA512,
+                  parent.marker.intendedPayloadSHA512 != nil,
+                  parent.marker.intendedPayloadSHA512 == child.marker.predecessorSHA512 else { return [] }
+            chain.append(parent)
+            child = parent
+        }
+        return chain.reversed()
     }
 
     enum Completion: Equatable { case publishKeyEpoch, reconfirmKeyEpoch, restoreHead, restoreDescendant, reject }

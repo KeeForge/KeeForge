@@ -1222,6 +1222,20 @@ enum PendingUploadQueue {
         }
     }
 
+    /// Every save built on `operationID`, directly or through another queued save.
+    static func descendants(of operationID: UUID, in journal: [StoredMarker]) -> [StoredMarker] {
+        var found: Set<UUID> = [operationID]
+        var descendants: [StoredMarker] = []
+        while case let next = journal.filter({ stored in
+            !found.contains(stored.id) && (stored.marker.predecessorOperationID.map(found.contains) == true
+                || stored.marker.absorbedOperationIDs?.contains(where: found.contains) == true)
+        }), !next.isEmpty {
+            found.formUnion(next.map(\.id))
+            descendants += next
+        }
+        return descendants
+    }
+
     /// Use the inspected generations so a stale probe cannot overwrite a delivery attempt or receipt.
     static func markConflictedLineage(_ snapshots: [StoredMarker], environment: Environment = .live) throws {
         for stored in snapshots where !stored.marker.isConflicted {

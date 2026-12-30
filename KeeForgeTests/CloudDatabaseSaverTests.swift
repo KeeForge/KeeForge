@@ -287,7 +287,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
         }
     }
 
-    func testParentProvenRejectedWhileAChildIsChainedIsSentAgainBeforeTheChild() async throws {
+    func testParentProvenRejectedWhileAChildIsChainedIsReplacedByTheChild() async throws {
         let reference = try makeCloudReference(remoteRev: "rev-A")
         let cacheURL = DatabaseListStore.cacheLocation(for: reference)
         let first = try makeDirtySaveContext(cacheURL: cacheURL, entryTitle: "First Edit")
@@ -304,8 +304,7 @@ final class CloudDatabaseSaverTests: XCTestCase {
                     await upload.signalStarted()
                     await upload.waitUntilOpen()
                     throw CloudUploadFailure(underlying: .rateLimited, outcome: .rejected)
-                case 2: return remote.store(data, as: "rev-B")
-                default: return remote.store(data, as: "rev-C")
+                default: return remote.store(data, as: "rev-B")
                 }
             }
         )
@@ -332,24 +331,17 @@ final class CloudDatabaseSaverTests: XCTestCase {
         XCTAssertFalse(journal.contains(where: \.marker.isConflicted))
         let child = try XCTUnwrap(journal.last)
         let afterRejection = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
-        guard case .retained? = try await CloudDatabaseSaver.deliver(child, reference: afterRejection, environment: environment) else {
-            return XCTFail("The child keeps waiting for its parent")
+        guard case .retained? = try await CloudDatabaseSaver.deliver(try XCTUnwrap(journal.first), reference: afterRejection, environment: environment) else {
+            return XCTFail("The newer save holds the rejected one's change, so the older one waits")
         }
-        guard case .saved? = try await CloudDatabaseSaver.deliver(try XCTUnwrap(journal.first), reference: afterRejection, environment: environment) else {
-            return XCTFail("The rejected parent is sent again")
-        }
-        let handed = try XCTUnwrap(try PendingUploadQueue.readJournal(for: reference.id).first)
-        XCTAssertEqual(handed.id, child.id)
-        XCTAssertEqual(handed.marker.expectedRev, "rev-B")
-        let settled = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
-        guard case .saved? = try await CloudDatabaseSaver.deliver(handed, reference: settled, environment: environment) else {
-            return XCTFail("The child follows its parent")
+        guard case .saved? = try await CloudDatabaseSaver.deliver(child, reference: afterRejection, environment: environment) else {
+            return XCTFail("The newest save is sent")
         }
         let calls = await recorder.callCount()
         let last = await recorder.lastCall()
-        XCTAssertEqual(calls, 3)
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(last?.expectedRev, "rev-A")
         XCTAssertEqual(last?.data, childPayload)
-        XCTAssertEqual(last?.expectedRev, "rev-B")
         XCTAssertNotEqual(parentPayload, childPayload)
         XCTAssertTrue(try PendingUploadQueue.readJournal(for: reference.id).isEmpty)
     }
