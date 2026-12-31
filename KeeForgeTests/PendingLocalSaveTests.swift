@@ -446,6 +446,87 @@ final class PendingLocalSaveTests: XCTestCase {
         vm.lock()
     }
 
+    /// #478: the Mac settings sheet reads the file after every save, which renews its bookmark in the list while the
+    /// check for pending saves runs. That warned "Couldn't Merge Changes" with nothing pending.
+    func testABookmarkRenewedDuringTheCheckForPendingSavesIsNotRecovery() async throws {
+        let url = try makeScratchDatabaseCopy()
+        let reference = try DatabaseListStore.add(url: url)
+        let vm = DatabaseViewModel(databaseReference: reference)
+        await vm.unlock(password: fixturePassword)
+        let failure = try await whileRenewingBookmark(of: reference, at: url) {
+            _ = await vm.mergePendingLocalSaves()
+            return vm.pendingUploadMergeFailure.map { "\($0)" }
+        }
+        XCTAssertNil(failure)
+        XCTAssertFalse(try PendingLocalSaveStore.recovery(for: reference.id).needsRecovery)
+        vm.lock()
+    }
+
+    /// #478: the same renewal must not refuse a save before it writes.
+    func testABookmarkRenewedWhileASaveStartsDoesNotRefuseTheSave() async throws {
+        struct ReachedTheWriter: Error {}
+        let url = try makeScratchDatabaseCopy()
+        let reference = try DatabaseListStore.add(url: url)
+        let vm = DatabaseViewModel(databaseReference: reference, localSaveOperation: { _, _, _, _, _, _, _ in throw ReachedTheWriter() })
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Edit")
+        let refusal = try await whileRenewingBookmark(of: reference, at: url) {
+            do { try await vm.save() } catch is ReachedTheWriter { return nil } catch { return "\(error)" }
+            return "saved without writing"
+        }
+        XCTAssertNil(refusal)
+        XCTAssertTrue(vm.isDirty)
+        vm.lock()
+    }
+
+    /// Following a renewal must not hide another app's change to the same file: the save still finds the conflict.
+    func testAnOutsideChangeThatArrivesWithARenewedBookmarkIsStillAConflict() async throws {
+        let url = try makeScratchDatabaseCopy()
+        let reference = try DatabaseListStore.add(url: url)
+        let outside = try makeVariantData(of: Data(contentsOf: url)) { $0.entries.append(KPEntry(title: "Outside Change")) }
+        let vm = DatabaseViewModel(databaseReference: reference)
+        await vm.unlock(password: fixturePassword)
+        vm.draft = try makeDirtyDraft(from: vm, entryTitle: "Edit")
+        try outside.write(to: url, options: .atomic)
+        var conflicts = 0
+        let overwrite = try await whileRenewingBookmark(of: reference, at: url) {
+            // A refused save is safe as well; writing over the change is not.
+            do { try await vm.save() } catch {}
+            if vm.saveConflict != nil { conflicts += 1 }
+            return vm.isDirty ? nil : "saved over the outside change"
+        }
+        XCTAssertNil(overwrite)
+        XCTAssertGreaterThan(conflicts, 0)
+        XCTAssertEqual(try Data(contentsOf: url), outside)
+        vm.lock()
+    }
+
+    /// Repeats `body` until the file has been replaced and its bookmark renewed 30 times; returns its first failure.
+    private func whileRenewingBookmark(of reference: DatabaseReference, at url: URL, _ body: () async -> String?) async throws -> String? {
+        let bytes = try Data(contentsOf: url)
+        let renewals = PendingEffectCounter()
+        let renewing = Task.detached {
+            while !Task.isCancelled {
+                try? bytes.write(to: url, options: .atomic) // the same contents in a new file, as a save leaves
+                if let row = DatabaseListStore.databases.first(where: { $0.id == reference.id }) {
+                    _ = DatabaseListStore.locateDatabaseFile(for: row, onBookmarkRenewal: { _ in renewals.increment() })
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        var failure: String?
+        let deadline = Date.now.addingTimeInterval(60)
+        while failure == nil, renewals.count < 30, Date.now < deadline {
+            failure = await body()
+            // A renewal only tries the list lock, so back-to-back checks can keep it out for good.
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        renewing.cancel()
+        await renewing.value
+        if failure == nil { XCTAssertGreaterThanOrEqual(renewals.count, 30, "The bookmark was not renewed, so this proved nothing") }
+        return failure
+    }
+
     func testDurableDirectoryCreationStillRefusesPathsOutsideItsAnchor() throws {
         let layout = try makeSymlinkedAnchor()
         let outside = layout.base.appendingPathComponent("outside", isDirectory: true)
