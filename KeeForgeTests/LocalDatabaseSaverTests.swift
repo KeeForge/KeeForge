@@ -1052,6 +1052,62 @@ final class LocalDatabaseSaverTests: XCTestCase {
         )
     }
 
+    /// The list can renew the bookmark of the file a save just replaced before the save refreshes AutoFill's copy.
+    func testABookmarkRenewedAfterTheReplaceStillRefreshesTheSharedCopy() async throws {
+        let setup = try await saveRenewingBookmarkBeforeCacheRefresh { try LocalDatabaseSaver.cacheLocalSnapshot($0, for: $1) }
+        let cachedURL = try XCTUnwrap(DatabaseListStore.cachedDatabaseURL(for: setup.reference))
+        XCTAssertEqual(try Data(contentsOf: cachedURL), setup.savedData, "AutoFill must not keep opening the copy from before the save")
+    }
+
+    func testABookmarkRenewedAfterTheReplaceStillRemovesTheOlderCopyWhenTheRefreshFails() async throws {
+        let setup = try await saveRenewingBookmarkBeforeCacheRefresh { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        XCTAssertNil(DatabaseListStore.cachedDatabaseURL(for: setup.reference))
+    }
+
+    /// Only the file this save installed counts as the same source, even for identical bytes.
+    func testABookmarkToAnotherFileAfterTheReplaceDoesNotRefreshTheSharedCopy() async throws {
+        let setup = try await saveRenewingBookmarkBeforeCacheRefresh(renew: { row, url in
+            let other = url.deletingLastPathComponent().appendingPathComponent("other.kdbx")
+            try Data(contentsOf: url).write(to: other)
+            var changed = row
+            changed.bookmarkData = try SecurityScopedBookmarkManager.makeBookmarkData(for: other)
+            DatabaseListStore.testUpsert(changed)
+        }, cache: { try LocalDatabaseSaver.cacheLocalSnapshot($0, for: $1) })
+        XCTAssertEqual(setup.refusal, .sourceChanged)
+        XCTAssertEqual(try Data(contentsOf: DatabaseListStore.cacheLocation(for: setup.reference)), setup.originalData)
+    }
+
+    private func saveRenewingBookmarkBeforeCacheRefresh(
+        renew: @escaping @Sendable (DatabaseReference, URL) throws -> Void = { row, url in
+            _ = DatabaseListStore.locateDatabaseFile(for: row, resolveBookmark: { _ in (url, true) })
+        },
+        cache: @escaping @Sendable (Data, DatabaseReference) throws -> Void
+    ) async throws -> (reference: DatabaseReference, originalData: Data, savedData: Data, refusal: PendingLocalSaveStore.OwnershipError?) {
+        let databaseURL = try makeScratchDatabaseCopy()
+        let reference = try makeRegisteredReference(for: databaseURL)
+        let originalData = try Data(contentsOf: databaseURL)
+        try DatabaseListStore.cacheDatabaseCopy(originalData, for: reference)
+        let context = try makeDirtySaveContext(databaseURL: databaseURL, entryTitle: "Renewed Entry")
+        let failure = OSAllocatedUnfairLock<PendingLocalSaveStore.OwnershipError?>(initialState: nil)
+        var environment = LocalDatabaseSaver.Environment.live
+        environment.localPublicationFailure = { stage, error in
+            if stage == "save-cache" { failure.withLock { $0 = error as? PendingLocalSaveStore.OwnershipError } }
+        }
+        environment.cacheDatabaseCopy = { data, saved in
+            try renew(XCTUnwrap(DatabaseListStore.databases.first { $0.id == saved.id }), databaseURL)
+            try cache(data, saved)
+        }
+
+        let result = try await LocalDatabaseSaver.save(
+            draft: context.draft, reference: reference, compositeKey: context.compositeKey,
+            openTimeSHA512: context.openTimeSHA512, kdfPolicy: .mainApp, environment: environment
+        )
+        if case .saved = result {} else { XCTFail("Expected the save to succeed, got \(result)") }
+        let row = try XCTUnwrap(DatabaseListStore.databases.first { $0.id == reference.id })
+        XCTAssertNotEqual(row.bookmarkData, reference.bookmarkData, "The bookmark was not renewed, so this proved nothing")
+        return (reference, originalData, try Data(contentsOf: databaseURL), failure.withLock { $0 })
+    }
+
     func testRekeySaveWhoseSharedCopyRefreshFailsRemovesTheCopyUnderTheOldKey() async throws {
         let databaseURL = try makeScratchDatabaseCopy()
         let reference = try makeRegisteredReference(for: databaseURL)
