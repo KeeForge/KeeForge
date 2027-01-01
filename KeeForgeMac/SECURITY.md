@@ -569,6 +569,16 @@ view while the app is inactive
 ([MacSSHAgentController](../KeeForge/Services/SSHAgent/MacSSHAgentController.swift)
 `concealsKeyList`). This cover is independent of the capture-blocking toggle.
 
+Turning off Hide content when another app is in front (Settings ▸ Security, on by
+default) leaves every window except Settings and its sheets readable while another
+app is active, including a password the user has revealed or is typing with the
+field shown. Anyone who sees the screen, and any recorder that bypasses Block Screen
+Capture, can then read an open database until it locks. Lock triggers and timeouts
+do not change, so with Auto-Lock set to Never that lasts until the screen locks, the
+Mac sleeps or another lock trigger fires. The setting is app-local and needs no
+authentication, like Block Screen Capture. Large Type, quick search and the password
+generator still close or hide on their own when KeeForge loses focus.
+
 The default-on Block Screen Capture setting applies `NSWindow.sharingType = .none`
 to existing and newly observed windows, including Settings. Treat this as
 best-effort: ScreenCaptureKit capture on macOS 15+ can bypass it. It is not a

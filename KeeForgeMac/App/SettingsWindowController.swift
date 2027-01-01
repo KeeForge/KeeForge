@@ -21,7 +21,7 @@ final class SettingsWindowController: NSWindowController {
                                        browserBridge: MacBrowserBridgeSettingsModel(controller: browserBridge, installer: browserHosts))
         let window = SettingsWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
-        window.identifier = NSUserInterfaceItemIdentifier("settings")
+        window.identifier = NSUserInterfaceItemIdentifier(ScreenProtectionService.settingsWindowIdentifier)
         window.setAccessibilityIdentifier("settings")
         window.isReleasedWhenClosed = false
         super.init(window: window)

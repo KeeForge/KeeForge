@@ -137,6 +137,12 @@ final class AppSettingsViewModel {
             capturePolicyDidChange()
         }
     }
+    var hideInactiveWindows = SettingsService.hideInactiveWindows {
+        didSet {
+            guard !isReloading, oldValue != hideInactiveWindows else { return }
+            SettingsService.hideInactiveWindows = hideInactiveWindows
+        }
+    }
     var hideKeyFileName = SettingsService.hideKeyFileName {
         didSet {
             guard !isReloading, oldValue != hideKeyFileName else { return }
@@ -247,6 +253,7 @@ final class AppSettingsViewModel {
         macBackgroundLockDelay = SettingsService.macBackgroundLockDelay
         macLockPolicy = SettingsService.macLockPolicy
         blockScreenCapture = SettingsService.blockScreenCapture
+        hideInactiveWindows = SettingsService.hideInactiveWindows
         hideKeyFileName = SettingsService.hideKeyFileName
         cloudAccounts = loadCloudAccounts()
     }
