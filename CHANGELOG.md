@@ -37,6 +37,7 @@
 - On Mac, KeeForge no longer crashes when you fold a group in the sidebar while a group inside it is selected (#474). Groups that were open inside a folded group are open again when you unfold it.
 - On iPhone and iPad, the database list shows the new "Last opened" time as soon as you lock a database (#419). It could keep showing the old time, or none.
 - A field whose references (`{REF:…}`) lead back to itself many times over is now shown as written.
+- Importing an Apple Passwords export no longer fails as a whole when one row holds an invisible character that a database can't store, for example in notes pasted from a word processor. KeeForge skips that row, names it in the preview and imports the others.
 - AutoFill no longer says it can’t tell whether a new entry was saved when KeeForge refused the save before writing anything.
 - If KeeForge loses the connection while uploading a master key change, the database is no longer stuck. Unlock it with the old key, and KeeForge asks you to check the cloud copy before anything else. It finds out which key the cloud file uses, then finishes the change, tries it again or keeps the old key.
 - On iPhone and iPad, you can remove a cloud database whose last upload was never confirmed. KeeForge checks its encrypted copies and keeps them in Settings → Cloud → Cloud Recovery, where you can export or discard them. Discard them to add the same cloud file again.

@@ -1,4 +1,5 @@
 import Foundation
+import KDBXXML
 import OneTimeCodes
 
 /// A password export file read into entries, before anything touches the
@@ -27,6 +28,9 @@ struct PasswordImportPreview: Sendable {
         /// Fills resolve `{REF:…}` against the whole database, so values from
         /// a file never carry one.
         case fieldReference
+        /// Text a KeePass file cannot store, such as a control character. One
+        /// such row would otherwise fail the import of every other.
+        case invalidText
     }
 
     let items: [Item]
@@ -193,7 +197,11 @@ enum ApplePasswordsCSVImporter {
             } else if record.fields.contains(where: FieldReferenceResolver.containsReference) {
                 skippedRows.append(.init(row: row, reason: .fieldReference))
             } else if let item = item(from: record.fields, row: row, columns: columns) {
-                items.append(item)
+                if canStore(item.draft) {
+                    items.append(item)
+                } else {
+                    skippedRows.append(.init(row: row, reason: .invalidText))
+                }
             } else {
                 skippedRows.append(.init(row: row, reason: .noLoginData))
             }
@@ -223,6 +231,13 @@ enum ApplePasswordsCSVImporter {
             throw PasswordImportError.unrecognizedFormat
         }
         return indices
+    }
+
+    /// The password and the verification-code link are protected, so they are
+    /// stored encoded and may hold any character.
+    private static func canStore(_ draft: EntryDraftPayload) -> Bool {
+        [draft.title, draft.username, draft.url, draft.notes]
+            .allSatisfy { (try? KDBXDocument.validate(text: $0)) != nil }
     }
 
     private static func item(
