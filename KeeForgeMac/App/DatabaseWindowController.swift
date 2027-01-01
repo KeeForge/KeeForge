@@ -336,6 +336,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         workspaceAlerts.requestDiscardPendingUpload()
     }
     @objc func importPasswords(_ sender: Any?) { workspaceCommands.importPasswords() }
+    @objc func mergeFromFile(_ sender: Any?) { workspaceCommands.mergeFromFile() }
     @objc func exportDatabase(_ sender: Any?) {
         guard workspaceCommands.canExportDatabase, databaseExportTask == nil else { return }
         let exporter = MacDatabaseExporter(panels: filePanels) { [weak self] in
@@ -415,6 +416,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         case #selector(syncNow): return workspaceCommands.canSyncNow
         case #selector(discardPendingUpload): return workspaceCommands.canDiscardPendingUpload
         case #selector(importPasswords): return workspaceCommands.canImportPasswords
+        case #selector(mergeFromFile): return workspaceCommands.canMergeFromFile
         case #selector(exportDatabase): return workspaceCommands.canExportDatabase
         case #selector(exportToAnotherApp): return credentialExportTask == nil && workspaceCommands.canExportToAnotherApp
         case #selector(showDatabaseSettings): return workspaceCommands.canShowDatabaseSettings

@@ -88,6 +88,12 @@ idle workspace with no inline editor. The preview is discarded on import,
 close and lock; the CSV stays at its source and the captions ask the user to
 remove it after checking the imported entries.
 
+File ▸ Merge from File… opens `MacFileMergeSheet`, the same native shell around
+the form iPhone and iPad use (`FileMergeForm`). Its default button opens the
+other copy when that needs its own key, then merges, then closes. It requires a
+writable, unlocked, idle workspace without unsaved changes; the file, its key
+and the review are discarded on close and lock.
+
 File ▸ Export… uses `MacDatabaseExporter`, also callable by Database Settings.
 The `.databaseExporter` bindings for Settings, launcher rows and
 pending-upload recovery bridge to it. It writes the current encrypted local

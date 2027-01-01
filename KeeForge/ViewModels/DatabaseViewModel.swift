@@ -128,6 +128,45 @@ enum DatabaseMergeFailure: String, Error, Identifiable, Equatable, Sendable {
     }
 }
 
+/// What opens a file picked for Merge from File. Used once and never stored.
+struct FileMergeKey: Sendable {
+    let password: String
+    let keyFileData: Data?
+}
+
+/// A finished merge waiting for the user's go-ahead, tied to the session state it was made from.
+struct FileMergeProposal: Sendable {
+    let result: DatabaseFileMerge.Result
+    fileprivate let base: DatabaseDraft
+    fileprivate let lockCycleID: Int
+    fileprivate let contentRevision: Int
+    fileprivate let openTimeSHA512: Data
+
+    var changes: DatabaseFileMerge.Changes { result.changes }
+}
+
+enum FileMergeOutcome: Equatable, Sendable {
+    case saved
+    /// The save took effect, or may have; the message says which and what to do.
+    case savedWithWarning(message: String)
+}
+
+/// Why Merge from File wrote nothing (`DatabaseFileMerge.Failure` has the reasons the two files themselves give).
+enum FileMergeFailure: Error, Equatable, Sendable {
+    case wrongKey
+    case keyFileUnreadable
+    case unreadable
+    /// KDBX 3.1 keeps attachments in the XML, where the merge does not read them.
+    case legacyFormat
+    /// Unsaved edits, a running save or sync, or a conflict that has to be settled first.
+    case unfinishedChanges
+    /// The open database changed after the merge was prepared.
+    case databaseChanged
+    /// The stored file is no longer the version that is open.
+    case fileChanged
+    case sessionUnavailable
+}
+
 /// Why merging an AutoFill save wrote nothing. Every pending-upload case
 /// leaves the upload and its bytes in place; a pending local save that cannot
 /// be merged has been moved into the backups by the time it is reported.
@@ -4677,6 +4716,175 @@ final class DatabaseViewModel {
             } catch { failure("merge-tail-" + stage, error) }
         }.value
         return .settledOrDeferred
+    }
+
+    // MARK: - Merge from File
+
+    /// Nothing unsaved, unresolved or in flight that a merge would have to take along.
+    var isReadyForFileMerge: Bool {
+        isSaving == false && isSyncingCloud == false && isDirty == false && hasUnsavedEditor == false
+            && saveConflict == nil && hasPendingUploadConflict == false
+    }
+
+    /// Merges `data`, another copy of this database, in memory and returns the
+    /// result for review. Without `key` the session's own composite key is
+    /// tried. Nothing is staged or written.
+    func prepareFileMerge(data: Data, key: FileMergeKey?) async throws -> FileMergeProposal {
+        guard case .unlocked = sessionState, let compositeKey, let sessionKey, let openTimeSHA512 else {
+            throw FileMergeFailure.sessionUnavailable
+        }
+        guard isReadOnly == false else { throw SaveError.databaseIsReadOnly }
+        guard isReadyForFileMerge else { throw FileMergeFailure.unfinishedChanges }
+
+        let base = try makeWorkingDraft()
+        guard let localPool = base.binaryPoolFields else { throw FileMergeFailure.sessionUnavailable }
+        let expectedLockCycleID = lockCycleID
+        let expectedContentRevision = contentRevision
+        let result = try await Task.detached(priority: .userInitiated) {
+            try Self.mergeFile(data, key: key, sessionCompositeKey: compositeKey, sessionKey: sessionKey,
+                               local: .init(rootGroup: base.rootGroup, meta: base.meta, binaryPoolFields: localPool))
+        }.value
+
+        guard expectedLockCycleID == lockCycleID, case .unlocked = sessionState else {
+            throw FileMergeFailure.sessionUnavailable
+        }
+        return FileMergeProposal(result: result, base: base, lockCycleID: expectedLockCycleID,
+                                 contentRevision: expectedContentRevision, openTimeSHA512: openTimeSHA512)
+    }
+
+    nonisolated private static func mergeFile(
+        _ data: Data, key: FileMergeKey?, sessionCompositeKey: SymmetricKey, sessionKey: SymmetricKey, local: KDBXMerger.Side
+    ) throws -> DatabaseFileMerge.Result {
+        let compositeKey: SymmetricKey
+        do {
+            compositeKey = try key.map { try KDBXCrypto.compositeKey(password: $0.password, keyFileData: $0.keyFileData) } ?? sessionCompositeKey
+        } catch {
+            throw FileMergeFailure.keyFileUnreadable
+        }
+        let opened: KDBXParser.Opened
+        do {
+            guard try KDBXContainer.parseFileVersion(from: data).requiresReadOnlyMode == false else {
+                throw FileMergeFailure.legacyFormat
+            }
+            opened = try KDBXParser.parse(data: data, compositeKey: compositeKey, sessionKey: sessionKey, kdfPolicy: .mainApp)
+        } catch KDBXCrypto.CryptoError.hmacMismatch {
+            throw FileMergeFailure.wrongKey
+        } catch let failure as FileMergeFailure {
+            throw failure
+        } catch {
+            throw FileMergeFailure.unreadable
+        }
+        do {
+            return try DatabaseFileMerge.merge(
+                local: local,
+                remote: .init(rootGroup: opened.rootGroup, meta: opened.meta, binaryPoolFields: opened.header.innerHeaderBinaryFields),
+                sessionKey: sessionKey
+            )
+        } catch is KDBXMerger.MergeError {
+            throw FileMergeFailure.unreadable
+        }
+    }
+
+    /// Saves exactly what `proposal` showed, against the version it was merged
+    /// into. Until the saver reports a commit the session keeps its own tree,
+    /// so a failure or a conflict leaves nothing behind.
+    func saveFileMerge(_ proposal: FileMergeProposal) async throws -> FileMergeOutcome {
+        revokePendingCloudRekey()
+        do {
+            try await writeFileMerge(proposal)
+        } catch let warning where Self.isCommittedOrUnknownSave(warning) {
+            return .savedWithWarning(message: warning.localizedDescription)
+        }
+        await mergePendingLocalSaves()
+        return .saved
+    }
+
+    /// A save that took effect or may have, so it must not be offered again.
+    private static func isCommittedOrUnknownSave(_ error: Error) -> Bool {
+        error is CloudSaveRecoveryWarning || error is SaveDurabilityWarning
+            || error is SaveUnknownOutcomeWarning || error is SaveBookkeepingWarning
+    }
+
+    private func writeFileMerge(_ proposal: FileMergeProposal) async throws {
+        func requireUnchangedSession() throws {
+            guard case .unlocked = sessionState, proposal.lockCycleID == lockCycleID else {
+                throw FileMergeFailure.sessionUnavailable
+            }
+            guard isReadOnly == false else { throw SaveError.databaseIsReadOnly }
+            guard proposal.contentRevision == contentRevision, proposal.openTimeSHA512 == openTimeSHA512 else {
+                throw FileMergeFailure.databaseChanged
+            }
+        }
+        try requireUnchangedSession()
+        guard isReadyForFileMerge else { throw FileMergeFailure.unfinishedChanges }
+        guard let compositeKey, let sessionKey else { throw FileMergeFailure.sessionUnavailable }
+
+        let cloudKeyAction = databaseReference.isCloudBacked ? UUID() : nil
+        if let cloudKeyAction {
+            keyCommitPublicationPermit?.close()
+            keyCommitPublicationActionID = cloudKeyAction
+        }
+        defer {
+            if let cloudKeyAction, keyCommitPublicationActionID == cloudKeyAction { keyCommitPublicationActionID = nil }
+        }
+        isSaving = true
+        saveError = nil
+        defer { isSaving = false }
+
+        try await refreshSameEpochKeyFilePreference()
+        try requireUnchangedSession()
+
+        let pool = proposal.result.binaryPoolFields
+        let mergedDraft = DatabaseDraft(rootGroup: proposal.result.rootGroup, meta: proposal.result.meta,
+                                        sessionKey: sessionKey, binaryPoolFields: pool)
+        let authority = cloudKeyAction.map { CloudSaveAuthority(reference: databaseReference, actionID: $0,
+            cycle: proposal.lockCycleID, ticket: CloudDatabaseSaver.SaveTicket()) }
+        let saveResult: SaveResult
+        switch databaseReference.source {
+        case .local:
+            saveResult = try await localSaveOperation(mergedDraft, databaseReference, compositeKey,
+                                                      proposal.openTimeSHA512, nil, nil, nil)
+        case .cloud:
+            saveResult = try await CloudDatabaseSaver.$saveTicket.withValue(authority?.ticket) {
+                try await cloudSaveOperation(mergedDraft, databaseReference, compositeKey, proposal.openTimeSHA512,
+                                             nil, databaseReference.expectedCloudRevision, nil, nil)
+            }
+        }
+
+        // Locked while the save ran: the next unlock reads what reached storage.
+        func isCurrent() -> Bool {
+            proposal.lockCycleID == lockCycleID && (cloudKeyAction == nil || keyCommitPublicationActionID == cloudKeyAction)
+        }
+        guard isCurrent() else { throw CancellationError() }
+
+        switch saveResult {
+        case .saved(let newSHA512, let expressKey, let localCommit),
+             .committedWithoutConfirmedDurability(let newSHA512, let expressKey, let localCommit, _):
+            if !databaseReference.isCloudBacked { replaceExpressUnlockKeyAfterSave(with: expressKey, sha512: newSHA512) }
+            rememberCommittedCiphertext(localCommit)
+            rootGroup = mergedDraft.rootGroup
+            unlockedMeta = mergedDraft.meta
+            binaryPool = BinaryPool(rawFields: pool)
+            openTimeSHA512 = newSHA512
+            draft = draftReplayingEditsArriving(after: proposal.base, onto: mergedDraft)
+            if let cloudKeyAction {
+                try await publishCloudExpressKeyAfterSave(expressKey, sha512: newSHA512, actionID: cloudKeyAction, authority: authority)
+                guard isCurrent() else { throw CancellationError() }
+            }
+            refreshDatabaseReference()
+            populateCredentialStoreIfNeeded(root: mergedDraft.rootGroup, skippingUnchangedPublication: true)
+            refreshPendingUploadConflict()
+            resetInactivityTimer()
+            if saveResult.hasUnconfirmedDurability {
+                if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
+                throw SaveDurabilityWarning(scope: saveResult.warningScope)
+            }
+        case .indeterminate(let scope):
+            if databaseReference.isCloudBacked { throw CloudSaveRecoveryWarning() }
+            throw SaveUnknownOutcomeWarning(scope: scope)
+        case .conflict:
+            throw FileMergeFailure.fileChanged
+        }
     }
 
     func refreshPendingUploadState() {

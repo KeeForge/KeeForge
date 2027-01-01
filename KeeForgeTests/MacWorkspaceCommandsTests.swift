@@ -327,6 +327,31 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         XCTAssertFalse(commands.canRunPasswordImport)
     }
 
+    func testMergeFromFileNeedsAWritableQuietSavedSessionAndKeepsImportOut() async throws {
+        let (session, presentation, tree) = try await makeSession()
+        let commands = MacWorkspaceCommands(session: session, presentation: presentation)
+        XCTAssertTrue(commands.canMergeFromFile)
+        commands.mergeFromFile()
+        XCTAssertTrue(presentation.fileMerge)
+        XCTAssertFalse(commands.canMergeFromFile, "The menu item is dimmed while the sheet is up")
+        XCTAssertTrue(commands.canRunFileMerge, "The sheet's own request does not disable it")
+        XCTAssertFalse(commands.canImportPasswords)
+        presentation.fileMerge = false
+        commands.importPasswords()
+        XCTAssertFalse(commands.canMergeFromFile)
+        presentation.passwordImport = false
+        presentation.beginGroupEdit(groupID: tree.work.id, in: session)
+        XCTAssertFalse(commands.canMergeFromFile)
+        presentation.groupEditor = nil
+        XCTAssertTrue(commands.canMergeFromFile)
+        try session.applyEntryEdit(.createEntry(parentGroupID: tree.work.id, draft: EntryDraftPayload(title: "Unsaved", password: "synthetic")))
+        XCTAssertFalse(commands.canMergeFromFile, "Unsaved changes come first")
+        session.lockRequest(force: true)
+        XCTAssertFalse(commands.canMergeFromFile)
+        let (readOnly, other, _) = try await makeSession(readOnly: true)
+        XCTAssertFalse(MacWorkspaceCommands(session: readOnly, presentation: other).canMergeFromFile)
+    }
+
     func testExportToAnotherAppNeedsSomethingToExportAndAQuietUnlockedWindow() async throws {
         guard CredentialExportViewModel.isAvailable else { throw XCTSkip("Credential exchange needs macOS 26") }
         let (session, presentation, tree) = try await makeSession()

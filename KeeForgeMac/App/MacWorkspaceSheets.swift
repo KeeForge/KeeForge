@@ -17,6 +17,7 @@ final class MacWorkspaceSheets {
     private var iconPicker: MacIconPickerController?
     private(set) var databaseSettings: MacDatabaseSettingsSheet?
     private var passwordImport: MacPasswordImportSheet?
+    private var fileMerge: MacFileMergeSheet?
     private var editorCoordinator: DatabaseEditorCoordinator?
     private(set) var sheet: MacFormSheetController?
     private let openSheetID = UUID()
@@ -39,6 +40,7 @@ final class MacWorkspaceSheets {
         childSheet?.end()
         iconPicker?.end()
         passwordImport?.discard()
+        fileMerge?.discard()
         sheet?.end()
         session.setEditorIsOpen(false, editorID: openSheetID)
         editorCoordinator?.deactivate()
@@ -63,12 +65,14 @@ final class MacWorkspaceSheets {
         _ = presentation.pendingMove
         _ = presentation.pendingMergeEntryID
         _ = presentation.passwordImport
+        _ = presentation.fileMerge
         _ = presentation.isShowingDatabaseDetails
         _ = presentation.masterKeyChangeRequested
     }
 
     private var requestedID: String? {
         if presentation.passwordImport { return "import" }
+        if presentation.fileMerge { return "file-merge" }
         if presentation.isShowingNewGroupSheet { return "new" }
         if let id = presentation.entryIconID { return "icon-\(id)" }
         if let editor = presentation.groupEditor { return "edit-\(editor.id)" }
@@ -105,7 +109,7 @@ final class MacWorkspaceSheets {
         }
         if let sheet {
             if requestedID == activeID {
-                if activeID != "import" { sheet.setBusy(session.isSaving, label: String(localized: "Saving changes...")) }
+                if activeID != "import", activeID != "file-merge" { sheet.setBusy(session.isSaving, label: String(localized: "Saving changes...")) }
                 showRequestedMasterKey()
                 return
             }
@@ -127,6 +131,10 @@ final class MacWorkspaceSheets {
             let importer = MacPasswordImportSheet(session: session, presentation: presentation)
             passwordImport = importer
             shell = importer.shell
+        } else if id == "file-merge" {
+            let merge = MacFileMergeSheet(session: session, presentation: presentation)
+            fileMerge = merge
+            shell = merge.shell
         } else if id == "new" {
             let parentID = presentation.newGroupParentID ?? session.workspace.selectedGroupID ?? session.workspaceRootGroupID
             shell = MacFormSheetController(title: String(localized: "New Group"), content: MacNewGroupView(
@@ -198,7 +206,7 @@ final class MacWorkspaceSheets {
         sheet = shell
         // Every sheet but the settings shows choices or a form taken from the open tree.
         if id != "details" { session.setEditorIsOpen(true, editorID: openSheetID) }
-        if id != "import" { shell.setBusy(session.isSaving, label: String(localized: "Saving changes...")) }
+        if id != "import", id != "file-merge" { shell.setBusy(session.isSaving, label: String(localized: "Saving changes...")) }
         activeID = id
         present(shell, parent) { [weak self, weak shell] confirmed in
             guard let self, let shell, self.sheet === shell, requestedID == id, isCurrent(lockCycle) else { return }
@@ -219,6 +227,8 @@ final class MacWorkspaceSheets {
             databaseSettings = nil
             passwordImport?.discard()
             passwordImport = nil
+            fileMerge?.discard()
+            fileMerge = nil
             clearRequest(id)
             self.sheet = nil
             activeID = nil
@@ -242,6 +252,7 @@ final class MacWorkspaceSheets {
 
     private func clearRequest(_ id: String) {
         if id == "import" { presentation.passwordImport = false }
+        else if id == "file-merge" { presentation.fileMerge = false }
         else if id == "new" { presentation.dismissNewGroup() }
         else if id.hasPrefix("icon-") { presentation.entryIconID = nil }
         else if id.hasPrefix("edit-") { presentation.groupEditor = nil }
@@ -255,6 +266,8 @@ final class MacWorkspaceSheets {
         endChild()
         passwordImport?.discard()
         passwordImport = nil
+        fileMerge?.discard()
+        fileMerge = nil
         let old = sheet
         sheet = nil
         iconPicker?.end()

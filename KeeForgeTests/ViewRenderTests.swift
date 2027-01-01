@@ -598,6 +598,58 @@ final class ViewRenderTests: XCTestCase {
         ], named: "passkey-exchange")
     }
 
+    // MARK: Merge from File
+
+    func testFileMerge() async throws {
+        let bundle = Bundle(for: Self.self)
+        let key = SymmetricKey(size: .bits256)
+        let rootID = UUID(), homeID = UUID(), routerID = UUID(), shopID = UUID(), movedID = UUID()
+        func tree(name: String, home: [KPEntry], finance: [KPEntry]) -> KPGroup {
+            KPGroup(id: KDBXParser.nullUUID, name: "Root", groups: [KPGroup(id: rootID, name: name, groups: [
+                KPGroup(id: homeID, name: "Home / Network", entries: home), KPGroup(id: shopID, name: "Finance", entries: finance),
+            ])])
+        }
+        func entry(_ id: UUID = UUID(), _ title: String, _ modified: TimeInterval, moved: TimeInterval = 0) -> KPEntry {
+            KPEntry(id: id, title: title, lastModificationTime: Date(timeIntervalSince1970: 1_700_000_000 + modified),
+                    locationChanged: Date(timeIntervalSince1970: 1_700_000_000 + moved))
+        }
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: tree(name: "Personal", home: [entry(routerID, "Old Router", 0), entry(movedID, "Example Shop", 0)],
+                       finance: [entry(shopID, "Example Bank", 0)]), key: key, bundle: bundle)
+        defer { session.lockRequest(force: true) }
+        let fixture = try KDBXTestFixture.test.parse(in: bundle, sessionKey: key)
+        func copy(_ root: KPGroup, password: String) throws -> Data {
+            var meta = KPMeta()
+            meta.deletedObjects = [KPDeletedObject(uuid: routerID, deletionTime: Date(timeIntervalSince1970: 1_700_000_500))]
+            return try KDBXWriter.write(rootGroup: root, meta: meta, compositeKey: KDBXCrypto.compositeKey(password: password, keyFileData: nil),
+                                        header: fixture.header, sessionKey: key, kdfPolicy: .mainApp)
+        }
+        let other = tree(name: "Personal", home: [entry(title: "Example Mail")],
+                         finance: [entry(shopID, "Example Bank", 100), entry(movedID, "Example Shop", 0, moved: 100), entry(title: "Travel Card")])
+        func entry(title: String) -> KPEntry { entry(UUID(), title, 50) }
+        func model(_ data: Data?) async -> FileMergeViewModel {
+            let model = FileMergeViewModel(session: session, readFile: { _, _ in data ?? Data() })
+            if data != nil { await model.loadFile(at: URL(fileURLWithPath: "/Vault-laptop.kdbx")) }
+            return model
+        }
+        func screen(_ model: FileMergeViewModel) -> AnyView { AnyView(NavigationStack { FileMergeView(session: session, model: model) }) }
+
+        let review = await model(try copy(other, password: KDBXTestFixture.test.password))
+        XCTAssertEqual(review.changes?.removed.count, 1)
+        let needsKey = await model(try copy(other, password: "another password"))
+        needsKey.password = "wrong"
+        await needsKey.openWithKey()
+        let refused = await model(try KDBXTestFixture.test.data(in: bundle))
+        try renderScreens([("Choose", screen(await model(nil))), ("Other key", screen(needsKey)),
+                           ("Review", screen(review)), ("Refused", screen(refused))], named: "file-merge")
+
+        // Rendering took the screen down, which drops its review.
+        let finished = await model(try copy(other, password: KDBXTestFixture.test.password))
+        await finished.merge()
+        XCTAssertEqual(finished.outcome, .saved)
+        try renderScreens([("Finished", screen(finished))], named: "file-merge-finished")
+    }
+
     // MARK: Entry merge
 
     func testEntryMerge() async throws {
