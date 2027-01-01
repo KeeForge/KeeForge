@@ -88,6 +88,27 @@ struct MacWorkspaceCommands {
         session.workspace.selectedCollection = collection
     }
 
+    // MARK: - Open Group
+
+    /// Opens a group of the entry's path. Ends the search, which would otherwise keep
+    /// the list; the entry stays selected where the group lists it.
+    func openGroup(_ groupID: UUID, fromEntryID entryID: UUID) {
+        guard let session = unfrozen, session.group(withID: groupID) != nil else { return }
+        session.searchText = ""
+        session.workspace.endEntrySelection()
+        if session.parentGroupID(forEntryID: entryID) == groupID {
+            session.revealEntry(entryID)
+        } else {
+            session.workspace.selectedGroupID = groupID
+            session.workspace.selectedEntryID = nil
+        }
+    }
+
+    func openParentGroup(ofEntryID entryID: UUID) {
+        guard let groupID = session?.parentGroupID(forEntryID: entryID) else { return }
+        openGroup(groupID, fromEntryID: entryID)
+    }
+
     // MARK: - Duplicate and Move
 
     var canDuplicate: Bool {

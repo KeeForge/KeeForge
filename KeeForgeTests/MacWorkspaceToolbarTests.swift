@@ -53,9 +53,14 @@ final class MacWorkspaceToolbarTests: XCTestCase {
         toolbar.session.searchText = "GitHub"
         await Task { @MainActor in }.value
         XCTAssertEqual(field.stringValue, "GitHub")
+        let entryID = try XCTUnwrap(toolbar.session.allEntries.first?.id)
+        toolbar.session.workspace.selectedEntryID = entryID
+        toolbar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        XCTAssertEqual(toolbar.session.workspace.selectedEntryID, entryID, "The query did not change")
         field.stringValue = "Work"
         toolbar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         XCTAssertEqual(toolbar.session.searchText, "Work")
+        XCTAssertNil(toolbar.session.workspace.selectedEntryID, "Typing a query drops the selected entry")
         await Task { @MainActor in }.value
         XCTAssertEqual(field.stringValue, "Work")
     }

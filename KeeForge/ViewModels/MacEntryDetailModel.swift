@@ -225,7 +225,7 @@ final class MacEntryDetailModel {
     // MARK: - Header and footer
 
     var title: String { entry?.title ?? "" }
-    var pathComponents: [String] { session.folderPathComponents(forEntryID: source.entryID) ?? [] }
+    var pathGroups: [DatabaseViewModel.FolderPathGroup] { session.folderPathGroups(forEntryID: source.entryID) ?? [] }
     var modified: Date? { entry?.lastModificationTime }
     var created: Date? { entry?.creationTime }
     var expiry: Date? { entry?.enabledExpiryTime }
@@ -427,18 +427,29 @@ enum MacEntryFormatting {
         return host + port + (path.removingPercentEncoding ?? path) + query
     }
 
+    /// A step of the shown path: a group, or the groups a narrow column folds into "…".
+    enum PathSegment: Hashable {
+        case group(DatabaseViewModel.FolderPathGroup)
+        case folded([DatabaseViewModel.FolderPathGroup])
+    }
+
+    /// More groups than the widest header can show. The view lays out every candidate,
+    /// so a file nested hundreds deep must not offer hundreds of long ones.
+    static let maximumPathGroups = 16
+
     /// The group path from longest to shortest: whole, then the first group with
     /// fewer and fewer of the last ones ("Work › … › Frankfurt"), then "… › last".
-    static func pathCandidates(_ components: [String]) -> [String] {
-        guard let first = components.first, let last = components.last else { return [] }
-        var candidates = [components.joined(separator: " › ")]
-        if components.count >= 3 {
-            for kept in stride(from: components.count - 2, through: 1, by: -1) {
-                candidates.append(([first, "…"] + components.suffix(kept)).joined(separator: " › "))
+    static func pathCandidates(_ groups: [DatabaseViewModel.FolderPathGroup]) -> [[PathSegment]] {
+        guard let first = groups.first, let last = groups.last else { return [] }
+        var candidates = groups.count <= maximumPathGroups ? [groups.map(PathSegment.group)] : []
+        if groups.count >= 3 {
+            for kept in stride(from: min(groups.count, maximumPathGroups) - 2, through: 1, by: -1) {
+                candidates.append([.group(first), .folded(Array(groups.dropFirst().dropLast(kept)))]
+                    + groups.suffix(kept).map(PathSegment.group))
             }
         }
-        if components.count >= 2 {
-            candidates.append("… › \(last)")
+        if groups.count >= 2 {
+            candidates.append([.folded(Array(groups.dropLast())), .group(last)])
         }
         return candidates
     }

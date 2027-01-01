@@ -24,10 +24,6 @@ struct MacWorkspacePresentationHost<Content: View>: View {
             .onChange(of: viewModel.workspace.navigationPath) { _, _ in
                 viewModel.workspace.selectedEntryID = nil
             }
-            .onChange(of: viewModel.searchText) { oldValue, newValue in
-                guard oldValue != newValue else { return }
-                viewModel.workspace.selectedEntryID = nil
-            }
             .onChange(of: viewModel.workspace.newEntryRequestID) { oldValue, newValue in
                 guard newValue != oldValue else { return }
                 presentation.beginNewEntry(in: viewModel)
