@@ -14,7 +14,7 @@ Every file is a JSON object `{"version": 1, "cases": [...]}`. A runner fails on 
 
 ## `origins.json`
 
-Each case is `{"origin": string, "valid": bool, "note": string}`. A `matches` or `credential` request with an origin whose `valid` is `false` is answered `bad-origin`, before anything else is checked (an invalid origin is `bad-origin` even with every database locked). A valid origin is then handled normally: with no database open, `matches` answers `locked`.
+Each case is `{"origin": string, "valid": bool, "localHttp": bool = false, "note": string}`. A `matches` or `credential` request with an origin whose `valid` is `false` is answered `bad-origin`, before anything else is checked (an invalid origin is `bad-origin` even with every database locked). A valid origin is then handled normally: with no database open, `matches` answers `locked`. `localHttp: true` marks a valid `http` origin on a local network host: `generate` and `save` answer `bad-origin` for it, and matching is narrower (`bridge-matches.json`, step 6).
 
 The accepted form, as the app implements it:
 
@@ -22,11 +22,14 @@ The accepted form, as the app implements it:
 - The value is exactly `<scheme>://<host>` or `<scheme>://<host>:<port>`, scheme lower-case `https` or `http`; no user info (even empty), path (even `/`), query or fragment (even empty).
 - The port is decimal digits only; a port that parses is 0 to 65535. A port written out is accepted even when it is the default (`:443`) or has leading zeros; `:` with no digits is refused.
 - The host is non-empty. A bracketed host must be an IPv6 address (any spelling `inet_pton` accepts, no zone); an unbracketed host must not contain `:`. Hosts are not otherwise checked: upper case, a trailing dot, `_`, a leading `-`, labels over 63 characters and non-canonical IPv4 forms are accepted. Hosts longer than 2048 characters are refused.
-- `http` is accepted only when the host, compared case-insensitively, is `localhost`, `127.0.0.1` or `[::1]` (that spelling exactly).
+- `http` is accepted when the host, compared case-insensitively, is `localhost`, `127.0.0.1` or `[::1]` (that spelling exactly), or a local network host (`localHttp`):
+  - an IPv4 address in four decimal parts in `10/8`, `172.16/12`, `192.168/16` or `169.254/16`;
+  - an IPv6 address in `fc00::/7` or `fe80::/10`, never an IPv4-mapped one;
+  - a name that ends in `.local`, `.home.arpa` or `.internal`, with no empty label and no trailing dot.
 
 Browsers send origins in their canonical serialization, so in practice the extension never sends the forms the app is lenient about. The extension's own check (`BrowserExtension/src/protocol.js`, `origin`) requires the canonical serialization and therefore differs on these cases, which its test lists by origin:
 
-- Stricter (the extension refuses, the app accepts): upper- or mixed-case hosts, `http://LOCALHOST`, a written-out default port (`:443`, `http://localhost:80`), a port with leading zeros, a port too large to parse, non-canonical IPv6 (`[2001:0DB8::1]`, `[::ffff:192.0.2.1]`), non-canonical IPv4 (`0x7f.0.0.1`) and hosts ending in a number that are not IPv4 (`foo.1.2.3.4`).
+- Stricter (the extension refuses, the app accepts): upper- or mixed-case hosts, `http://LOCALHOST`, `http://NAS.local`, a written-out default port (`:443`, `http://localhost:80`, `http://192.168.1.1:80`), a port with leading zeros, a port too large to parse, non-canonical IPv6 (`[2001:0DB8::1]`, `[::ffff:192.0.2.1]`, `http://[FD00::1]`), non-canonical IPv4 (`0x7f.0.0.1`) and hosts ending in a number that are not IPv4 (`foo.1.2.3.4`).
 - Looser (the extension accepts, the app refuses): hosts longer than 2048 characters.
 
 ## `site-matching.json`
@@ -69,7 +72,7 @@ The reply is computed as follows:
 3. Databases with `autofill: false` contribute nothing (and are not an error).
 4. A database's eligible entries are collected depth first: a group's own entries, then each subgroup's, in order. A group whose `searching` is `"disabled"` contributes no entries of its own, and its subgroups inherit that unless they say `"enabled"`; absent inherits, and the root's parent counts as enabled. The recycle bin and everything under it are skipped, whatever their `searching`. Entries whose expiry has passed are skipped, as are entries with neither a password nor `totp`.
 5. An entry's URLs are its `url` followed by the values of its `fields` whose name is `KP2A_URL` or starts with `KP2A_URL_` (case-sensitive), that are non-empty and not `protected`, sorted by field name (ordinal). No other field is read: not the title, the notes, `URL` or `AndroidApp`.
-6. Each eligible entry is classified as in `site-matching.json`. Exact rows are kept in database order then entry order, possible rows likewise; the reply lists all exact rows, then the possible rows, at most 50 rows in all (so possible rows only fill what the exact rows leave).
+6. Each eligible entry is classified as in `site-matching.json`. For a `localHttp` origin, URLs that start with `https://` (trimmed, any case, `\` read as `/`) are left out first, and only exact rows are kept. Exact rows are kept in database order then entry order, possible rows likewise; the reply lists all exact rows, then the possible rows, at most 50 rows in all (so possible rows only fill what the exact rows leave).
 7. `title` and `username` are cut to their first 256 characters, a character being an extended grapheme cluster (a user-perceived character: `e` + U+0301, a flag pair or a ZWJ emoji sequence counts as one). `hasTotp` is `totp`.
 
 Not covered here, because they are not about matching or need KeePass internals: field references in the user name (`{REF:U@I:…}` is resolved; a reference to a protected value shows as empty), the database name (`dbName`, cut to 256 characters like `title`), dropping trailing rows until the sealed reply fits the frame limit, rate limits, and the offers a reply creates. `BrowserBridgeRequestHandlerTests` covers those.

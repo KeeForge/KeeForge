@@ -218,7 +218,7 @@ final class BrowserBridgeRequestHandler {
             let unlocked = sessions.filter(Self.isUnlocked).count
             return .status(app: appVersion, unlocked: unlocked, locked: sessions.count - unlocked)
         case .matches(let origin):
-            guard Self.validOrigin(origin) else { return .failure(.badOrigin) }
+            guard Self.fillableOrigin(origin) else { return .failure(.badOrigin) }
             let sessions = sessionsProvider()
             let unlocked = sessions.filter(Self.isUnlocked)
             guard !unlocked.isEmpty else {
@@ -227,11 +227,10 @@ final class BrowserBridgeRequestHandler {
             }
             var exact: [BrowserBridgeMatch] = []
             var possible: [BrowserBridgeMatch] = []
+            let unencrypted = Self.isLocalHTTP(origin)
             for session in unlocked {
                 for entry in Self.eligibleEntries(in: session) {
-                    let match = CredentialMatcher.interactiveMatches(from: [entry], for: [SiteRequest.url(origin)])
-                    guard !match.exact.isEmpty || !match.possible.isEmpty else { continue }
-                    let isExact = !match.exact.isEmpty
+                    guard let isExact = Self.match(entry, origin: origin, unencrypted: unencrypted) else { continue }
                     let row = BrowserBridgeMatch(
                         entry: entry.id, db: session.databaseReference.id,
                         dbName: Self.displayField(session.databaseReference.displayName),
@@ -248,7 +247,7 @@ final class BrowserBridgeRequestHandler {
             remember(Set(rows.map { Pair(entry: $0.entry, db: $0.db) }), for: origin)
             return .matches(entries: rows, locked: locked)
         case .credential(let entryID, let db, let origin, let totp):
-            guard Self.validOrigin(origin) else { return .failure(.badOrigin) }
+            guard Self.fillableOrigin(origin) else { return .failure(.badOrigin) }
             guard offers[origin]?.contains(Pair(entry: entryID, db: db)) == true else { return .failure(.notOffered) }
             guard let source = session(db) else { return .failure(.unavailable) }
             guard Self.isUnlocked(source) else { return .failure(.locked) }
@@ -425,8 +424,26 @@ final class BrowserBridgeRequestHandler {
 
     private func matchingEntry(_ id: UUID, in session: DatabaseViewModel, origin: String) -> KPEntry? {
         guard let entry = Self.eligibleEntries(in: session).first(where: { $0.id == id }) else { return nil }
-        let match = CredentialMatcher.interactiveMatches(from: [entry], for: [SiteRequest.url(origin)])
-        return match.exact.isEmpty && match.possible.isEmpty ? nil : entry
+        return Self.match(entry, origin: origin, unencrypted: Self.isLocalHTTP(origin)) == nil ? nil : entry
+    }
+
+    /// True for an exact match, false for a possible one, nil for none. On a
+    /// local HTTP page only the host itself counts, and a URL stored with
+    /// `https://` never does: that login must not go out unencrypted.
+    private static func match(_ entry: KPEntry, origin: String, unencrypted: Bool) -> Bool? {
+        guard unencrypted else {
+            let match = CredentialMatcher.interactiveMatches(from: [entry], for: [SiteRequest.url(origin)])
+            return match.exact.isEmpty && match.possible.isEmpty ? nil : !match.exact.isEmpty
+        }
+        let urls = CredentialMatcher.webURLs(of: entry).filter { !storesHTTPS($0) }
+        let match = SiteMatcher.interactiveMatches([SiteCandidate(id: entry.id, urls: urls)], for: [SiteRequest.url(origin)])
+        return match.exact.isEmpty || entry.isExpired() ? nil : true
+    }
+
+    private static func storesHTTPS(_ url: String) -> Bool {
+        // The site matcher reads `\` as `/`, as browsers do.
+        url.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\", with: "/")
+            .lowercased().hasPrefix("https://")
     }
 
     private func remember(_ pairs: Set<Pair>, for origin: String) {
@@ -436,7 +453,46 @@ final class BrowserBridgeRequestHandler {
         if origins.count > 8 { offers.removeValue(forKey: origins.removeFirst()) }
     }
 
+    /// An origin every request accepts: `https`, or `http` on loopback.
     static func validOrigin(_ origin: String) -> Bool {
+        guard let (scheme, host) = originParts(origin) else { return false }
+        return scheme == "https" || ["localhost", "127.0.0.1", "[::1]"].contains(host.lowercased())
+    }
+
+    /// An origin `matches` and `credential` accept: also `http` on a local
+    /// network host, where the extension asks the user before each fill.
+    static func fillableOrigin(_ origin: String) -> Bool {
+        validOrigin(origin) || isLocalHTTP(origin)
+    }
+
+    static func isLocalHTTP(_ origin: String) -> Bool {
+        guard let (scheme, host) = originParts(origin), scheme == "http" else { return false }
+        return isLocalNetworkHost(host.lowercased())
+    }
+
+    /// A private or link-local address, or a name under a suffix reserved for
+    /// local networks. Names a public DNS zone could answer, such as
+    /// `fritz.box`, `router.lan` or a single label, are not.
+    private static func isLocalNetworkHost(_ host: String) -> Bool {
+        if host.hasPrefix("[") {
+            var address = in6_addr()
+            guard inet_pton(AF_INET6, String(host.dropFirst().dropLast()), &address) == 1 else { return false }
+            let bytes = withUnsafeBytes(of: &address) { Array($0) }
+            return bytes[0] & 0xFE == 0xFC || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
+        }
+        var address = in_addr()
+        if inet_pton(AF_INET, host, &address) == 1 {
+            let bytes = withUnsafeBytes(of: &address) { Array($0) }
+            switch (bytes[0], bytes[1]) {
+            case (10, _), (172, 16...31), (192, 168), (169, 254): return true
+            default: return false
+            }
+        }
+        guard let suffix = [".local", ".home.arpa", ".internal"].first(where: host.hasSuffix) else { return false }
+        return host.dropLast(suffix.count).split(separator: ".", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty }
+    }
+
+    private static func originParts(_ origin: String) -> (scheme: String, host: String)? {
         // Browsers serialize origins in ASCII, IDNs in punycode.
         guard !origin.isEmpty, origin.unicodeScalars.allSatisfy({ (0x21..<0x7F).contains($0.value) }),
               !origin.contains("\\"), !origin.contains("%"),
@@ -447,15 +503,15 @@ final class BrowserBridgeRequestHandler {
               components.path.isEmpty, components.query == nil, components.fragment == nil,
               components.port.map({ (0...65535).contains($0) }) ?? true,
               let url = components.url, url.host != nil
-        else { return false }
+        else { return nil }
         let authority = String(origin.dropFirst(scheme.count + 3))
         guard origin.hasPrefix(scheme + "://"), !authority.hasSuffix(":"),
-              !host.contains(":") || (host.hasPrefix("[") && host.hasSuffix("]")) else { return false }
+              !host.contains(":") || (host.hasPrefix("[") && host.hasSuffix("]")) else { return nil }
         if host.hasPrefix("[") {
             var address = in6_addr()
-            guard host.hasSuffix("]"), String(host.dropFirst().dropLast()).withCString({ inet_pton(AF_INET6, $0, &address) }) == 1 else { return false }
+            guard host.hasSuffix("]"), String(host.dropFirst().dropLast()).withCString({ inet_pton(AF_INET6, $0, &address) }) == 1 else { return nil }
         }
-        return scheme == "https" || ["localhost", "127.0.0.1", "[::1]"].contains(host.lowercased())
+        return (scheme, host)
     }
 }
 #endif

@@ -18,7 +18,7 @@ Support data: [background](https://github.com/mdn/browser-compat-data/blob/main/
 ## Permissions
 
 - **Host access** to all HTTPS sites and to HTTP on `localhost` and `127.0.0.1` lets the content script draw its key button in every matching frame. This is ongoing access, broader than `activeTab`, and the owner approved it for the in-field flow.
-- **`activeTab`** keeps the toolbar popup working where the user limits site access, and on `http://[::1]`. That address gets no content script, because a CSP host source cannot name an IPv6 literal and the menu frame could not load.
+- **`activeTab`** keeps the toolbar popup working where the user limits site access, on HTTP pages of the local network, and on `http://[::1]`. That address gets no content script, because a CSP host source cannot name an IPv6 literal and the menu frame could not load.
 - **`contextMenus`** adds the right-click fill items, with no install warning. **`scripting`** injects the probe and fill. **`nativeMessaging`** reaches the app.
 - There is no `storage` permission: the pairing record lives in IndexedDB, and the Chrome Web Store rejects unused permissions.
 - Firefox's `data_collection_permissions` declare `authenticationInfo` and `browsingActivity`, because logins and the current site's origin go to the local app.
@@ -51,6 +51,8 @@ Extension pages call `chrome.runtime.sendMessage({type, ...fields})`. The popup 
 The toolbar popup fills the focused frame if it has a visible editable input. The popup can take focus from the page, so otherwise it picks the frame the user last clicked or typed in, while a visible editable input is still that frame's active element, and failing that the top frame. A child frame the user has not touched is never chosen.
 
 The origin always comes from the browser: sender data plus an independent look inside the frame. Nothing a page or UI supplies selects it. Ordinary HTTP, opaque and non-HTTP documents are refused, and frames the extension cannot reach fail closed.
+
+**Local network HTTP.** Routers and home servers often have no HTTPS. The toolbar popup therefore also fills `http` pages on private and link-local addresses and on names under `.local`, `.home.arpa` and `.internal`. Names that public DNS could answer, such as `fritz.box`, `router.lan` or a single label, are not included; those devices work by address. The connection can be read and changed by others on the network, and the same private address is another device on another network, so the popup marks the site Not encrypted and asks before each fill, naming the login. Cancel has the focus, and the second click of a double-click on a login does not count as an answer. The app offers only logins saved for that host itself and ignores URLs saved with `https://`. There is no key button, menu, password suggestion or save offer, because those would need host access to these pages, and no manifest pattern can express private addresses. An app without this rule answers `bad-origin`.
 
 Each selection stores a fresh 256-bit token on the document's isolated-world global, which page JavaScript cannot see. Token, origin and, where available, `documentId` are checked at selection, matching, after authentication and inside the injected fill, so a document that was replaced while Touch ID waited gets nothing. If the background restarts, the popup selects again before showing rows; a credential request is never retried on its own.
 

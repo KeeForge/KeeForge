@@ -6,6 +6,7 @@
   --kf-muted: #6b6b70;
   --kf-accent: #3070cc;
   --kf-accent-fg: #ffffff;
+  --kf-warning: #9a5b00;
   --kf-border: #e1e1e4;
   --kf-hover: #efeff1;
   --kf-radius: 6px;
@@ -16,6 +17,7 @@
     --kf-bg: #242427;
     --kf-fg: #f5f5f7;
     --kf-muted: #a1a1a7;
+    --kf-warning: #ffcf7d;
     --kf-border: #3b3b3f;
     --kf-hover: #323236;
   }

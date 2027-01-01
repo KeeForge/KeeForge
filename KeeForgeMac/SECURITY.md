@@ -791,14 +791,20 @@ ephemeral keys and encrypts every request and reply with AES-256-GCM.
 [BrowserBridgeRequestHandler](../KeeForge/Services/BrowserBridge/BrowserBridgeRequestHandler.swift)
 then applies these rules:
 
-- `matches` takes an `https` origin, or `http` only for `localhost`, `127.0.0.1`
-  and `[::1]`, and returns, without a prompt, the title, resolved user name,
-  database name and whether a code exists for each entry the shared site matcher
-  offers for it: exact matches, then possible matches on related hosts of the
-  same site. It reads every open session that is unlocked, has no lock pending
-  and takes part in AutoFill, skips the Recycle Bin, expired entries and entries
-  with neither a password nor a code, and returns at most 50 rows. No password,
-  code or other field is in the reply.
+- `matches` takes an `https` origin, or `http` for `localhost`, `127.0.0.1`,
+  `[::1]` and local network hosts (private and link-local addresses, and names
+  under `.local`, `.home.arpa` and `.internal`), and returns, without a prompt,
+  the title, resolved user name, database name and whether a code exists for
+  each entry the shared site matcher offers for it: exact matches, then possible
+  matches on related hosts of the same site. It reads every open session that is
+  unlocked, has no lock pending and takes part in AutoFill, skips the Recycle
+  Bin, expired entries and entries with neither a password nor a code, and
+  returns at most 50 rows. No password, code or other field is in the reply. For
+  an `http` local network host it offers only exact matches, and none by a URL
+  stored with `https://`. `generate` and `save` refuse such a host. Filling
+  there is not encrypted, so the extension does it only from its toolbar popup
+  and asks before each fill; the app itself shows nothing more than its usual
+  prompt, and nothing inside the grace period.
 - `credential` is answered only for an entry and database that a `matches` reply
   on the same connection offered for the same origin. It takes that session's
   device-owner gate: it releases inside the session's grace period, which a

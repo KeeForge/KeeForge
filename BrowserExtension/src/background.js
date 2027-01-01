@@ -1,30 +1,35 @@
 import { chooseFrame, probeFrame } from './frames.js';
 import { injectCredential, injectGenerated } from './fill.js';
 import { Connection } from './connection.js';
-import { ProtocolError, origin, requireThat, integer, object, savableValue } from './protocol.js';
+import { ProtocolError, origin, localHTTP, requireThat, integer, object, savableValue } from './protocol.js';
 
 // Runs in the isolated world; neither result comes from a page-defined property.
 export function inspectDocument() {
   return { href: location.href, origin: globalThis.origin, token: globalThis.__keeforgeDocumentPin };
 }
-export function deriveOrigin(snapshot) {
+export function deriveOrigin(snapshot, options) {
   requireThat(object(snapshot) && typeof snapshot.href === 'string', 'bad-origin');
   let url;
   try { url = new URL(snapshot.href); } catch { throw new ProtocolError('bad-origin'); }
   requireThat(['https:', 'http:'].includes(url.protocol), 'bad-origin');
   requireThat(snapshot.origin !== 'null' && snapshot.origin === url.origin, 'bad-origin');
-  return origin(snapshot.origin);
+  return origin(snapshot.origin, options);
 }
-export async function targetDocument(api, tabId, frameId = 0) {
+export async function targetDocument(api, tabId, frameId = 0, options) {
   requireThat(integer(tabId) && integer(frameId));
   const tab = await api.tabs.get(tabId);
   // The browser exposes this URL only with activeTab or the declared host grant.
   requireThat(typeof tab.url === 'string', 'bad-origin');
-  deriveOrigin({ href: tab.url, origin: new URL(tab.url).origin });
+  const top = deriveOrigin({ href: tab.url, origin: new URL(tab.url).origin }, options);
   const results = await api.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, world: 'ISOLATED', func: inspectDocument });
   requireThat(results.length === 1 && results[0].frameId === frameId && !results[0].error, 'bad-origin');
-  return { tabId, frameId, documentId: results[0].documentId, origin: deriveOrigin(results[0].result), token: results[0].result.token };
+  const target = { tabId, frameId, documentId: results[0].documentId, origin: deriveOrigin(results[0].result, options), token: results[0].result.token };
+  // Anyone on the network can rewrite a local HTTP page, so a login is not filled when it or the page around it is one from another origin.
+  requireThat(target.origin === top || (!localHTTP(top) && !localHTTP(target.origin)), 'bad-origin');
+  return target;
 }
+// The popup also fills local HTTP pages; the in-field menu and saving do not.
+const popupDocument = (api, tabId, frameId) => targetDocument(api, tabId, frameId, { local: true });
 export function prepareInlineDocument(forced) { return globalThis.__keeforgePrepareInline?.(forced); }
 export const CONTEXT_KINDS = { 'fill-username': 'username', 'fill-password': 'password', 'fill-code': 'code' };
 const CONTEXT_TITLES = { 'fill-username': 'contextFillUsername', 'fill-password': 'contextFillPassword', 'fill-code': 'fillCode' };
@@ -99,24 +104,25 @@ export class Background {
           const frameId = chooseFrame(probes);
           requireThat(probes.some(p => p.frameId === frameId && !p.error && p.result?.fillable), 'no-fields');
           const selected = probes.find(p => p.frameId === frameId);
-          const target = await targetDocument(this.api, tabId, frameId);
+          const target = await popupDocument(this.api, tabId, frameId);
           requireThat(typeof selected.result.token === 'string' && target.token === selected.result.token && target.documentId === selected.documentId, 'bad-origin');
           this.popupTarget = target;
           return this.popupTarget;
         }
         case 'getMatches': {
           requireThat(this.popupTarget && message.token === this.popupTarget.token, 'target-required');
-          const target = await targetDocument(this.api, message.tabId, message.frameId);
+          const target = await popupDocument(this.api, message.tabId, message.frameId);
           this.checkPopupTarget(target, message);
           return this.connection.request('matches', { origin: target.origin });
         }
         case 'fill': {
           requireThat(typeof this.injectCredential === 'function', 'fill-not-configured');
           requireThat(this.popupTarget && message.token === this.popupTarget.token, 'target-required');
-          const target = await targetDocument(this.api, message.tabId, message.frameId);
+          const target = await popupDocument(this.api, message.tabId, message.frameId);
           this.checkPopupTarget(target, message);
+          requireThat(!localHTTP(target.origin) || message.unencrypted === true, 'bad-origin');
           return this.fillTarget(target, message, async () => {
-            const current = await targetDocument(this.api, message.tabId, message.frameId);
+            const current = await popupDocument(this.api, message.tabId, message.frameId);
             this.checkPopupTarget(current, message); return current;
           });
         }
