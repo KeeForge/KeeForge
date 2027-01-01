@@ -105,6 +105,35 @@ final class DatabaseWindowControllerTests: XCTestCase {
         }
     }
 
+    /// With AppKit's own sheets: the confirmation waits until the settings sheet has detached.
+    func testExportFromDatabaseSettingsConfirmsOnTheWindow() async throws {
+        guard CredentialExportViewModel.availableScope == .everything else {
+            throw XCTSkip("The fixture's logins export from macOS 26.4")
+        }
+        let session = try makeSession()
+        await session.unlock(password: "testpassword123")
+        let controller = try load(DatabaseWindowController(session: session, windowRegistry: registry(),
+            enrollment: TOTPEnrollmentCoordinator(), persistsLayout: false))
+        defer { controller.invalidate(); session.lockRequest(force: true) }
+        let window = try XCTUnwrap(controller.window)
+        controller.workspacePresentation.isShowingDatabaseDetails = true
+        await waitUntil { controller.workspaceSheets.databaseSettings != nil }
+        let settings = try XCTUnwrap(controller.workspaceSheets.databaseSettings)
+        let settingsWindow = try XCTUnwrap(settings.shell.window)
+        try XCTSkipUnless(window.attachedSheet === settingsWindow, "AppKit attached no sheet to a window that was never shown")
+
+        settings.model.exportToAnotherApp?()
+        await waitUntil { window.attachedSheet != nil && window.attachedSheet !== settingsWindow }
+
+        let confirmation = try XCTUnwrap(window.attachedSheet)
+        XCTAssertFalse(confirmation === settingsWindow)
+        XCTAssertFalse(controller.workspacePresentation.isShowingDatabaseDetails)
+        XCTAssertFalse(controller.validateMenuItem(item("exportToAnotherApp:")), "One export at a time")
+        window.endSheet(confirmation, returnCode: .alertSecondButtonReturn)
+        await waitUntil { controller.validateMenuItem(self.item("exportToAnotherApp:")) }
+        XCTAssertTrue(controller.validateMenuItem(item("exportToAnotherApp:")), "Cancel ends the export")
+    }
+
     /// Remove from List asks through the window's queue: a refusal raised as the
     /// confirmation answers is shown next, and close or invalidation ends both.
     func testRemoveFromListAlertsQueueInTheWindowAndEndOnCloseAndInvalidation() throws {

@@ -205,6 +205,7 @@ final class MacDatabaseSettingsModelTests: XCTestCase {
         let settings = try XCTUnwrap(presenter.settings)
         XCTAssertNil(settings.model.session)
         XCTAssertFalse(settings.model.hasDestination)
+        XCTAssertFalse(settings.model.offersExportToAnotherApp, "No open database to export from")
         XCTAssertFalse(parent.isVisible)
         settings.model.nickname = "Native settings"
         settings.shell.performDefault()

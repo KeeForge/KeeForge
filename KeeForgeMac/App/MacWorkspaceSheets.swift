@@ -21,6 +21,9 @@ final class MacWorkspaceSheets {
     private var editorCoordinator: DatabaseEditorCoordinator?
     private(set) var sheet: MacFormSheetController?
     private let openSheetID = UUID()
+    /// The window's File ▸ Export to Another App…, for the same command in Database Settings.
+    var exportToAnotherApp: (@MainActor () -> Void)?
+    private var exportWaitsForSheetEnd = false
     var present: @MainActor (MacFormSheetController, NSWindow, @escaping @MainActor (Bool) -> Void) -> Void = {
         $0.begin(on: $1, completion: $2)
     }
@@ -49,6 +52,7 @@ final class MacWorkspaceSheets {
     func start() {
         sheetEndObserver = NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.reconcile() }
+            Task { @MainActor [weak self] in self?.runWaitingExport() }
         }
         observation.start(reading: { [weak self] in self?.readState() }, onChange: { [weak self] _ in self?.reconcile() })
     }
@@ -200,6 +204,17 @@ final class MacWorkspaceSheets {
                     MacDatabaseStatusActions(session: session, presentation: presentation).perform(action)
                 }
             }
+            if exportToAnotherApp != nil {
+                model.canExportToAnotherApp = {
+                    MacWorkspaceCommands(session: session, presentation: presentation).canExportFromDatabaseSettings
+                }
+                // The confirmation belongs to the window too.
+                model.exportToAnotherApp = { [weak self, weak settings] in
+                    self?.exportWaitsForSheetEnd = true
+                    settings?.shell.end()
+                    Task { @MainActor in self?.runWaitingExport() }
+                }
+            }
             databaseSettings = settings
             shell = settings.shell
         }
@@ -261,7 +276,17 @@ final class MacWorkspaceSheets {
         else if id == "details" { presentation.isShowingDatabaseDetails = false; presentation.masterKeyChangeRequested = false }
     }
 
+    /// AppKit may detach the settings sheet later than it ends, and the confirmation needs the window free.
+    private func runWaitingExport() {
+        guard exportWaitsForSheetEnd else { return }
+        guard isCurrent(cycle), requestedID == nil else { exportWaitsForSheetEnd = false; return }
+        guard window()?.attachedSheet == nil else { return }
+        exportWaitsForSheetEnd = false
+        exportToAnotherApp?()
+    }
+
     private func endCurrent() {
+        exportWaitsForSheetEnd = false
         groupLockPrompt.end()
         endChild()
         passwordImport?.discard()

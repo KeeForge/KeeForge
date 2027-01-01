@@ -63,8 +63,11 @@ struct MacWorkspaceCommands {
     }
 
     /// Secrets leave the app, so the export waits for a quiet window like Import does.
-    var canExportToAnotherApp: Bool {
-        guard CredentialExportViewModel.isAvailable, let session = unfrozen, !presentation.hasWorkspaceSheet else { return false }
+    var canExportToAnotherApp: Bool { !presentation.hasWorkspaceSheet && canExportFromDatabaseSettings }
+
+    /// Database Settings' own check: what File ▸ Export to Another App… needs, apart from that sheet, which closes first.
+    var canExportFromDatabaseSettings: Bool {
+        guard CredentialExportViewModel.isAvailable, let session = unfrozen else { return false }
         return CredentialExportViewModel.candidates(in: session).isEmpty == false
     }
 
