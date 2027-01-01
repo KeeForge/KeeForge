@@ -105,7 +105,7 @@ struct FileMergeForm: View {
                         .accessibilityIdentifier("file-merge.history")
                 }
                 if changes.hasUnlistedChanges {
-                    Text("Only details such as icons or the record of deleted items change.")
+                    Text("Other details change, such as icons or the record of deleted items.")
                 }
             } header: {
                 Text("Changes")

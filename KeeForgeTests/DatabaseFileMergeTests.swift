@@ -199,6 +199,35 @@ final class DatabaseFileMergeTests: XCTestCase {
         XCTAssertFalse(changes.isEmpty)
     }
 
+    /// A deletion record or icon of a listed item is part of that item's change; any other is announced beside the lists.
+    func testAChangeNoListNamesIsReportedBesideListedChanges() throws {
+        let iconID = UUID()
+        func iconMeta(modified: TimeInterval) throws -> KPMeta {
+            var meta = KPMeta()
+            let xml = try XCTUnwrap(CustomIconXML.adding(uuid: iconID, imageData: Data([1]), to: meta))
+            meta.unknownXML = try XCTUnwrap(CustomIconXML.renaming(uuid: iconID, to: "Icon", at: time(modified), in: xml))
+            meta.customIcons[iconID] = Data([1])
+            return meta
+        }
+        let local = makeSide(entries: [entry(alphaID, "Alpha")])
+        var withIcon = entry(betaID, "Beta")
+        withIcon.customIconUUID = iconID
+        let added = makeSide(entries: [entry(alphaID, "Alpha"), withIcon]).rootGroup
+
+        let record = try merge(local, .init(rootGroup: added, meta: meta(deleted: [UUID(): 40]))).changes
+        XCTAssertEqual(record.added.map(\.title), ["Beta"])
+        XCTAssertTrue(record.hasUnlistedChanges)
+
+        let ownIcon = try merge(local, .init(rootGroup: added, meta: iconMeta(modified: 5))).changes
+        XCTAssertEqual(ownIcon.added.map(\.title), ["Beta"])
+        XCTAssertFalse(ownIcon.hasUnlistedChanges)
+
+        let newerIcon = try merge(.init(rootGroup: local.rootGroup, meta: iconMeta(modified: 5)),
+                                  .init(rootGroup: added, meta: iconMeta(modified: 9))).changes
+        XCTAssertEqual(newerIcon.added.map(\.title), ["Beta"])
+        XCTAssertTrue(newerIcon.hasUnlistedChanges)
+    }
+
     func testMergingTheSameFileAgainChangesNothing() throws {
         let local = makeSide(entries: [entry(alphaID, "Alpha", refs: [0])], pool: ["mine"])
         let remote = makeSide(entries: [entry(alphaID, "Alpha 2", modified: 20, refs: [0]), entry(betaID, "Beta", refs: [0])], pool: ["theirs"])

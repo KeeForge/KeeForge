@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import KDBXKit
+import KDBXXML
 
 /// Merges a file the user picked into the open database. `KDBXMerger` decides
 /// every record; this refuses a file that is not a copy of the database, makes
@@ -38,7 +39,7 @@ enum DatabaseFileMerge {
         var updated: [Change] = []
         var moved: [Change] = []
         var historyVersionsAdded = 0
-        /// Something no list names, such as a deletion record or an icon.
+        /// Something no list names, such as a deletion record or an icon, whether or not the lists are empty.
         var hasUnlistedChanges = false
 
         var isEmpty: Bool {
@@ -74,7 +75,7 @@ enum DatabaseFileMerge {
             rootGroup: merged.rootGroup,
             meta: merged.meta,
             binaryPoolFields: fields,
-            changes: changes(from: local.rootGroup, to: merged.rootGroup, summary: merged.summary)
+            changes: changes(from: local, to: merged)
         )
     }
 
@@ -199,6 +200,8 @@ enum DatabaseFileMerge {
         let change: Change
         let parentID: UUID?
         let modified: Date?
+        let iconID: UUID?
+        let unknownXML: OpaqueXMLNodes
     }
 
     private struct Key: Hashable {
@@ -206,9 +209,9 @@ enum DatabaseFileMerge {
         let id: UUID
     }
 
-    private static func changes(from before: KPGroup, to after: KPGroup, summary: KDBXMerger.Summary) -> Changes {
-        let old = items(in: before)
-        let new = items(in: after)
+    private static func changes(from local: KDBXMerger.Side, to merged: KDBXMerger.Merged) -> Changes {
+        let old = items(in: local.rootGroup)
+        let new = items(in: merged.rootGroup)
         var changes = Changes()
         for (key, item) in old where new[key] == nil { changes.removed.append(item.change) }
         for (key, item) in new {
@@ -225,23 +228,42 @@ enum DatabaseFileMerge {
                 return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
             }
         }
-        changes.historyVersionsAdded = summary.historyItemsAdded
-        changes.hasUnlistedChanges = summary.hasChanges && changes.isEmpty
+        changes.historyVersionsAdded = merged.summary.historyItemsAdded
+        changes.hasUnlistedChanges = merged.summary.hasChanges
+            && (changes.isEmpty || changesMoreThanListed(in: changes, from: local.meta, old, to: merged, new))
         return changes
+    }
+
+    /// A listed item's own deletion record and icon are part of its change.
+    private static func changesMoreThanListed(
+        in changes: Changes, from localMeta: KPMeta, _ old: [Key: Item], to merged: KDBXMerger.Merged, _ new: [Key: Item]
+    ) -> Bool {
+        let listed = Set((changes.removed + changes.added + changes.updated + changes.moved).map(\.id))
+        let records = Set(localMeta.deletedObjects.map(\.uuid)).symmetricDifference(merged.meta.deletedObjects.map(\.uuid))
+        let newIcons = Set(merged.meta.customIcons.keys).subtracting(localMeta.customIcons.keys)
+        let listedIcons = Set(new.values.filter { listed.contains($0.change.id) }.compactMap(\.iconID))
+        return merged.summary.customIconsUpdated > 0
+            || !records.isSubset(of: listed)
+            || !newIcons.isSubset(of: listedIcons)
+            || new.contains { key, item in !listed.contains(key.id) && old[key]?.unknownXML != item.unknownXML }
     }
 
     private static func items(in root: KPGroup) -> [Key: Item] {
         var items: [Key: Item] = [:]
-        func add(_ kind: Change.Kind, _ id: UUID, _ title: String, _ path: [String], _ parentID: UUID?, _ modified: Date?) {
-            let key = Key(kind: kind, id: id)
+        func add(_ change: Change, parentID: UUID, modified: Date?, iconID: UUID?, unknownXML: OpaqueXMLNodes) {
+            let key = Key(kind: change.kind, id: change.id)
             guard items[key] == nil else { return }
-            items[key] = Item(change: Change(kind: kind, id: id, title: title, path: path), parentID: parentID,
-                              modified: modified.map(KDBXMerger.truncatedToSeconds))
+            items[key] = Item(change: change, parentID: parentID, modified: modified.map(KDBXMerger.truncatedToSeconds),
+                              iconID: iconID, unknownXML: unknownXML)
         }
         func visit(_ group: KPGroup, path: [String]) {
-            for entry in group.entries { add(.entry, entry.id, entry.title, path, group.id, entry.lastModificationTime) }
+            for entry in group.entries {
+                add(Change(kind: .entry, id: entry.id, title: entry.title, path: path), parentID: group.id,
+                    modified: entry.lastModificationTime, iconID: entry.customIconUUID, unknownXML: entry.unknownXML)
+            }
             for child in group.groups {
-                add(.group, child.id, child.name, path, group.id, child.lastModificationTime)
+                add(Change(kind: .group, id: child.id, title: child.name, path: path), parentID: group.id,
+                    modified: child.lastModificationTime, iconID: child.customIconUUID, unknownXML: child.unknownXML)
                 visit(child, path: path + [child.name])
             }
         }

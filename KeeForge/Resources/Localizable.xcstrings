@@ -60628,58 +60628,6 @@
         }
       }
     },
-    "Only details such as icons or the record of deleted items change." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es ändern sich nur Details wie Symbole oder die Aufzeichnung gelöschter Objekte."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo cambian detalles como los iconos o el registro de elementos eliminados."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seuls des détails changent, comme les icônes ou la liste des éléments supprimés."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiano solo dettagli come le icone o l'elenco degli elementi eliminati."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アイコンや削除済み項目の記録など、細部だけが変わります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Меняются только детали, например значки или список удалённых объектов."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有图标或已删除项目的记录等细节会更改。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有圖示或已刪除項目的記錄等細節會變更。"
-          }
-        }
-      }
-    },
     "Only for servers that ask for a client certificate (mutual TLS). KeeForge keeps it in the Keychain on this device and presents it only to this server." : {
       "localizations" : {
         "de" : {
@@ -62190,6 +62138,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "另一個副本"
+          }
+        }
+      }
+    },
+    "Other details change, such as icons or the record of deleted items." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Details ändern sich, etwa Symbole oder die Aufzeichnung gelöschter Objekte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambian otros detalles, como los iconos o el registro de elementos eliminados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D'autres détails changent, comme les icônes ou la liste des éléments supprimés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiano altri dettagli, come le icone o l'elenco degli elementi eliminati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンや削除済み項目の記録など、その他の細部が変わります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Меняются другие детали, например значки или список удалённых объектов."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图标或已删除项目的记录等其他细节会更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圖示或已刪除項目的記錄等其他細節會變更。"
           }
         }
       }
@@ -91653,6 +91653,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此檔案不是 Apple「密碼」的匯出檔案。KeeForge 目前只能匯入「密碼」App 匯出的 CSV 檔案。"
+          }
+        }
+      }
+    },
+    "This file is too large for KeeForge to merge." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei ist zu groß, als dass KeeForge sie zusammenführen könnte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este archivo es demasiado grande para que KeeForge lo combine."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce fichier est trop volumineux pour que KeeForge puisse le fusionner."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo file è troppo grande perché KeeForge possa unirlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファイルは大きすぎるため、KeeForge でマージできません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот файл слишком большой, чтобы KeeForge смог его объединить."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件过大，KeeForge 无法合并。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此檔案過大，KeeForge 無法合併。"
           }
         }
       }

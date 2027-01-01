@@ -140,6 +140,28 @@ final class FileMergeTests: XCTestCase {
         XCTAssertNotNil(setup.model.changes)
     }
 
+    func testThePickedKeyFilesBytesAreWipedOnceItIsHeld() async throws {
+        let setup = try await open()
+        let bytes = UnsafeMutableRawBufferPointer.allocate(byteCount: 32, alignment: 1)
+        defer { bytes.deallocate() }
+        bytes.copyBytes(from: [UInt8](repeating: 0x42, count: 32))
+        let address = UInt(bitPattern: bytes.baseAddress)
+        let other = try divergedCopy(password: "other password", keyFileData: Data(repeating: 0x42, count: 32))
+        let model = FileMergeViewModel(session: setup.session, readFile: { url, _ in
+            guard url.pathExtension == "key", let pointer = UnsafeMutableRawPointer(bitPattern: address) else { return other }
+            return Data(bytesNoCopy: pointer, count: 32, deallocator: .none)
+        })
+        await model.loadFile(at: URL(fileURLWithPath: "/other.kdbx"))
+        await model.selectKeyFile(at: URL(fileURLWithPath: "/other.key"))
+        XCTAssertEqual(model.keyFileName, "other.key")
+        XCTAssertTrue(bytes.allSatisfy { $0 == 0 })
+
+        model.password = "other password"
+        await model.openWithKey()
+        XCTAssertNotNil(model.changes, "The held copy still opens the file")
+        XCTAssertNil(model.keyFileName)
+    }
+
     func testAHardwareKeyFileIsRefusedWithAnExplanation() async throws {
         let setup = try await open()
         let fixture = KDBXTestFixture.challengeResponse
@@ -191,6 +213,12 @@ final class FileMergeTests: XCTestCase {
             _ = try await FileMergeViewModel.readInPlace(url, maximumByteCount: 10)
             XCTFail("Read a file over the limit")
         } catch CocoaError.fileReadTooLarge {}
+
+        let setup = try await open()
+        let model = FileMergeViewModel(session: setup.session, readFile: { _, _ in throw CocoaError(.fileReadTooLarge) })
+        await model.loadFile(at: url)
+        XCTAssertEqual(model.errorMessage, String(localized: "This file is too large for KeeForge to merge."))
+        XCTAssertNil(model.fileName)
     }
 
     // MARK: - Session state

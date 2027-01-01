@@ -23,6 +23,7 @@ final class FileMergeViewModel {
     private let session: DatabaseViewModel
     private let readFile: FileReader
     private var fileData: Data?
+    /// Zeroed when its last holder lets go, which can be a parse still running.
     private var keyFileData: Data?
     private var proposal: FileMergeProposal?
     /// Changes whenever a result still on its way no longer belongs to this visit.
@@ -61,10 +62,10 @@ final class FileMergeViewModel {
         guard needsKey, activity == nil else { return }
         let request = requestID
         do {
-            let data = try await readFile(url, nil)
+            var data = try await readFile(url, nil)
+            defer { SecureWipe.wipe(&data) }
             guard request == requestID else { return }
-            clearKeyFile()
-            keyFileData = data
+            keyFileData = SecureWipe.wipingData(copying: data)
             keyFileName = url.lastPathComponent
             errorMessage = nil
         } catch {
@@ -74,7 +75,6 @@ final class FileMergeViewModel {
     }
 
     func clearKeyFile() {
-        if var data = keyFileData { SecureWipe.wipe(&data) }
         keyFileData = nil
         keyFileName = nil
     }
@@ -184,7 +184,7 @@ final class FileMergeViewModel {
         case FileMergeFailure.sessionUnavailable, is CancellationError:
             String(localized: "Unlock the database to merge a file.")
         case CocoaError.fileReadTooLarge:
-            String(localized: "This database is too large for KeeForge to open.")
+            String(localized: "This file is too large for KeeForge to merge.")
         default:
             error.localizedDescription
         }
