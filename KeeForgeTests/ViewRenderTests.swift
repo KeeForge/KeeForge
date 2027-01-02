@@ -414,23 +414,33 @@ final class ViewRenderTests: XCTestCase {
     }
 
     func testSecuritySettings() throws {
-        let states = [(SettingsService.AuthenticationGracePeriod.never, true), (.fiveMinutes, false)].map { period, blockScreenCapture in
+        let states = [SettingsService.AuthenticationGracePeriod.never, .fiveMinutes].map { period in
             (period.title, AnyView(NavigationStack {
                 SecuritySettingsView(
                     autoLockTimeout: .constant(.fiveMinutes),
                     lockOnBackground: .constant(true),
-                    clipboardTimeout: .constant(.thirtySeconds),
                     authenticationGracePeriod: .constant(period),
                     quickUnlockPasswordInterval: .constant(.never),
                     autoUnlockWithFaceID: .constant(false),
-                    blockScreenCapture: .constant(blockScreenCapture),
-                    hideKeyFileName: .constant(blockScreenCapture),
-                    searchProtectedFields: .constant(blockScreenCapture),
                     biometricType: .faceID
                 )
             }))
         }
         try renderScreens(states, named: "security-settings")
+    }
+
+    func testPrivacySettings() throws {
+        let states = [("On", true), ("Off", false)].map { name, isOn in
+            (name, AnyView(NavigationStack {
+                PrivacySettingsView(
+                    clipboardTimeout: .constant(.thirtySeconds),
+                    blockScreenCapture: .constant(isOn),
+                    hideKeyFileName: .constant(isOn),
+                    searchProtectedFields: .constant(isOn)
+                )
+            }))
+        }
+        try renderScreens(states, named: "privacy-settings")
     }
 
     func testWebDAVClientCertificate() async throws {

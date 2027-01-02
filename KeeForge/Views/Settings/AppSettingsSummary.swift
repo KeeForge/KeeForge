@@ -27,6 +27,12 @@ enum AppSettingsSummary {
         return SettingsSummaryText.joined([biometric, lock])
     }
 
+    static func privacy(clipboardTimeout: SettingsService.ClipboardTimeout) -> String {
+        clipboardTimeout == .never
+            ? String(localized: "No clipboard timeout")
+            : String(localized: "Clipboard clears after \(clipboardTimeout.title)")
+    }
+
     /// `isProviderEnabled` is nil until the system has reported it, and the
     /// row then says nothing about it rather than guessing.
     static func autoFill(isProviderEnabled: Bool?, databases: [DatabaseReference]) -> String {

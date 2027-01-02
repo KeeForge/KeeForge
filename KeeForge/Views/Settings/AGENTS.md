@@ -12,6 +12,10 @@
 
 ## Invariants
 
+### Security and Privacy
+
+- Security holds who can open a database and when (locking, biometric unlock, authentication); Privacy holds what other people and apps can see or find (covers, capture, clipboard, key file name, protected-field search). Both platforms split them the same way. Moved controls keep their `settings.security.*` identifiers.
+
 ### AutoFill settings
 
 - A declined enable request is persistent footer text (`isAutoFillEnableRequestRejected`), never an alert, and the manual route into system Settings stays visible while the provider is off. The system can refuse the one-tap prompt and tears this sheet down when it closes.

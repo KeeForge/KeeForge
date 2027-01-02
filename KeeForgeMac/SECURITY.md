@@ -569,7 +569,7 @@ view while the app is inactive
 ([MacSSHAgentController](../KeeForge/Services/SSHAgent/MacSSHAgentController.swift)
 `concealsKeyList`). This cover is independent of the capture-blocking toggle.
 
-Turning off Hide content when another app is in front (Settings ▸ Security, on by
+Turning off Hide content when another app is in front (Settings ▸ Privacy, on by
 default) leaves every window except Settings and its sheets readable while another
 app is active, including a password the user has revealed or is typing with the
 field shown. Anyone who sees the screen, and any recorder that bypasses Block Screen

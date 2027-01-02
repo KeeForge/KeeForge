@@ -43,13 +43,14 @@ final class SettingsWindowController: NSWindowController {
 }
 
 enum MacSettingsTab: String, CaseIterable {
-    case general, security, autofill, quickSearch = "quick-search", sshAgent = "ssh-agent", browsers, appearance, servers, about
+    case general, security, privacy, autofill, quickSearch = "quick-search", sshAgent = "ssh-agent", browsers, appearance, servers, about
 
     var identifier: String { "settings.tab.\(rawValue)" }
     var title: String {
         switch self {
         case .general: String(localized: "General")
         case .security: String(localized: "Security")
+        case .privacy: String(localized: "Privacy")
         case .autofill: String(localized: "AutoFill")
         case .quickSearch: String(localized: "Quick Search")
         case .sshAgent: String(localized: "SSH Agent")
@@ -63,6 +64,7 @@ enum MacSettingsTab: String, CaseIterable {
         switch self {
         case .general: "gearshape"
         case .security: "lock.shield"
+        case .privacy: "hand.raised"
         case .autofill: "text.cursor"
         case .quickSearch: "magnifyingglass"
         case .sshAgent: "terminal"
@@ -98,6 +100,7 @@ final class MacSettingsTabController: NSTabViewController {
             switch tab {
             case .general: content = AnyView(MacGeneralSettingsTab(settings: settings))
             case .security: content = AnyView(MacSecuritySettingsTab(settings: settings))
+            case .privacy: content = AnyView(MacPrivacySettingsTab(settings: settings))
             case .autofill:
                 content = AnyView(MacAutoFillSettingsTab(settings: settings, listViewModel: listViewModel,
                                                        clearEntries: { [weak self] in self?.confirmClearEntries() }))

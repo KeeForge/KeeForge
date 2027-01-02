@@ -41,10 +41,12 @@ final class TourSettingsUITests: TourUITestCase {
             try openSettingsPage("settings.security.link")
             let picker = try need(any("settings.security.authentication-grace-picker"), "grace period picker")
             let shown = "\(picker.label) \(picker.value ?? "")"
+            leaveSettingsPage()
             try check(shown.contains("Always Ask"), "shows '\(shown)'")
             return shown
         }
         step("rec", "Hide During Screen Recording turns off and on") {
+            try openSettingsPage("settings.privacy.link")
             let hide = try toggle("settings.block-screen-capture.toggle")
             let initial = hide.value as? String == "1"
             setSwitch(hide, isOn: !initial)
