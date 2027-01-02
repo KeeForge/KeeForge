@@ -237,9 +237,57 @@ final class TagBrowserUITests: UnlockedDatabaseUITestCase {
         )
     }
 
+    /// A tag's entries keep the selection bar on every iOS version (#484).
+    func testDeletingSelectedEntriesAsksFirstAndRecyclesThemTogether() {
+        unlockSuccessfully()
+        openSharedTag()
+
+        let taggedEntry = searchResult(named: taggedEntryName)
+        let otherCarrier = searchResult(named: otherSharedCarrierName)
+        XCTAssertTrue(revealElement(taggedEntry, in: scrollableContainer()), "'\(taggedEntryName)' was not listed")
+        taggedEntry.press(forDuration: 1.2)
+        let select = app.buttons["entry-row.select-context"]
+        XCTAssertTrue(select.waitForExistence(timeout: Self.ciElementTimeout), "Select Entries was not offered")
+        select.tap()
+        let count = app.staticTexts["entry-selection.count"]
+        XCTAssertTrue(count.waitForExistence(timeout: Self.ciElementTimeout), "The selection bar did not appear")
+        XCTAssertTrue(revealElement(otherCarrier, in: scrollableContainer()), "'\(otherSharedCarrierName)' was not listed")
+        tapElement(otherCarrier)
+        XCTAssertEqual(count.label, "2 entries")
+
+        let delete = app.buttons["entry-selection.delete"]
+        delete.tap()
+        let alert = app.alerts["Delete 2 Entries?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: Self.ciElementTimeout), "Delete did not ask first")
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: Self.ciElementTimeout))
+        XCTAssertEqual(count.label, "2 entries", "Cancel changed the selection")
+        XCTAssertTrue(taggedEntry.exists, "Cancel deleted an entry")
+
+        delete.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: Self.ciElementTimeout), "Delete did not ask again")
+        alert.buttons["Delete"].tap()
+
+        XCTAssertTrue(count.waitForNonExistence(timeout: Self.ciElementTimeout), "Deleting did not leave selection mode")
+        XCTAssertTrue(taggedEntry.waitForNonExistence(timeout: Self.ciElementTimeout), "A deleted entry is still listed")
+        XCTAssertFalse(otherCarrier.exists, "A deleted entry is still listed")
+        XCTAssertTrue(app.navigationBars[sharedTag].exists, "Deleting left the tag's entries")
+    }
+
     /// Tags view → `shared` → `Router Admin`, the shared prefix of the
     /// browsing tests.
     private func openTaggedEntryFromTheTagBrowser() {
+        openSharedTag()
+
+        let taggedEntry = searchResult(named: taggedEntryName)
+        XCTAssertTrue(
+            revealElement(taggedEntry, in: scrollableContainer()),
+            "Tag-filtered list did not show '\(taggedEntryName)'"
+        )
+        tapElement(taggedEntry)
+    }
+
+    private func openSharedTag() {
         selectDatabaseView(.tags)
 
         let sharedRow = app.descendants(matching: .any)
@@ -251,12 +299,5 @@ final class TagBrowserUITests: UnlockedDatabaseUITestCase {
         )
         XCTAssertTrue(revealElement(sharedRow, in: scrollableContainer()), "Tag row was not reachable")
         tapElement(sharedRow)
-
-        let taggedEntry = searchResult(named: taggedEntryName)
-        XCTAssertTrue(
-            revealElement(taggedEntry, in: scrollableContainer()),
-            "Tag-filtered list did not show '\(taggedEntryName)'"
-        )
-        tapElement(taggedEntry)
     }
 }

@@ -668,6 +668,17 @@ final class ViewRenderTests: XCTestCase {
 
     // MARK: Entry merge
 
+    func testEntrySelectionBar() async throws {
+        let entries = ["Example", "Mail", "Router"].map { KPEntry(title: $0, username: "ada", tags: ["work"]) }
+        let session = try await TestDatabaseSupport.makeUnlockedSession(
+            root: KPGroup(name: "Root", entries: entries), key: SymmetricKey(size: .bits256), bundle: Bundle(for: Self.self)
+        )
+        defer { session.lockRequest(force: true) }
+        session.workspace.setEntrySelection([entries[0].id, entries[1].id])
+        try renderScreens([("Two selected", AnyView(NavigationStack { TagEntriesView(tag: "work", viewModel: session) }))],
+                          named: "entry-selection-bar")
+    }
+
     func testEntryMerge() async throws {
         let key = SymmetricKey(size: .bits256)
         func entry(_ title: String, _ username: String, _ password: String, url: String = "", notes: String = "",
