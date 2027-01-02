@@ -29,6 +29,7 @@
 ### Fixes
 
 - On Mac, deleting or renaming a custom icon from Database Settings no longer warns that changes couldn't be merged and local save recovery is required when the change was saved (#478).
+- AutoFill no longer keeps offering an entry's old password for a while after you changed it in the app. This could happen when the database list checked the file at the moment it was saved.
 - On Mac, KeeForge no longer crashes when you fold a group in the sidebar while a group inside it is selected (#474). Groups that were open inside a folded group are open again when you unfold it.
 - On iPhone and iPad, the database list shows the new "Last opened" time as soon as you lock a database (#419). It could keep showing the old time, or none.
 - A field whose references (`{REF:…}`) lead back to itself many times over is now shown as written.
