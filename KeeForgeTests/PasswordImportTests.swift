@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import KeeForge
 
@@ -152,6 +153,28 @@ final class ApplePasswordsCSVImporterTests: XCTestCase {
         XCTAssertEqual(preview.skippedRows, (3...8).map { .init(row: $0, reason: .fieldReference) })
     }
 
+    /// A vertical tab, as a word processor leaves one in copied text. The draft
+    /// refuses the whole batch for one such row, except in a protected value,
+    /// which is stored encoded.
+    func testRowsWithTextADatabaseCannotStoreAreSkippedAndTheOthersImport() throws {
+        let csv = header
+            + "Good,https://a.example,me,pw,\"tab\tand\nline\",\n"
+            + "Notes,https://b.example,me,pw,first\u{B}second,\n"
+            + "User,https://c.example,m\u{1}e,pw,,\n"
+            + "Password,https://d.example,me,p\u{B}w,,\n"
+            + "Kept Link,https://e.example,me,pw,,otpauth://hotp/a\u{1}b?secret=JBSWY3DPEHPK3PXP\n"
+
+        let preview = try ApplePasswordsCSVImporter.preview(from: Data(csv.utf8))
+
+        let root = KPGroup(name: "Root")
+        let sessionKey = SymmetricKey(size: .bits256)
+        let imported = try DatabaseDraft(rootGroup: root, meta: KPMeta(), sessionKey: sessionKey)
+            .creatingEntries(preview.items.map(\.draft), inGroup: root.id).rootGroup.entries
+        XCTAssertEqual(imported.map(\.title), ["Good", "Password", "Kept Link"])
+        XCTAssertEqual(try imported[1].password.decrypt(using: sessionKey), "p\u{B}w")
+        XCTAssertEqual(preview.skippedRows, [.init(row: 3, reason: .invalidText), .init(row: 4, reason: .invalidText)])
+    }
+
     /// The iOS screen and the Mac sheet list skipped rows with these titles.
     @MainActor
     func testEverySkipReasonHasTheTitleBothImportScreensShow() {
@@ -160,6 +183,8 @@ final class ApplePasswordsCSVImporterTests: XCTestCase {
         XCTAssertEqual(PasswordImportPreview.SkipReason.columnCountMismatch.title, String(localized: "Wrong number of values"))
         XCTAssertEqual(PasswordImportPreview.SkipReason.malformedQuoting.title, String(localized: "Damaged quotation marks"))
         XCTAssertEqual(PasswordImportPreview.SkipReason.noLoginData.title, String(localized: "No login data"))
+        XCTAssertEqual(PasswordImportPreview.SkipReason.invalidText.title,
+                       String(localized: "Contains characters a database can’t store"))
     }
 
     func testRowNumbersCountRecordsNotLines() throws {

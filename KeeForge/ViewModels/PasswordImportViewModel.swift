@@ -164,6 +164,8 @@ extension PasswordImportPreview.SkipReason {
             String(localized: "No login data")
         case .fieldReference:
             String(localized: "Contains a field reference ({REF:…})")
+        case .invalidText:
+            String(localized: "Contains characters a database can’t store")
         }
     }
 }
