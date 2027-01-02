@@ -151,5 +151,8 @@
   },
   "fillAnyway": {
     "message": "Rellenar de todos modos"
+  },
+  "dontAskLocal": {
+    "message": "No volver a preguntar para dispositivos locales"
   }
 }

@@ -28,7 +28,7 @@ const entries = [
   { entry: '2', db: 'b', dbName: 'Work', title: 'A very long work account title that must truncate safely', username: 'alexandra.long-account-name@example.com', hasTotp: false, exact: true },
   { entry: '3', db: 'a', dbName: 'Personal', title: 'Other account', username: 'alex@accounts.example.com', hasTotp: true, exact: false }
 ];
-const popupStates = ['matches', 'unencrypted', 'ask', 'host-missing', 'app-unavailable', 'unpaired', 'pairing', 'locked', 'empty', 'bad-origin', 'no-fields', 'confirm', 'error', 'loading'];
+const popupStates = ['matches', 'unencrypted', 'unencrypted-skip', 'ask', 'host-missing', 'app-unavailable', 'unpaired', 'pairing', 'locked', 'empty', 'bad-origin', 'no-fields', 'confirm', 'error', 'loading'];
 const pairStates = ['comparison', 'success', 'declined', 'timeout', 'busy', 'app-unavailable', 'loading', 'host-missing', 'error'];
 function stub({ state, locale, messages, count = 0 }) {
   const entryList = count ? Array.from({ length: count }, (_, i) => ({ ...entries[i % entries.length], entry: String(i), exact: true })) : entries;
@@ -48,12 +48,13 @@ function stub({ state, locale, messages, count = 0 }) {
         if (state === 'comparison') return { state: 'pairing' };
         return ['host-missing', 'app-unavailable', 'unpaired', 'pairing'].includes(state) ? { state } : state === 'error' ? { state: 'error', reason: 'disconnected' } : { state: 'ready' };
       }
-      if (request.type === 'getTarget') return ['bad-origin', 'no-fields'].includes(state) ? { ok: false, error: state } : { tabId: 1, frameId: 2, origin: ['unencrypted', 'ask'].includes(state) ? 'http://192.168.1.1:8123' : 'https://accounts.example.com', token: 'fixture' };
+      if (request.type === 'getTarget') return ['bad-origin', 'no-fields'].includes(state) ? { ok: false, error: state } : { tabId: 1, frameId: 2, origin: ['unencrypted', 'unencrypted-skip', 'ask'].includes(state) ? 'http://192.168.1.1:8123' : 'https://accounts.example.com', token: 'fixture' };
       if (request.type === 'getMatches') return { entries: ['empty', 'locked'].includes(state) ? [] : ${JSON.stringify(entryList)}, locked: state === 'locked' ? 1 : 0 };
       if (request.type === 'fill') return state === 'done' ? { ok: true } : new Promise(() => {});
       return { ok: true };
     };
     window.close = () => {};
+    if (state === 'unencrypted-skip') localStorage.setItem('skipLocalQuestion', 'true'); else localStorage.removeItem('skipLocalQuestion');
   })();`;
 }
 // Every state of the in-page menu: the reply it is drawn from and, for a list, how many rows must be wholly in view.
@@ -117,7 +118,7 @@ try {
   for (const scheme of ['light', 'dark']) {
     for (const locale of ['en', 'de', 'ja', 'ru', 'fr', 'es', 'it', 'zh_CN', 'zh_TW']) {
       const messages = JSON.parse(await readFile(join(root, '_locales', locale, 'messages.json'), 'utf8'));
-      const states = locale === 'en' ? popupStates : ['de', 'ja', 'ru'].includes(locale) ? ['matches', 'host-missing', 'pairing', 'ask'] : ['matches', 'host-missing', 'ask'];
+      const states = locale === 'en' ? popupStates : ['de', 'ja', 'ru'].includes(locale) ? ['matches', 'host-missing', 'pairing', 'ask', 'unencrypted-skip'] : ['matches', 'host-missing', 'ask', 'unencrypted-skip'];
       for (const state of states) {
         const tab = await browser.tab();
         try {
@@ -125,14 +126,14 @@ try {
           await tab.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
           await tab.call('Page.addScriptToEvaluateOnNewDocument', { source: stub({ state, locale, messages }) });
           await tab.call('Page.navigate', { url: `chrome-extension://${id}/popup.html` });
-          await settle(tab, state === 'loading' ? "document.querySelector('#status').textContent" : ['matches', 'unencrypted', 'confirm', 'ask'].includes(state) ? "document.querySelector('.login')" : "document.querySelector('#state-icon').className !== 'kf-waiting'");
+          await settle(tab, state === 'loading' ? "document.querySelector('#status').textContent" : ['matches', 'unencrypted', 'unencrypted-skip', 'confirm', 'ask'].includes(state) ? "document.querySelector('.login')" : "document.querySelector('#state-icon').className !== 'kf-waiting'");
           if (state === 'confirm') await tab.evaluate(`document.querySelector('.login').click()`);
           // The longest title shown as the question names it.
           if (state === 'ask') await tab.evaluate(`document.querySelectorAll('.login')[1].click()`);
-          if (['matches', 'unencrypted'].includes(state)) await tab.evaluate(`document.querySelector('.login').focus()`);
+          if (['matches', 'unencrypted', 'unencrypted-skip'].includes(state)) await tab.evaluate(`document.querySelector('.login').focus()`);
           const height = await tab.evaluate('Math.ceil(document.querySelector("main").getBoundingClientRect().height)');
           await tab.call('Emulation.setDeviceMetricsOverride', { width: 340, height: Math.max(120, height), deviceScaleFactor: 2, mobile: false });
-          await screenshot(`popup-${state}-${locale}-${scheme}`, tab, ['matches', 'unencrypted'].includes(state) ? 'Row hierarchy, truncation, group spacing, code and reveal actions, keyboard focus.' : 'State glyph, readable wrapped copy, primary action and unclipped panel.');
+          await screenshot(`popup-${state}-${locale}-${scheme}`, tab, ['matches', 'unencrypted', 'unencrypted-skip'].includes(state) ? 'Row hierarchy, truncation, group spacing, code and reveal actions, keyboard focus.' : 'State glyph, readable wrapped copy, primary action and unclipped panel.');
         } finally { await tab.close(); }
       }
       const sheet = await browser.tab();

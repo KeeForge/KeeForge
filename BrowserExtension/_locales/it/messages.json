@@ -151,5 +151,8 @@
   },
   "fillAnyway": {
     "message": "Inserisci comunque"
+  },
+  "dontAskLocal": {
+    "message": "Non chiedere più per i dispositivi locali"
   }
 }

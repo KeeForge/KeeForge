@@ -151,5 +151,8 @@
   },
   "fillAnyway": {
     "message": "このまま入力"
+  },
+  "dontAskLocal": {
+    "message": "ローカルデバイスでは今後確認しない"
   }
 }

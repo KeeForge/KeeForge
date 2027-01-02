@@ -4,6 +4,21 @@ import { message, reason, localizePage } from './i18n.js';
 localizePage();
 const send = request => chrome.runtime.sendMessage(request);
 const model = new PopupState(send);
+// Kept in the extension's own localStorage: the manifest has no `storage` permission.
+const SKIP_ASK = 'skipLocalQuestion';
+model.skipAsk = localStorage.getItem(SKIP_ASK) === 'true';
+function setSkipAsk(skip) {
+  model.skipAsk = skip;
+  if (skip) localStorage.setItem(SKIP_ASK, 'true'); else localStorage.removeItem(SKIP_ASK);
+}
+function skipAskBox(onChange) {
+  const label = document.createElement('label'), box = document.createElement('input'), text = document.createElement('span');
+  label.className = 'skip-ask'; box.type = 'checkbox'; box.checked = model.skipAsk; text.textContent = message('dontAskLocal'); label.append(box, text);
+  // Nor may the second click of a double-click on a login tick it.
+  label.addEventListener('click', event => { if (event.detail > 1) event.preventDefault(); });
+  if (onChange) box.addEventListener('change', () => onChange(box.checked));
+  return { label, box };
+}
 const status = document.querySelector('#status'), content = document.querySelector('#content'), site = document.querySelector('#site');
 function button(label, action) {
   const node = document.createElement('button'); node.className = 'kf-primary'; node.type = 'button'; node.textContent = label;
@@ -28,9 +43,10 @@ function askUnencrypted() {
   const detail = document.createElement('p'); detail.id = 'ask-detail'; detail.textContent = message('unencryptedDetail', [model.asking.title]);
   const cancel = button(message('cancel'), () => { model.cancel(); render(); content.querySelector(`[data-index="${model.selected}"]`)?.focus(); });
   cancel.setAttribute('aria-describedby', 'status ask-detail');
-  const proceed = button(message('fillAnyway'), () => finish(model.confirm())); proceed.className = 'kf-secondary';
+  const { label, box } = skipAskBox();
+  const proceed = button(message('fillAnyway'), () => { if (box.checked) setSkipAsk(true); return finish(model.confirm()); }); proceed.className = 'kf-secondary';
   const buttons = document.createElement('div'); buttons.className = 'ask-buttons'; buttons.append(cancel, proceed);
-  content.append(detail, buttons); cancel.focus();
+  content.append(detail, label, buttons); cancel.focus();
 }
 function render() {
   content.replaceChildren(); status.textContent = '';
@@ -68,6 +84,8 @@ function render() {
     reveal.addEventListener('click', () => void action('reveal', { entry: entry.entry, db: entry.db }));
     return row;
   });
+  // The way back: clearing the box brings the question back from the next fill on.
+  if (model.unencrypted && model.skipAsk) content.append(skipAskBox(setSkipAsk).label);
 }
 document.addEventListener('keydown', event => {
   if (model.state !== 'matches') return;

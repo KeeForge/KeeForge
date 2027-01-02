@@ -151,5 +151,8 @@
   },
   "fillAnyway": {
     "message": "仍然填充"
+  },
+  "dontAskLocal": {
+    "message": "对局域网设备不再询问"
   }
 }
