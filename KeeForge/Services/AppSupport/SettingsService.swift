@@ -25,6 +25,7 @@ enum SettingsService {
         static let macBackgroundLockDelay = "KeeForge.macBackgroundLockDelay"
         static let macLockPolicy = "KeeForge.macLockPolicy"
         static let blockScreenCapture = "KeeForge.blockScreenCapture"
+        static let hideInactiveWindows = "KeeForge.hideInactiveWindows"
         static let hideKeyFileName = "KeeForge.hideKeyFileName"
         static let passwordGeneratorOptions = "KeeForge.passwordGeneratorOptions"
         static let macMenuBarQuickAccess = "KeeForge.macMenuBarQuickAccess"
@@ -562,6 +563,15 @@ enum SettingsService {
         set {
             UserDefaults.standard.set(newValue, forKey: Key.blockScreenCapture)
         }
+    }
+
+    // MARK: - Hide Inactive Windows (macOS)
+
+    /// Whether the privacy cover goes over every window, rather than only
+    /// Settings, while another app is in front.
+    static var hideInactiveWindows: Bool {
+        get { UserDefaults.standard.object(forKey: Key.hideInactiveWindows) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Key.hideInactiveWindows) }
     }
 
     // MARK: - macOS Menu Bar Quick Access

@@ -167,9 +167,16 @@ struct MacSecuritySettingsTab: View {
                 settingsCaption("Copied values are cleared after this time or when the database locks, and hidden from clipboard managers.")
             }
             MacSettingsSeparator()
+            MacSettingsRow("Inactive windows:") {
+                Toggle(isOn: $settings.hideInactiveWindows) {
+                    Text("Hide content when another app is in front").fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityIdentifier("settings.security.hide-inactive-windows-toggle")
+                settingsCaption("When off, anyone who can see your screen can read an unlocked database until it locks.", indented: true)
+            }
             MacSettingsRow("Screen capture:") {
                 MacSettingsHelpRow(help: MacSettingsHelpButton(label: "Screen Capture Help",
-                    text: "This is best-effort: on macOS 15 and later, ScreenCaptureKit-based recorders can capture the window anyway. When it works, a screenshot of KeeForge comes out black or fails — that is the protection doing its job. Regardless of this setting, KeeForge blurs its windows whenever it loses focus.",
+                    text: "This is best-effort: on macOS 15 and later, ScreenCaptureKit-based recorders can capture the window anyway. When it works, a screenshot of KeeForge comes out black or fails — that is the protection doing its job.",
                     identifier: "settings.security.screen-capture.help")) {
                     Toggle(isOn: $settings.blockScreenCapture) {
                         Text("Hide database windows from screen recording and screenshots").fixedSize(horizontal: false, vertical: true)

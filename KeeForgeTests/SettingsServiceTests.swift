@@ -569,13 +569,53 @@ final class SettingsServiceTests: XCTestCase {
 
     func testPrivacyCoverIncludesSettingsWindow() {
         // The SSH Agent tab can show vault titles and key fingerprints.
-        XCTAssertTrue(ScreenProtectionService.shouldPrivacyCover(windowIdentifier: "settings"))
-        XCTAssertTrue(ScreenProtectionService.shouldPrivacyCover(windowIdentifier: "SettingsWindow"))
+        for hides in [true, false] {
+            XCTAssertTrue(ScreenProtectionService.shouldPrivacyCover(windowIdentifier: "settings", hidesInactiveWindows: hides))
+        }
     }
 
-    func testPrivacyCoverAppliesToVaultAndUnknownWindows() {
-        XCTAssertTrue(ScreenProtectionService.shouldPrivacyCover(windowIdentifier: nil))
-        XCTAssertTrue(ScreenProtectionService.shouldPrivacyCover(windowIdentifier: "main"))
+    func testPrivacyCoverFollowsTheSettingOnVaultAndUnknownWindows() {
+        for identifier in [nil, "main"] {
+            XCTAssertTrue(ScreenProtectionService.shouldPrivacyCover(windowIdentifier: identifier, hidesInactiveWindows: true))
+            XCTAssertFalse(ScreenProtectionService.shouldPrivacyCover(windowIdentifier: identifier, hidesInactiveWindows: false))
+        }
+    }
+
+    @MainActor
+    func testTheSettingUncoversDatabaseWindowsButNeverSettings() {
+        var hidesInactiveWindows = false
+        let service = ScreenProtectionService(hidesInactiveWindows: { hidesInactiveWindows })
+        let database = makeWindow(identifier: "database.test")
+        let settings = makeWindow(identifier: ScreenProtectionService.settingsWindowIdentifier)
+        defer { service.hideShield() }
+        func isCovered(_ window: NSWindow) -> Bool { window.childWindows?.isEmpty == false }
+
+        service.showShield()
+        XCTAssertFalse(isCovered(database))
+        XCTAssertTrue(isCovered(settings))
+
+        service.hideShield()
+        XCTAssertFalse(isCovered(settings))
+
+        // Read at each deactivation, so turning it back on needs no relaunch.
+        hidesInactiveWindows = true
+        service.showShield()
+        XCTAssertTrue(isCovered(database))
+        XCTAssertTrue(isCovered(settings))
+    }
+
+    @MainActor
+    private func makeWindow(identifier: String) -> NSWindow {
+        let window = ReportedVisibleWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 150),
+                                           styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.identifier = NSUserInterfaceItemIdentifier(identifier)
+        return window
+    }
+
+    /// Only visible windows get a cover, and unit tests order none on screen.
+    private final class ReportedVisibleWindow: NSWindow {
+        override var isVisible: Bool { true }
     }
 
     @MainActor

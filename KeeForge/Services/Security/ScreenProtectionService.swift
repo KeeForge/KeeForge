@@ -324,10 +324,11 @@ import AppKit
 ///    being frontmost (`NSApplication.didResignActiveNotification`) a blur
 ///    overlay window is placed over every vault-content window and lifted again
 ///    on `didBecomeActiveNotification`. The overlay is a titled window with its
-///    titlebar hidden, so the system gives it the same rounded shape. This is
-///    unconditional — it does not depend on the capture-block toggle — so a
+///    titlebar hidden, so the system gives it the same rounded shape. A
 ///    bystander glance, Mission Control, or a screenshot of the app while it
-///    is backgrounded shows only frosted glass.
+///    is backgrounded then shows only frosted glass. Turning off "Hide content
+///    when another app is in front" (on by default) leaves every window but
+///    Settings readable; the capture-block toggle has no effect on the cover.
 ///
 /// 2. **Best-effort capture blocking.** A single choke point applies
 ///    `NSWindow.sharingType = .none` to every window when the "Block screen
@@ -336,7 +337,7 @@ import AppKit
 ///    This is best-effort: on macOS 15+ ScreenCaptureKit ignores `sharingType`.
 ///
 /// The Settings window can show vault-derived SSH key titles and fingerprints,
-/// so it receives the same synchronous resign-active cover as vault windows.
+/// so it always receives the synchronous resign-active cover.
 /// The SSH tab also removes those rows from its view while the app is inactive.
 ///
 /// The policy decisions (`windowSharingType`, `shouldPrivacyCover`) and the
@@ -349,18 +350,25 @@ final class ScreenProtectionService {
     static let captureBlockingDidChangeNotification =
         Notification.Name("KeeForge.captureBlockingDidChange")
 
+    nonisolated static let settingsWindowIdentifier = "settings"
+
     /// The single source of truth for capture blocking. Every window inherits
     /// this; flipping it re-sweeps all open windows and future windows pick it
     /// up through `observeWindows()`.
     private var isCaptureBlocked: Bool
+    private let hidesInactiveWindows: @MainActor () -> Bool
 
     /// Privacy blur overlays keyed by the window they shield.
     private var coverWindows: [ObjectIdentifier: NSWindow] = [:]
     private var observers: [NSObjectProtocol] = []
     private var isCovered = false
 
-    init(isCaptureBlocked: Bool = SettingsService.blockScreenCapture) {
+    init(
+        isCaptureBlocked: Bool = SettingsService.blockScreenCapture,
+        hidesInactiveWindows: @escaping @MainActor () -> Bool = { SettingsService.hideInactiveWindows }
+    ) {
         self.isCaptureBlocked = isCaptureBlocked
+        self.hidesInactiveWindows = hidesInactiveWindows
         observeActivation()
         observeWindows()
         observeSettings()
@@ -394,9 +402,10 @@ final class ScreenProtectionService {
         blockCapture ? .none : .readOnly
     }
 
-    /// Every app window can show vault-derived content, including Settings.
-    nonisolated static func shouldPrivacyCover(windowIdentifier _: String?) -> Bool {
-        true
+    /// Settings can list SSH keys from a vault, and nobody works alongside it,
+    /// so the setting never uncovers it.
+    nonisolated static func shouldPrivacyCover(windowIdentifier: String?, hidesInactiveWindows: Bool) -> Bool {
+        hidesInactiveWindows || windowIdentifier == settingsWindowIdentifier
     }
 
     // MARK: - Observation
@@ -514,7 +523,9 @@ final class ScreenProtectionService {
         guard window.isVisible else { return false }
         // Real content windows are titled; skip panels, tear-off menus, etc.
         guard window.styleMask.contains(.titled) else { return false }
-        return Self.shouldPrivacyCover(windowIdentifier: window.identifier?.rawValue)
+        // A sheet follows the window it is attached to.
+        return Self.shouldPrivacyCover(windowIdentifier: (window.sheetParent ?? window).identifier?.rawValue,
+                                       hidesInactiveWindows: hidesInactiveWindows())
     }
 
     private func isCover(_ window: NSWindow) -> Bool {

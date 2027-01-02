@@ -89,6 +89,13 @@ final class SettingsWindowControllerTests: XCTestCase {
         controller.close()
     }
 
+    func testPrivacyCoverRecognizesTheSettingsWindow() throws {
+        let controller = try makeController()
+        XCTAssertTrue(ScreenProtectionService.shouldPrivacyCover(
+            windowIdentifier: controller.window?.identifier?.rawValue, hidesInactiveWindows: false))
+        controller.close()
+    }
+
     func testNativeConfirmationsOnlyApplyAcceptedActionsAndClearDoesNotRepublish() throws {
         let account = CloudAccount(id: "test-server", displayName: "Test", provider: "webdav")
         var accounts = [account]

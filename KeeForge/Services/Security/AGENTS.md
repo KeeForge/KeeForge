@@ -49,7 +49,7 @@
 - The shown shield takes touches, so nothing can be tapped blind behind it. During a capture it also ends editing in the app's windows: the keyboard sits above every app window and would show what is typed.
 - The iOS cover matches `LaunchScreen.storyboard`; change them together.
 - macOS capture blocking goes through one choke point (`ScreenProtectionService.windowSharingType(blockCapture:)`). A window the key-window sweep cannot reach, such as the quick-search panel, must apply that value itself.
-- The Mac blur cover on resign-active is unconditional and covers every titled window, Settings included. Never add views to a window's frame view (AppKit warns about unknown subviews there). Capture blocking is best-effort; do not describe it as a guarantee.
+- The Mac blur cover on resign-active covers every titled window. Turning off Settings → Security → Hide content when another app is in front (`SettingsService.hideInactiveWindows`, on by default) uncovers all of them but Settings and its sheets, which can show vault-derived SSH key rows. It never changes locking or capture blocking. Never add views to a window's frame view (AppKit warns about unknown subviews there). Capture blocking is best-effort; do not describe it as a guarantee.
 
 ## Tests
 

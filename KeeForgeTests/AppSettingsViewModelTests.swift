@@ -9,6 +9,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         "showWebsiteIcons", "showDatabaseUsageStats", "showPasswordStrengthInLists", "showWhatsNewAfterUpdates", "appearanceMode", "appAccentColor",
         "quickAutoFillEnabled", "autoFillCopyTOTP", "sortOrder", "sortAscending",
         "macLockPolicy", "macBackgroundLockDelay", "blockScreenCapture", "searchProtectedFields", "hideKeyFileName",
+        "hideInactiveWindows",
     ].map { "KeeForge.\($0)" }
     private var savedStandard: [String: Any] = [:]
     private var savedShared: [String: Any] = [:]
@@ -115,6 +116,7 @@ final class AppSettingsViewModelTests: XCTestCase {
         DatabaseViewModel.persistSortAscending(false)
         SettingsService.showPasswordStrengthInLists = true
         SettingsService.hideKeyFileName = true
+        SettingsService.hideInactiveWindows = false
         accounts = [CloudAccount(id: "account", displayName: "Account", provider: "dropbox")]
 
         model.reload()
@@ -129,8 +131,20 @@ final class AppSettingsViewModelTests: XCTestCase {
         XCTAssertFalse(model.sortAscending)
         XCTAssertTrue(model.showPasswordStrengthInLists)
         XCTAssertTrue(model.hideKeyFileName)
+        XCTAssertFalse(model.hideInactiveWindows)
         XCTAssertEqual(model.cloudAccounts, accounts)
         XCTAssertEqual(effects, 0)
+    }
+
+    func testHideInactiveWindowsIsOnUntilTurnedOffAndLeavesCaptureBlockingAlone() {
+        let model = AppSettingsViewModel()
+        XCTAssertTrue(model.hideInactiveWindows)
+
+        model.hideInactiveWindows = false
+
+        XCTAssertFalse(SettingsService.hideInactiveWindows)
+        XCTAssertFalse(AppSettingsViewModel().hideInactiveWindows)
+        XCTAssertTrue(SettingsService.blockScreenCapture)
     }
 
     func testCapturePolicyPersistsBeforeLiveNotification() {

@@ -40960,6 +40960,58 @@
         }
       }
     },
+    "Hide content when another app is in front" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inhalt ausblenden, wenn eine andere App im Vordergrund ist"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar el contenido cuando otra app está en primer plano"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le contenu quand une autre app est au premier plan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascondi il contenuto quando un'altra app è in primo piano"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのアプリが前面にあるときは内容を非表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрывать содержимое, когда впереди другое приложение"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他 App 位于前台时隐藏内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他 App 位於前景時隱藏內容"
+          }
+        }
+      }
+    },
     "Hide database windows from screen recording and screenshots" : {
       "localizations" : {
         "de" : {
@@ -43378,6 +43430,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "6 個月後"
+          }
+        }
+      }
+    },
+    "Inactive windows:" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inaktive Fenster:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ventanas inactivas:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenêtres inactives :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finestre inattive:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非アクティブなウインドウ："
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Неактивные окна:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非活跃窗口："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非使用中的視窗："
           }
         }
       }
@@ -90791,54 +90895,54 @@
         }
       }
     },
-    "This is best-effort: on macOS 15 and later, ScreenCaptureKit-based recorders can capture the window anyway. When it works, a screenshot of KeeForge comes out black or fails — that is the protection doing its job. Regardless of this setting, KeeForge blurs its windows whenever it loses focus." : {
+    "This is best-effort: on macOS 15 and later, ScreenCaptureKit-based recorders can capture the window anyway. When it works, a screenshot of KeeForge comes out black or fails — that is the protection doing its job." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das geschieht nach bestem Bemühen: Ab macOS 15 können auf ScreenCaptureKit basierende Aufnahme-Apps das Fenster trotzdem aufnehmen. Wenn es greift, wird ein Bildschirmfoto von KeeForge schwarz oder schlägt fehl – dann wirkt der Schutz. Unabhängig von dieser Einstellung macht KeeForge seine Fenster unscharf, sobald es den Fokus verliert."
+            "value" : "Das geschieht nach bestem Bemühen: Ab macOS 15 können auf ScreenCaptureKit basierende Aufnahme-Apps das Fenster trotzdem aufnehmen. Wenn es greift, wird ein Bildschirmfoto von KeeForge schwarz oder schlägt fehl – dann wirkt der Schutz."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es una protección de mejor esfuerzo: en macOS 15 y posterior, las grabadoras basadas en ScreenCaptureKit pueden capturar la ventana igualmente. Cuando funciona, una captura de KeeForge sale en negro o falla: es la protección actuando. Independientemente de este ajuste, KeeForge desenfoca sus ventanas cuando pierde el foco."
+            "value" : "Es una protección de mejor esfuerzo: en macOS 15 y posterior, las grabadoras basadas en ScreenCaptureKit pueden capturar la ventana igualmente. Cuando funciona, una captura de KeeForge sale en negro o falla: es la protección actuando."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "C'est une protection au mieux : depuis macOS 15, les enregistreurs basés sur ScreenCaptureKit peuvent tout de même capturer la fenêtre. Quand elle fonctionne, une capture de KeeForge est noire ou échoue : c'est la protection qui agit. Quel que soit ce réglage, KeeForge floute ses fenêtres dès qu'il perd le focus."
+            "value" : "C'est une protection au mieux : depuis macOS 15, les enregistreurs basés sur ScreenCaptureKit peuvent tout de même capturer la fenêtre. Quand elle fonctionne, une capture de KeeForge est noire ou échoue : c'est la protection qui agit."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "È una protezione al meglio delle possibilità: da macOS 15 i registratori basati su ScreenCaptureKit possono comunque catturare la finestra. Quando funziona, un'istantanea di KeeForge risulta nera o non riesce: è la protezione che agisce. Indipendentemente da questa impostazione, KeeForge sfoca le sue finestre quando perde lo stato attivo."
+            "value" : "È una protezione al meglio delle possibilità: da macOS 15 i registratori basati su ScreenCaptureKit possono comunque catturare la finestra. Quando funziona, un'istantanea di KeeForge risulta nera o non riesce: è la protezione che agisce."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これはベストエフォートです。macOS 15 以降では、ScreenCaptureKit を使う収録アプリはウインドウを収録できてしまいます。機能している場合、KeeForge のスクリーンショットは黒くなるか失敗します。これは保護が働いている状態です。この設定に関係なく、KeeForge はフォーカスを失うとウインドウをぼかします。"
+            "value" : "これはベストエフォートです。macOS 15 以降では、ScreenCaptureKit を使う収録アプリはウインドウを収録できてしまいます。機能している場合、KeeForge のスクリーンショットは黒くなるか失敗します。これは保護が働いている状態です。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Защита не гарантирована: в macOS 15 и новее программы записи на основе ScreenCaptureKit всё равно могут захватить окно. Когда защита срабатывает, снимок KeeForge получается чёрным или не создаётся — это и есть её работа. Независимо от этого параметра KeeForge размывает свои окна, когда теряет фокус."
+            "value" : "Защита не гарантирована: в macOS 15 и новее программы записи на основе ScreenCaptureKit всё равно могут захватить окно. Когда защита срабатывает, снимок KeeForge получается чёрным или не создаётся — это и есть её работа."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这只是尽力而为：在 macOS 15 及更高版本中，基于 ScreenCaptureKit 的录制工具仍可捕获该窗口。生效时，KeeForge 的截屏会是黑色或失败——这正是保护在起作用。无论此设置如何，KeeForge 在失去焦点时都会模糊其窗口。"
+            "value" : "这只是尽力而为：在 macOS 15 及更高版本中，基于 ScreenCaptureKit 的录制工具仍可捕获该窗口。生效时，KeeForge 的截屏会是黑色或失败——这正是保护在起作用。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這只是盡力而為：在 macOS 15 及以上版本中，以 ScreenCaptureKit 為基礎的錄影工具仍可擷取該視窗。生效時，KeeForge 的截圖會是黑色或失敗——這正是保護在發揮作用。無論此設定為何，KeeForge 在失去焦點時都會模糊其視窗。"
+            "value" : "這只是盡力而為：在 macOS 15 及以上版本中，以 ScreenCaptureKit 為基礎的錄影工具仍可擷取該視窗。生效時，KeeForge 的截圖會是黑色或失敗——這正是保護在發揮作用。"
           }
         }
       }
@@ -100168,6 +100272,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "當 macOS 提議填寫密碼時，KeeForge 會建議下方資料庫中的項目，並要求你進行認證。"
+          }
+        }
+      }
+    },
+    "When off, anyone who can see your screen can read an unlocked database until it locks." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn deaktiviert, kann jeder, der deinen Bildschirm sieht, eine entsperrte Datenbank lesen, bis sie gesperrt wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si se desactiva, cualquiera que vea tu pantalla puede leer una base de datos desbloqueada hasta que se bloquee."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si cette option est désactivée, toute personne qui voit votre écran peut lire une base de données déverrouillée jusqu'à son verrouillage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se disattivata, chiunque veda il tuo schermo può leggere un database sbloccato finché non si blocca."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにすると、画面を見られる人は誰でも、ロックされるまでロック解除中のデータベースを読めます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если выключено, любой, кто видит ваш экран, может читать разблокированную базу данных, пока она не заблокируется."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭后，在数据库锁定之前，任何能看到你屏幕的人都能读取已解锁的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉後，在資料庫鎖定之前，任何能看到你螢幕的人都能讀取已解鎖的資料庫。"
           }
         }
       }
