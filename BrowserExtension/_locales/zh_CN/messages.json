@@ -136,5 +136,20 @@
   },
   "suggestPasswordHint": {
     "message": "提交表单后，KeeForge 会提出保存登录信息。"
+  },
+  "notEncrypted": {
+    "message": "未加密"
+  },
+  "unencryptedTitle": {
+    "message": "要在未加密的情况下填充吗？"
+  },
+  "unencryptedDetail": {
+    "message": "此网络上的其他人可能会读取你从“$1”填充的内容。请仅在你信任的网络上填充。"
+  },
+  "cancel": {
+    "message": "取消"
+  },
+  "fillAnyway": {
+    "message": "仍然填充"
   }
 }

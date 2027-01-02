@@ -136,5 +136,20 @@
   },
   "suggestPasswordHint": {
     "message": "KeeForge vous propose d'enregistrer les identifiants une fois le formulaire envoyé."
+  },
+  "notEncrypted": {
+    "message": "Non chiffré"
+  },
+  "unencryptedTitle": {
+    "message": "Remplir sans chiffrement ?"
+  },
+  "unencryptedDetail": {
+    "message": "D'autres personnes sur ce réseau pourraient lire ce que vous remplissez depuis « $1 ». Ne remplissez que sur un réseau auquel vous faites confiance."
+  },
+  "cancel": {
+    "message": "Annuler"
+  },
+  "fillAnyway": {
+    "message": "Remplir quand même"
   }
 }

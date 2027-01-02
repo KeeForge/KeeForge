@@ -29,6 +29,28 @@ function setup() {
   };
   return { b, handle, api, calls, credential, fills, timers, connection, navigate(s) { snapshot = s; } };
 }
+test('only the popup fills a local HTTP page, and only a fill the user confirmed', async () => {
+  const local = 'http://192.168.1.1', s = setup(), page = { token: 'pin', href: local + '/login', origin: local };
+  s.api.tabs.get = async () => ({ url: local + '/login' }); s.navigate(page);
+  await assert.rejects(targetDocument(s.api, 1, 0), { code: 'bad-origin' });
+  await s.handle({ type: 'getMatches', tabId: 1 });
+  assert.deepEqual(s.calls, [{ type: 'matches', fields: { origin: local } }]);
+  for (const unencrypted of [undefined, false, 'true']) await assert.rejects(s.handle({ type: 'fill', tabId: 1, entry: 'e', db: 'd', unencrypted }), { code: 'bad-origin' });
+  assert.equal(s.calls.length, 1); assert.equal(s.fills.length, 0);
+  assert.deepEqual(await s.handle({ type: 'fill', tabId: 1, entry: 'e', db: 'd', unencrypted: true }), { ok: true });
+  assert.deepEqual(s.calls.at(-1), { type: 'credential', fields: { entry: 'e', db: 'd', origin: local } }); assert.equal(s.fills.length, 1);
+  const sender = { id: 'self', tab: { id: 1 }, frameId: 0, documentId: 'doc', url: page.href, origin: local };
+  s.api.runtime = { id: 'self' };
+  await assert.rejects(s.b.openMenu(sender), { code: 'bad-origin' });
+  await assert.rejects(s.b.loginSubmitted({ username: 'u', password: 'p', generated: false }, sender), { code: 'bad-origin' });
+});
+test('a local HTTP page is never filled across origins, in either direction', async () => {
+  for (const [top, frame] of [['http://192.168.1.1', 'https://example.com'], ['http://192.168.1.1', 'http://192.168.1.2'], ['http://192.168.1.1', 'http://192.168.1.1:8080'], ['http://localhost', 'http://nas.local'], ['https://example.com', 'http://nas.local'], ['http://example.com', 'http://nas.local']]) {
+    const s = setup(); s.api.tabs.get = async () => ({ url: top + '/' }); s.navigate({ token: 'pin', href: frame + '/', origin: frame });
+    await assert.rejects(s.handle({ type: 'getMatches', tabId: 1, frameId: 2 }), { code: 'bad-origin' }, `${top} > ${frame}`);
+    assert.deepEqual(s.calls, []);
+  }
+});
 test('browser origin overrides UI, frames use browser data, credential is consumed and cleared', async () => {
   const s = setup(); assert.deepEqual(s.calls, []);
   await s.handle({ type: 'getMatches', tabId: 1, frameId: 3, origin: 'https://evil.example' });

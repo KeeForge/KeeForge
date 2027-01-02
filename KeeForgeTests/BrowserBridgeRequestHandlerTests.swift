@@ -433,6 +433,45 @@ final class BrowserBridgeRequestHandlerTests: XCTestCase {
         XCTAssertEqual(Set(passwordJSON.keys), ["id", "ok", "username", "password"])
     }
 
+    func testLocalHTTPPageGetsOnlyItsOwnLoginsAndCannotGenerateOrSave() async throws {
+        let local = "http://192.168.1.1"
+        let router = try entry("Router", url: local)
+        let secure = try entry("Secure", url: "https://192.168.1.1")
+        let session = try await makeSession([router, secure])
+        var reasons: [String] = []
+        var asked = 0
+        let handler = handler(gate: { _, reason in reasons.append(reason); return true }, confirmSave: { _ in asked += 1; return .declined })
+        let secureRows = try await matches(handler, origin: "https://192.168.1.1")
+        XCTAssertEqual(secureRows.map(\.title), ["Router", "Secure"])
+        let rows = try await matches(handler, origin: local)
+        XCTAssertEqual(rows.map(\.title), ["Router"])
+        // Offered for the https origin only.
+        let refused = await send(credential(secure, session, origin: local), to: handler)
+        XCTAssertEqual(refused, .failure(.notOffered))
+        XCTAssertTrue(reasons.isEmpty)
+        let filled = await send(credential(router, session, origin: local), to: handler)
+        XCTAssertEqual(filled, .credential(username: "user", password: "password-Router"))
+        XCTAssertEqual(reasons, [BrowserBridgeRequestHandler.fillReason(title: "Router", origin: local)])
+        let generated = await send(.generate(origin: local), to: handler)
+        XCTAssertEqual(generated, .failure(.badOrigin))
+        let saved = await send(.save(origin: local, username: "new", password: "secret"), to: handler)
+        XCTAssertEqual(saved, .failure(.badOrigin))
+        XCTAssertEqual(asked, 0)
+    }
+
+    func testLoginMovedToHTTPSDuringGateIsNotReleasedToALocalHTTPPage() async throws {
+        let local = "http://nas.local"
+        let offered = try entry("NAS", url: local)
+        let session = try await makeSession([offered])
+        let handler = handler(gate: { _, _ in
+            try? session.applyEntryEdit(.updateEntry(entryID: offered.id, draft: EntryDraftPayload(title: offered.title, password: "password-NAS", url: "https://nas.local")))
+            return true
+        })
+        _ = try await matches(handler, origin: local)
+        let result = await send(credential(offered, session, origin: local), to: handler)
+        XCTAssertEqual(result, .failure(.noMatch))
+    }
+
     func testRevealAndUnlock() async throws {
         let entry = try entry()
         let session = try await makeSession([entry])

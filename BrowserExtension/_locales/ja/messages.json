@@ -136,5 +136,20 @@
   },
   "suggestPasswordHint": {
     "message": "フォームを送信すると、KeeForge がログイン情報の保存を提案します。"
+  },
+  "notEncrypted": {
+    "message": "暗号化なし"
+  },
+  "unencryptedTitle": {
+    "message": "暗号化せずに入力しますか？"
+  },
+  "unencryptedDetail": {
+    "message": "「$1」から入力する内容は、このネットワーク上の他の人に読み取られる可能性があります。信頼できるネットワークでのみ入力してください。"
+  },
+  "cancel": {
+    "message": "キャンセル"
+  },
+  "fillAnyway": {
+    "message": "このまま入力"
   }
 }

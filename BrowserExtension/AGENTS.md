@@ -23,8 +23,9 @@ Owns the Manifest V3 extension for Chrome and Firefox: its UI, field discovery a
 
 ## Origins and targets
 
-- Origins come only from browser sender data and independent tab and frame inspection. Refuse opaque origins and insecure non-loopback HTTP. When Firefox gives no `sender.origin`, check `sender.url` against the inspected document.
+- Origins come only from browser sender data and independent tab and frame inspection. Refuse opaque origins and insecure non-loopback HTTP, except a local network host in the toolbar popup (`localHTTP` in `src/protocol.js`). When Firefox gives no `sender.origin`, check `sender.url` against the inspected document.
 - Fill only the chosen frame, after an in-frame origin check, and only for a current popup selection or inline session. Never choose a child frame the user has not touched, and never trust script focus.
+- On local network HTTP, every fill needs the user's answer to the popup's question, and the background refuses one without it. The menu, suggestions and saving stay refused there, and so does a target frame whose origin differs from the tab's. Reach these pages through `activeTab` only, never a host permission.
 - Every selection creates an unpredictable per-document pin. Verify it at selection, matching, after credential release and inside filling, as well as `documentId` where available.
 - A lost pin reruns selection before showing rows. Never retry a credential action automatically.
 

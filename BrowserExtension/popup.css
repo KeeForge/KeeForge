@@ -9,13 +9,22 @@ h1 { margin: 0; font-size: 13px; font-weight: 600; line-height: 17px; }
 .site-line { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--kf-muted); }
 #site { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 16px; }
 #site:empty, .site-line:has(#site:empty) { display: none; }
-#secure { width: 11px; height: 11px; mask-image: url('images/lock.svg'); }
+#secure { width: 11px; height: 11px; }
+#secure.glyph-alert, #unencrypted { color: var(--kf-warning); }
+#unencrypted { flex: none; font-size: 12px; line-height: 16px; }
+#unencrypted::before { content: '·'; margin-inline-end: 4px; }
 #frame { margin: 0; color: var(--kf-muted); font-size: 11px; line-height: 15px; }
 #panel { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
 #content { padding: 0 6px 6px; }
 #content:empty { display: none; }
 #content > button { display: block; margin: 0 auto 22px; }
 #state:has(+ #content > button) { padding-bottom: 16px; }
+/* The question before filling a page without encryption. */
+#state:has(+ #content > #ask-detail) { padding-bottom: 0; }
+#state:has(+ #content > #ask-detail) .kf-state-icon { color: var(--kf-warning); }
+#state:has(+ #content > #ask-detail) p { font-weight: 600; }
+#ask-detail { margin: 4px auto 0; max-width: 290px; color: var(--kf-muted); font-size: 12px; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.ask-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 16px 8px 16px; }
 ul { list-style: none; margin: 0; padding: 0; }
 #content > ul:first-child { padding-top: 6px; }
 h2.kf-section { margin-top: 6px; border-top: 1px solid var(--kf-border); padding-top: 10px; }

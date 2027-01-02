@@ -7,7 +7,8 @@ const model = new PopupState(send);
 const status = document.querySelector('#status'), content = document.querySelector('#content'), site = document.querySelector('#site');
 function button(label, action) {
   const node = document.createElement('button'); node.className = 'kf-primary'; node.type = 'button'; node.textContent = label;
-  node.addEventListener('click', () => void action()); return node;
+  // The second click of a double-click on a login must not press the button that replaced it.
+  node.addEventListener('click', event => { if (!(event?.detail > 1)) void action(); }); return node;
 }
 async function action(type, fields = {}) {
   try {
@@ -17,18 +18,30 @@ async function action(type, fields = {}) {
     else window.close();
   } catch { model.reply({ ok: false, error: 'unavailable' }); render(); }
 }
-async function fill(index, totp = false) {
-  const pending = model.fill(index, totp); render();
-  if (await pending) window.close(); else render();
+async function finish(pending) {
+  render();
+  if (await pending) window.close(); else if (model.state !== 'ask') render();
+}
+const fill = (index, totp = false) => finish(model.fill(index, totp));
+// Cancel has the focus, so a second Enter goes back to the list.
+function askUnencrypted() {
+  const detail = document.createElement('p'); detail.id = 'ask-detail'; detail.textContent = message('unencryptedDetail', [model.asking.title]);
+  const cancel = button(message('cancel'), () => { model.cancel(); render(); content.querySelector(`[data-index="${model.selected}"]`)?.focus(); });
+  cancel.setAttribute('aria-describedby', 'status ask-detail');
+  const proceed = button(message('fillAnyway'), () => finish(model.confirm())); proceed.className = 'kf-secondary';
+  const buttons = document.createElement('div'); buttons.className = 'ask-buttons'; buttons.append(cancel, proceed);
+  content.append(detail, buttons); cancel.focus();
 }
 function render() {
   content.replaceChildren(); status.textContent = '';
   const host = model.target ? new URL(model.target.origin).host : '';
   site.textContent = host; site.title = host;
-  document.querySelector('#secure').hidden = !model.target?.origin.startsWith('https:');
+  const secure = document.querySelector('#secure');
+  secure.hidden = !model.unencrypted && !model.target?.origin.startsWith('https:'); secure.className = `kf-icon glyph-${model.unencrypted ? 'alert' : 'lock'}`;
+  document.querySelector('#unencrypted').hidden = !model.unencrypted;
   document.querySelector('#frame').hidden = !model.target || model.target.frameId === 0;
   const state = model.state;
-  status.textContent = message({ loading: 'loading', 'host-missing': 'hostMissing', 'app-unavailable': 'appUnavailable', unpaired: 'notPaired', pairing: 'pairBusy', locked: 'locked', confirm: 'confirm', empty: 'noLogins', done: 'filled' }[state] || 'loading', state === 'empty' && model.target ? new URL(model.target.origin).host : undefined);
+  status.textContent = message({ loading: 'loading', 'host-missing': 'hostMissing', 'app-unavailable': 'appUnavailable', unpaired: 'notPaired', pairing: 'pairBusy', locked: 'locked', confirm: 'confirm', empty: 'noLogins', done: 'filled', ask: 'unencryptedTitle' }[state] || 'loading', state === 'empty' && model.target ? new URL(model.target.origin).host : undefined);
   if (state === 'error') status.textContent = reason(model.error);
   document.querySelector('#state').hidden = state === 'matches';
   const glyph = document.querySelector('#state-icon');
@@ -38,6 +51,7 @@ function render() {
   if (state === 'unpaired') content.append(button(message('pair'), async () => { await chrome.tabs.create({ url: chrome.runtime.getURL('pair.html') }); window.close(); }));
   if (state === 'locked') content.append(button(message('unlock'), () => action('unlock')));
   if (['error', 'host-missing'].includes(state)) content.append(button(message('tryAgain'), load));
+  if (state === 'ask') askUnencrypted();
   if (state !== 'matches') return;
   status.textContent = '';
   let index = 0;
