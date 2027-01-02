@@ -37,6 +37,7 @@ struct DatabaseDetailsView: View {
     @State private var listViewModel: DatabaseListViewModel
     @State private var nickname = ""
     @State private var isQuickLaunch = false
+    @State private var biometricType = BiometricService.availableType
     @State private var fileInfo: DatabaseFileInfo?
     @State private var isLoadingFileInfo = true
     @State private var showKeyFilePicker = false
@@ -289,6 +290,7 @@ struct DatabaseDetailsView: View {
             NavigationLink {
                 page("Master Key") {
                     keyFileSection
+                    biometricUnlockSection
                     masterKeySection
                 }
             } label: {
@@ -499,6 +501,31 @@ struct DatabaseDetailsView: View {
             }
         } header: {
             Text("Key File")
+        }
+    }
+
+    /// Stays visible while it is off, even if Face ID is unavailable right now.
+    @ViewBuilder
+    private var biometricUnlockSection: some View {
+        let isPasswordOnly = listViewModel.passwordOnlyDatabaseIDs.contains(reference.id)
+        if biometricType != .none || isPasswordOnly {
+            Section {
+                Toggle(
+                    isOn: Binding(
+                        get: { isPasswordOnly == false },
+                        set: { listViewModel.setPasswordOnly($0 == false, for: currentReference) }
+                    )
+                ) {
+                    if biometricType == .touchID {
+                        Text("Unlock with Touch ID")
+                    } else {
+                        Text("Unlock with Face ID")
+                    }
+                }
+                .accessibilityIdentifier("database-details.biometric-unlock-toggle")
+            } footer: {
+                Text("When off, KeeForge saves no unlock key for this database and always asks for your master password, here and in AutoFill. After you turn it back on, it works again once you've unlocked with your master password.")
+            }
         }
     }
 

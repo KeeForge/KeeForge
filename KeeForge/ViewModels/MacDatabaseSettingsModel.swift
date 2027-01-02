@@ -52,14 +52,17 @@ final class MacDatabaseSettingsModel {
     private var loadedHash: Data?
     private var hasLoadedFacts = false
     private let loadFileInfo: @Sendable (DatabaseReference) async -> DatabaseFileInfo?
+    private let isQuickUnlockAvailable: () -> Bool
 
     init(reference: DatabaseReference, session: DatabaseViewModel? = nil, list: DatabaseListViewModel? = nil,
-         loadFileInfo: @escaping @Sendable (DatabaseReference) async -> DatabaseFileInfo? = { await DatabaseFileInfoLoader.load(for: $0) }) {
+         loadFileInfo: @escaping @Sendable (DatabaseReference) async -> DatabaseFileInfo? = { await DatabaseFileInfoLoader.load(for: $0) },
+         isQuickUnlockAvailable: @escaping () -> Bool = { BiometricService.isQuickUnlockAvailable }) {
         self.localRecovery = PendingLocalRecoveryViewModel(databaseID: reference.id, reference: reference)
         self.reference = reference
         self.session = session
         self.list = list ?? DatabaseListViewModel()
         self.loadFileInfo = loadFileInfo
+        self.isQuickUnlockAvailable = isQuickUnlockAvailable
         nickname = reference.nickname ?? ""
         if list == nil {
             self.list.autoFillEnabledRefreshHandler = { [weak session] id in
@@ -194,6 +197,10 @@ final class MacDatabaseSettingsModel {
         return nil
     }
 
+    /// Stays offered while it is off, even if Touch ID is unavailable right now.
+    var offersQuickUnlockChoice: Bool { isQuickUnlockAvailable() || allowsQuickUnlock == false }
+    var allowsQuickUnlock: Bool { list.passwordOnlyDatabaseIDs.contains(reference.id) == false }
+    func setAllowsQuickUnlock(_ allowed: Bool) { list.setPasswordOnly(allowed == false, for: current) }
     func setAutoFillEnabled(_ enabled: Bool) async { await list.setAutoFillEnabled(enabled, for: current) }
     func syncNow() async { await session?.syncCloudNow(); list.reload() }
 }

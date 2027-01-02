@@ -94,6 +94,8 @@ final class DatabaseListViewModel {
     private(set) var registryReadError: String?
     private var initializationUnconfirmed = false
     private(set) var rowStatuses: [UUID: DatabaseRowStatus] = [:]
+    /// Databases that never keep an unlock key for Face ID or Touch ID.
+    private(set) var passwordOnlyDatabaseIDs: Set<UUID> = []
     private(set) var pendingUploadAlert: PendingUploadAlert?
     private(set) var isAutoFillProviderEnabled: Bool?
     /// Nil until the provider is known to be on; the flag is only recorded for
@@ -213,6 +215,11 @@ final class DatabaseListViewModel {
 
     func setCloudSyncPolicy(_ policy: CloudSyncPolicy, for reference: DatabaseReference) {
         DatabaseListStore.setCloudSyncPolicy(policy, for: reference)
+        reload()
+    }
+
+    func setPasswordOnly(_ isPasswordOnly: Bool, for reference: DatabaseReference) {
+        QuickUnlockKeychain.setPasswordOnly(isPasswordOnly, for: reference)
         reload()
     }
 
@@ -488,6 +495,7 @@ final class DatabaseListViewModel {
         }
 
         rowStatuses = updatedStatuses
+        passwordOnlyDatabaseIDs = Set(databases.map(\.id).filter { QuickUnlockKeychain.isPasswordOnly($0) })
     }
 
     private static func alert(

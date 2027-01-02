@@ -262,6 +262,14 @@ private struct MacDatabaseSecurityTab: View {
                     .accessibilityIdentifier("database-details.change-master-key")
                     .padding(.top, 4)
             }
+            if model.offersQuickUnlockChoice {
+                MacSettingsSeparator()
+                MacSettingsRow("Opening:") {
+                    Toggle("Unlock with Touch ID or Apple Watch", isOn: Binding(get: { model.allowsQuickUnlock }, set: { model.setAllowsQuickUnlock($0) }))
+                        .accessibilityIdentifier("database-details.biometric-unlock-toggle")
+                    settingsCaption("When off, KeeForge saves no unlock key for this database and always asks for your master password, here and in AutoFill. After you turn it back on, it works again once you've unlocked with your master password.", indented: true)
+                }
+            }
             MacSettingsSeparator()
             MacSettingsRow("Encryption:") {
                 if let summary = model.fileInfo?.summary {

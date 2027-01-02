@@ -22,6 +22,7 @@ final class QuickUnlockPasswordIntervalTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
         AppGroupContainer.defaults.removeObject(forKey: "KeeForge.quickUnlockPasswordInterval")
         QuickUnlockKeychain.removeMasterKeyEntry(for: databaseID)
+        QuickUnlockKeychain.removePasswordOnly(for: databaseID)
         KeychainService.deleteCompositeKey(for: databaseID)
         super.tearDown()
     }
@@ -372,6 +373,101 @@ final class QuickUnlockPasswordIntervalTests: XCTestCase {
         XCTAssertFalse(stored)
         XCTAssertFalse(KeychainService.hasStoredKey(for: databaseID))
         XCTAssertFalse(KeychainService.hasExpressUnlockKey(for: databaseID))
+    }
+
+    func testAPasswordOnlyDatabaseIsDueAtEveryIntervalAndLeavesOthersAlone() {
+        let otherID = UUID()
+        QuickUnlockKeychain.recordMasterKeyEntry(for: databaseID)
+        XCTAssertFalse(QuickUnlockKeychain.isPasswordOnly(databaseID), "Quick unlock stays on until the user turns it off")
+
+        QuickUnlockKeychain.setPasswordOnly(true, for: passwordOnlyReference)
+        for interval in SettingsService.QuickUnlockPasswordInterval.allCases {
+            XCTAssertTrue(QuickUnlockKeychain.isMasterKeyDue(for: databaseID, interval: interval), "\(interval)")
+        }
+        XCTAssertFalse(QuickUnlockKeychain.isMasterKeyDue(for: otherID, interval: .never))
+
+        QuickUnlockKeychain.setPasswordOnly(false, for: passwordOnlyReference)
+        XCTAssertFalse(QuickUnlockKeychain.isMasterKeyDue(for: databaseID, interval: .never))
+    }
+
+    func testPasswordOnlyDeletesSavedKeysAndRefusesToStoreNew() throws {
+        let key = SymmetricKey(size: .bits256)
+        do {
+            try KeychainService.storeCompositeKey(key, for: databaseID)
+            try KeychainService.storeExpressUnlockKey(Data(repeating: 1, count: 65), for: databaseID)
+        } catch {
+            throw XCTSkip("Keychain writes are unavailable in the current test host: \(error)")
+        }
+        QuickUnlockKeychain.recordMasterKeyEntry(for: databaseID)
+        XCTAssertTrue(QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: passwordOnlyReference))
+
+        QuickUnlockKeychain.setPasswordOnly(true, for: passwordOnlyReference)
+
+        XCTAssertFalse(KeychainService.hasStoredKey(for: databaseID))
+        XCTAssertFalse(KeychainService.hasExpressUnlockKey(for: databaseID))
+        XCTAssertFalse(QuickUnlockKeychain.isRewriteRedundant(afterExpressUnlockOf: passwordOnlyReference))
+        XCTAssertEqual(QuickUnlockKeychain.persistKeychainItems(
+            QuickUnlockKeys(storedKey: key), for: passwordOnlyReference, masterKeyEntered: true
+        ), .notStored)
+        XCTAssertFalse(KeychainService.hasStoredKey(for: databaseID))
+    }
+
+    /// The choice can land in the other process between the first check and
+    /// the store; the check after the store has to take the item away again.
+    func testPasswordOnlyChosenWhileAKeyIsStoredStillDeletesIt() throws {
+        let key = SymmetricKey(size: .bits256)
+        do { try KeychainService.storeCompositeKey(key, for: databaseID) }
+        catch { throw XCTSkip("Keychain writes are unavailable in the current test host: \(error)") }
+        guard KeychainService.shouldStoreQuickUnlockKey(for: databaseID, legacyFilename: nil) else {
+            throw XCTSkip("No available quick-unlock mechanism on this host")
+        }
+        let reference = passwordOnlyReference
+        var observer = QuickUnlockKeychain.MasterKeyEntryAccessObserver()
+        observer.willAccess = { _, access in
+            guard access == .record else { return }
+            AppGroupContainer.defaults.set(true, forKey: "KeeForge.quickUnlockPasswordOnly.\(reference.id.uuidString)")
+        }
+
+        let outcome = QuickUnlockKeychain.$masterKeyEntryAccessObserver.withValue(observer) {
+            QuickUnlockKeychain.persistKeychainItems(QuickUnlockKeys(storedKey: key), for: reference, masterKeyEntered: true)
+        }
+
+        XCTAssertEqual(outcome, .expiredAfterStoring)
+        XCTAssertFalse(KeychainService.hasStoredKey(for: databaseID))
+    }
+
+    @MainActor
+    func testTheListTurnsQuickUnlockOffForOneDatabaseAndRemovalForgetsIt() throws {
+        DatabaseListStore.clearAll()
+        defer { DatabaseListStore.clearAll() }
+        DatabaseListStore.testUpsert(passwordOnlyReference)
+        let list = DatabaseListViewModel()
+        XCTAssertEqual(list.passwordOnlyDatabaseIDs, [])
+
+        list.setPasswordOnly(true, for: passwordOnlyReference)
+        XCTAssertEqual(list.passwordOnlyDatabaseIDs, [databaseID])
+        XCTAssertEqual(DatabaseListViewModel().passwordOnlyDatabaseIDs, [databaseID], "The choice was not saved")
+
+        let session = DatabaseViewModel(
+            databaseReference: passwordOnlyReference,
+            storedKeyPresenceCheck: { _ in true },
+            quickUnlockAvailabilityCheck: { true }
+        )
+        XCTAssertFalse(session.canUseBiometrics)
+        list.setPasswordOnly(false, for: passwordOnlyReference)
+        XCTAssertTrue(session.canUseBiometrics)
+
+        list.setPasswordOnly(true, for: passwordOnlyReference)
+        DatabaseListStore.clearAll()
+        XCTAssertFalse(QuickUnlockKeychain.isPasswordOnly(databaseID), "Removing the database left its choice behind")
+    }
+
+    private var passwordOnlyReference: DatabaseReference {
+        DatabaseReference(
+            id: databaseID, nickname: nil, filename: "PasswordOnly.kdbx", bookmarkData: nil,
+            keyFileBookmarkData: nil, keyFileFilename: nil, isQuickLaunch: false,
+            lastOpenedAt: nil, addedAt: .distantPast, colorTag: nil, legacyKeychainFilename: nil
+        )
     }
 
     func testRetrieveSpendsTheAuthenticatedContext() {

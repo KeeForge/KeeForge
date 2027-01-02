@@ -102304,6 +102304,58 @@
         }
       }
     },
+    "When off, KeeForge saves no unlock key for this database and always asks for your master password, here and in AutoFill. After you turn it back on, it works again once you've unlocked with your master password." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn diese Option deaktiviert ist, sichert KeeForge für diese Datenbank keinen Entsperrschlüssel und fragt immer nach deinem Master-Passwort, hier und im AutoFill. Nach dem erneuten Aktivieren funktioniert es wieder, sobald du mit deinem Master-Passwort entsperrt hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando está desactivada, KeeForge no guarda ninguna clave de desbloqueo para esta base de datos y siempre pide tu contraseña maestra, aquí y en el autorrelleno. Después de volver a activarla, funciona de nuevo en cuanto desbloquees con tu contraseña maestra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque cette option est désactivée, KeeForge n'enregistre aucune clé de déverrouillage pour cette base de données et demande toujours votre mot de passe principal, ici et dans le remplissage automatique. Une fois réactivée, elle fonctionne de nouveau dès que vous avez déverrouillé avec votre mot de passe principal."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se l'opzione è disattivata, KeeForge non salva alcuna chiave di sblocco per questo database e chiede sempre la password principale, qui e nell'inserimento automatico. Dopo averla riattivata, funziona di nuovo non appena sblocchi con la password principale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにすると、KeeForge はこのデータベースのロック解除キーを保存せず、ここでも自動入力でも常にマスターパスワードを求めます。再びオンにすると、マスターパスワードでロックを解除した後に使えるようになります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если выключено, KeeForge не сохраняет ключ разблокировки для этой базы данных и всегда запрашивает мастер-пароль, здесь и в автозаполнении. После повторного включения функция снова заработает, как только вы разблокируете базу мастер-паролем."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭后，KeeForge 不会为此数据库保存解锁密钥，并且在此处和自动填充中始终要求输入主密码。重新开启后，使用主密码解锁一次即可恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉後，KeeForge 不會為此資料庫儲存解鎖金鑰，並且在此處和自動填寫中一律要求輸入主密碼。重新開啟後，使用主密碼解鎖一次即可恢復。"
+          }
+        }
+      }
+    },
     "When off, passwords, passkeys, and verification codes from this database are neither suggested nor available in AutoFill. After you turn it back on, suggestions return the next time you unlock this database." : {
       "localizations" : {
         "de" : {

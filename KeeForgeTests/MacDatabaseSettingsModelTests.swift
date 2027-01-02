@@ -36,6 +36,24 @@ final class MacDatabaseSettingsModelTests: XCTestCase {
         }
     }
 
+    func testQuickUnlockChoiceIsOfferedWhereItWorksOrIsOff() throws {
+        let local = try reference()
+        DatabaseListStore.testUpsert(local)
+        XCTAssertFalse(MacDatabaseSettingsModel(reference: local, isQuickUnlockAvailable: { false }).offersQuickUnlockChoice)
+        let model = MacDatabaseSettingsModel(reference: local, isQuickUnlockAvailable: { true })
+        XCTAssertTrue(model.offersQuickUnlockChoice)
+        XCTAssertTrue(model.allowsQuickUnlock)
+
+        model.setAllowsQuickUnlock(false)
+
+        XCTAssertFalse(model.allowsQuickUnlock)
+        XCTAssertTrue(QuickUnlockKeychain.isPasswordOnly(local.id))
+        XCTAssertTrue(
+            MacDatabaseSettingsModel(reference: local, isQuickUnlockAvailable: { false }).offersQuickUnlockChoice,
+            "A choice that is off must stay reachable"
+        )
+    }
+
     func testFactsReadOnlyAndReload() async throws {
         actor Reads {
             var count: Int64 = 0

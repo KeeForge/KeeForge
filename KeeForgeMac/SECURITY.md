@@ -488,7 +488,9 @@ KDF and replaces it.
 
 Both items expire with Settings → Security → Require Master Password (14 days,
 30 days, or never, the default). Always keeps neither item: a password unlock
-stores nothing, and choosing it deletes every saved key. The date of the last master-key entry per
+stores nothing, and choosing it deletes every saved key. Turning off Unlock
+with Touch ID or Apple Watch in Database Settings → Security does the same for
+that database alone. The date of the last master-key entry per
 database lives in the App Group defaults; a quick unlock never moves it. Once
 it is older than the interval, or a clock set back past it, the app and
 AutoFill delete both items before they would read them and ask for the
