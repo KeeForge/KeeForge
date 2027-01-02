@@ -151,5 +151,8 @@
   },
   "fillAnyway": {
     "message": "仍要填寫"
+  },
+  "dontAskLocal": {
+    "message": "對區域網路裝置不再詢問"
   }
 }

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// One label column and one control column for every Settings tab, sized by the window controller.
 enum MacSettingsLayout {
-    static let windowWidth: CGFloat = 760
+    /// Wide enough for all ten toolbar tabs in Russian, the longest; narrower moves some into an overflow menu.
+    static let windowWidth: CGFloat = 900
     static let insets = EdgeInsets(top: 24, leading: 32, bottom: 28, trailing: 32)
     static let minimumLabelWidth: CGFloat = 170
     /// Longer labels wrap instead of pushing the control column out of the window.

@@ -24,6 +24,10 @@ h1 { margin: 0; font-size: 13px; font-weight: 600; line-height: 17px; }
 #state:has(+ #content > #ask-detail) .kf-state-icon { color: var(--kf-warning); }
 #state:has(+ #content > #ask-detail) p { font-weight: 600; }
 #ask-detail { margin: 4px auto 0; max-width: 290px; color: var(--kf-muted); font-size: 12px; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.skip-ask { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 12px 8px 0; font-size: 12px; }
+.skip-ask input { flex: none; margin: 0; accent-color: var(--kf-accent); }
+.skip-ask input:focus-visible { outline: 2px solid var(--kf-accent); outline-offset: 2px; }
+ul + .skip-ask { margin-top: 6px; border-top: 1px solid var(--kf-border); padding: 10px 8px 6px; color: var(--kf-muted); }
 .ask-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 16px 8px 16px; }
 ul { list-style: none; margin: 0; padding: 0; }
 #content > ul:first-child { padding-top: 6px; }

@@ -813,8 +813,9 @@ then applies these rules:
   an `http` local network host it offers only exact matches, and none by a URL
   stored with `https://`. `generate` and `save` refuse such a host. Filling
   there is not encrypted, so the extension does it only from its toolbar popup
-  and asks before each fill; the app itself shows nothing more than its usual
-  prompt, and nothing inside the grace period.
+  and asks before each fill until the user ticks Don't ask again for local
+  devices there; the app itself shows nothing more than its usual prompt, and
+  nothing inside the grace period.
 - `credential` is answered only for an entry and database that a `matches` reply
   on the same connection offered for the same origin. It takes that session's
   device-owner gate: it releases inside the session's grace period, which a

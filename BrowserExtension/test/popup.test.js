@@ -78,7 +78,8 @@ test('popup renders localized Try Again and its click reruns selection before sh
   }
   const nodes = Object.fromEntries(['#status', '#content', '#site', '#secure', '#unencrypted', '#frame', '#state', '#state-icon'].map(id => [id, new Node()]));
   const calls = []; let retry = false, site = 'https://example.com';
-  const old = { document: globalThis.document, chrome: globalThis.chrome, window: globalThis.window };
+  const old = { document: globalThis.document, chrome: globalThis.chrome, window: globalThis.window, localStorage: globalThis.localStorage }, stored = new Map();
+  globalThis.localStorage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) };
   globalThis.document = { documentElement: {}, querySelectorAll: () => [], querySelector: id => nodes[id], createElement: tag => new Node(tag), addEventListener() {} };
   globalThis.window = { close: () => assert.fail('retry must not close popup') };
   globalThis.chrome = { i18n: { getMessage: key => `localized:${key}`, getUILanguage: () => 'en' }, runtime: { sendMessage: async request => {
@@ -125,7 +126,7 @@ test('popup renders localized Try Again and its click reruns selection before sh
     await until(() => nodes['#content'].querySelectorAll('.kf-row').length === 1);
     assert.equal(nodes['#unencrypted'].hidden, false); assert.deepEqual([nodes['#secure'].hidden, nodes['#secure'].className], [false, 'kf-icon glyph-alert']);
     const fills = () => calls.filter(c => c.type === 'fill').length, before = fills();
-    const ask = () => { nodes['#content'].querySelectorAll('.kf-row')[0].children[0].listeners.click(); return nodes['#content'].children[1].children; };
+    const ask = () => { nodes['#content'].querySelectorAll('.kf-row')[0].children[0].listeners.click(); return nodes['#content'].children[2].children; };
     let [cancel, proceed] = ask();
     assert.equal(nodes['#status'].textContent, 'localized:unencryptedTitle'); assert.equal(nodes['#content'].children[0].textContent, 'localized:unencryptedDetail');
     assert.deepEqual([cancel.textContent, proceed.textContent, focused], ['localized:cancel', 'localized:fillAnyway', cancel]);
@@ -136,6 +137,19 @@ test('popup renders localized Try Again and its click reruns selection before sh
     proceed.listeners.click({ detail: 1 });
     await until(() => nodes['#status'].textContent === 'localized:denied');
     assert.equal(fills(), before + 1); assert.equal(calls.at(-1).unencrypted, true);
+
+    // Don't ask again is saved by Fill Anyway alone; clearing the box under the list brings the question back.
+    const reload = async () => { nodes['#content'].children.at(-1).listeners.click(); await until(() => nodes['#content'].querySelectorAll('.kf-row').length === 1); };
+    const tick = () => { nodes['#content'].children[1].children[0].checked = true; };
+    await reload(); [cancel] = ask(); tick(); cancel.listeners.click({ detail: 1 }); assert.equal(stored.size, 0, 'Cancel saves nothing');
+    [, proceed] = ask(); let prevented = false; nodes['#content'].children[1].listeners.click({ detail: 2, preventDefault: () => { prevented = true; } }); assert.ok(prevented, 'a double-click on the login does not tick the box');
+    tick(); proceed.listeners.click({ detail: 1 }); assert.equal(stored.size, 1);
+    await until(() => nodes['#status'].textContent === 'localized:denied'); await reload();
+    const box = nodes['#content'].children.at(-1).children[0]; assert.equal(box.checked, true);
+    nodes['#content'].querySelectorAll('.kf-row')[0].children[0].listeners.click();
+    await until(() => nodes['#status'].textContent === 'localized:denied'); assert.equal(fills(), before + 3); assert.equal(calls.at(-1).unencrypted, true);
+    await reload(); const again = nodes['#content'].children.at(-1).children[0]; again.checked = false; again.listeners.change(); assert.equal(stored.size, 0);
+    ask(); assert.equal(nodes['#status'].textContent, 'localized:unencryptedTitle'); assert.equal(fills(), before + 3);
   } finally { Object.assign(globalThis, old); }
 });
 

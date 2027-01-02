@@ -151,5 +151,8 @@
   },
   "fillAnyway": {
     "message": "Fill Anyway"
+  },
+  "dontAskLocal": {
+    "message": "Don't ask again for local devices"
   }
 }

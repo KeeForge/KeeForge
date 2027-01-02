@@ -63,7 +63,7 @@ export function validateEnvelope(frame, direction = 'app') {
 }
 // Private and link-local addresses, and names under suffixes reserved for local networks; not names public DNS could answer.
 const LOCAL_HOST = /^(?:(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168|169\.254)\.\d+\.\d+|\[f(?:[cd][0-9a-f]|e[89ab])[0-9a-f]:.*\]|[^.]+(?:\.[^.]+)*\.(?:local|home\.arpa|internal))$/;
-// An http origin on the local network. Only the toolbar popup fills there, and it asks before each fill.
+// An http origin on the local network. Only the toolbar popup fills there, and it asks before each fill until the user turns the question off.
 export function localHTTP(value) {
   try { const url = new URL(value); return url.protocol === 'http:' && url.origin === value && LOCAL_HOST.test(url.hostname); } catch { return false; }
 }
