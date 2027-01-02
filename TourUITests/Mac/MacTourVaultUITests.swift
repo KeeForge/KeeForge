@@ -52,7 +52,7 @@ final class MacTourProtectedFieldsUITests: MacTourUITestCase {
             return "finds it, shows no value"
         }
         step("protected", "Search Protected Fields off") {
-            try openSettings("Security")
+            try openSettings("Privacy")
             try setSettingsSwitch("settings.security.search-protected-fields-toggle", on: false)
             closeSettings()
             databaseWindow.click()
@@ -60,7 +60,7 @@ final class MacTourProtectedFieldsUITests: MacTourUITestCase {
             let plain = try searchHits("plain-user")
             clearSearch()
             // The preference outlives the test.
-            try openSettings("Security")
+            try openSettings("Privacy")
             try setSettingsSwitch("settings.security.search-protected-fields-toggle", on: true)
             closeSettings()
             try check(hidden.isEmpty, "'secret-user' still finds \(hidden)")

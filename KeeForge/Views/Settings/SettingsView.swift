@@ -72,13 +72,9 @@ struct SettingsView: View {
                 SecuritySettingsView(
                     autoLockTimeout: $settings.autoLockTimeout,
                     lockOnBackground: $settings.lockOnBackground,
-                    clipboardTimeout: $settings.clipboardTimeout,
                     authenticationGracePeriod: $settings.authenticationGracePeriod,
                     quickUnlockPasswordInterval: $settings.quickUnlockPasswordInterval,
                     autoUnlockWithFaceID: $settings.autoUnlockWithFaceID,
-                    blockScreenCapture: $settings.blockScreenCapture,
-                    hideKeyFileName: $settings.hideKeyFileName,
-                    searchProtectedFields: $settings.searchProtectedFields,
                     biometricType: biometricType
                 )
             } label: {
@@ -93,6 +89,22 @@ struct SettingsView: View {
                 )
             }
             .accessibilityIdentifier("settings.security.link")
+
+            NavigationLink {
+                PrivacySettingsView(
+                    clipboardTimeout: $settings.clipboardTimeout,
+                    blockScreenCapture: $settings.blockScreenCapture,
+                    hideKeyFileName: $settings.hideKeyFileName,
+                    searchProtectedFields: $settings.searchProtectedFields
+                )
+            } label: {
+                SettingsSummaryRow(
+                    title: "Privacy",
+                    systemImage: "hand.raised",
+                    summary: AppSettingsSummary.privacy(clipboardTimeout: settings.clipboardTimeout)
+                )
+            }
+            .accessibilityIdentifier("settings.privacy.link")
 
             NavigationLink {
                 AutoFillSettingsView(
@@ -192,13 +204,9 @@ struct SettingsView: View {
 struct SecuritySettingsView: View {
     @Binding var autoLockTimeout: SettingsService.AutoLockTimeout
     @Binding var lockOnBackground: Bool
-    @Binding var clipboardTimeout: SettingsService.ClipboardTimeout
     @Binding var authenticationGracePeriod: SettingsService.AuthenticationGracePeriod
     @Binding var quickUnlockPasswordInterval: SettingsService.QuickUnlockPasswordInterval
     @Binding var autoUnlockWithFaceID: Bool
-    @Binding var blockScreenCapture: Bool
-    @Binding var hideKeyFileName: Bool
-    @Binding var searchProtectedFields: Bool
     let biometricType: BiometricService.BiometricType
 
     var body: some View {
@@ -218,12 +226,6 @@ struct SecuritySettingsView: View {
 
                 Picker("Auto-Lock Timeout", selection: $autoLockTimeout) {
                     ForEach(SettingsService.AutoLockTimeout.allCases, id: \.self) { option in
-                        Text(option.title).tag(option)
-                    }
-                }
-
-                Picker("Clipboard Clear Timeout", selection: $clipboardTimeout) {
-                    ForEach(SettingsService.ClipboardTimeout.allCases, id: \.self) { option in
                         Text(option.title).tag(option)
                     }
                 }
@@ -260,14 +262,20 @@ struct SecuritySettingsView: View {
             } footer: {
                 Text("Sets how long passwords and protected fields can be shown and copied without asking again after you unlock a database or authenticate. Never Ask has no time limit. Locking the database or leaving KeeForge ends it either way. AutoFill is not affected.")
             }
+        }
+        .navigationTitle("Security")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
 
-            Section {
-                Toggle("Search Protected Fields", isOn: $searchProtectedFields)
-                    .accessibilityIdentifier("settings.security.search-protected-fields-toggle")
-            } footer: {
-                Text("Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them.")
-            }
+struct PrivacySettingsView: View {
+    @Binding var clipboardTimeout: SettingsService.ClipboardTimeout
+    @Binding var blockScreenCapture: Bool
+    @Binding var hideKeyFileName: Bool
+    @Binding var searchProtectedFields: Bool
 
+    var body: some View {
+        Form {
             Section {
                 Toggle("Hide During Screen Recording and Sharing", isOn: $blockScreenCapture)
                     .accessibilityIdentifier("settings.block-screen-capture.toggle")
@@ -276,13 +284,28 @@ struct SecuritySettingsView: View {
             }
 
             Section {
+                Picker("Clipboard Clear Timeout", selection: $clipboardTimeout) {
+                    ForEach(SettingsService.ClipboardTimeout.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+            }
+
+            Section {
                 Toggle("Hide Key File Name", isOn: $hideKeyFileName)
                     .accessibilityIdentifier("settings.security.hide-key-file-name-toggle")
             } footer: {
                 Text("The unlock screen shows “Key file selected” instead of the file name. Database Details still shows the name.")
             }
+
+            Section {
+                Toggle("Search Protected Fields", isOn: $searchProtectedFields)
+                    .accessibilityIdentifier("settings.security.search-protected-fields-toggle")
+            } footer: {
+                Text("Search also finds entries by a username, URL, or notes the database marks protected. Results keep them hidden. AutoFill always searches them.")
+            }
         }
-        .navigationTitle("Security")
+        .navigationTitle("Privacy")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

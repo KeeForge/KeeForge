@@ -45,6 +45,11 @@ final class AppSettingsSummaryTests: XCTestCase {
         )
     }
 
+    func testPrivacyDescribesTheClipboardTimeout() {
+        XCTAssertEqual(AppSettingsSummary.privacy(clipboardTimeout: .thirtySeconds), "Clipboard clears after 30 Seconds")
+        XCTAssertEqual(AppSettingsSummary.privacy(clipboardTimeout: .never), "No clipboard timeout")
+    }
+
     func testAutoFillCountsTheDatabasesThatAreIncluded() {
         let databases = [
             makeReference(autoFillEnabled: true),

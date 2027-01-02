@@ -4,7 +4,8 @@ import SwiftUI
 
 /// One label column and one control column for every Settings tab, sized by the window controller.
 enum MacSettingsLayout {
-    static let windowWidth: CGFloat = 760
+    /// Wide enough for all ten toolbar tabs in Russian, the longest; narrower moves some into an overflow menu.
+    static let windowWidth: CGFloat = 900
     static let insets = EdgeInsets(top: 24, leading: 32, bottom: 28, trailing: 32)
     static let minimumLabelWidth: CGFloat = 170
     /// Longer labels wrap instead of pushing the control column out of the window.
@@ -107,6 +108,7 @@ extension View {
     func macSettingsPopUp() -> some View { labelsHidden().fixedSize() }
 }
 
+/// Who can open a database, and when.
 struct MacSecuritySettingsTab: View {
     @Bindable var settings: AppSettingsViewModel
 
@@ -156,17 +158,24 @@ struct MacSecuritySettingsTab: View {
                 settingsCaption("Touch ID and Apple Watch stop unlocking after this long, here and in AutoFill; with Always, no unlock key is saved.")
             }
             MacSettingsSeparator()
-            MacSettingsRow("Clear clipboard:") {
-                MacSettingsHelpRow(help: MacSettingsHelpButton(label: "Clipboard Help",
-                    text: "KeeForge leaves the clipboard alone if you copied something else since. With Never, a copy stays until the database locks. Unlike iOS, macOS cannot exclude copies from Handoff's Universal Clipboard, so a copied password may appear on your other devices' clipboards.",
-                    identifier: "settings.security.clipboard.help")) {
-                    Picker("Clipboard Clear Timeout", selection: $settings.clipboardTimeout) {
-                        ForEach(SettingsService.ClipboardTimeout.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.macSettingsPopUp()
+            MacSettingsRow("Reveal and copy:") {
+                Picker("Authentication Grace Period", selection: $settings.authenticationGracePeriod) {
+                    ForEach(SettingsService.AuthenticationGracePeriod.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                settingsCaption("Copied values are cleared after this time or when the database locks, and hidden from clipboard managers.")
+                .macSettingsPopUp()
+                .accessibilityIdentifier("settings.security.authentication-grace-picker")
+                settingsCaption("Sets how long protected fields can be shown and copied without asking again after you unlock or authenticate. Never Ask has no time limit. Locking the database ends it either way. AutoFill is not affected.")
             }
-            MacSettingsSeparator()
+        }
+    }
+}
+
+/// What other people and apps can see.
+struct MacPrivacySettingsTab: View {
+    @Bindable var settings: AppSettingsViewModel
+
+    var body: some View {
+        MacSettingsForm {
             MacSettingsRow("Inactive windows:") {
                 Toggle(isOn: $settings.hideInactiveWindows) {
                     Text("Hide content when another app is in front").fixedSize(horizontal: false, vertical: true)
@@ -186,19 +195,21 @@ struct MacSecuritySettingsTab: View {
                 settingsCaption("Asks macOS to keep KeeForge's windows out of screenshots and screen recordings.", indented: true)
             }
             MacSettingsSeparator()
+            MacSettingsRow("Clear clipboard:") {
+                MacSettingsHelpRow(help: MacSettingsHelpButton(label: "Clipboard Help",
+                    text: "KeeForge leaves the clipboard alone if you copied something else since. With Never, a copy stays until the database locks. Unlike iOS, macOS cannot exclude copies from Handoff's Universal Clipboard, so a copied password may appear on your other devices' clipboards.",
+                    identifier: "settings.security.clipboard.help")) {
+                    Picker("Clipboard Clear Timeout", selection: $settings.clipboardTimeout) {
+                        ForEach(SettingsService.ClipboardTimeout.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.macSettingsPopUp()
+                }
+                settingsCaption("Copied values are cleared after this time or when the database locks, and hidden from clipboard managers.")
+            }
+            MacSettingsSeparator()
             MacSettingsRow("Unlock screen:") {
                 Toggle("Hide key file name", isOn: $settings.hideKeyFileName)
                     .accessibilityIdentifier("settings.security.hide-key-file-name-toggle")
                 settingsCaption("Shows “Key file selected” instead of the file name. Change Master Key still shows the name.", indented: true)
-            }
-            MacSettingsSeparator()
-            MacSettingsRow("Reveal and copy:") {
-                Picker("Authentication Grace Period", selection: $settings.authenticationGracePeriod) {
-                    ForEach(SettingsService.AuthenticationGracePeriod.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .macSettingsPopUp()
-                .accessibilityIdentifier("settings.security.authentication-grace-picker")
-                settingsCaption("Sets how long protected fields can be shown and copied without asking again after you unlock or authenticate. Never Ask has no time limit. Locking the database ends it either way. AutoFill is not affected.")
             }
             MacSettingsSeparator()
             MacSettingsRow("Search:") {

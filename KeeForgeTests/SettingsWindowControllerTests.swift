@@ -74,7 +74,7 @@ final class SettingsWindowControllerTests: XCTestCase {
         controller.tabs.select(.appearance)
         controller.close()
         controller.tabs.viewWillAppear()
-        XCTAssertEqual(controller.tabs.selectedTabViewItemIndex, 6)
+        XCTAssertEqual(controller.tabs.selectedTabViewItemIndex, 7)
         XCTAssertEqual(controller.window?.title, MacSettingsTab.appearance.title)
         let fresh = try makeController()
         XCTAssertEqual(fresh.tabs.selectedTabViewItemIndex, 1)

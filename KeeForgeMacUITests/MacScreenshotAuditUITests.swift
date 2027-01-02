@@ -1786,6 +1786,7 @@ final class MacScreenshotAuditUITests: MacUITestCase {
         let tabs = [
             ("General", "settings.tab.general", "07c-settings-general"),
             ("Security", "settings.tab.security", "07a-settings-security"),
+            ("Privacy", "settings.tab.privacy", "07n-settings-privacy"),
             ("AutoFill", "settings.tab.autofill", "07b-settings-autofill"),
             ("Quick Search", "settings.tab.quick-search", "07f-settings-quick-search"),
             ("SSH Agent", "settings.tab.ssh-agent", "07g-settings-ssh-agent"),
@@ -1813,9 +1814,9 @@ final class MacScreenshotAuditUITests: MacUITestCase {
                 continue
             }
             await snapSurface(hosting: contentIdentifier, name)
-            if contentIdentifier == "settings.tab.security" {
-                // 7a1. A caption's caveat behind its help button.
-                let helpName = "07a1-settings-security-clipboard-help"
+            if contentIdentifier == "settings.tab.privacy" {
+                // 7n1. A caption's caveat behind its help button.
+                let helpName = "07n1-settings-privacy-clipboard-help"
                 let help = settingsWindow.descendants(matching: .any)["settings.security.clipboard.help"].firstMatch
                 let popover = app.popovers.firstMatch
                 if help.waitForExistence(timeout: 3) {

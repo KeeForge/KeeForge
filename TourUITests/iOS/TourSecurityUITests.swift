@@ -48,7 +48,7 @@ final class TourProtectedFieldsUITests: TourUITestCase {
         step("protected", "Search Protected Fields off") {
             app.terminate()
             app.launch()
-            try openSettingsPage("settings.security.link")
+            try openSettingsPage("settings.privacy.link")
             setSwitch(try toggle("settings.security.search-protected-fields-toggle"), isOn: false)
             try closeSettings()
             unlockSuccessfully()
@@ -57,7 +57,7 @@ final class TourProtectedFieldsUITests: TourUITestCase {
             // The preference outlives the test.
             app.terminate()
             app.launch()
-            try openSettingsPage("settings.security.link")
+            try openSettingsPage("settings.privacy.link")
             setSwitch(try toggle("settings.security.search-protected-fields-toggle"), isOn: true)
             try closeSettings()
             try check(hidden.isEmpty, "'secret-user' still finds \(hidden)")
