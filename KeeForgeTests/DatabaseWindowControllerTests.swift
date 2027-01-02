@@ -284,6 +284,14 @@ final class DatabaseWindowControllerTests: XCTestCase {
         await settle()
         XCTAssertTrue(window.firstResponder === table, "Later content updates must not take focus back to search")
 
+        let entry = try XCTUnwrap(session.searchResults.first)
+        session.workspace.selectedEntryID = entry.id
+        await settle()
+        MacWorkspaceCommands(session: session, presentation: MacWorkspacePresentation()).openParentGroup(ofEntryID: entry.id)
+        await settle()
+        XCTAssertEqual(search.stringValue, "")
+        XCTAssertEqual(session.workspace.selectedEntryID, entry.id, "Ending the search to open a group dropped its entry")
+
         session.lockRequest(force: true)
         await settle()
         XCTAssertFalse(MacInitialFocus.hasFocus(search), "A locked window keeps no focus in the old search field")

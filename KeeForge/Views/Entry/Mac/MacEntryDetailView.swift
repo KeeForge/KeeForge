@@ -153,7 +153,10 @@ struct MacEntryDetailView: View {
                         .accessibilityIdentifier("entry-detail.edit")
                     }
                 }
-                MacEntryPathLine(components: model.pathComponents, modified: model.modified)
+                MacEntryPathLine(groups: model.pathGroups, modified: model.modified) { groupID in
+                    MacWorkspaceCommands(session: viewModel, presentation: presentation)
+                        .openGroup(groupID, fromEntryID: entryID)
+                }
             }
         }
     }
@@ -254,45 +257,91 @@ private struct MacEntryIconButton<Icon: View>: View {
     }
 }
 
-/// "Work › Development · Modified 3 days ago": the path gives way first, middle groups before the
-/// first and last, and "Modified …" is never cut.
+/// "Work › Development · Modified 3 days ago", each group a button that opens it: the path gives
+/// way first, middle groups before the first and last, and "Modified …" is never cut.
 private struct MacEntryPathLine: View {
-    let components: [String]
+    let groups: [DatabaseViewModel.FolderPathGroup]
     let modified: Date?
-    @State private var width: CGFloat = .infinity
+    let onOpen: (UUID) -> Void
 
     var body: some View {
-        let modifiedText = modified.map { MacEntryFormatting.modified($0) }
-        HStack(spacing: 0) {
-            if let path = fittingPath(besides: modifiedText) {
-                Text(path)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if modifiedText != nil {
-                    Text(verbatim: " · ").fixedSize()
+        let candidates = MacEntryFormatting.pathCandidates(groups)
+        Group {
+            if candidates.isEmpty {
+                line([])
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    ForEach(candidates, id: \.self) { line($0) }
                 }
-            }
-            if let modifiedText {
-                Text(modifiedText)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .layoutPriority(1)
             }
         }
         .font(.body)
         .foregroundStyle(.secondary)
+        .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    /// The longest candidate that fits beside "· Modified …", measured in the body font.
-    private func fittingPath(besides modifiedText: String?) -> String? {
-        let candidates = MacEntryFormatting.pathCandidates(components)
-        guard let last = candidates.last else { return nil }
-        let font = NSFont.preferredFont(forTextStyle: .body)
-        func measure(_ text: String) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
-        let available = width - (modifiedText.map { measure(" · " + $0) } ?? 0)
-        return candidates.first { measure($0) <= available } ?? last
+    private func line(_ segments: [MacEntryFormatting.PathSegment]) -> some View {
+        HStack(spacing: 5) {
+            ForEach(Array(segments.enumerated()), id: \.element) { index, segment in
+                if index > 0 { Text(verbatim: "›").fixedSize().accessibilityHidden(true) }
+                switch segment {
+                case .group(let group): groupButton(group)
+                case .folded(let folded): foldedMenu(folded)
+                }
+            }
+            if let modified {
+                if segments.isEmpty == false { Text(verbatim: "·").fixedSize().accessibilityHidden(true) }
+                Text(MacEntryFormatting.modified(modified)).fixedSize()
+            }
+        }
+    }
+
+    private func groupButton(_ group: DatabaseViewModel.FolderPathGroup) -> some View {
+        Button { onOpen(group.id) } label: { MacPathCapsule(title: title(of: group)) }
+            .buttonStyle(.plain)
+            .macHelp(title(of: group))
+            .accessibilityHint("Opens the group")
+            .accessibilityIdentifier("entry-detail.path.\(groups.firstIndex(of: group) ?? 0)")
+    }
+
+    private func foldedMenu(_ folded: [DatabaseViewModel.FolderPathGroup]) -> some View {
+        Menu {
+            ForEach(folded) { group in
+                Button(title(of: group)) { onOpen(group.id) }
+            }
+        } label: {
+            MacPathCapsule(title: "…")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("More Groups")
+        .macHelp(String(localized: "More Groups"))
+        .accessibilityIdentifier("entry-detail.path.more")
+    }
+
+    private func title(of group: DatabaseViewModel.FolderPathGroup) -> String {
+        group.name.isEmpty ? String(localized: "(untitled)") : group.name
+    }
+}
+
+/// A path group drawn like a tag chip, a step darker under the pointer.
+private struct MacPathCapsule: View {
+    let title: String
+    @State private var isHovering = false
+
+    var body: some View {
+        Text(title)
+            .font(.callout)
+            .foregroundStyle(Color.primary)
+            .truncationMode(.middle)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(isHovering ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary), in: Capsule())
+            .contentShape(Capsule())
+            .onHover { isHovering = $0 }
     }
 }
 #endif

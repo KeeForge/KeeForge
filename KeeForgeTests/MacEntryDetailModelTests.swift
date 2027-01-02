@@ -421,7 +421,8 @@ final class MacEntryDetailModelTests: XCTestCase {
         defer { session.lockRequest(force: true) }
         let model = makeModel(.live(entry.id), session: session)
 
-        XCTAssertEqual(model.pathComponents, ["Work", "Development"])
+        XCTAssertEqual(model.pathGroups.map(\.name), ["Work", "Development"])
+        XCTAssertEqual(model.pathGroups.map(\.id), [root.groups[0].id, root.groups[0].groups[0].id])
         XCTAssertEqual(model.created, created)
         XCTAssertEqual(model.modified, created.addingTimeInterval(60))
         XCTAssertEqual(model.expiry, created.addingTimeInterval(-60))
@@ -458,12 +459,43 @@ final class MacEntryDetailModelTests: XCTestCase {
         XCTAssertEqual(MacEntryFormatting.created(now),
                        String(localized: "Created \(now.formatted(date: .long, time: .omitted))"))
 
+    }
+
+    func testPathCandidatesFoldTheMiddleFirstAndKeepEveryGroupReachable() {
+        let work = DatabaseViewModel.FolderPathGroup(id: UUID(), name: "Work")
+        let eu = DatabaseViewModel.FolderPathGroup(id: UUID(), name: "EU")
+        let de = DatabaseViewModel.FolderPathGroup(id: UUID(), name: "DE")
+        let city = DatabaseViewModel.FolderPathGroup(id: UUID(), name: "Frankfurt")
+
         XCTAssertEqual(MacEntryFormatting.pathCandidates([]), [])
-        XCTAssertEqual(MacEntryFormatting.pathCandidates(["Work"]), ["Work"])
-        XCTAssertEqual(MacEntryFormatting.pathCandidates(["Work", "Dev"]), ["Work › Dev", "… › Dev"])
-        XCTAssertEqual(MacEntryFormatting.pathCandidates(["Work", "EU", "DE", "Frankfurt"]), [
-            "Work › EU › DE › Frankfurt", "Work › … › DE › Frankfurt", "Work › … › Frankfurt", "… › Frankfurt",
+        XCTAssertEqual(MacEntryFormatting.pathCandidates([work]), [[.group(work)]])
+        XCTAssertEqual(MacEntryFormatting.pathCandidates([work, city]), [
+            [.group(work), .group(city)], [.folded([work]), .group(city)],
+        ])
+        XCTAssertEqual(MacEntryFormatting.pathCandidates([work, eu, de, city]), [
+            [.group(work), .group(eu), .group(de), .group(city)],
+            [.group(work), .folded([eu]), .group(de), .group(city)],
+            [.group(work), .folded([eu, de]), .group(city)],
+            [.folded([work, eu, de]), .group(city)],
         ], "The middle gives way first; the first and last groups stay longest")
+    }
+
+    func testAVeryDeepPathOffersFewShortCandidatesThatStillReachEveryGroup() {
+        let groups = (0..<500).map { DatabaseViewModel.FolderPathGroup(id: UUID(), name: "\($0)") }
+
+        let candidates = MacEntryFormatting.pathCandidates(groups)
+
+        XCTAssertLessThanOrEqual(candidates.count, MacEntryFormatting.maximumPathGroups)
+        for candidate in candidates {
+            XCTAssertLessThanOrEqual(candidate.count, MacEntryFormatting.maximumPathGroups)
+            XCTAssertEqual(candidate.flatMap { segment in
+                switch segment {
+                case .group(let group): [group]
+                case .folded(let folded): folded
+                }
+            }, groups)
+        }
+        XCTAssertEqual(candidates.last, [.folded(Array(groups.dropLast())), .group(groups[499])])
     }
 
     // MARK: - Support

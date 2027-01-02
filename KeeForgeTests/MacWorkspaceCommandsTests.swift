@@ -44,6 +44,71 @@ final class MacWorkspaceCommandsTests: XCTestCase {
         }
     }
 
+    func testOpeningTheEntrysOwnGroupEndsTheSearchAndKeepsTheEntrySelected() async throws {
+        let (session, presentation, tree) = try await makeSession()
+        let commands = MacWorkspaceCommands(session: session, presentation: presentation)
+        session.workspace.selectedGroupID = tree.empty.id
+        session.searchText = "First"
+        session.workspace.selectedEntryID = tree.first.id
+
+        commands.openGroup(tree.work.id, fromEntryID: tree.first.id)
+
+        XCTAssertEqual(session.searchText, "")
+        XCTAssertEqual(session.workspace.selectedGroupID, tree.work.id)
+        XCTAssertEqual(session.workspace.selectedEntryID, tree.first.id)
+
+        session.workspace.selectedCollection = .allEntries
+        session.workspace.setEntrySelection([tree.first.id, tree.second.id])
+        commands.openParentGroup(ofEntryID: tree.second.id)
+        XCTAssertNil(session.workspace.selectedCollection)
+        XCTAssertNil(session.workspace.entrySelection)
+        XCTAssertEqual(session.workspace.selectedGroupID, tree.work.id)
+        XCTAssertEqual(session.workspace.selectedEntryID, tree.second.id)
+    }
+
+    func testOpeningAGroupThatDoesNotListTheEntryClearsTheEntry() async throws {
+        let (session, presentation, tree) = try await makeSession()
+        let commands = MacWorkspaceCommands(session: session, presentation: presentation)
+        // The sidebar still has the group from before the search.
+        session.workspace.selectedGroupID = tree.empty.id
+        session.searchText = "First"
+        session.workspace.selectedEntryID = tree.first.id
+
+        commands.openGroup(tree.empty.id, fromEntryID: tree.first.id)
+
+        XCTAssertEqual(MacEntryListSnapshot.mode(session: session), .group(tree.empty.id))
+        XCTAssertNil(session.workspace.selectedEntryID)
+    }
+
+    func testOpenGroupDoesNothingForAMissingGroupAnOpenEditorOrALockedSession() async throws {
+        let (session, presentation, tree) = try await makeSession()
+        let commands = MacWorkspaceCommands(session: session, presentation: presentation)
+        session.workspace.selectedGroupID = tree.empty.id
+        session.searchText = "First"
+        session.workspace.selectedEntryID = tree.first.id
+        func assertUnchanged(_ message: String) {
+            XCTAssertEqual(session.searchText, "First", message)
+            XCTAssertEqual(session.workspace.selectedGroupID, tree.empty.id, message)
+            XCTAssertEqual(session.workspace.selectedEntryID, tree.first.id, message)
+        }
+
+        commands.openGroup(UUID(), fromEntryID: tree.first.id)
+        commands.openParentGroup(ofEntryID: UUID())
+        assertUnchanged("missing")
+
+        presentation.beginEntryEdit(entryID: tree.first.id, in: session)
+        XCTAssertNotNil(presentation.entryEditor)
+        commands.openParentGroup(ofEntryID: tree.first.id)
+        assertUnchanged("editor")
+        presentation.closeEntryEditor()
+
+        session.lockRequest(force: true)
+        commands.openGroup(tree.work.id, fromEntryID: tree.first.id)
+        commands.openParentGroup(ofEntryID: tree.first.id)
+        XCTAssertNil(session.workspace.selectedGroupID)
+        XCTAssertNil(session.workspace.selectedEntryID)
+    }
+
     func testNoTargetOrALockedSessionDisablesEveryCommand() async throws {
         let (session, presentation, _) = try await makeSession()
         assertDisabled(MacWorkspaceCommands(session: nil, presentation: presentation))

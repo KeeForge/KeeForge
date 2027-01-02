@@ -375,6 +375,43 @@ final class MacEntryListViewControllerTests: MacSidebarSessionTestCase {
         XCTAssertEqual(identifiers(readOnly.contextMenuItems(forEntryID: readOnlyTree.gone.id)), [])
     }
 
+    func testOpenParentGroupIsOfferedOnlyInListsThatSpanGroups() async throws {
+        let (controller, session, _, tree) = try await makeController()
+        let entryID = tree.work.entries[1].id
+        func openItem() -> NSMenuItem? {
+            controller.contextMenuItems(forEntryID: entryID)
+                .first { $0.identifier?.rawValue == EntryRowActions.openParentGroupIdentifier }
+        }
+        XCTAssertNil(openItem(), "The group's own list is already there")
+        session.workspace.selectedCollection = .allEntries
+        XCTAssertNotNil(openItem())
+
+        session.workspace.selectedGroupID = tree.other.id
+        session.searchText = "Account"
+        await settle()
+        let item = try XCTUnwrap(openItem())
+        XCTAssertEqual(item.title, String(localized: "Open Parent Group"))
+        XCTAssertTrue(controller.validateMenuItem(item))
+
+        try perform(item)
+        await settle()
+
+        XCTAssertEqual(session.searchText, "")
+        XCTAssertEqual(controller.snapshot?.mode, .group(tree.work.id))
+        XCTAssertEqual(session.workspace.selectedEntryID, entryID)
+        XCTAssertEqual(controller.tableView.selectedRowIndexes, IndexSet(integer: 1))
+    }
+
+    func testAReadOnlyDatabaseStillOffersOpenParentGroup() async throws {
+        let (controller, session, _, tree) = try await makeController(readOnly: true)
+        session.searchText = "Account"
+
+        XCTAssertEqual(identifiers(controller.contextMenuItems(forEntryID: tree.work.entries[0].id)), [
+            EntryRowActions.copyUsernameIdentifier, EntryRowActions.copyPasswordIdentifier,
+            EntryRowActions.openParentGroupIdentifier,
+        ])
+    }
+
     func testAClickInsideAMultipleSelectionOffersMoveAndDelete() async throws {
         let (controller, session, presentation, tree) = try await makeController()
         let ids = Set(tree.work.entries.prefix(2).map(\.id))

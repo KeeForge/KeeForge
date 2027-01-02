@@ -883,9 +883,9 @@ final class DatabaseViewModel {
     /// The group each entry currently sits in, so an entry's inherited tags
     /// resolve without walking the tree a second time.
     private var entryParentGroupIDs: [UUID: UUID] = [:]
-    /// Ancestor group names below the visible root per entry, joined with
-    /// " / ". Entries sitting directly under the visible root are absent.
-    private var entryFolderPaths: [UUID: [String]] = [:]
+    /// Ancestor groups below the visible root per entry, outermost first.
+    /// Entries sitting directly under the visible root are absent.
+    private var entryFolderPaths: [UUID: [FolderPathGroup]] = [:]
     private var recycleBinEntryIDs: Set<UUID> = []
     private var recycleBinGroupIDs: Set<UUID> = []
     /// Groups whose resolved `<EnableSearching>` is false, including the ones
@@ -2070,6 +2070,17 @@ final class DatabaseViewModel {
 
     /// `folderPath(forEntryID:)` as group names, so a name containing " / " stays one component.
     func folderPathComponents(forEntryID entryID: UUID) -> [String]? {
+        folderPathGroups(forEntryID: entryID)?.map(\.name)
+    }
+
+    /// One group of an entry's folder path.
+    struct FolderPathGroup: Hashable, Identifiable, Sendable {
+        let id: UUID
+        let name: String
+    }
+
+    /// The groups `folderPath(forEntryID:)` names, outermost first.
+    func folderPathGroups(forEntryID entryID: UUID) -> [FolderPathGroup]? {
         _ = contentRevision
         return entryFolderPaths[entryID]
     }
@@ -5506,7 +5517,7 @@ final class DatabaseViewModel {
     }
 
     /// Selects an entry in its own group, as the macOS menu bar quick search's
-    /// Open in KeeForge does. The window's search query is left alone: clearing
+    /// Open in KeeForge does. The search query is left alone: on iPad, clearing
     /// it would make the workspace drop the selection again.
     func revealEntry(_ entryID: UUID) {
         guard case .unlocked = sessionState, let groupID = parentGroupID(forEntryID: entryID) else { return }
@@ -6015,7 +6026,7 @@ final class DatabaseViewModel {
         var tagEntryIDs: [String: [UUID]] = [:]
         var groupInheritedTags: [UUID: [String]] = [:]
         var entryParentGroupIDs: [UUID: UUID] = [:]
-        var entryFolderPaths: [UUID: [String]] = [:]
+        var entryFolderPaths: [UUID: [FolderPathGroup]] = [:]
         var recycleBinEntryIDs = Set<UUID>()
         var recycleBinGroupIDs = Set<UUID>()
         var autoFillExcludedGroupIDs = Set<UUID>()
@@ -6098,7 +6109,7 @@ final class DatabaseViewModel {
             includeInSearch: Bool,
             autoFillEnabled: Bool,
             inheritedTags: [String],
-            folderPath: [String]
+            folderPath: [FolderPathGroup]
         ) -> Int {
             next.groupIndex[group.id] = group
             if includeInSearch == false, group.id != recycleBinID {
@@ -6161,7 +6172,7 @@ final class DatabaseViewModel {
                 let childIncludedInSearch = includeInSearch && childGroup.id != recycleBinID
                 // Paths start below the visible root, so neither the parser's
                 // synthetic wrapper nor the database root's name shows up.
-                let childFolderPath = childGroup.id == visibleRootID ? [] : folderPath + [childGroup.name]
+                let childFolderPath = childGroup.id == visibleRootID ? [] : folderPath + [FolderPathGroup(id: childGroup.id, name: childGroup.name)]
                 totalEntryCount += index(
                     group: childGroup,
                     includeInSearch: childIncludedInSearch,

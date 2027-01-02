@@ -13,6 +13,7 @@ struct EntryRowActions {
     static let restoreIdentifier = "entry-row.restore-context"
     static let restoreToGroupIdentifier = "entry-row.restore-to-group-context"
     static let moveIdentifier = "entry-row.move-context"
+    static let openParentGroupIdentifier = "entry-row.open-parent-group-context"
     static let mergeIdentifier = "entry-row.merge-context"
     static let changeIconIdentifier = "entry-row.change-icon-context"
     static let selectIdentifier = "entry-row.select-context"
@@ -186,6 +187,15 @@ struct EntryRowActions {
     func beginSelection() {
         session.workspace.beginEntrySelection(with: entryID)
     }
+
+    #if os(macOS)
+    // MARK: - Open parent group
+
+    /// Navigation, so a read-only database offers it too; a group's own list is already there.
+    var canOpenParentGroup: Bool {
+        MacEntryListSnapshot.mode(session: session).spansGroups && session.parentGroupID(forEntryID: entryID) != nil
+    }
+    #endif
 
     // MARK: - Delete
 

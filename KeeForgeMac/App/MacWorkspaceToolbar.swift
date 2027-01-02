@@ -113,7 +113,10 @@ final class MacWorkspaceToolbar: NSObject, NSToolbarDelegate, NSSearchFieldDeleg
 
     private func pushSearchText() {
         let text = searchItem.searchField.stringValue
-        if session.searchText != text { session.searchText = text }
+        guard session.searchText != text else { return }
+        session.searchText = text
+        // Only for a typed query: opening a group ends the search but keeps its entry selected.
+        session.workspace.selectedEntryID = nil
     }
 
     // MARK: - State
