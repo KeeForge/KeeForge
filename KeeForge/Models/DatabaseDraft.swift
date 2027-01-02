@@ -754,13 +754,13 @@ struct DatabaseDraft: Sendable {
     private static let innerHeaderFieldFraming = 5
 
     /// The bytes `pool` occupies in the inner header.
-    private static func innerHeaderByteCount(of pool: [Data]) -> Int {
+    static func innerHeaderByteCount(of pool: [Data]) -> Int {
         pool.reduce(0) { $0 + innerHeaderFieldFraming + $1.count }
     }
 
     /// Every pool ref an attachment in `group`'s subtree names, history
     /// versions included.
-    private static func attachmentRefs(in group: KPGroup) -> Set<Int> {
+    static func attachmentRefs(in group: KPGroup) -> Set<Int> {
         var refs = Set<Int>()
         for entry in group.allEntries {
             refs.formUnion(entry.attachments.map(\.ref))

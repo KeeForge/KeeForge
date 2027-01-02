@@ -61,6 +61,10 @@ enum KDBXMerger {
         /// and KeePassXC fall back to the default icon — so not a blocker, and
         /// deliberately not a change.
         var danglingIconReferences = 0
+        /// Entries that took remote's version while the history limits dropped
+        /// the local one, so the merged tree no longer holds it. Deliberately
+        /// not a change: every one is also in `entriesUpdated`.
+        var entriesLosingLocalVersion: Set<UUID> = []
 
         var hasChanges: Bool {
             entriesAdded > 0 || entriesUpdated > 0 || entriesMoved > 0
@@ -408,6 +412,11 @@ extension KDBXMerger {
                 []
             }
             merged.history = try mergedHistory(local: localEntry, remote: remoteEntry, superseded: superseded)
+            // A grafted passkey keeps both sides' fields, so only a whole-entry replacement can lose one.
+            if grafted == nil, remoteWins, !sameContent,
+               try !merged.history.contains(where: { try hasEqualContent($0, localEntry) }) {
+                summary.entriesLosingLocalVersion.insert(localEntry.id)
+            }
 
             if remoteWins || grafted != nil {
                 noteRemoteIconReference(merged.customIconUUID)

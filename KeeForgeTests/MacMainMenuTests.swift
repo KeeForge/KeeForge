@@ -46,6 +46,7 @@ final class MacMainMenuTests: XCTestCase {
             ("Close Window", "w", command, "performClose:"),
             ("Save", "s", command, "saveDatabase:"),
             ("Import Passwords…", "", [], "importPasswords:"),
+            ("Merge from File…", "", [], "mergeFromFile:"),
             ("Export…", "", [], "exportDatabase:"),
             ("Export to Another App…", "", [], "exportToAnotherApp:"),
             ("Close Database", "w", shift, "closeDatabase:"),
@@ -89,7 +90,7 @@ final class MacMainMenuTests: XCTestCase {
             ("Databases", "0", shift, "showDatabasesWindow:"),
             ("Bring All to Front", "", [], "arrangeInFront:"),
         ], [("KeeForge Help", "", [], "showHelp:"), ("Report a Bug", "", [], "reportBug:")]]
-        let databaseActions: Set<String> = ["importPasswords:", "exportDatabase:", "exportToAnotherApp:", "newEntry:", "newGroup:", "saveDatabase:", "closeDatabase:", "copyUsername:", "copyPassword:", "copyURL:", "copyVerificationCode:", "editEntry:", "duplicateSelectedEntry:", "moveSelectedEntries:", "mergeSelectedEntry:", "deleteSelection:", "findEntry:", "showAllEntries:", "showVerificationCodes:", "showPasskeys:", "chooseSortOrder:", "chooseSortDirection:", "expandAllGroups:", "collapseAllGroups:", "showInLargeType:", "lockDatabase:", "syncNow:", "discardPendingUpload:", "showDatabaseSettings:", "changeMasterKey:"]
+        let databaseActions: Set<String> = ["importPasswords:", "mergeFromFile:", "exportDatabase:", "exportToAnotherApp:", "newEntry:", "newGroup:", "saveDatabase:", "closeDatabase:", "copyUsername:", "copyPassword:", "copyURL:", "copyVerificationCode:", "editEntry:", "duplicateSelectedEntry:", "moveSelectedEntries:", "mergeSelectedEntry:", "deleteSelection:", "findEntry:", "showAllEntries:", "showVerificationCodes:", "showPasskeys:", "chooseSortOrder:", "chooseSortDirection:", "expandAllGroups:", "collapseAllGroups:", "showInLargeType:", "lockDatabase:", "syncNow:", "discardPendingUpload:", "showDatabaseSettings:", "changeMasterKey:"]
         let appActions: Set<String> = ["showAboutPanel:", "showSettings:", "newDatabase:", "openDatabase:", "showHelp:", "reportBug:", "checkForUpdates:", "showDatabasesWindow:", "connectToServer:", "showCloudRecovery:", "lockAllDatabases:", "showPasswordGenerator:"]
         for (top, contracts) in zip(menu.items, expected) {
             let submenu = try XCTUnwrap(top.submenu)
@@ -112,7 +113,7 @@ final class MacMainMenuTests: XCTestCase {
         }
         XCTAssertEqual(separatedTitles(menu.items[1]), [
             ["New Entry", "New Group"], ["New Database…", "Open Database File…", "Connect to Server…", "Cloud Recovery"],
-            ["Close Window", "Save"], ["Import Passwords…", "Export…", "Export to Another App…"], ["Close Database"],
+            ["Close Window", "Save"], ["Import Passwords…", "Merge from File…", "Export…", "Export to Another App…"], ["Close Database"],
         ].map { $0.map(localized) })
         XCTAssertEqual(separatedTitles(menu.items[2]).suffix(3), [
             ["Copy Username", "Copy Password", "Copy URL", "Copy Verification Code"],

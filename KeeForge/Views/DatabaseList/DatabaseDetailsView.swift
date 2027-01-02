@@ -615,8 +615,19 @@ struct DatabaseDetailsView: View {
                 }
                 .disabled(isReadOnly)
                 .accessibilityIdentifier("database-details.import-passwords")
+                NavigationLink {
+                    FileMergeView(session: sessionViewModel)
+                } label: {
+                    Label("Merge from File…", systemImage: "arrow.triangle.merge")
+                }
+                .disabled(isReadOnly || !sessionViewModel.isReadyForFileMerge)
+                .accessibilityIdentifier("database-details.merge-from-file")
                 if CredentialExportViewModel.isAvailable {
                     CredentialExportRow(session: sessionViewModel)
+                }
+            } footer: {
+                if !isReadOnly, !sessionViewModel.isReadyForFileMerge, !sessionViewModel.isSaving, !sessionViewModel.isSyncingCloud {
+                    Text(FileMergeViewModel.unfinishedChangesMessage)
                 }
             }
         }
