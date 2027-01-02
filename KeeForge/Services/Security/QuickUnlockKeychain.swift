@@ -52,7 +52,7 @@ enum QuickUnlockKeychain {
 
     @discardableResult
     static func persistKeychainItems(_ keys: QuickUnlockKeys, for reference: DatabaseReference, masterKeyEntered: Bool) -> PersistenceOutcome {
-        guard SettingsService.quickUnlockPasswordInterval != .always else {
+        guard keepsUnlockKey(for: reference.id) else {
             expireIfDue(reference)
             return .notStored
         }
@@ -83,10 +83,11 @@ enum QuickUnlockKeychain {
         if reference.hardwareKey == nil, let expressKey = keys.expressKey {
             try? KeychainService.storeExpressUnlockKey(expressKey.serialized(), for: reference.id)
         }
-        // The other process may have switched to Always while these items
-        // were written. It saves the setting before `expireDueKeys`, so either
-        // its sweep sees these items or this read sees the setting.
-        guard SettingsService.quickUnlockPasswordInterval != .always else {
+        // The other process may have switched to Always, or this database to
+        // password only, while these items were written. It saves the setting
+        // before it deletes, so either its sweep sees these items or this read
+        // sees the setting.
+        guard keepsUnlockKey(for: reference.id) else {
             expireIfDue(reference)
             return .expiredAfterStoring
         }
@@ -96,17 +97,45 @@ enum QuickUnlockKeychain {
     /// Whether persisting after a quick unlock that the stored express key
     /// opened would leave both items and the interval as they are. The
     /// express key's binding proves the stored key opens this version. Not
-    /// redundant while `.always` must expire the items, a legacy item still
-    /// needs migrating, or the interval has no start date yet.
+    /// redundant while the items must expire, a legacy item still needs
+    /// migrating, or the interval has no start date yet.
     static func isRewriteRedundant(
         afterExpressUnlockOf reference: DatabaseReference,
         in defaults: UserDefaults = AppGroupContainer.defaults
     ) -> Bool {
         guard reference.hardwareKey == nil, reference.legacyKeychainFilename == nil,
-              SettingsService.quickUnlockPasswordInterval != .always else { return false }
+              keepsUnlockKey(for: reference.id, in: defaults) else { return false }
         return withMasterKeyEntries(for: reference.id, access: .read, in: defaults) {
             $0[reference.id.uuidString] is Date
         }
+    }
+
+    // MARK: - Password-only databases
+
+    private static func passwordOnlyKey(for databaseID: UUID) -> String {
+        "KeeForge.quickUnlockPasswordOnly.\(databaseID.uuidString)"
+    }
+
+    /// Whether the user turned quick unlock off for this one database. One
+    /// key per database, so the app and the extension never overwrite each
+    /// other's choices.
+    static func isPasswordOnly(_ databaseID: UUID, in defaults: UserDefaults = AppGroupContainer.defaults) -> Bool {
+        defaults.bool(forKey: passwordOnlyKey(for: databaseID))
+    }
+
+    /// Saved before the items are deleted; see `persistKeychainItems`.
+    static func setPasswordOnly(_ isPasswordOnly: Bool, for reference: DatabaseReference) {
+        guard isPasswordOnly else { return removePasswordOnly(for: reference.id) }
+        AppGroupContainer.defaults.set(true, forKey: passwordOnlyKey(for: reference.id))
+        expireIfDue(reference)
+    }
+
+    static func removePasswordOnly(for databaseID: UUID) {
+        AppGroupContainer.defaults.removeObject(forKey: passwordOnlyKey(for: databaseID))
+    }
+
+    private static func keepsUnlockKey(for databaseID: UUID, in defaults: UserDefaults = AppGroupContainer.defaults) -> Bool {
+        SettingsService.quickUnlockPasswordInterval != .always && isPasswordOnly(databaseID, in: defaults) == false
     }
 
     // MARK: - Password interval
@@ -160,15 +189,16 @@ enum QuickUnlockKeychain {
         }
     }
 
-    /// A clock set back past the interval counts as due too, so moving the
-    /// date cannot keep quick unlock alive.
+    /// A password-only database is always due. A clock set back past the
+    /// interval counts as due too, so moving the date cannot keep quick unlock
+    /// alive.
     static func isMasterKeyDue(
         for databaseID: UUID,
         interval: SettingsService.QuickUnlockPasswordInterval = SettingsService.quickUnlockPasswordInterval,
         now: Date = .now,
         in defaults: UserDefaults = AppGroupContainer.defaults
     ) -> Bool {
-        if interval == .always { return true }
+        if interval == .always || isPasswordOnly(databaseID, in: defaults) { return true }
         guard let duration = interval.duration else { return false }
         let enteredAt = withMasterKeyEntries(for: databaseID, access: .read, in: defaults) { $0[databaseID.uuidString] as? Date }
         guard let enteredAt else { return false }

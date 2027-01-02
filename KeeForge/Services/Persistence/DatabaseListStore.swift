@@ -647,6 +647,7 @@ enum DatabaseListStore {
                     KeychainService.deleteCompositeKey(for: removed.id)
                     if let legacy = removed.legacyKeychainFilename, !receipt.sharedLegacy { KeychainService.deleteLegacyCompositeKey(forFilename: legacy) }
                     QuickUnlockKeychain.removeMasterKeyEntry(for: removed.id)
+                    QuickUnlockKeychain.removePasswordOnly(for: removed.id)
                     #if os(macOS)
                     AutoFillKeyFileAccess.removeOutdated()
                     #endif
