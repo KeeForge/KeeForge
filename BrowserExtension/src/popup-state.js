@@ -10,7 +10,7 @@ export function groupsFor(entries) {
   return groups;
 }
 export class PopupState {
-  constructor(send) { this.send = send; this.state = 'loading'; this.entries = []; this.selected = 0; this.target = null; this.asking = null; }
+  constructor(send) { this.send = send; this.state = 'loading'; this.entries = []; this.selected = 0; this.target = null; this.asking = null; this.skipAsk = false; }
   get unencrypted() { return localHTTP(this.target?.origin); }
   reply(reply) {
     this.entries = []; this.selected = 0; this.error = null; this.asking = null;
@@ -40,7 +40,7 @@ export class PopupState {
     if (key === 'ArrowDown') this.selected = (this.selected + 1) % this.entries.length;
     if (key === 'ArrowUp') this.selected = (this.selected + this.entries.length - 1) % this.entries.length;
   }
-  // Filling a local HTTP page waits in the `ask` state until the user confirms this one fill.
+  // Filling a local HTTP page waits in the `ask` state until the user confirms this one fill, unless they chose not to be asked again.
   async confirm() {
     if (this.state !== 'ask') return false;
     const { index, totp } = this.asking;
@@ -52,7 +52,7 @@ export class PopupState {
     if (this.state !== 'matches') return false;
     const entry = this.entries[index];
     if (!entry || !this.target || (totp && !entry.hasTotp)) return false;
-    if (this.unencrypted && !confirmed) { this.selected = index; this.asking = { index, totp, title: entry.title }; this.state = 'ask'; return false; }
+    if (this.unencrypted && !confirmed && !this.skipAsk) { this.selected = index; this.asking = { index, totp, title: entry.title }; this.state = 'ask'; return false; }
     const request = { type: 'fill', tabId: this.target.tabId, frameId: this.target.frameId, token: this.target.token, entry: entry.entry, db: entry.db, ...(totp ? { totp: true } : {}), ...(this.unencrypted ? { unencrypted: true } : {}) };
     this.state = 'confirm';
     try {

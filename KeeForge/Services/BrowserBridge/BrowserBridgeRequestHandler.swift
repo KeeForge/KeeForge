@@ -460,7 +460,7 @@ final class BrowserBridgeRequestHandler {
     }
 
     /// An origin `matches` and `credential` accept: also `http` on a local
-    /// network host, where the extension asks the user before each fill.
+    /// network host, where the extension asks the user before filling.
     static func fillableOrigin(_ origin: String) -> Bool {
         validOrigin(origin) || isLocalHTTP(origin)
     }

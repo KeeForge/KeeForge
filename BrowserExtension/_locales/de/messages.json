@@ -151,5 +151,8 @@
   },
   "fillAnyway": {
     "message": "Trotzdem ausfüllen"
+  },
+  "dontAskLocal": {
+    "message": "Für lokale Geräte nicht mehr fragen"
   }
 }
