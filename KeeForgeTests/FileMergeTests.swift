@@ -317,16 +317,18 @@ final class FileMergeTests: XCTestCase {
 
     func testAnUnconfirmedSaveEndsTheMergeWithItsWarning() async throws {
         let hash = Data("unconfirmed".utf8)
-        for (result, isAdopted) in [(SaveResult.committedWithoutConfirmedDurability(newSHA512: hash), true),
-                                    (.indeterminate(scope: .databaseFile), false)] {
+        for (result, isCommitted) in [(SaveResult.committedWithoutConfirmedDurability(newSHA512: hash), true),
+                                      (.indeterminate(scope: .databaseFile), false)] {
             let setup = try await open(save: { _, _, _, _, _, _, _ in result })
             await setup.model.loadFile(at: try writeOther(divergedCopy()))
             await setup.model.merge()
-            guard case .savedWithWarning(let message) = setup.model.outcome else { return XCTFail("Expected a warning") }
-            XCTAssertFalse(message.isEmpty)
+            let expected: FileMergeOutcome = isCommitted
+                ? .savedWithWarning(message: SaveDurabilityWarning().localizedDescription)
+                : .unconfirmed(message: SaveUnknownOutcomeWarning(scope: .databaseFile).localizedDescription)
+            XCTAssertEqual(setup.model.outcome, expected, "Only a save that took effect may be called merged")
             XCTAssertFalse(setup.model.canMerge, "A save that may have taken effect is not offered again")
             let titles = setup.session.currentRootGroup?.allEntries.map(\.title) ?? []
-            XCTAssertEqual(titles.contains("Only in the other copy"), isAdopted)
+            XCTAssertEqual(titles.contains("Only in the other copy"), isCommitted)
         }
     }
 

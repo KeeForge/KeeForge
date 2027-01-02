@@ -25915,6 +25915,58 @@
         }
       }
     },
+    "Current Version Not Kept (%lld)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktuelle Version wird nicht behalten (%lld)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versión actual no conservada (%lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version actuelle non conservée (%lld)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versione attuale non conservata (%lld)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持されない現在のバージョン（%lld）"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Текущая версия не сохранится (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不保留的当前版本（%lld）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不保留的目前版本（%lld）"
+          }
+        }
+      }
+    },
     "Custom Fields" : {
       "localizations" : {
         "de" : {
@@ -47795,6 +47847,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "KeeForge KDBX 復原工具"
+          }
+        }
+      }
+    },
+    "KeeForge keeps a backup of the current version." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge behält eine Sicherungskopie der aktuellen Version."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge guarda una copia de seguridad de la versión actual."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge conserve une sauvegarde de la version actuelle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge conserva un backup della versione attuale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge は現在のバージョンのバックアップを保管します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge сохраняет резервную копию текущей версии."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 会保留当前版本的备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KeeForge 會保留目前版本的備份。"
           }
         }
       }
@@ -71113,6 +71217,58 @@
         }
       }
     },
+    "Save Not Confirmed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern nicht bestätigt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado no confirmado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement non confirmé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvataggio non confermato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存を確認できません"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранение не подтверждено"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存未确认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存未確認"
+          }
+        }
+      }
+    },
     "Save or discard your changes before changing encryption settings." : {
       "localizations" : {
         "de" : {
@@ -85751,6 +85907,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "另一個副本沒有新的變更。你的變更已儲存。"
+          }
+        }
+      }
+    },
+    "The other copy has a newer version of these entries, and this database’s history limits leave no room for the version you have now. Only the backup will hold it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die andere Kopie enthält eine neuere Version dieser Einträge, und die Verlaufsgrenzen dieser Datenbank lassen keinen Platz für die jetzige Version. Nur die Sicherungskopie wird sie enthalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La otra copia tiene una versión más reciente de estas entradas, y los límites del historial de esta base de datos no dejan espacio para la versión que tienes ahora. Solo estará en la copia de seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'autre copie contient une version plus récente de ces entrées, et les limites de l'historique de cette base de données ne laissent pas de place à la version actuelle. Seule la sauvegarde la contiendra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'altra copia ha una versione più recente di queste voci e i limiti della cronologia di questo database non lasciano spazio alla versione attuale. Solo il backup la conterrà."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のコピーにはこれらのエントリの新しいバージョンがあり、このデータベースの履歴の上限により、現在のバージョンを残せません。現在のバージョンはバックアップにのみ残ります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В другой копии есть более новая версия этих записей, а ограничения истории этой базы данных не оставляют места для текущей версии. Она останется только в резервной копии."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个副本中有这些条目的较新版本，而此数据库的历史记录限制已没有空间保留当前版本。当前版本只会保留在备份中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個副本中有這些項目的較新版本，而此資料庫的歷史記錄限制已沒有空間保留目前版本。目前版本只會保留在備份中。"
           }
         }
       }

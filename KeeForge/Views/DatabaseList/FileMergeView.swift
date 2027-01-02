@@ -18,6 +18,7 @@ struct FileMergeForm: View {
                 if model.needsKey { keySections }
                 if let changes = model.changes {
                     if !changes.removed.isEmpty { removedSection(changes.removed) }
+                    if !changes.notKept.isEmpty { notKeptSection(changes.notKept) }
                     changesSection(changes)
                 }
             }
@@ -88,6 +89,18 @@ struct FileMergeForm: View {
         }
     }
 
+    private func notKeptSection(_ notKept: [DatabaseFileMerge.Change]) -> some View {
+        Section {
+            ForEach(notKept, id: \.self) { ChangeRow(change: $0) }
+        } header: {
+            Text("Current Version Not Kept (\(notKept.count))")
+                .foregroundStyle(Theme.State.warning)
+                .accessibilityIdentifier("file-merge.not-kept")
+        } footer: {
+            Text("The other copy has a newer version of these entries, and this database’s history limits leave no room for the version you have now. Only the backup will hold it.")
+        }
+    }
+
     @ViewBuilder
     private func changesSection(_ changes: DatabaseFileMerge.Changes) -> some View {
         if changes.isEmpty {
@@ -110,7 +123,11 @@ struct FileMergeForm: View {
             } header: {
                 Text("Changes")
             } footer: {
-                Text("Replaced versions stay in each entry’s history. KeeForge keeps a backup of the current version.")
+                if changes.notKept.isEmpty {
+                    Text("Replaced versions stay in each entry’s history. KeeForge keeps a backup of the current version.")
+                } else {
+                    Text("KeeForge keeps a backup of the current version.")
+                }
             }
         }
     }
@@ -136,9 +153,13 @@ struct FileMergeForm: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.State.warning)
                     .accessibilityIdentifier("file-merge.finished-with-warning")
+            case .unconfirmed(let message):
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Theme.State.warning)
+                    .accessibilityIdentifier("file-merge.unconfirmed")
             }
         } header: {
-            Text("Changes Merged")
+            if case .unconfirmed = outcome { Text("Save Not Confirmed") } else { Text("Changes Merged") }
         } footer: {
             Text("The other copy was not changed.")
         }

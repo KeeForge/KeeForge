@@ -147,8 +147,10 @@ struct FileMergeProposal: Sendable {
 
 enum FileMergeOutcome: Equatable, Sendable {
     case saved
-    /// The save took effect, or may have; the message says which and what to do.
+    /// The save took effect; the message says what could not be confirmed about it.
     case savedWithWarning(message: String)
+    /// The save may not have reached the database; the message says what to do.
+    case unconfirmed(message: String)
 }
 
 /// Why Merge from File wrote nothing (`DatabaseFileMerge.Failure` has the reasons the two files themselves give).
@@ -4793,7 +4795,8 @@ final class DatabaseViewModel {
         do {
             try await writeFileMerge(proposal)
         } catch let warning where Self.isCommittedOrUnknownSave(warning) {
-            return .savedWithWarning(message: warning.localizedDescription)
+            return Self.tookEffect(warning) ? .savedWithWarning(message: warning.localizedDescription)
+                : .unconfirmed(message: warning.localizedDescription)
         }
         await mergePendingLocalSaves()
         return .saved
@@ -4803,6 +4806,16 @@ final class DatabaseViewModel {
     private static func isCommittedOrUnknownSave(_ error: Error) -> Bool {
         error is CloudSaveRecoveryWarning || error is SaveDurabilityWarning
             || error is SaveUnknownOutcomeWarning || error is SaveBookkeepingWarning
+    }
+
+    /// Whether a committed-or-unknown save certainly changed the database itself.
+    private static func tookEffect(_ warning: Error) -> Bool {
+        switch warning {
+        case is SaveBookkeepingWarning: true
+        case let warning as SaveDurabilityWarning: warning.scope != .sharedCopy
+        case let warning as SaveUnknownOutcomeWarning: warning.scope == .recoveryRecord
+        default: false
+        }
     }
 
     private func writeFileMerge(_ proposal: FileMergeProposal) async throws {

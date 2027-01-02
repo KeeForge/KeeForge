@@ -38,6 +38,8 @@ enum DatabaseFileMerge {
         var added: [Change] = []
         var updated: [Change] = []
         var moved: [Change] = []
+        /// Updated entries whose version here the history limits drop, so only the backup holds it.
+        var notKept: [Change] = []
         var historyVersionsAdded = 0
         /// Something no list names, such as a deletion record or an icon, whether or not the lists are empty.
         var hasUnlistedChanges = false
@@ -222,7 +224,8 @@ enum DatabaseFileMerge {
             if item.modified != previous.modified { changes.updated.append(item.change) }
             if item.parentID != previous.parentID { changes.moved.append(item.change) }
         }
-        for list in [\Changes.removed, \.added, \.updated, \.moved] {
+        changes.notKept = changes.updated.filter { $0.kind == .entry && merged.summary.entriesLosingLocalVersion.contains($0.id) }
+        for list in [\Changes.removed, \.added, \.updated, \.moved, \.notKept] {
             changes[keyPath: list].sort {
                 let order = $0.title.localizedStandardCompare($1.title)
                 return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending

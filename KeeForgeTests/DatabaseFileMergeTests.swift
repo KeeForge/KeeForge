@@ -237,6 +237,36 @@ final class DatabaseFileMergeTests: XCTestCase {
         XCTAssertEqual(second.binaryPoolFields, first.binaryPoolFields)
     }
 
+    /// The history limits can drop the version this database has now; the review must name the entry.
+    func testNamesEntriesWhoseCurrentVersionTheHistoryLimitsDrop() throws {
+        func review(_ meta: KPMeta, newerVersions: Int) throws -> (titles: [String], notKept: [UUID]) {
+            let local = makeSide(entries: [entry(alphaID, "Mine", modified: 10)])
+            var theirs = entry(alphaID, "Theirs", modified: 60)
+            theirs.history = (0..<newerVersions).map { entry(alphaID, "Theirs \($0)", modified: 20 + Double($0)) }
+            let result = try merge(.init(rootGroup: local.rootGroup, meta: meta), makeSide(entries: [theirs]))
+            return (try find(alphaID, in: result).history.map(\.title), result.changes.notKept.map(\.id))
+        }
+        let kept = try review(KPMeta(), newerVersions: 9)
+        XCTAssertTrue(kept.titles.contains("Mine"))
+        XCTAssertEqual(kept.notKept, [])
+
+        let overTheLimit = try review(KPMeta(), newerVersions: 10)
+        XCTAssertFalse(overTheLimit.titles.contains("Mine"))
+        XCTAssertEqual(overTheLimit.notKept, [alphaID])
+
+        var historyOff = KPMeta()
+        historyOff.historyMaxItems = 0
+        XCTAssertEqual(try review(historyOff, newerVersions: 0).notKept, [alphaID])
+    }
+
+    func testAVersionThatOnlyTheOtherCopyLosesIsNotNamed() throws {
+        var historyOff = KPMeta()
+        historyOff.historyMaxItems = 0
+        let local = makeSide(entries: [entry(alphaID, "Mine", modified: 60), entry(betaID, "Same", modified: 10)])
+        let remote = makeSide(entries: [entry(alphaID, "Theirs", modified: 10), entry(betaID, "Same", modified: 60)])
+        XCTAssertEqual(try merge(.init(rootGroup: local.rootGroup, meta: historyOff), remote).changes.notKept, [])
+    }
+
     // MARK: - Real files
 
     /// KeePassXC wrote both copies, and only one has an attachment, which the merger alone declines.
