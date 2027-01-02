@@ -136,5 +136,20 @@
   },
   "suggestPasswordHint": {
     "message": "KeeForge offers to save the login after you submit the form."
+  },
+  "notEncrypted": {
+    "message": "Not encrypted"
+  },
+  "unencryptedTitle": {
+    "message": "Fill without encryption?"
+  },
+  "unencryptedDetail": {
+    "message": "Others on this network could read what you fill from “$1”. Fill only on a network you trust."
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "fillAnyway": {
+    "message": "Fill Anyway"
   }
 }

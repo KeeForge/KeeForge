@@ -894,6 +894,75 @@
           }
         ]
       }
+    },
+    {
+      "name": "local http offers only logins stored for the host itself, and none stored with https",
+      "origin": "http://192.168.1.1:8080",
+      "databases": [
+        {
+          "id": "A",
+          "entries": [
+            {"id": "http", "url": "http://192.168.1.1"},
+            {"id": "bare", "url": "192.168.1.1", "totp": true},
+            {"id": "https", "url": "https://192.168.1.1"},
+            {"id": "https-spelled", "url": " HTTPS:\\\\192.168.1.1/login"},
+            {"id": "https-and-http", "url": "https://192.168.1.1", "fields": {"KP2A_URL_1": "http://192.168.1.1/admin"}},
+            {"id": "http-elsewhere", "url": "https://192.168.1.1", "fields": {"KP2A_URL_1": "http://192.168.1.2"}},
+            {"id": "expired", "url": "http://192.168.1.1", "expiry": "past"},
+            {"id": "neighbour", "url": "http://192.168.1.2"}
+          ]
+        }
+      ],
+      "expected": {
+        "locked": 0,
+        "rows": [
+          {"entry": "http", "db": "A", "exact": true},
+          {"entry": "bare", "db": "A", "exact": true, "hasTotp": true},
+          {"entry": "https-and-http", "db": "A", "exact": true}
+        ]
+      }
+    },
+    {
+      "name": "local http has no possible matches",
+      "origin": "http://nas.local",
+      "databases": [
+        {
+          "id": "A",
+          "entries": [
+            {"id": "same", "url": "http://nas.local:5000"},
+            {"id": "below", "url": "http://files.nas.local"},
+            {"id": "other", "url": "http://printer.local"}
+          ]
+        }
+      ],
+      "expected": {
+        "locked": 0,
+        "rows": [
+          {"entry": "same", "db": "A", "exact": true}
+        ]
+      }
+    },
+    {
+      "name": "https on a local host keeps the usual matches",
+      "origin": "https://nas.local",
+      "databases": [
+        {
+          "id": "A",
+          "entries": [
+            {"id": "https", "url": "https://nas.local"},
+            {"id": "http", "url": "http://nas.local"},
+            {"id": "below", "url": "https://files.nas.local"}
+          ]
+        }
+      ],
+      "expected": {
+        "locked": 0,
+        "rows": [
+          {"entry": "https", "db": "A", "exact": true},
+          {"entry": "http", "db": "A", "exact": true},
+          {"entry": "below", "db": "A", "exact": false}
+        ]
+      }
     }
   ]
 }

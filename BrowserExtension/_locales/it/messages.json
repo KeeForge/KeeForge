@@ -136,5 +136,20 @@
   },
   "suggestPasswordHint": {
     "message": "KeeForge ti proporrà di salvare le credenziali dopo l'invio del modulo."
+  },
+  "notEncrypted": {
+    "message": "Non crittografato"
+  },
+  "unencryptedTitle": {
+    "message": "Inserire senza crittografia?"
+  },
+  "unencryptedDetail": {
+    "message": "Altri su questa rete potrebbero leggere ciò che inserisci da “$1”. Inserisci solo su una rete attendibile."
+  },
+  "cancel": {
+    "message": "Annulla"
+  },
+  "fillAnyway": {
+    "message": "Inserisci comunque"
   }
 }

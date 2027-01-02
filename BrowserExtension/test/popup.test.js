@@ -65,6 +65,7 @@ test('retry clears stale target and rows; repeated lost pins leave no actionable
 
 test('popup renders localized Try Again and its click reruns selection before showing rows', async () => {
   const { until } = await import('./fakes.js');
+  let focused = null;
   class Node {
     constructor(tag = '') { this.tag = tag; this.children = []; this.listeners = {}; this.dataset = {}; this.attributes = {}; }
     querySelectorAll(selector) { return this.children.flatMap(child => [...(selector === '.kf-row' && child.className === 'kf-row' ? [child] : []), ...child.querySelectorAll(selector)]); }
@@ -72,16 +73,18 @@ test('popup renders localized Try Again and its click reruns selection before sh
     replaceChildren() { this.children = []; }
     addEventListener(type, listener) { this.listeners[type] = listener; }
     setAttribute(name, value) { this.attributes[name] = value; }
+    querySelector() { return null; }
+    focus() { focused = this; }
   }
-  const nodes = Object.fromEntries(['#status', '#content', '#site', '#secure', '#frame', '#state', '#state-icon'].map(id => [id, new Node()]));
-  const calls = []; let retry = false;
+  const nodes = Object.fromEntries(['#status', '#content', '#site', '#secure', '#unencrypted', '#frame', '#state', '#state-icon'].map(id => [id, new Node()]));
+  const calls = []; let retry = false, site = 'https://example.com';
   const old = { document: globalThis.document, chrome: globalThis.chrome, window: globalThis.window };
   globalThis.document = { documentElement: {}, querySelectorAll: () => [], querySelector: id => nodes[id], createElement: tag => new Node(tag), addEventListener() {} };
   globalThis.window = { close: () => assert.fail('retry must not close popup') };
   globalThis.chrome = { i18n: { getMessage: key => `localized:${key}`, getUILanguage: () => 'en' }, runtime: { sendMessage: async request => {
     calls.push(request);
     if (request.type === 'getState') return retry ? { state: 'ready' } : { state: 'error', reason: 'disconnected' };
-    if (request.type === 'getTarget') return { tabId: 1, frameId: 0, origin: 'https://example.com', token: 'fresh' };
+    if (request.type === 'getTarget') return { tabId: 1, frameId: 0, origin: site, token: 'fresh' };
     if (request.type === 'fill') return { ok: false, error: 'denied' };
     return { entries: [entry('fresh')], locked: 0 };
   } } };
@@ -115,6 +118,24 @@ test('popup renders localized Try Again and its click reruns selection before sh
     await until(() => nodes['#status'].textContent === 'localized:denied');
     assert.deepEqual(calls.at(-1), { type: 'fill', tabId: 1, frameId: 0, token: 'fresh', entry: 'fresh', db: 'a', totp: true });
     assert.equal(nodes['#content'].querySelectorAll('.kf-row').length, 0);
+    assert.equal(nodes['#unencrypted'].hidden, true); assert.deepEqual([nodes['#secure'].hidden, nodes['#secure'].className], [false, 'kf-icon glyph-lock']);
+
+    // The same popup on a local HTTP page: every fill waits for its own answer, and Cancel has the focus.
+    site = 'http://192.168.1.1'; nodes['#content'].children.at(-1).listeners.click();
+    await until(() => nodes['#content'].querySelectorAll('.kf-row').length === 1);
+    assert.equal(nodes['#unencrypted'].hidden, false); assert.deepEqual([nodes['#secure'].hidden, nodes['#secure'].className], [false, 'kf-icon glyph-alert']);
+    const fills = () => calls.filter(c => c.type === 'fill').length, before = fills();
+    const ask = () => { nodes['#content'].querySelectorAll('.kf-row')[0].children[0].listeners.click(); return nodes['#content'].children[1].children; };
+    let [cancel, proceed] = ask();
+    assert.equal(nodes['#status'].textContent, 'localized:unencryptedTitle'); assert.equal(nodes['#content'].children[0].textContent, 'localized:unencryptedDetail');
+    assert.deepEqual([cancel.textContent, proceed.textContent, focused], ['localized:cancel', 'localized:fillAnyway', cancel]);
+    cancel.listeners.click({ detail: 1 });
+    assert.equal(nodes['#content'].querySelectorAll('.kf-row').length, 1); assert.equal(fills(), before);
+    [cancel, proceed] = ask();
+    proceed.listeners.click({ detail: 2 }); assert.equal(fills(), before, 'the second click of a double-click on the login');
+    proceed.listeners.click({ detail: 1 });
+    await until(() => nodes['#status'].textContent === 'localized:denied');
+    assert.equal(fills(), before + 1); assert.equal(calls.at(-1).unencrypted, true);
   } finally { Object.assign(globalThis, old); }
 });
 
@@ -131,4 +152,24 @@ test('fill with a lost worker pin reselects but never retries the credential act
   assert.equal(await model.fill(), false);
   assert.deepEqual(calls.map(c => c.type), ['fill', 'getState', 'getTarget', 'getMatches']);
   assert.equal(model.target.token, 'new'); assert.equal(model.entries[0].entry, 'fresh');
+});
+
+test('on a local HTTP page each fill sends nothing until the user confirms it', async () => {
+  const calls = [];
+  const model = new PopupState(async request => { calls.push(request); return { ok: false, error: 'locked' }; });
+  const show = origin => { model.target = { tabId: 1, frameId: 0, token: 'pin', origin }; model.reply({ entries: [entry('1'), entry('2')], locked: 0 }); };
+  show('http://192.168.1.1');
+  assert.equal(await model.confirm(), false, 'nothing was asked');
+  for (const [index, totp] of [[1, false], [0, true]]) {
+    assert.equal(await model.fill(index, totp), false); assert.equal(model.state, 'ask'); assert.equal(model.asking.title, String(index + 1));
+    assert.equal(await model.fill(index, totp), false, 'a second request while asking'); assert.deepEqual(calls, []);
+    model.cancel(); assert.equal(model.state, 'matches'); assert.equal(model.asking, null); assert.equal(model.selected, index);
+  }
+  await model.fill(1); await model.confirm();
+  assert.deepEqual(calls, [{ type: 'fill', tabId: 1, frameId: 0, token: 'pin', entry: '2', db: 'a', unencrypted: true }]);
+  assert.equal(model.state, 'locked', 'a database that locked meanwhile'); assert.equal(model.asking, null); assert.equal(await model.confirm(), false);
+  // Confirming one fill does not confirm the next, and other sites never ask.
+  show('http://192.168.1.1'); await model.fill(0); assert.equal(model.state, 'ask'); assert.equal(calls.length, 1);
+  for (const origin of ['https://192.168.1.1', 'http://localhost:8080', 'https://example.com']) { show(origin); await model.fill(0); assert.equal(calls.at(-1).unencrypted, undefined, origin); }
+  assert.equal(calls.length, 4);
 });

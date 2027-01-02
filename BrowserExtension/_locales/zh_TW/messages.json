@@ -136,5 +136,20 @@
   },
   "suggestPasswordHint": {
     "message": "送出表單後，KeeForge 會詢問是否儲存登入資訊。"
+  },
+  "notEncrypted": {
+    "message": "未加密"
+  },
+  "unencryptedTitle": {
+    "message": "要在未加密的情況下填寫嗎？"
+  },
+  "unencryptedDetail": {
+    "message": "此網路上的其他人可能會讀取你從「$1」填寫的內容。請只在你信任的網路上填寫。"
+  },
+  "cancel": {
+    "message": "取消"
+  },
+  "fillAnyway": {
+    "message": "仍要填寫"
   }
 }

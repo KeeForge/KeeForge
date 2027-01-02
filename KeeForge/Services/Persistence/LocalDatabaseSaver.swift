@@ -777,7 +777,8 @@ enum LocalDatabaseSaver {
             let access = location.usesSecurityScope && scopeIO.begin(location.url)
             defer { if access { scopeIO.end(location.url) } }
             stage = .reference
-            return try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: allowNewReference, lease: lease) {
+            return try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: allowNewReference, lease: lease,
+                                                                 installedTarget: committedTarget) {
                 var error: NSError?
                 var result: Result<CachePublicationOutcome, Error>?
                 func publish(original: URL?, destination: URL) {
@@ -855,7 +856,7 @@ enum LocalDatabaseSaver {
             let access = location.usesSecurityScope && scopeIO.begin(location.url)
             defer { if access { scopeIO.end(location.url) } }
             stage = "invalidate-reference"
-            try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: false, lease: lease) {
+            try DatabaseListStore.withLocalCacheReference(reference, allowNewReference: false, lease: lease, installedTarget: committedTarget) {
                 var coordinatorError: NSError?
                 var result: Result<Void, Error>?
                 NSFileCoordinator().coordinate(readingItemAt: location.url, options: [], writingItemAt: cache,

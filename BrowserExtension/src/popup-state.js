@@ -1,3 +1,4 @@
+import { localHTTP } from './protocol.js';
 export function groupsFor(entries) {
   const multiple = new Set(entries.map(e => e.db)).size > 1;
   const groups = [];
@@ -9,9 +10,10 @@ export function groupsFor(entries) {
   return groups;
 }
 export class PopupState {
-  constructor(send) { this.send = send; this.state = 'loading'; this.entries = []; this.selected = 0; this.target = null; }
+  constructor(send) { this.send = send; this.state = 'loading'; this.entries = []; this.selected = 0; this.target = null; this.asking = null; }
+  get unencrypted() { return localHTTP(this.target?.origin); }
   reply(reply) {
-    this.entries = []; this.selected = 0; this.error = null;
+    this.entries = []; this.selected = 0; this.error = null; this.asking = null;
     if (reply.state) { this.state = reply.state; this.error = reply.reason; }
     else if (reply.ok === false) { this.state = reply.error === 'locked' ? 'locked' : 'error'; this.error = reply.error; }
     else if (Array.isArray(reply.entries)) {
@@ -38,11 +40,20 @@ export class PopupState {
     if (key === 'ArrowDown') this.selected = (this.selected + 1) % this.entries.length;
     if (key === 'ArrowUp') this.selected = (this.selected + this.entries.length - 1) % this.entries.length;
   }
-  async fill(index = this.selected, totp = false) {
+  // Filling a local HTTP page waits in the `ask` state until the user confirms this one fill.
+  async confirm() {
+    if (this.state !== 'ask') return false;
+    const { index, totp } = this.asking;
+    this.cancel();
+    return this.fill(index, totp, true);
+  }
+  cancel() { if (this.state === 'ask') { this.asking = null; this.state = 'matches'; } }
+  async fill(index = this.selected, totp = false, confirmed = false) {
     if (this.state !== 'matches') return false;
     const entry = this.entries[index];
     if (!entry || !this.target || (totp && !entry.hasTotp)) return false;
-    const request = { type: 'fill', tabId: this.target.tabId, frameId: this.target.frameId, token: this.target.token, entry: entry.entry, db: entry.db, ...(totp ? { totp: true } : {}) };
+    if (this.unencrypted && !confirmed) { this.selected = index; this.asking = { index, totp, title: entry.title }; this.state = 'ask'; return false; }
+    const request = { type: 'fill', tabId: this.target.tabId, frameId: this.target.frameId, token: this.target.token, entry: entry.entry, db: entry.db, ...(totp ? { totp: true } : {}), ...(this.unencrypted ? { unencrypted: true } : {}) };
     this.state = 'confirm';
     try {
       const reply = await this.send(request);

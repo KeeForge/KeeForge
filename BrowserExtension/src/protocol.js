@@ -61,12 +61,18 @@ export function validateEnvelope(frame, direction = 'app') {
   }
   return frame;
 }
-export function origin(value) {
+// Private and link-local addresses, and names under suffixes reserved for local networks; not names public DNS could answer.
+const LOCAL_HOST = /^(?:(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168|169\.254)\.\d+\.\d+|\[f(?:[cd][0-9a-f]|e[89ab])[0-9a-f]:.*\]|[^.]+(?:\.[^.]+)*\.(?:local|home\.arpa|internal))$/;
+// An http origin on the local network. Only the toolbar popup fills there, and it asks before each fill.
+export function localHTTP(value) {
+  try { const url = new URL(value); return url.protocol === 'http:' && url.origin === value && LOCAL_HOST.test(url.hostname); } catch { return false; }
+}
+export function origin(value, { local = false } = {}) {
   requireThat(string(value), 'bad-origin');
   let url;
   try { url = new URL(value); } catch { throw new ProtocolError('bad-origin'); }
   requireThat(url.origin !== 'null' && value === url.origin && (
-    url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) || (local && localHTTP(value))
   ), 'bad-origin');
   return url.origin;
 }
@@ -74,9 +80,9 @@ export function validateRequest(request) {
   requireThat(object(request) && integer(request.id));
   switch (request.type) {
     case 'status': break;
-    case 'matches': origin(request.origin); break;
+    case 'matches': origin(request.origin, { local: true }); break;
     case 'credential':
-      origin(request.origin);
+      origin(request.origin, { local: true });
       requireThat(request.totp === undefined || request.totp === true);
       requireThat(uuid(request.entry) && uuid(request.db)); break;
     case 'reveal': requireThat(uuid(request.entry) && uuid(request.db)); break;

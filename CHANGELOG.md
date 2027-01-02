@@ -14,6 +14,7 @@
 - Connect to WebDAV and Nextcloud servers that require a client certificate (mutual TLS) (#409). Choose a PKCS #12 file (.p12 or .pfx) and its passphrase in the connect form, or later with Client Certificate… next to the account in Settings, where you can also see when it expires, replace it, or remove it. KeeForge keeps it in the Keychain on your device and presents it only to that server. The messages for a server that asks for a certificate no longer call the connection offline or its TLS outdated.
 - Hide the key file's name while a database is locked (#442). Turn on Hide Key File Name in Settings → Security, and the unlock screen shows "Key file selected" instead. It's off by default, and the name still appears in Database Details on iPhone and iPad and in Change Master Key.
 - On Mac, you can keep KeeForge's windows readable while you work in another app, for example to type a recovery code into another window (#455). Turn off Hide content when another app is in front in Settings → Security. It's on by default. Databases still lock as you've set them to, and the Settings window stays hidden.
+- The browser extension can fill usernames, passwords and verification codes on local devices that don't offer HTTPS, such as a router or Home Assistant (#479). It works on private IP addresses like `http://192.168.1.1` and on names ending in `.local`, `.home.arpa` or `.internal`. Open KeeForge from the browser's toolbar and choose the login: the page is marked Not encrypted, and KeeForge asks before every fill, because others on the network could read what is sent. Logins saved with an `https://` address aren't offered there. Passkeys can't work on these pages, because browsers allow them only on secure websites. This needs the new versions of both the Mac app and the extension.
 
 ### Changes
 
@@ -30,6 +31,7 @@
 ### Fixes
 
 - On Mac, deleting or renaming a custom icon from Database Settings no longer warns that changes couldn't be merged and local save recovery is required when the change was saved (#478).
+- AutoFill no longer keeps offering an entry's old password for a while after you changed it in the app. This could happen when the database list checked the file at the moment it was saved.
 - On Mac, KeeForge no longer crashes when you fold a group in the sidebar while a group inside it is selected (#474). Groups that were open inside a folded group are open again when you unfold it.
 - On iPhone and iPad, the database list shows the new "Last opened" time as soon as you lock a database (#419). It could keep showing the old time, or none.
 - A field whose references (`{REF:…}`) lead back to itself many times over is now shown as written.

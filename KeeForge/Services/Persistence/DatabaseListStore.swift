@@ -1969,7 +1969,8 @@ enum DatabaseListStore {
 
     static func withLocalCacheReference<T>(
         _ expected: DatabaseReference, allowNewReference: Bool,
-        lease: PendingLocalSaveStore.CacheReadLease? = nil, _ publish: () throws -> T
+        lease: PendingLocalSaveStore.CacheReadLease? = nil, installedTarget: PendingLocalSaveStore.TargetIdentity? = nil,
+        _ publish: () throws -> T
     ) throws -> T {
         try withStateLock {
             let references: [DatabaseReference]
@@ -1978,10 +1979,26 @@ enum DatabaseListStore {
             if let current = references.first(where: { $0.id == expected.id }) {
                 let unchanged = PendingLocalSaveStore.PreferenceObservation(expected).matches(current) && current.filename == expected.filename
                 let renewed = lease.flatMap { value in value.bookmarkRenewal.map { $0.matches(expected, current: current, lease: value) } } == true
-                guard unchanged || renewed else { throw PendingLocalSaveStore.OwnershipError.sourceChanged }
+                guard unchanged || renewed || installedTarget.map({ isBookmarkRenewal(current, of: expected, for: $0) }) == true else {
+                    throw PendingLocalSaveStore.OwnershipError.sourceChanged
+                }
             } else if !allowNewReference { throw PendingLocalSaveStore.OwnershipError.removed }
             return try publish()
         }
+    }
+
+    /// Whether `current` differs from `expected` only in its bookmark, which opens the file a save just installed.
+    private static func isBookmarkRenewal(
+        _ current: DatabaseReference, of expected: DatabaseReference, for installed: PendingLocalSaveStore.TargetIdentity
+    ) -> Bool {
+        var followed = expected
+        followed.bookmarkData = current.bookmarkData
+        guard expected.bookmarkData != nil, let bookmark = current.bookmarkData, current.filename == expected.filename,
+              PendingLocalSaveStore.PreferenceObservation(followed).matches(current),
+              let url = SecurityScopedBookmarkManager.resolveURL(from: bookmark)?.url else { return false }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        return (try? PendingLocalSaveStore.targetIdentity(at: url)) == installed
     }
 
     static func cacheDatabaseCopy(_ data: Data, for databaseID: UUID) throws {

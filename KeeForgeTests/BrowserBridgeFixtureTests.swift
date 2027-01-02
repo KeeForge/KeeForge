@@ -27,7 +27,11 @@ final class BrowserBridgeFixtureTests: XCTestCase {
         let handler = makeHandler()
         for testCase in fixture.cases {
             let label = "\(testCase.origin.prefix(60).debugDescription) (\(testCase.note))"
-            XCTAssertEqual(BrowserBridgeRequestHandler.validOrigin(testCase.origin), testCase.valid, label)
+            let localHTTP = testCase.localHttp ?? false
+            XCTAssertEqual(BrowserBridgeRequestHandler.fillableOrigin(testCase.origin), testCase.valid, label)
+            XCTAssertEqual(BrowserBridgeRequestHandler.isLocalHTTP(testCase.origin), localHTTP, label)
+            // `generate` and `save` refuse local HTTP.
+            XCTAssertEqual(BrowserBridgeRequestHandler.validOrigin(testCase.origin), testCase.valid && !localHTTP, label)
             let reply = await handler.response(to: .init(id: 1, operation: .matches(origin: testCase.origin))).result
             XCTAssertEqual(reply, testCase.valid ? .failure(.locked) : .failure(.badOrigin), label)
         }
@@ -214,6 +218,7 @@ final class BrowserBridgeFixtureTests: XCTestCase {
         struct Case: Decodable {
             let origin: String
             let valid: Bool
+            let localHttp: Bool?
             let note: String
         }
         let version: Int

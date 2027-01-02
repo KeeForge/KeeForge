@@ -136,5 +136,20 @@
   },
   "suggestPasswordHint": {
     "message": "KeeForge te ofrecerá guardar el inicio de sesión cuando envíes el formulario."
+  },
+  "notEncrypted": {
+    "message": "Sin cifrar"
+  },
+  "unencryptedTitle": {
+    "message": "¿Rellenar sin cifrado?"
+  },
+  "unencryptedDetail": {
+    "message": "Otras personas en esta red podrían leer lo que rellenes desde «$1». Rellena solo en una red de confianza."
+  },
+  "cancel": {
+    "message": "Cancelar"
+  },
+  "fillAnyway": {
+    "message": "Rellenar de todos modos"
   }
 }
