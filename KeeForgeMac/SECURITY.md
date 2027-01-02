@@ -240,7 +240,9 @@ such as addresses are only counted. The
 preview, with its private keys and passwords, is discarded on import, close,
 lock, or a change of database. File ▸
 Export to Another App… is enabled only for an unlocked window with something to
-export and no sheet or inline editor. On macOS 26.4 it exports every entry
+export and no sheet or inline editor. Database Settings of an open database offers
+the same command under the same rules: the sheet closes first, then the menu's
+confirmation opens on the window. On macOS 26.4 it exports every entry
 outside the recycle bin, never history or attachments: user name, password,
 websites, verification code, notes, card, Wi-Fi network, custom fields
 (concealed where KeeForge protects them) and its passkey; before 26.4 only

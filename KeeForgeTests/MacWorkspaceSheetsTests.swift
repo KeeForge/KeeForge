@@ -56,6 +56,43 @@ final class MacWorkspaceSheetsTests: XCTestCase {
         XCTAssertNil(presenter.sheet)
     }
 
+    func testExportFromDatabaseSettingsClosesTheSheetAndThenRunsTheWindowsCommand() async throws {
+        let (presenter, database, state, _) = try await makePresenter()
+        defer { presenter.invalidate(); database.lockRequest(force: true) }
+        var sheetWasGone: [Bool] = []
+        presenter.exportToAnotherApp = { sheetWasGone.append(presenter.sheet == nil && !state.hasWorkspaceSheet) }
+        state.isShowingDatabaseDetails = true
+        await settle()
+        let model = try XCTUnwrap(presenter.databaseSettings?.model)
+        XCTAssertEqual(model.offersExportToAnotherApp, CredentialExportViewModel.isAvailable)
+        XCTAssertEqual(model.canExportToAnotherApp?(), CredentialExportViewModel.availableScope == .everything,
+                       "The fixture has logins and no passkey")
+
+        model.exportToAnotherApp?()
+        await settle()
+
+        XCTAssertEqual(sheetWasGone, [true])
+        XCTAssertNil(presenter.sheet)
+    }
+
+    func testALockBeforeTheSettingsSheetHasGoneDropsTheExport() async throws {
+        let (presenter, database, state, _) = try await makePresenter()
+        defer { presenter.invalidate() }
+        var exports = 0
+        presenter.exportToAnotherApp = { exports += 1 }
+        state.isShowingDatabaseDetails = true
+        await settle()
+        let model = try XCTUnwrap(presenter.databaseSettings?.model)
+
+        model.exportToAnotherApp?()
+        database.lockRequest(force: true)
+        await settle()
+        await database.unlock(password: "testpassword123")
+        await settle()
+
+        XCTAssertEqual(exports, 0)
+    }
+
     func testInvalidationCancelsEverySheetAndLockedWindowRejectsNewRequests() async throws {
         for kind in 0..<7 {
             let (presenter, database, state, _) = try await makePresenter()

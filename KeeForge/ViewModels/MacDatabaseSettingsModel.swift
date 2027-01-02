@@ -42,6 +42,9 @@ final class MacDatabaseSettingsModel {
     /// Set by a database window: its status card's status, and that card's actions.
     @ObservationIgnored var windowStatus: (@MainActor () -> MacDatabaseStatus)?
     @ObservationIgnored var performStatusAction: (@MainActor (MacDatabaseStatus.Action) -> Void)?
+    /// Set by a database window: whether File ▸ Export to Another App… could run once the sheet is closed, and running it.
+    @ObservationIgnored var canExportToAnotherApp: (@MainActor () -> Bool)?
+    @ObservationIgnored var exportToAnotherApp: (@MainActor () -> Void)?
     let list: DatabaseListViewModel
     var selection = Tab.general
     var nickname: String
@@ -192,6 +195,15 @@ final class MacDatabaseSettingsModel {
         if let message = session.cloudSyncOutcomeMessage { return message }
         if session.isDirty || session.hasUnsavedEditor { return String(localized: "Save your changes before syncing.") }
         return nil
+    }
+
+    /// The launcher's settings have no open session, so there is nothing to export from them.
+    var offersExportToAnotherApp: Bool { CredentialExportViewModel.isAvailable && exportToAnotherApp != nil }
+    var exportToAnotherAppCaption: String {
+        switch CredentialExportViewModel.availableScope {
+        case .passkeys: String(localized: "Hands your passkeys to another password manager.")
+        case .everything: String(localized: "Hands your entries to another password manager.")
+        }
     }
 
     func setAutoFillEnabled(_ enabled: Bool) async { await list.setAutoFillEnabled(enabled, for: current) }

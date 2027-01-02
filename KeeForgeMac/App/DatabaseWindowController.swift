@@ -140,6 +140,7 @@ final class DatabaseWindowController: NSWindowController, NSMenuItemValidation {
         self.window = window
         filePanels.window = window
         reconnectSheet.start()
+        workspaceSheets.exportToAnotherApp = { [weak self] in self?.exportToAnotherApp(nil) }
         workspaceSheets.start()
         workspaceAlerts.start()
         attachmentPreview.install(in: window)

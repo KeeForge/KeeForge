@@ -372,13 +372,16 @@ final class MacWorkspaceCommandsTests: XCTestCase {
 
         presentation.beginNewEntry(in: session)
         XCTAssertFalse(commands.canExportToAnotherApp, "Not with the editor open")
+        XCTAssertFalse(commands.canExportFromDatabaseSettings, "Not with the editor open")
         presentation.closeEntryEditor()
         presentation.isShowingDatabaseDetails = true
         XCTAssertFalse(commands.canExportToAnotherApp, "Not under a sheet")
+        XCTAssertTrue(commands.canExportFromDatabaseSettings, "Database Settings closes its own sheet first")
         presentation.isShowingDatabaseDetails = false
         XCTAssertTrue(commands.canExportToAnotherApp)
         session.lockRequest(force: true)
         XCTAssertFalse(commands.canExportToAnotherApp)
+        XCTAssertFalse(commands.canExportFromDatabaseSettings)
     }
 
     func testImportIsRefusedDuringAnInFlightSave() async throws {

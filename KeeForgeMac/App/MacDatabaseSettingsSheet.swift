@@ -421,6 +421,12 @@ private struct MacDatabaseBackupsTab: View {
                 Button("Export Copy…") { export(.currentCopy(model.current)) }
                     .accessibilityIdentifier("database-details.export-copy")
                 settingsCaption("Saves KeeForge's cached copy, for example to merge a stuck upload in another KeePass app.")
+                if model.offersExportToAnotherApp {
+                    Button("Export to Another App…") { model.exportToAnotherApp?() }
+                        .disabled(model.canExportToAnotherApp?() != true)
+                        .accessibilityIdentifier("database-details.export-to-another-app")
+                    settingsCaption(verbatim: model.exportToAnotherAppCaption)
+                }
             }
             MacSettingsSeparator()
             MacSettingsRow("Backups:") {
