@@ -2,8 +2,8 @@
 import SwiftUI
 
 // Selection mode for the entry lists: the context-menu item that starts it, the
-// row it turns an entry into, and the bar that ends it or moves what was
-// picked. Shared for the reason the other row actions are: the three shells
+// row it turns an entry into, and the bar that ends it, or deletes or moves
+// what was picked. Shared for the reason the other row actions are: the three shells
 // must not drift in wording, gating, or identifiers. The selection itself
 // lives in `DatabaseWorkspaceState.entrySelection`.
 
@@ -66,30 +66,45 @@ struct EntrySelectionRow<Row: View>: View {
 }
 
 /// What a list shows along its bottom edge in selection mode: how many entries
-/// are picked, the way out, and Move to Group. It hands the move back rather
-/// than presenting the picker, because each shell hosts that sheet itself.
+/// are picked, the way out, Delete, and Move to Group. It hands the move back
+/// rather than presenting the picker, because each shell hosts that sheet itself.
 struct EntrySelectionBar: View {
     let viewModel: DatabaseViewModel
     let onMove: (PendingMove) -> Void
+    @State private var pendingRecycle: Set<UUID>?
 
     var body: some View {
-        if let selection = viewModel.workspace.entrySelection {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            if let selection = viewModel.workspace.entrySelection {
                 Divider()
-                // The sidebar and content columns get narrow enough that a
-                // long translation of the two buttons leaves the count no room.
+                // Narrow columns, long translations and large text leave the
+                // count, then the three buttons, no room in one row.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
                         cancelButton
                         Spacer(minLength: 8)
                         countLabel(for: selection)
                         Spacer(minLength: 8)
+                        deleteButton(for: selection)
                         moveButton(for: selection)
                     }
                     VStack(spacing: 6) {
                         countLabel(for: selection)
+                        HStack(spacing: 12) {
+                            cancelButton
+                            Spacer(minLength: 8)
+                            deleteButton(for: selection)
+                            moveButton(for: selection)
+                        }
+                    }
+                    VStack(spacing: 6) {
                         HStack {
                             cancelButton
+                            Spacer(minLength: 8)
+                            countLabel(for: selection)
+                        }
+                        HStack {
+                            deleteButton(for: selection)
                             Spacer(minLength: 8)
                             moveButton(for: selection)
                         }
@@ -98,8 +113,9 @@ struct EntrySelectionBar: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             }
-            .background(.bar)
         }
+        .background(.bar)
+        .modifier(EntrySelectionRecycleAlert(pending: $pendingRecycle, viewModel: viewModel))
     }
 
     private var cancelButton: some View {
@@ -115,6 +131,15 @@ struct EntrySelectionBar: View {
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
             .accessibilityIdentifier("entry-selection.count")
+    }
+
+    private func deleteButton(for selection: Set<UUID>) -> some View {
+        Button("Delete", role: .destructive) {
+            pendingRecycle = selection
+        }
+        .tint(.red)
+        .disabled(selection.isEmpty || viewModel.isReadOnly)
+        .accessibilityIdentifier("entry-selection.delete")
     }
 
     private func moveButton(for selection: Set<UUID>) -> some View {
@@ -187,44 +212,12 @@ struct EntrySelectionChrome: ViewModifier {
                             .accessibilityIdentifier("entry-selection.delete")
                         }
                     }
-                    .alert(
-                        recycleTitle,
-                        isPresented: Binding(
-                            get: { pendingRecycle != nil },
-                            set: { if $0 == false { pendingRecycle = nil } }
-                        ),
-                        presenting: pendingRecycle
-                    ) { entryIDs in
-                        Button("Delete", role: .destructive) {
-                            recycle(entryIDs)
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { entryIDs in
-                        if entryIDs.count == 1 {
-                            Text("The entry will be moved to the Recycle Bin.")
-                        } else {
-                            Text("The selected entries will be moved to the Recycle Bin.")
-                        }
-                    }
+                    .modifier(EntrySelectionRecycleAlert(pending: $pendingRecycle, viewModel: viewModel))
             } else {
                 content
             }
         } else {
             content.entrySelectionBar(viewModel: viewModel, onMove: onMove)
-        }
-    }
-
-    private var recycleTitle: String {
-        String(localized: "Delete \(pendingRecycle?.count ?? 0) Entries?")
-    }
-
-    private func recycle(_ entryIDs: Set<UUID>) {
-        do {
-            try viewModel.recycleEntries(entryIDs: entryIDs)
-            viewModel.workspace.endEntrySelection()
-            Task { await viewModel.saveHandlingError() }
-        } catch {
-            viewModel.presentSaveError(error)
         }
     }
 
@@ -241,6 +234,48 @@ struct EntrySelectionChrome: ViewModifier {
                 }
             }
             .accessibilityIdentifier("entry-selection.select-all")
+        }
+    }
+}
+
+/// Asks before the picked entries go to the Recycle Bin, then saves them once.
+private struct EntrySelectionRecycleAlert: ViewModifier {
+    @Binding var pending: Set<UUID>?
+    let viewModel: DatabaseViewModel
+
+    func body(content: Content) -> some View {
+        content.alert(
+            recycleTitle,
+            isPresented: Binding(
+                get: { pending != nil },
+                set: { if $0 == false { pending = nil } }
+            ),
+            presenting: pending
+        ) { entryIDs in
+            Button("Delete", role: .destructive) {
+                recycle(entryIDs)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { entryIDs in
+            if entryIDs.count == 1 {
+                Text("The entry will be moved to the Recycle Bin.")
+            } else {
+                Text("The selected entries will be moved to the Recycle Bin.")
+            }
+        }
+    }
+
+    private var recycleTitle: String {
+        String(localized: "Delete \(pending?.count ?? 0) Entries?")
+    }
+
+    private func recycle(_ entryIDs: Set<UUID>) {
+        do {
+            try viewModel.recycleEntries(entryIDs: entryIDs)
+            viewModel.workspace.endEntrySelection()
+            Task { await viewModel.saveHandlingError() }
+        } catch {
+            viewModel.presentSaveError(error)
         }
     }
 }

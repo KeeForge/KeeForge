@@ -39,6 +39,8 @@ struct TagEntriesView: View {
                     onSelectEntry: onSelectEntry,
                     onRequestDeletion: onRequestDeletion
                 )
+                // Without a container, the identifier replaces those of the selection bar's buttons.
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("tag-entries.list")
             }
         }
