@@ -636,12 +636,18 @@ final class ViewRenderTests: XCTestCase {
 
         let review = await model(try copy(other, password: KDBXTestFixture.test.password))
         XCTAssertEqual(review.changes?.removed.count, 1)
+        var outrun = entry(shopID, "Example Bank", 100)
+        outrun.history = (1...10).map { entry(shopID, "Example Bank", 50 + Double($0)) }
+        let notKept = await model(try copy(tree(name: "Personal", home: [entry(movedID, "Example Shop", 0)], finance: [outrun]),
+                                           password: KDBXTestFixture.test.password))
+        XCTAssertEqual(notKept.changes?.notKept.count, 1)
         let needsKey = await model(try copy(other, password: "another password"))
         needsKey.password = "wrong"
         await needsKey.openWithKey()
         let refused = await model(try KDBXTestFixture.test.data(in: bundle))
         try renderScreens([("Choose", screen(await model(nil))), ("Other key", screen(needsKey)),
-                           ("Review", screen(review)), ("Refused", screen(refused))], named: "file-merge")
+                           ("Review", screen(review)), ("Refused", screen(refused)),
+                           ("Version not kept", screen(notKept))], named: "file-merge")
 
         // Rendering took the screen down, which drops its review.
         let finished = await model(try copy(other, password: KDBXTestFixture.test.password))
